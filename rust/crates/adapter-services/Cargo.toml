@@ -11,7 +11,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-identity-records/verus", "rtdb-pool-feed/verus", "rtdb-cell-ingress/verus", "rtdb-cell-records/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-cell/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-index-witness/verus", "rtdb-trust/verus", "rtdb-plan/verus", "rtdb-query/verus", "rtdb-typed-engine/verus", "rtdb-typed-model/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-wire/verus", "rtdb-frame-evidence/verus"]
+verus = ["rtdb-identity-records/verus", "rtdb-pool-feed/verus", "rtdb-cell-ingress/verus", "rtdb-cell-records/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-cell/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-index-witness/verus", "rtdb-trust/verus", "rtdb-plan/verus", "rtdb-query/verus", "rtdb-typed-model/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-wire/verus", "rtdb-frame-evidence/verus"]
 
 [dependencies]
 rtdb-scalar.workspace = true
@@ -55,7 +55,6 @@ rtdb-trust = { workspace = true, features = ["relay"] }
 rtdb-tx-contract.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
-rtdb-typed-engine.workspace = true
 rtdb-typed-model.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true

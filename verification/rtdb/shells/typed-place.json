@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/**/*.rs",
+        "rust/crates/query/src/**/*.rs",
         "rust/crates/typed-model/src/**/*.rs",
         "rust/crates/adapter-api/src/**/*.rs"
       ],

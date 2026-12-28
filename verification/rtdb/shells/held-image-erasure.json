@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "the erase judge reads each selected version once through its unit postings": "let\\s+versions\\s+=\\s+view\\.unit_versions\\(\\)\\?;\\s+let\\s+by_unit\\s+=\\s+self\\.by_unit\\.get_or_insert_with\\(\\|\\|\\s+\\{\\s+let\\s+mut\\s+by_unit\\s+=\\s+BTreeMap::<_,\\s+Vec<_>>::new\\(\\);\\s+for\\s+\\(at,\\s+version\\)\\s+in\\s+versions\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+for\\s+unit\\s+in\\s+&version\\.units\\s+\\{\\s+by_unit\\.entry\\(unit\\.as_slice\\(\\)\\)\\.or_default\\(\\)\\.push\\(at\\);\\s+\\}\\s+\\}\\s+by_unit\\s+\\}\\);\\s+let\\s+found:\\s+BTreeSet<usize>\\s+=\\s+units\\.iter\\(\\)\\.filter_map\\(\\|unit\\|\\s+by_unit\\.get\\(unit\\.as_slice\\(\\)\\)\\)\\.flatten\\(\\)\\.copied\\(\\)\\.collect\\(\\);\\s+Ok\\(found\\.into_iter\\(\\)\\.filter_map\\(\\|at\\|\\s+versions\\.get\\(at\\)\\)\\.collect\\(\\)\\)",

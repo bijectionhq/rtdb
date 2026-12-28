@@ -6,7 +6,7 @@ pub mod mask_step;
 #[path = "../../../rust/crates/typed-model/src/filter/filter_step.rs"]
 pub mod filter_step;
 
-#[path = "../../../rust/crates/typed-engine/src/judge/decision_step.rs"]
+#[path = "../../../rust/crates/query/src/judge/decision_step.rs"]
 pub mod decision_step;
 
 #[path = "../../../rust/crates/typed-model/src/bound/bound_step.rs"]

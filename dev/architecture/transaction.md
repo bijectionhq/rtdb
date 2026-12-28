@@ -1,6 +1,6 @@
 # Transaction subsystem
 
-Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed-model`, `rtdb-typed-engine`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
+Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed-model`, `rtdb-query`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
 ## Transaction transport
 
@@ -184,7 +184,7 @@ Opening a batch that carries it checks it as follows.
 Sealing and authenticated opening compare the receipt basis with the frame's database and aligned version.
 The frame's R127 `system_time` binds the mint stamp, and reopening preserves the recorded expiry.
 
-`rtdb-tx` and `rtdb-typed-memory` supply their respective predecessors to the shared typed commit judge in `rtdb-typed-engine`.
+`rtdb-tx` and `rtdb-typed-memory` supply their respective predecessors to the shared typed commit judge in `rtdb-query`.
 On whole typed replay, `adapter_resolve::check_record` lowers the frame's writes at the applied cut in the same order as `Candidate::execute_adapter`.
 Writer and whole replay use the same `typed_storage` and `dropped_storage` transitions and compare ordered declarations.
 Widening preserves an existing table TTL and dropping resets it before a fresh declaration.
@@ -380,7 +380,7 @@ Only durable settlement supplies a replayable decision.
 The correspondence assumes authenticated lookup and correct production of versions, including absent support for erasure on descendants.
 
 A typed table is an ordinary table keyed by `_id`; its definition is a row of `rtdb._tables`, and a replacing definition drops the table to a new generation.
-`rtdb_typed_engine::judge::SubmitJudge` resolves a typed submission at one ordered predecessor.
+`rtdb_query::judge::SubmitJudge` resolves a typed submission at one ordered predecessor.
 The judge checks every guard at the predecessor and applies one ordered list of mutations.
 The guard ordinal identifies a failed assertion.
 A caller can submit a separate audit write after a refusal.
@@ -840,7 +840,7 @@ An `Absent` guard whose filter's top-level conjunction requires `_units` to cont
 An erase by unit masks each reached row whole and puts back the visible versions that carry no erased unit.
 The erase ledger carries the mask to forks.
 An erase by unit also closes each of its units: in its own decision it puts the unit's marker, a row of the reserved `xt.erased_units` keyed by `rtdb_tx::erased_units::marker_id` (a domain-separated SHA-256 of the unit), and every later decision that lands a row whose `_units` name a closed unit is refused `Erased{unit}` (`ConflictKind::Erased`, `rtdb.error.v1` `ERROR_KIND_CONFLICT_ERASED` with `erased_unit`, `rtdb.v1` `Refusal.Erased`).
-The rule is one pure check, `rtdb_typed_engine::erase::check_units`, over the narrow port `ErasedUnits`: the bounded writer's `Candidate` answers it from one marker point read per unit at its speculative head and its own writes, so it binds typed submits, plain and SQL writes, and grouped writes; the typed judge also answers it at its predecessor, refusing with the put's mutation index; a shard writer implements the port over its own ledger.
+The rule is one pure check, `rtdb_query::erase::check_units`, over the narrow port `ErasedUnits`: the bounded writer's `Candidate` answers it from one marker point read per unit at its speculative head and its own writes, so it binds typed submits, plain and SQL writes, and grouped writes; the typed judge also answers it at its predecessor, refusing with the put's mutation index; a shard writer implements the port over its own ledger.
 The closure reaches the whole fork family through one record: the root's erase ledger entry names each closed unit by its `KeyId` (the marker's digest), an erase that reached no version owes one too, and every family member's `LineageErasures` (read from its chain's ledgers) closes those digests, which `Candidate` and the typed judge consult beside the markers and the shard ledger.
 So a fork taken before the erase, a fork created later from a cut before it, and a restore-chain incarnation rewound past the marker all refuse the unit.
 The entry is written and the root's masking mark raised before the erase is acknowledged, and every database whose chain holds another ledger reads those marks afresh before it decides a write (`ErasureWork::hold_family_closure`).

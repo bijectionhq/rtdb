@@ -27,3 +27,9 @@ verification/verus/run_order/proof.rs	run_order	verus	retire	read	Removed struct
 verification/verus/tuple_condition/area.json	tuple_condition	verus	retire	read	Removed structured join operator	design	retired
 verification/verus/tuple_condition/laws.rs	tuple_condition	verus	retire	read	Removed structured join operator	design	retired
 verification/verus/tuple_condition/proof.rs	tuple_condition	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/row_envelopes/area.json	row_envelopes	verus	retire	read	Retired memory-only history and writer register	design	retired
+verification/verus/row_envelopes/laws.rs	row_envelopes	verus	retire	read	Retired memory-only history and writer register	design	retired
+verification/verus/row_envelopes/proof.rs	row_envelopes	verus	retire	read	Retired memory-only history and writer register	design	retired
+verification/verus/w30_c04_steps/area.json	w30_c04_steps	verus	retire	read	Retired memory-only history and writer register	design	retired
+verification/verus/w30_c04_steps/laws.rs	w30_c04_steps	verus	retire	read	Retired memory-only history and writer register	design	retired
+verification/verus/w30_c04_steps/proof.rs	w30_c04_steps	verus	retire	read	Retired memory-only history and writer register	design	retired

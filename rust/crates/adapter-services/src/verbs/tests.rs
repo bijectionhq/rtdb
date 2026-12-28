@@ -927,7 +927,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     ) -> Outcome<WatchedWitness> {
         use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
         use rtdb_typed_model::{filter::{ValidSelect, WitnessSelection}, model::TableName};
-        use rtdb_typed_engine::interest::WitnessInterest;
+        use rtdb_query::interest::WitnessInterest;
         use rtdb_storage_encoding::coord::{Cut, TimedCut};
         use rtdb_value::timestamp::Timestamp;
 
@@ -2905,7 +2905,7 @@ fn a_submit_erases_only_when_nonempty_and_every_mutation_erases() {
     let asks = |mutations: Vec<proto::Mutation>| {
         let request = rtdb_adapter_api::v1::TransactRequest { mutations, ..submit(1) };
         crate::protocol::lower_submit_ops(&request, &rtdb_budget::memory::MemoryBudget::new(1 << 26))
-            .is_ok_and(|ops| rtdb_typed_engine::submit::erases_only(&ops))
+            .is_ok_and(|ops| rtdb_query::submit::erases_only(&ops))
     };
     assert!(asks(vec![erase()]), "an erase-only submit");
     assert!(asks(vec![erase(), erase()]), "several erases");

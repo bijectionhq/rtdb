@@ -1,8 +1,8 @@
 {
   "summary": "The account of an escrowed bound: its parent, one owner's block, and every movement between the two. What the blocks hold and what is free are the maximum and the debt after every movement of a sound account, a spend is refused only where it does not fit (BOUND-ACCOUNT-1), and a loan that is folded back leaves no trace (BOUND-ACCOUNT-2). After a debt a credit goes to the parent (BOUND-ACCOUNT-3). The amounts by owner rest on one fact of a tally: a change of one key changes the total by just that much.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/bound/ledger.rs",
-    "rust/crates/typed-engine/src/judge/bounds.rs"
+    "rust/crates/query/src/bound/ledger.rs",
+    "rust/crates/query/src/judge/bounds.rs"
   ],
   "flags": [
     "--no-external-by-default"

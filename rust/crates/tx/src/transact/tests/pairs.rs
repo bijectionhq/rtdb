@@ -416,7 +416,7 @@ async fn each_part_of_an_inherited_erase_folds_the_expired_rows_that_it_ends() -
     use crate::{decide::Dispatched, request::FamilyResolution};
 
     for (budget, expected) in [
-        (rtdb_typed_engine::erase::parts::ERASE_PART_BYTES, vec![vec![1u8]]),
+        (rtdb_query::erase::parts::ERASE_PART_BYTES, vec![vec![1u8]]),
         (1, vec![vec![1], vec![2]]),
     ] {
         let mut pairs = Pairs::opened("an inherited erase".into(), BTreeSet::from([Feature::Units, Feature::Folds])).await?;

@@ -8,7 +8,7 @@
     "rust/crates/client-api/src/decision.rs",
     "rust/crates/local-log/src/log.rs",
     "rust/crates/typed-memory/src/durable/decisions.rs",
-    "rust/crates/typed-engine/src/client_write.rs"
+    "rust/crates/query/src/client_write.rs"
   ],
   "flags": [
     "--edition",

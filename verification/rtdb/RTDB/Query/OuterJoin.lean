@@ -511,8 +511,7 @@ def Needed.dropsLimit : Needed → Bool → Bool → Bool
 
 A typed equality join asks two questions of its mode: whether a match gives a pair that names its right row
 (`JoinKind.showsRight`), and whether a left row is given alone (`JoinKind.standsAlone`). `rowOutput` is what the answers give
-for one left row, and `mode_rows` shows that they give the four joins above. Rust: `rtdb-typed-engine` `query::join_mode`
-(link area `join_mode`). -/
+for one left row, and `mode_rows` shows that they give the four joins above. -/
 
 /-- Whether a match gives a pair that names its right row. -/
 def JoinKind.showsRight : JoinKind → Bool

@@ -1,7 +1,7 @@
 use rtdb_storage_encoding::coord::LogCut;
 use rtdb_storage_encoding::coord::LogId;
 use rtdb_typed_model::submit::BatchOutcome;
-use rtdb_typed_engine::judge::{Resolution, SubmitJudge};
+use rtdb_query::judge::{Resolution, SubmitJudge};
 
 use rtdb_typed_model::submit::{EraseScope, TableChanges, UnitVersion, VersionAt};
 use rtdb_index::lifecycle::SectionCoverage;
@@ -15,7 +15,7 @@ use rtdb_typed_model::{
     model::{ColumnType, Row, TableDef, TableName, ValidTime, Value},
     submit::{ChangeError, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal, RetainedReceipt, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL},
 };
-use rtdb_typed_engine::submit::Predecessor;
+use rtdb_query::submit::Predecessor;
 use rtdb_index::total::Overflow;
 use {rtdb_storage_encoding::{coord::Version, row_key::row_key}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
 use super::SubmitFrame;
@@ -43,7 +43,7 @@ struct View {
     witness_conflicts: BTreeMap<Vec<u8>, Option<Version>>,
 }
 
-impl rtdb_typed_engine::erase::ErasedUnits for View {
+impl rtdb_query::erase::ErasedUnits for View {
     fn is_erased(&self, unit: &[u8]) -> rtdb_value::error::Result<bool> { Ok(self.erased.contains(unit)) }
 }
 
@@ -66,7 +66,7 @@ impl Judge {
     fn judge_at_reporting(
         view: &impl Predecessor, visibility: &DecisionScope, principal: Digest, submit: &Submit, observed: Timestamp,
         fingerprint: impl Fn(&Submit) -> Result<Digest, Refusal>, assign: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
-        work: Option<&rtdb_typed_engine::submit::SubmitWork>,
+        work: Option<&rtdb_query::submit::SubmitWork>,
     ) -> Result<Resolution, Refusal> {
         Self::admitted(submit, SubmitJudge::judge_at_reporting(view, visibility, principal, submit, observed, fingerprint, assign, work))
     }
@@ -841,7 +841,7 @@ fn a_batch_never_puts_a_unit_its_own_erase_closes_in_either_order() {
 #[test]
 fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable() {
     struct Unread(View);
-    impl rtdb_typed_engine::erase::ErasedUnits for Unread {
+    impl rtdb_query::erase::ErasedUnits for Unread {
         fn is_erased(&self, _: &[u8]) -> rtdb_value::error::Result<bool> {
             Err(rtdb_value::error::Anomaly::from_code(crate::errors::NEED_READS, "unread"))
         }
@@ -1219,7 +1219,7 @@ fn balance_delta(delta: i64) -> Mutation {
 }
 
 fn measured_balance(view: &View, request: &Submit) -> (Result<Resolution, Refusal>, u64) {
-    let work = rtdb_typed_engine::submit::SubmitWork::default();
+    let work = rtdb_query::submit::SubmitWork::default();
     let result = Judge::judge_at_reporting(view, &DecisionScope::unrestricted(), PRINCIPAL, request,
         Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)), Some(&work));
     (result, work.report().mutation_checks)

@@ -10,7 +10,7 @@ mod production;
 
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
-extern crate self as rtdb_typed_engine;
+extern crate self as rtdb_query;
 extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]

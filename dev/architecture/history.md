@@ -474,8 +474,7 @@ A rewind checks the cap, deadlines and marker before registering the optional co
 The copy starts from the old head and appears in the same intake epoch as the marker.
 The caller holds the exclusive turn through publication of the directory, receipt and any host evidence.
 
-On recovery, [retained restore admission](../../rust/crates/typed-engine/src/suspension/recovery.rs)
-uses the same order and marker rules as writer reconstruction.
+Recovery uses the same order and marker rules as writer reconstruction.
 The cap cannot exceed the suspension fence and the displaced head cannot precede it.
 A cap at the fence must carry the same reading. An inherited erase can put the displaced head beyond the fence.
 Only a rewind has a marker, immediately after that head even when the fence is older.

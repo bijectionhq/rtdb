@@ -5,7 +5,7 @@ mod batch_step;
 pub(crate) use batch_step::batch_clock;
 
 use rtdb_fold_persisted::history::restore::{FeedBound, feed_restored};
-use rtdb_typed_engine::changes::Interval;
+use rtdb_query::changes::Interval;
 use super::feeds::line_point::{LinePoint, recorded_version, retained_upper};
 use super::read_capture::CapturedHead;
 

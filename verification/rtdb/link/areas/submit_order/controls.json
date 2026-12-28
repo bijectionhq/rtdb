@@ -106,14 +106,14 @@
   },
   {
     "name": "deny_exact_endpoint_sum",
-    "file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs",
+    "file": "rust/crates/query/src/judge/bounds/shifts.rs",
     "find": "lower <= held + delta && held + delta <= upper",
     "replace": "lower <= held + delta && held + delta < upper",
     "theorem": "link_shift_fits"
   },
   {
     "name": "drop_final_put",
-    "file": "rust/crates/typed-engine/src/judge/bounds/charges.rs",
+    "file": "rust/crates/query/src/judge/bounds/charges.rs",
     "find": "if put { removed + 1 } else { removed }",
     "replace": "if put { removed } else { removed }",
     "theorem": "link_edit_width"

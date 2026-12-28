@@ -1223,7 +1223,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn cancelling_a_waiting_change_page_releases_the_watch_without_another_read() {
         use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, ChangePage, Changes};
-        use rtdb_typed_engine::changes::Interval;
+        use rtdb_query::changes::Interval;
         use tokio::time::Instant;
         use tokio_util::sync::CancellationToken;
 

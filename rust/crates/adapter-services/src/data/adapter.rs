@@ -17,7 +17,7 @@ use rtdb_query::sections::query_witness::QueryReplay;
 use bytes::Bytes;
 use rtdb_typed_model::filter::WitnessSelection;
 use rtdb_typed_model::interest::IndexedSelection;
-use rtdb_typed_engine::interest::WitnessInterest;
+use rtdb_query::interest::WitnessInterest;
 use rtdb_query::sections::read::AnswerWitness;
 use rtdb_adapter_api::typed as typed_wire;
 use futures::StreamExt;
@@ -57,7 +57,7 @@ use rtdb_domain::scope::ScopeFilter;
 use bijection_effects::{WallClock, WallTime};
 use rtdb_database::delivery::adapter::AdapterReadDelivery;
 use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis, InflightBasis};
-use rtdb_typed_engine::submit::SubmitWork;
+use rtdb_query::submit::SubmitWork;
 use rtdb_database::serving::{HostedDatabase, ServingAttachment};
 use rtdb_tx_contract::premises::LiveWitness;
 use rtdb_index_witness::witness::WitnessEvidence;
@@ -1135,7 +1135,7 @@ impl WriteCall {
             let (expected_incarnation, mut submit) = transaction.bind(writer.db_log);
             submit.resolve_literal_unions();
             let writes = visibility.row_writes() == rtdb_domain::scope::RowWrites::Given;
-            if !submits(writes, rtdb_typed_engine::submit::erases_only(&submit.ops)) {
+            if !submits(writes, rtdb_query::submit::erases_only(&submit.ops)) {
                 return Err(Reason::Unauthorized(Default::default()));
             }
             let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());

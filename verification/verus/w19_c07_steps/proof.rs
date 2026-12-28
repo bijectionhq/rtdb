@@ -13,8 +13,8 @@ mod write_step;
 #[path = "../../../rust/crates/sql/src/expression/expression_step.rs"]
 mod expression_step;
 
-extern crate self as rtdb_typed_engine;
-#[path = "../../../rust/crates/typed-engine/src/changes/coverage.rs"]
+extern crate self as rtdb_query;
+#[path = "../../../rust/crates/query/src/changes/coverage.rs"]
 mod coverage;
 pub mod changes { pub use crate::coverage::Reach; }
 #[path = "../../../rust/crates/typed-model/src/changes/delivery.rs"]

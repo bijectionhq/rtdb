@@ -17,7 +17,7 @@ use rtdb_history::attachment::read_selector::ReadSelector;
 use rtdb_database::{AttachmentHealth, DatabaseHandle};
 use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::serving::Attachment;
-use rtdb_typed_engine::changes::Reach;
+use rtdb_query::changes::Reach;
 use rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut, Version};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, Result};
 use rtdb_storage_encoding::id::TableRef;

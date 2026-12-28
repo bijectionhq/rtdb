@@ -501,7 +501,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             let row = (table.clone(), key.clone());
             let (Some(lacks), Some(defined)) = (self.unread_cells.get(&row), self.definitions.get(table)) else { continue };
             let expires = self.rows.get(&row).and_then(|rows| rows.iter().find(|row| row.valid.contains(at.0))).and_then(|row| row.expires);
-            left.row(table, rtdb_typed_engine::judge::stays_charged(defined, lacks), rtdb_typed_engine::judge::goes_uncounted(defined, lacks, expires, at.0));
+            left.row(table, rtdb_query::judge::stays_charged(defined, lacks), rtdb_query::judge::goes_uncounted(defined, lacks, expires, at.0));
         }
         left
     }
@@ -546,7 +546,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
 }
 
-impl rtdb_typed_engine::erase::ErasedUnits for ViewPredecessor<'_, '_> {
+impl rtdb_query::erase::ErasedUnits for ViewPredecessor<'_, '_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
         read_pieces::closed(&self.erased, &self.not_known, &unit.to_vec(), || self.awaits(), super::super::db_writer::need_reads)
     }

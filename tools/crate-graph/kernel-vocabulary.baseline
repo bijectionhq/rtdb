@@ -6,10 +6,10 @@ rtdb-history installation 2
 rtdb-index custody 1
 rtdb-log custody 11
 rtdb-log installation 11
+rtdb-query custody 4
+rtdb-query installation 1
 rtdb-tx custody 4
 rtdb-tx installation 1
-rtdb-typed-engine custody 4
-rtdb-typed-engine installation 1
 rtdb-typed-memory custody 11
 rtdb-typed-memory installation 56
 rtdb-typed-model custody 40

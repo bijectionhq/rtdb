@@ -8,7 +8,7 @@ verus! {
 pub enum Mutation { Erase(u64), Other(u64) }
 }
 
-#[path = "../../../rust/crates/typed-engine/src/submit/erase_only.rs"]
+#[path = "../../../rust/crates/query/src/submit/erase_only.rs"]
 pub mod erase_only;
 #[path = "../../../rust/crates/adapter-services/src/protocol/native/erasure.rs"]
 mod erasure;

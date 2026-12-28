@@ -1,6 +1,6 @@
 //! What a stored document counts in a text score, and what the lookup of its row is charged.
 //!
-//! `verification/verus/w35_c09_steps` mounts this file and `rust/crates/typed-engine` verifies it in place.
+//! `verification/verus/w35_c09_steps` mounts this file and `rust/crates/query` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

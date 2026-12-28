@@ -3794,7 +3794,6 @@ dependencies = [
  "rtdb-token-issuer",
  "rtdb-tx",
  "rtdb-tx-contract",
- "rtdb-typed-engine",
  "rtdb-typed-model",
  "rtdb-unit-store",
  "rtdb-value",
@@ -3885,7 +3884,6 @@ dependencies = [
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx-contract",
- "rtdb-typed-engine",
  "rtdb-typed-model",
  "rtdb-unit-store",
  "rtdb-value",
@@ -4531,7 +4529,6 @@ dependencies = [
  "rtdb-storage-encoding",
  "rtdb-tx",
  "rtdb-tx-contract",
- "rtdb-typed-engine",
  "rtdb-typed-model",
  "rtdb-unit-store",
  "rtdb-value",
@@ -5516,7 +5513,6 @@ dependencies = [
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-tx-contract",
- "rtdb-typed-engine",
  "rtdb-typed-model",
  "rtdb-unit-store",
  "rtdb-value",
@@ -6938,7 +6934,6 @@ dependencies = [
  "rtdb-text-epochs",
  "rtdb-token-issuer",
  "rtdb-tx-contract",
- "rtdb-typed-engine",
  "rtdb-typed-model",
  "rtdb-unit-store",
  "rtdb-value",
@@ -6973,24 +6968,6 @@ dependencies = [
  "rtdb-value",
  "serde",
  "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "rtdb-typed-engine"
-version = "0.1.0"
-dependencies = [
- "bincode",
- "parking_lot",
- "rtdb-domain",
- "rtdb-index",
- "rtdb-index-witness",
- "rtdb-query",
- "rtdb-scalar",
- "rtdb-storage-encoding",
- "rtdb-typed-model",
- "rtdb-value",
- "serde",
  "sha2 0.10.9",
 ]
 
@@ -7166,7 +7143,6 @@ dependencies = [
  "rtdb-token-issuer",
  "rtdb-tx",
  "rtdb-tx-contract",
- "rtdb-typed-engine",
  "rtdb-typed-model",
  "rtdb-unit-store",
  "rtdb-value",

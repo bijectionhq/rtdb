@@ -3,8 +3,8 @@
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/tx/src/transact/adapter_resolve/lowering.rs",
-    "rust/crates/typed-engine/src/judge.rs",
-    "rust/crates/typed-engine/src/judge/bounds.rs"
+    "rust/crates/query/src/judge.rs",
+    "rust/crates/query/src/judge/bounds.rs"
   ],
   "flags": [
     "--no-external-by-default"

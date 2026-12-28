@@ -2,7 +2,7 @@
   "summary": "Spatial queries, bound accounting, grouped and vectorized reductions and scan partitions.",
   "caller_sources": [
     "rust/crates/typed-model/src/query/spatial.rs",
-    "rust/crates/typed-engine/src/judge/bounds.rs",
+    "rust/crates/query/src/judge/bounds.rs",
     "rust/crates/query-operators/src/group_table.rs",
     "rust/crates/query-operators/src/reduction.rs",
     "rust/crates/query-operators/src/vectorized_agg.rs",
@@ -29,17 +29,17 @@
     "proof::spatial_step::map_geometry_refusal": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
     "proof::spatial_step::prepare_intersects_valid": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
     "proof::spatial_step::distance_score_decision": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::bounds_step::block_row_identity_matches": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
-    "proof::bounds_step::stays_charged_applies": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
-    "proof::bounds_step::goes_uncounted_applicable": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
-    "proof::bounds_step::write_affects_total": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
-    "proof::bounds_step::seed_from_earlier_batch": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
-    "proof::bounds_step::close_precheck": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
-    "proof::bounds_step::reclaims_should_seed": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
-    "proof::bounds_step::account_lease_active": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
-    "proof::bounds_step::credit_update_action": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
-    "proof::bounds_step::group_ended_in_table": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
-    "proof::bounds_step::timeline_denial_is_full": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::block_row_identity_matches": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::stays_charged_applies": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::goes_uncounted_applicable": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::write_affects_total": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::seed_from_earlier_batch": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::close_precheck": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::reclaims_should_seed": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::account_lease_active": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::credit_update_action": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::group_ended_in_table": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::timeline_denial_is_full": "rust/crates/query/src/judge/bounds/bounds_step.rs",
     "proof::group_table_step::text_offset_end": "rust/crates/query-operators/src/group_table_step.rs",
     "proof::group_table_step::hashed_key_matches": "rust/crates/query-operators/src/group_table_step.rs",
     "proof::group_table_step::bool_group_slot": "rust/crates/query-operators/src/group_table_step.rs",
@@ -331,14 +331,14 @@
       "defect": "Ignores owner match on block row identity.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "find": "    bound_matches && owner_matches\n}",
           "replace": "    bound_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "function": "block_row_identity_matches",
           "category": "postcondition not satisfied"
         }
@@ -348,14 +348,14 @@
       "defect": "Keeps bound charged even when keeps_erased is true.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "find": "    !keeps_erased && untold\n}",
           "replace": "    untold\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "function": "stays_charged_applies",
           "category": "postcondition not satisfied"
         }
@@ -365,14 +365,14 @@
       "defect": "Marks bound uncounted even when row has not ended.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "find": "    !lacks_empty && def_expires && ended\n}",
           "replace": "    !lacks_empty && def_expires\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "function": "goes_uncounted_applicable",
           "category": "postcondition not satisfied"
         }
@@ -382,14 +382,14 @@
       "defect": "Lets erase affect total that keeps erased rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "find": "    !(is_erase && keeps_erased)\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "function": "write_affects_total",
           "category": "postcondition not satisfied"
         }
@@ -399,14 +399,14 @@
       "defect": "Counts seed started in the current batch.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "find": "    has_seed && seed_gen != batch_position\n}",
           "replace": "    has_seed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "function": "seed_from_earlier_batch",
           "category": "postcondition not satisfied"
         }
@@ -416,14 +416,14 @@
       "defect": "Marks fresh group AlreadyClosed instead of FreshUnclosable.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "find": "        ClosePrecheck::FreshUnclosable",
           "replace": "        ClosePrecheck::AlreadyClosed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "function": "close_precheck",
           "category": "postcondition not satisfied"
         }
@@ -433,14 +433,14 @@
       "defect": "Seeds fresh bound state from predecessor reclaim.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "find": "    !state_fresh && has_reclaim\n}",
           "replace": "    has_reclaim\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "function": "reclaims_should_seed",
           "category": "postcondition not satisfied"
         }
@@ -450,14 +450,14 @@
       "defect": "Treats lease as active even when removing for_good.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "find": "    !for_good && any_live_headroom\n}",
           "replace": "    any_live_headroom\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "function": "account_lease_active",
           "category": "postcondition not satisfied"
         }
@@ -467,14 +467,14 @@
       "defect": "Sets zero credit instead of removing credit entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "find": "        CreditUpdateAction::RemoveCredit",
           "replace": "        CreditUpdateAction::SetCredit(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "function": "credit_update_action",
           "category": "postcondition not satisfied"
         }
@@ -484,14 +484,14 @@
       "defect": "Matches ended index across different tables.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "find": "    same_table && in_ended\n}",
           "replace": "    in_ended\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "function": "group_ended_in_table",
           "category": "postcondition not satisfied"
         }
@@ -501,14 +501,14 @@
       "defect": "Reports denial full even with remaining headroom.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "find": "    headroom == 0\n}",
           "replace": "    headroom <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/bounds_step.rs",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "function": "timeline_denial_is_full",
           "category": "postcondition not satisfied"
         }

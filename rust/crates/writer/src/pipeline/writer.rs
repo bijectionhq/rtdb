@@ -899,7 +899,7 @@ impl WriterHandle {
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
-        turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
+        turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_query::submit::SubmitWork>, options: AdapterSubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_premises(epoch, principal, submit, grant, visibility, turn, work, options,
             None).await
@@ -908,7 +908,7 @@ impl WriterHandle {
     pub async fn adapter_submit_with_premises(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
-        turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
+        turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_query::submit::SubmitWork>, options: AdapterSubmitOptions,
         expected_incarnation: Option<rtdb_typed_model::submit::DatabaseIncarnation>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         maintenance_authority::require_public_submit(&submit).map_err(Anomaly::with_prior_use_unknown)?;
@@ -4296,7 +4296,7 @@ impl Writes<'_> {
 
 /// The request kind a transaction is admitted as, read from its decoded operations and never from a client flag
 /// (pass E §141: a suspension admits exactly [`RequestKind::Erasure`]). A typed submit is the erasure kind iff
-/// [`rtdb_typed_engine::submit::erases_only`] holds of its branches, the one classification pool ingress also wakes a
+/// [`rtdb_query::submit::erases_only`] holds of its branches, the one classification pool ingress also wakes a
 /// parked suspended database by; a mixed submit, an erase beside anything else, and every other transaction are
 /// [`RequestKind::Write`].
 /// Whether an admission is refused while the database's physical removal is behind its deadlines (SHARD-v2 §5.1 K11): a write is,
@@ -4316,7 +4316,7 @@ impl Throttle {
 
 pub(super) fn transact_kind(request: &GuardedWrite) -> RequestKind {
     let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };
-    let erase_only = request.otherwise.is_empty() && rtdb_typed_engine::submit::erases_only(&submit.ops);
+    let erase_only = request.otherwise.is_empty() && rtdb_query::submit::erases_only(&submit.ops);
     if erase_only { RequestKind::Erasure } else { RequestKind::Write }
 }
 

@@ -5,7 +5,7 @@ extern crate self as rtdb_typed_model;
 #[path = "../../../rust/crates/typed-model/src/changes/erase_notice.rs"]
 mod erase_notice;
 
-#[path = "../../../rust/crates/typed-engine/src/changes/past_restore.rs"]
+#[path = "../../../rust/crates/query/src/changes/past_restore.rs"]
 mod past_restore;
 
 mod laws;

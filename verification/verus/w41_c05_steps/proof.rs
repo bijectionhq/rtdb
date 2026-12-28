@@ -12,8 +12,6 @@ mod records_w41_step;
 mod key_home_w41_step;
 #[path = "../../../rust/crates/tx/src/index_derive/index_derive_w41_step.rs"]
 mod index_derive_w41_step;
-#[path = "../../../rust/crates/typed-engine/src/suspension/recovery/recovery_w41_step.rs"]
-mod recovery_w41_step;
 
 mod laws;
 

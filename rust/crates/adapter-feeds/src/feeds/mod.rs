@@ -4,8 +4,6 @@ mod batch_order;
 mod feed;
 pub(crate) use feed::follows;
 mod adapter_read;
-pub(crate) use adapter_changes::HostedFeed;
-pub(crate) use adapter_read::DurableSections;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adapter_read_step;
 #[cfg(any(test, feature = "test-support"))]
@@ -38,10 +36,10 @@ mod row_commit;
 mod window_events;
 pub mod events {
     //! Feed positions and address-only markers exchanged with the typed read and placed runtimes.
-    pub use rtdb_typed_engine::changes::events::{EventPosition, Marker};
+    pub use rtdb_query::changes::events::{EventPosition, Marker};
 }
 
-pub use rtdb_typed_engine::changes::{Coverage, Reach};
+pub use rtdb_query::changes::{Coverage, Reach};
 pub use feed::{AttachmentProgress, BatchOrder, ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, cursor_expired, table_dropped, table_images};
 pub use adapter_read::{AdapterReadEvidence, AdapterRows, ScanPage, read_definition, read_typed};
 pub use definitions::{FeedDefinition, read_feed_definition};

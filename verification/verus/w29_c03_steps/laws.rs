@@ -1,4 +1,4 @@
-//! Laws that hold between the decisions of the four modules.
+//! Laws that hold between the decisions of the three modules.
 
 use crate::lineage_w29_step::ChangeEnd;
 use crate::{judge_w29_step, lineage_w29_step, query_w29_step};

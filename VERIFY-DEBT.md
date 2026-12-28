@@ -12737,3 +12737,15 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Confirm the manual lockfile edit, regenerate and review the vocabulary baseline and generated inventories, retarget proof mounts and qualification jobs for the removed crate and run the affected Lean, Verus and link obligations from `python3 verification/verify_queue.py --emit-commands`.
   Check the retired private tests against surviving scenarios, especially crash settlement, signed evidence, checkpoint and tail replay, erased images and index keys, pin release, bounded clocks, registered journals, branching and answer tokens after reopen.
   Measure the cost of freezing live batches for image admission and check the local memory and allocation limits under sustained writes.
+
+
+- [ ] refactor(query): retire typed-engine and execute hosted sections and feeds directly (unverified)
+  - [ ] Check the locked workspace manifests, feature closure, regenerated lockfile, WASI target, authorization policy and graph with the embedded retirement.
+    Run targeted builds and type checks for query, plan, tx, writer, database, adapter-feeds, adapter-services, host and the embedded consumer.
+    Run `cargo test --locked -p rtdb-query changes::feed`, the judge, erasure, interest, witness, submission and section cases, and focused host cancellation, replay, feed and transaction integration cases.
+  - [ ] Run crate graph, vocabulary, lint, formatting and static gates, refresh generated source and census indexes, and compare the engine and memory retirements to every active mount.
+    Run Verus areas, in-place checks, mutation controls, Lean links and shell proof suites for the moved functions, including canonical_codec, guard answers and change windows.
+    Audit replacement coverage of the former unmounted census cursor.
+    Recheck retained coverage of change windows and replay after deleting the private memory register, envelope and global change helpers.
+    Reconcile the retired row_envelopes and w30_c04_steps areas, the remaining mixed harnesses and the orphaned deadline-page lemmas with the final embedded design.
+    Recheck operator proof coverage after removing 271 stale in-place path references and the five obsolete whole_answer link controls, including remaining Lean equivalents and active source inventory.

@@ -1,67 +1,52 @@
 {
-  "summary": "Dated work ends no later than any admission that it rests on. A page of global changes never ends inside a commit, so its cursor loses no change.",
+  "summary": "Dated work ends no later than any admission that it rests on.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/erase/dated_work.rs",
-    "rust/crates/typed-engine/src/submit/global_changes.rs"
+    "rust/crates/query/src/erase/dated_work.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::laws::mint_closes_at_the_class_window": "verification/verus/typed_steps/laws.rs",
-    "proof::earliest_end::committed_origin": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
-    "proof::earliest_end::request_window": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
-    "proof::earliest_end::finite": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
-    "proof::earliest_end::fixed_expiry": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
-    "proof::earliest_end::earliest_end": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
-    "proof::page_cut::page_cut": "rust/crates/typed-engine/src/submit/global_changes/page_cut.rs",
-    "proof::resume::resume": "rust/crates/typed-engine/src/submit/global_changes/resume.rs",
-    "proof::resume::cursor": "rust/crates/typed-engine/src/submit/global_changes/resume.rs",
-    "proof::laws::the_next_seek_starts_after_the_whole_page": "verification/verus/typed_steps/laws.rs"
+    "proof::earliest_end::committed_origin": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::request_window": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::finite": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::fixed_expiry": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::earliest_end": "rust/crates/query/src/erase/dated_work/earliest_end.rs"
   },
   "controls": {
-    "same_position_after_restore": {
-      "defect": "A position below the new floor masks an incarnation change.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/submit/global_changes/resume.rs", "find": "if !same_incarnation {", "replace": "if !same_incarnation && after >= floor {"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/submit/global_changes/resume.rs", "function": "resume", "category": "postcondition not satisfied"}]
-    },
-    "skip_the_first_unreturned_commit": {
-      "defect": "A partial page resumes at the first unreturned position and loses every key there.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/submit/global_changes/resume.rs", "find": "    (count, last)\n}", "replace": "    (count, positions[count])\n}"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/submit/global_changes/resume.rs", "function": "cursor", "category": "postcondition not satisfied"}]
-    },
     "request_renewed_at_decision": {
       "defect": "The original request lifetime starts again when the decision is taken.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs", "find": "expires as i128 - issued as i128", "replace": "expires as i128 - decision as i128"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs", "function": "request_window", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "find": "expires as i128 - issued as i128", "replace": "expires as i128 - decision as i128"}],
+      "expect": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "function": "request_window", "category": "postcondition not satisfied"}]
     },
     "local_mint_comes_from_the_future": {
       "defect": "A later local origin is accepted if it reports an earlier time.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs", "find": "(!same_line || predecessor >= position)", "replace": "(same_line || predecessor >= position)"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs", "function": "committed_origin", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "find": "(!same_line || predecessor >= position)", "replace": "(same_line || predecessor >= position)"}],
+      "expect": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "function": "committed_origin", "category": "postcondition not satisfied"}]
     },
     "unbounded_witness": {
       "defect": "The unbounded lower endpoint supplies a clock witness.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs", "find": "time != i64::MIN && time != i64::MAX", "replace": "time != i64::MAX"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs", "function": "finite", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "find": "time != i64::MIN && time != i64::MAX", "replace": "time != i64::MAX"}],
+      "expect": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "function": "finite", "category": "postcondition not satisfied"}]
     },
     "unbounded_mint": {
       "defect": "A first mint ends at the reserved upper endpoint.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs", "find": "end >= i64::MAX as i128", "replace": "end > i64::MAX as i128"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs", "function": "fixed_expiry", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "find": "end >= i64::MAX as i128", "replace": "end > i64::MAX as i128"}],
+      "expect": [{"file": "rust/crates/query/src/erase/dated_work/earliest_end.rs", "function": "fixed_expiry", "category": "postcondition not satisfied"}]
     },
     "work_outlives_an_admission": {
       "defect": "Dated work goes on after an admission that it rests on.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
+          "file": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
           "find": "if ends[at] < until { until = ends[at]; }",
           "replace": "if ends[at] > until { until = ends[at]; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
+          "file": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
           "function": "earliest_end",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -71,38 +56,16 @@
       "defect": "Work is admitted at the instant at which it ends.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
+          "file": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
           "find": "if until > lower {",
           "replace": "if until >= lower {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
+          "file": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
           "function": "earliest_end",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_page_ends_inside_a_commit": {
-      "defect": "A page counts changes and not commits, so its cursor passes over the rest of a commit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/submit/global_changes/page_cut.rs",
-          "find": "if at == 0 || positions[at] != positions[at - 1] {",
-          "replace": "if true {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/submit/global_changes/page_cut.rs",
-          "function": "page_cut",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/typed-engine/src/submit/global_changes/page_cut.rs",
-          "function": "page_cut",
-          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

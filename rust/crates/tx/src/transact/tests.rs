@@ -276,7 +276,7 @@ fn a_stored_receipt_answers_by_the_one_receipt_rule() -> Result<()> {
 #[test]
 fn retry_compares_every_byte_in_the_requested_domain() {
     use super::receipts::{Retained, publication_step};
-    use rtdb_typed_engine::judge::judge_step::ReceiptStep;
+    use rtdb_query::judge::judge_step::ReceiptStep;
 
     let mut row = applied_row(b"same-key");
     row.fingerprint = [0; 32];
@@ -297,7 +297,7 @@ fn retry_compares_every_byte_in_the_requested_domain() {
 #[test]
 fn the_same_publish_conflict_can_leave_different_stock_obligations() {
     use super::receipts::{Retained, publication_step};
-    use rtdb_typed_engine::judge::judge_step::ReceiptStep;
+    use rtdb_query::judge::judge_step::ReceiptStep;
 
     let mut row = applied_row(b"same-key");
     row.receipt_namespace = None;

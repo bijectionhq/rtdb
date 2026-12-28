@@ -1,6 +1,6 @@
 # Spatial subsystem
 
-Spec: [spatial.allium](../../spec/spatial.allium) · Lean namespace: `RTDB.Spatial` · Crates: `rtdb-geometry`, `rtdb-sql-indexes`, `rtdb-index`, `rtdb-typed-model`, `rtdb-typed-engine`.
+Spec: [spatial.allium](../../spec/spatial.allium) · Lean namespace: `RTDB.Spatial` · Crates: `rtdb-geometry`, `rtdb-sql-indexes`, `rtdb-index`, `rtdb-typed-model`, `rtdb-query`.
 
 SQL spatial declarations require one stored geometry column and accept up to sixteen distinct stored partition columns.
 Reserved system columns are refused in both roles.

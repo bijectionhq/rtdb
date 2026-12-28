@@ -93,7 +93,6 @@
           "relay"
         ],
         "rtdb_tx": [],
-        "rtdb_typed_engine": [],
         "rtdb_typed_model": [],
         "rtdb_unit_store": [],
         "rtdb_value": [

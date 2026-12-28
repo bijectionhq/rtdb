@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/query-operators/src/morsel_step.rs"]
 mod morsel_step;
-#[path = "../../../rust/crates/typed-engine/src/erase/parts_step.rs"]
+#[path = "../../../rust/crates/query/src/erase/parts_step.rs"]
 mod parts_step;
 #[path = "../../../rust/crates/cell/src/control/pool_kek_step.rs"]
 mod pool_kek_step;

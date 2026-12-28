@@ -5,7 +5,7 @@ extern crate self as rtdb_format;
 extern crate self as rtdb_value;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_typed_model;
-extern crate self as rtdb_typed_engine;
+extern crate self as rtdb_query;
 extern crate self as rtdb_domain;
 
 #[path = "../../../rust/crates/value/src/record_field.rs"]
@@ -42,7 +42,7 @@ mod persisted {
     pub use crate::receipt::ReceiptVersion;
 }
 
-#[path = "../../../rust/crates/typed-engine/src/judge/judge_step.rs"]
+#[path = "../../../rust/crates/query/src/judge/judge_step.rs"]
 pub mod judge_step;
 
 mod judge {

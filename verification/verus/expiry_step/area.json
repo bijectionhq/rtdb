@@ -5,7 +5,7 @@
     "rust/crates/tx/src/index_settlement.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/typed-model/src/submit.rs",
-    "rust/crates/typed-engine/src/judge.rs",
+    "rust/crates/query/src/judge.rs",
     "rust/crates/tx/src/transact/adapter_resolve/erasure.rs",
     "rust/crates/writer/src/pipeline/expiry/owner.rs"
   ],

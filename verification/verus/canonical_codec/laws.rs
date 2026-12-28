@@ -1,7 +1,7 @@
 // What an owner of stored records relies on, for every record whose codec is derived.
 use crate::codec::{CanonicalCodec, Image, Pair, image, image_exact, image_spec, read_image};
 use crate::vector_declaration::{admissible, read_checked, write_checked};
-use crate::{birth_root::BirthRoot, census_cursor::CursorHeader, conflict_header::ConflictHeader, edge_page::Page, family_birth::FamilyBirth, payload_custody::Custody, seal_index::Index, terminal_memo::Memo, vector_declaration::Declaration};
+use crate::{birth_root::BirthRoot, conflict_header::ConflictHeader, edge_page::Page, family_birth::FamilyBirth, payload_custody::Custody, seal_index::Index, terminal_memo::Memo, vector_declaration::Declaration};
 // The records of `each_entry_reads_back`.
 use crate::{answer_handle::Handle, family_header::{First, Later}, page_reference::{Allocation, Header}, stage_expiry::StageExpiry, timeline_entries::{Child, Point}};
 // The records of `each_register_and_token_reads_back`.
@@ -165,7 +165,7 @@ pub fn each_form_reads_back(act: &Act, phase: &Phase, versioned: &Versioned, wid
 /// Each record that is stored or sealed this way has these laws.
 pub fn each_record_reads_back(
     declaration: &Declaration, custody: &Custody, index: &Index, page: &Page,
-    header: &ConflictHeader, cursor: &CursorHeader, memo: &Memo, root: &BirthRoot, birth: &FamilyBirth,
+    header: &ConflictHeader, memo: &Memo, root: &BirthRoot, birth: &FamilyBirth,
     posting: &crate::posting_suffix::PostingSuffix,
     checkpoint: &crate::durable_headers::CheckpointHeader, frame: &crate::durable_headers::DecisionStamp,
     decision: &crate::decision_kind::DecisionKind,
@@ -175,7 +175,6 @@ pub fn each_record_reads_back(
     a_written_record_reads_back(index);
     a_written_record_reads_back(page);
     a_written_record_reads_back(header);
-    a_written_record_reads_back(cursor);
     a_written_record_reads_back(posting);
     a_written_record_reads_back(checkpoint);
     a_written_record_reads_back(frame);
@@ -210,22 +209,6 @@ pub fn successor_fields_read_back(source: &SourcePage, patch: &PatchPage) {
         proof { image_exact(patch, &value); }
         assert(patch.same(&value));
     }
-}
-
-/// Reading the cut, signed time and selection context leaves exactly the last emitted place.
-pub fn census_cursor_preserves_place(
-    header: &CursorHeader, stored: &[u8], Ghost(place): Ghost<Seq<u8>>,
-)
-    requires stored@ == header.ahead(place),
-{
-    proof {
-        reveal(CursorHeader::__codec_pack);
-        reveal(Pair::__fits);
-        reveal(Pair::__ahead);
-        assert(header.fits());
-        assert(stored@ == header.cut@ + header.system_time.ahead(header.context@ + place));
-    }
-    a_header_ends_where_it_was_written(header, stored, Ghost(place));
 }
 
 /// The registers of restores and held answers, what a token key wraps and seals, and the head of a sealed session record.

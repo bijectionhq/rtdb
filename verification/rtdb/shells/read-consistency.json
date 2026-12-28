@@ -17,7 +17,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/interest.rs", "rust/crates/typed-engine/src/interest.rs"
+        "rust/crates/typed-model/src/interest.rs", "rust/crates/query/src/interest.rs"
       ],
       "require": {
         "indexed Changes captures registry dependencies and the distinct row selection separately": "(?s)pub async fn capture_interest<S: SectionSource>.*?let IndexedSelection \\{ predicate, projection \\} = selection;.*?predicate\\.check_read\\(&defined\\.def\\).*?read::resolve_key_in\\(source, definitions, &predicate, cut, scope, budget, None\\)\\.await\\?;\\s*let footprint = dependencies\\.into_iter\\(\\)\\.fold\\(DerivedFootprint::place_selection\\(\\), DerivedFootprint::with_membership\\);.*?let rows = if positioned \\{ predicate\\.at\\(places\\)\\.map\\(\\|rows\\| Selection::of\\(rows, projection\\)\\) \\} else \\{ None \\};\\s*Ok\\(WitnessInterest \\{ evidence, rows \\}\\)"

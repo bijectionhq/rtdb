@@ -17,7 +17,7 @@ mod pool;
 #[path = "../../../rust/crates/typed-model/src/bound/account.rs"]
 mod account;
 pub mod bound { pub mod ledger { pub use crate::account::BlockRow; } }
-#[path = "../../../rust/crates/typed-engine/src/judge/bounds/moved.rs"]
+#[path = "../../../rust/crates/query/src/judge/bounds/moved.rs"]
 mod moved;
 
 #[path = "../../../rust/crates/typed-model/src/submit/envelope_step.rs"]

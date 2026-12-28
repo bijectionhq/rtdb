@@ -37,7 +37,7 @@ pub struct AdapterSubmission {
     pub(crate) decision: Option<rtdb_typed_model::submit::decision::Binding>,
     pub(crate) expected_incarnation: Option<DatabaseIncarnation>,
     pub(crate) counter_actor: Option<rtdb_typed_model::owner_counter::CounterActor>,
-    pub(crate) work: Option<rtdb_typed_engine::submit::SubmitWork>,
+    pub(crate) work: Option<rtdb_query::submit::SubmitWork>,
     pub(crate) append: rtdb_tx_contract::adapter::AppendMark,
     /// The exact ordered parts of a publication, when it is this submission's source.
     pub(crate) publication_manifest: Option<[u8; 32]>,
@@ -117,7 +117,7 @@ impl AdapterSubmission {
     /// Every ancestor of the database has ended or is disposed of.
     pub closed spec fn orphaned(self) -> Self { Self { closed_ancestors: true, ..self } }
 
-    pub closed spec fn worked(self, work: Option<rtdb_typed_engine::submit::SubmitWork>) -> Self { Self { work, ..self } }
+    pub closed spec fn worked(self, work: Option<rtdb_query::submit::SubmitWork>) -> Self { Self { work, ..self } }
 
     pub closed spec fn marked(self, append: rtdb_tx_contract::adapter::AppendMark) -> Self { Self { append, ..self } }
 
@@ -213,7 +213,7 @@ impl GuardedWrite {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.worked(work)), None => None }),
     ))]
-    pub fn with_submit_work(mut self, work: Option<rtdb_typed_engine::submit::SubmitWork>) -> Self {
+    pub fn with_submit_work(mut self, work: Option<rtdb_query::submit::SubmitWork>) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { work, ..held }),
             None => None,

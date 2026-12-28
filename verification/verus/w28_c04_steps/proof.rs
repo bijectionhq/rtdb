@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-engine/src/suspension_step.rs"]
-mod suspension_step;
 #[path = "../../../rust/crates/writer-retention/src/reclaim_step.rs"]
 mod reclaim_step;
 #[path = "../../../rust/crates/flight-sql/src/ticket_step.rs"]

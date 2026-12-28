@@ -10,7 +10,7 @@ mod end_step;
 mod head_acts_step;
 #[path = "../../../rust/crates/tx/src/replay/compared_step.rs"]
 mod compared_step;
-#[path = "../../../rust/crates/typed-engine/src/judge/removals_step.rs"]
+#[path = "../../../rust/crates/query/src/judge/removals_step.rs"]
 mod removals_step;
 
 mod laws;

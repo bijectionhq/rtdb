@@ -5,7 +5,7 @@
     "rust/crates/eval/src/run/column/scalars.rs",
     "rust/crates/session/src/snapshot_token.rs",
     "rust/crates/typed-model/src/submit.rs",
-    "rust/crates/typed-engine/src/judge.rs"
+    "rust/crates/query/src/judge.rs"
   ],
   "flags": [
     "--edition",

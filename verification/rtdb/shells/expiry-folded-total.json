@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "uncovered fields are fixed at the birth of their table generation": "(?s)let uncovered_fields = match \\(op, committed\\) \\{.*?if uncovered_fields != &current\\.uncovered_fields => return Err\\(incompatible\\(\\)\\),.*?\\(_, Some\\(current\\)\\) => current\\.uncovered_fields\\.clone\\(\\).*?if uncovered_fields\\.iter\\(\\)\\.any\\(\\|field\\| def\\.column\\(field\\)\\.is_none\\(\\)\\) \\{ return Err\\(invalid\\(\\)\\); \\}"
@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "a fold carries only the original event expired at ordering": "(?s)let mut targets = (?:\\w+::)+index_projection::expiry_fold_projections\\(defined, view\\.time\\)\\.peekable\\(\\);.*?let Some\\(row\\) = view\\.stored_row\\(table, &key\\)\\? else \\{ continue; \\};\\s*let Some\\(deadline\\) = removals::expired_at\\(row\\.expires, view\\.time\\) else \\{ continue; \\};.*?for projection in targets"

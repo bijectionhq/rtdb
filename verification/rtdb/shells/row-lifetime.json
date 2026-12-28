@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "the batch view checks database read access before returning a live row": "fn\\s+live_row\\(&self,\\s+stored:\\s+Option<Row>\\)\\s+->\\s+Result<Option<Row>,\\s+Refusal>\\s+\\{\\s+let\\s+row\\s+=\\s+stored\\.filter\\(\\|row\\|\\s+row\\.live_at\\(self\\.time\\)\\);\\s+if\\s+row\\.is_some\\(\\)\\s+\\{\\s+self\\.require_read\\(\\)\\?;\\s+\\}\\s+Ok\\(row\\)\\s+\\}",

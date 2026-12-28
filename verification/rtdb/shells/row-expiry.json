@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "a write of an arm leaves the parts of each slice that it does not cover, and then its own row": "let held: Vec<ValidTime> = slices\\.iter\\(\\)\\.map\\(\\|row\\| row\\.valid\\)\\.collect\\(\\);\\s*let mut kept: Vec<Row> = kept_parts\\(&held, valid\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|\\(slice, valid\\)\\| Row \\{ valid, \\.\\.slices\\[slice\\]\\.clone\\(\\) \\}\\)\\.collect\\(\\);\\s*kept\\.extend\\(put\\);\\s*self\\.rows\\.insert\\(\\(table\\.clone\\(\\), key\\), kept\\);",
@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "the opening selects the assigned slice and checks database read access on live rows": "(?s)let\\s+row\\s+=\\s+if\\s+def\\.valid_time\\(\\)\\s+\\{\\s+self\\.stored_row\\(table,\\s+key\\)\\?\\s+\\}\\s+else\\s+\\{\\s+self\\.view\\.row\\(table,\\s+key\\)\\?\\s+\\};\\s+self\\.live_row\\(row\\)\\s*\\}\\s*fn\\s+live_row\\(&self,\\s+stored:\\s+Option<Row>\\)\\s+->\\s+Result<Option<Row>,\\s+Refusal>\\s+\\{\\s+let\\s+row\\s+=\\s+stored\\.filter\\(\\|row\\|\\s+row\\.live_at\\(self\\.time\\)\\);\\s+if\\s+row\\.is_some\\(\\)\\s+\\{\\s+self\\.require_read\\(\\)\\?;\\s+\\}\\s+Ok\\(row\\)\\s+\\}\\s*fn\\s+slice\\(&self,\\s+rows:\\s+&\\[Row\\]\\)\\s+->\\s+Option<Row>\\s+\\{\\s+rows\\.iter\\(\\)\\.find\\(\\|row\\|\\s+row\\.valid\\.contains\\(self\\.time\\)\\)\\.cloned\\(\\)",
@@ -96,7 +96,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/changes.rs", "rust/crates/typed-engine/src/changes.rs"
+        "rust/crates/typed-model/src/changes.rs", "rust/crates/query/src/changes.rs"
       ],
       "require": {
         "a typed change read drops a row expired at its batch's time": "let selects = \\|image: &Image\\| \\{\\s*let row = row\\(image\\);\\s*valid\\.admits\\(&row\\.valid\\) && tests\\.as_ref\\(\\)\\.map_or_else\\(\\|\\| selection\\.matches\\(row\\), \\|tests\\| tests\\.matches\\(row\\)\\)\\s*\\};[\\s\\S]*?tests\\.finish\\(\\)\\?;[\\s\\S]*?let shown = visible && selects\\(after\\) && row\\(after\\)\\.live_at\\(at\\);",

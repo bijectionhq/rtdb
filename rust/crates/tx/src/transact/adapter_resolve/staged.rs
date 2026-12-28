@@ -33,7 +33,7 @@ fn stage_unchanged(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, since: u64, through: u64,
 ) -> Result<bool> {
     let Some(def) = staged_definition(view, definitions, predicate) else { return Ok(false); };
-    if rtdb_typed_engine::judge::judge_step::check_unchanged_basis(through, since).is_err()
+    if rtdb_query::judge::judge_step::check_unchanged_basis(through, since).is_err()
         || predicate.check(&def.def).is_err()
     {
         return Ok(false);
@@ -46,7 +46,7 @@ fn stage_unchanged(
 fn changes_clear(changes: &TableChanges, tests: &SpatialTests<'_>, since: u64, through: u64) -> bool {
     staged_step::review_changes(changes.wholesale.is_some(), changes.expiring.len(), changes.redacted.is_some())
         && staged_step::all_clear(&changes.images, |(at, row)| {
-            rtdb_typed_engine::judge::judge_step::image_in_window(since, through, at.0)
+            rtdb_query::judge::judge_step::image_in_window(since, through, at.0)
                 .is_some_and(|in_window| !in_window || matches!(tests.check(row), Ok(false)))
         })
 }

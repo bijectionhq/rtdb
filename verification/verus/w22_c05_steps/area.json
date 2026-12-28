@@ -51,14 +51,14 @@
     "proof::operator_step::is_analytical": "rust/crates/identity/src/operator/operator_step.rs",
     "proof::operator_step::is_process": "rust/crates/identity/src/operator/operator_step.rs",
     "proof::operator_step::may_name_operator": "rust/crates/identity/src/operator/operator_step.rs",
-    "proof::movement::agrees": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
-    "proof::movement::rises": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
-    "proof::movement::lent": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
-    "proof::movement::page_counts": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
-    "proof::movement::counted": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
-    "proof::movement::ends": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
-    "proof::movement::is_abandoned": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
-    "proof::movement::generation": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+    "proof::movement::agrees": "rust/crates/query/src/judge/bounds/movement.rs",
+    "proof::movement::rises": "rust/crates/query/src/judge/bounds/movement.rs",
+    "proof::movement::lent": "rust/crates/query/src/judge/bounds/movement.rs",
+    "proof::movement::page_counts": "rust/crates/query/src/judge/bounds/movement.rs",
+    "proof::movement::counted": "rust/crates/query/src/judge/bounds/movement.rs",
+    "proof::movement::ends": "rust/crates/query/src/judge/bounds/movement.rs",
+    "proof::movement::is_abandoned": "rust/crates/query/src/judge/bounds/movement.rs",
+    "proof::movement::generation": "rust/crates/query/src/judge/bounds/movement.rs",
     "proof::laws::a_sound_nearest_read_has_a_left_page": "verification/verus/w22_c05_steps/laws.rs",
     "proof::laws::a_wider_ceiling_keeps_a_sound_join": "verification/verus/w22_c05_steps/laws.rs",
     "proof::laws::an_ended_epoch_stays_ended": "verification/verus/w22_c05_steps/laws.rs",
@@ -493,14 +493,14 @@
       "defect": "Accepts a block with a credit and spends.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "find": "!(exact && headroom != 0) && (credit == 0 || spent == 0)\n}",
           "replace": "!(exact && headroom != 0)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "function": "agrees",
           "category": "postcondition not satisfied"
         }
@@ -510,14 +510,14 @@
       "defect": "Tells a change of nothing as a rise.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "find": "    let mut height: i128 = 0;",
           "replace": "    if changes.len() == 1 && changes[0].1 == 0 {\n        let mut told = Vec::new();\n        told.push((changes[0].0, None, 0));\n        return Some(told);\n    }\n    let mut height: i128 = 0;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "function": "rises",
           "category": "postcondition not satisfied"
         }
@@ -527,14 +527,14 @@
       "defect": "Leaves a credit lent by a refusal.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "find": "    if exact || !(blocks || credits) {",
           "replace": "    if exact || !blocks {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "function": "lent",
           "category": "postcondition not satisfied"
         }
@@ -544,14 +544,14 @@
       "defect": "Counts a page from another place.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "find": "    head == basis && !whole && at_start\n}",
           "replace": "    head == basis && !whole\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "function": "page_counts",
           "category": "postcondition not satisfied"
         }
@@ -561,14 +561,14 @@
       "defect": "Counts a put that does not cover the commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "find": "        Touch::Put { now: true } => Counted::Put,",
           "replace": "        Touch::Put { .. } => Counted::Put,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }
@@ -578,14 +578,14 @@
       "defect": "Takes the quantity of a row back at the last instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "find": "if to < i64::MAX { Some((to, -quantity)) } else { None }",
           "replace": "Some((to, -quantity))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "function": "ends",
           "category": "postcondition not satisfied"
         }
@@ -595,14 +595,14 @@
       "defect": "Ends a seed that is still staged.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "find": "    !staged && match declared",
           "replace": "    match declared"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "function": "is_abandoned",
           "category": "postcondition not satisfied"
         }
@@ -612,14 +612,14 @@
       "defect": "Charges a table that is defined anew in its old generation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "find": "(None, Some(number), _) => Some(Generation { number, fresh: true }),",
           "replace": "(None, Some(number), _) => Some(Generation { number, fresh: false }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+          "file": "rust/crates/query/src/judge/bounds/movement.rs",
           "function": "generation",
           "category": "postcondition not satisfied"
         }

@@ -1,7 +1,7 @@
 //! Composition laws for the decisions used by the production callers. Those of the settler stand beside its step, whose
 //! types no other module sees.
 
-use crate::{cohort_step, jwt_step, merge_step, page_step, resolution_step, rounds_step, row_step, yearly_step};
+use crate::{cohort_step, jwt_step, merge_step, resolution_step, rounds_step, row_step, yearly_step};
 use vstd::prelude::*;
 
 verus! {
@@ -53,20 +53,6 @@ proof fn an_absent_nonce_is_a_zero_one()
     ensures
         rounds_step::chosen(None) == rounds_step::chosen(Some(true)),
         rounds_step::chosen(Some(false)),
-{
-}
-
-/// The cursor of a page lies in the kept history, and the next page reads on from it.
-proof fn a_kept_cursor_reads_on(after: u64, floor: u64, head: u64)
-    requires floor <= after <= head,
-    ensures page_step::planned(Some((true, after)), floor, head) == page_step::Plan::Read(after),
-{
-}
-
-/// Once the floor has passed a cursor, no later floor lets it read.
-proof fn a_retired_cursor_stays_retired(after: u64, floor: u64, later: u64, head: u64)
-    requires after < floor <= later,
-    ensures page_step::judgement(true, after, later, head) == Some(page_step::Refusal::Retired),
 {
 }
 

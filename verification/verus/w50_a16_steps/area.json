@@ -2,7 +2,7 @@
   "summary": "Submission refusal classes, stage reuse, erasure scope admission and counter limits.",
   "caller_sources": [
     "rust/crates/client-api/src/decision.rs",
-    "rust/crates/typed-engine/src/judge.rs"
+    "rust/crates/query/src/judge.rs"
   ],
   "flags": [
     "--edition",
@@ -13,10 +13,10 @@
   ],
   "required_functions": {
     "proof::decision_w50_step::report": "rust/crates/client-api/src/decision/decision_w50_step.rs",
-    "proof::judge_w50_step::reuse_stage": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
-    "proof::judge_w50_step::generation": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
-    "proof::judge_w50_step::erase_allowed": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
-    "proof::judge_w50_step::delta_limits": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
+    "proof::judge_w50_step::reuse_stage": "rust/crates/query/src/judge/judge_w50_step.rs",
+    "proof::judge_w50_step::generation": "rust/crates/query/src/judge/judge_w50_step.rs",
+    "proof::judge_w50_step::erase_allowed": "rust/crates/query/src/judge/judge_w50_step.rs",
+    "proof::judge_w50_step::delta_limits": "rust/crates/query/src/judge/judge_w50_step.rs",
     "proof::laws::moved_index_keeps_generation": "verification/verus/w50_a16_steps/laws.rs",
     "proof::laws::retry_never_forgets_a_reservation": "verification/verus/w50_a16_steps/laws.rs",
     "proof::laws::enlarging_a_scope_preserves_root_admission": "verification/verus/w50_a16_steps/laws.rs"
@@ -43,14 +43,14 @@
       "defect": "Reuses a declaration from another ordinal.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w50_step.rs",
           "find": "held as usize == ordinal && digest && definition",
           "replace": "digest && definition"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w50_step.rs",
           "function": "reuse_stage",
           "category": "postcondition not satisfied"
         }
@@ -60,14 +60,14 @@
       "defect": "Restarts a previously seeded bound at the current position.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w50_step.rs",
           "find": "match seeded { Some(prior) => prior, None => position }",
           "replace": "position"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w50_step.rs",
           "function": "generation",
           "category": "postcondition not satisfied"
         }
@@ -77,14 +77,14 @@
       "defect": "Admits erasure below an open ancestor.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w50_step.rs",
           "find": "!ancestor && keys != 0",
           "replace": "keys != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w50_step.rs",
           "function": "erase_allowed",
           "category": "postcondition not satisfied"
         }
@@ -94,14 +94,14 @@
       "defect": "Ignores an explicit upper counter bound.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w50_step.rs",
           "find": "let upper = match max { Some(value) => value, None => i64::MAX };",
           "replace": "let upper = i64::MAX;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w50_step.rs",
           "function": "delta_limits",
           "category": "postcondition not satisfied"
         }

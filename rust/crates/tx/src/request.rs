@@ -59,7 +59,7 @@ impl FamilyResolution {
     pub const LEAST_BUDGET: u64 = 64 << 10;
 
     pub fn new(member: [u8; 16], erase: rtdb_fold_core::erasure::FamilyErase, part: u64) -> Self {
-        Self { member, erase, part, budget: rtdb_typed_engine::erase::parts::ERASE_PART_BYTES }
+        Self { member, erase, part, budget: rtdb_query::erase::parts::ERASE_PART_BYTES }
     }
 
     /// Its receipt key, `family-erase\0`, the member, the issuer, the position and a part past the first, under the

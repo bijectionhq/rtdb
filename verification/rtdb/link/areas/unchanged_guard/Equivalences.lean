@@ -3,7 +3,7 @@ import RTDB.System.Compose.StoredHistory
 import RTDB.Transaction.GuardAnswers
 
 /-! The premises of an admitted `unchanged` guard. `only_images_moved` is what the area `change_images` concludes of
-`rtdb_typed_engine::judge::row_history::changed_slices`, and `saw_nothing` and `none_picked` what `judge::unchanged::unchanged_conflict`
+`rtdb_query::judge::row_history::changed_slices`, and `saw_nothing` and `none_picked` what `judge::unchanged::unchanged_conflict`
 ensures when it finds no conflict. `a_guard_that_production_passed_keeps_its_answer` joins the two contracts. `StoredHistory`
 builds its evidence from the log. -/
 

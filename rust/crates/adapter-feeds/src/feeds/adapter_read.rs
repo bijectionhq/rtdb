@@ -1,4 +1,4 @@
-//! Durable sections and row histories pinned for the passive typed engine.
+//! Durable sections and row histories pinned for the query engine.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_policy;
@@ -24,7 +24,7 @@ use rtdb_value::timestamp::Timestamp;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 
 use crate::{
-    HostedStorage, errors::broken_read,
+    errors::broken_read,
     ordered_reads::{IndexSections, OrderedRanges, OrderedSeek, text_statistics},
     read_capture::{CapturedHead, HeadAt},
     read_files::{DatabaseFiles, ReadBudget},
@@ -43,10 +43,7 @@ use rtdb_typed_model::{
 };
 use rtdb_query::sections::read as engine_read;
 use rtdb_plan::sections::access::ShownReceipt;
-use rtdb_typed_engine::{
-    interest::{RegistrySnapshot, WitnessInterest},
-    storage::TypedStoragePort,
-};
+use rtdb_query::interest::{RegistrySnapshot, WitnessInterest};
 use rtdb_query::sections::{
     read::{KeyIndex, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, unknown_table},
     query_witness::QueryReplay,
@@ -397,10 +394,10 @@ async fn evaluate_batch(
     };
     Ok(match redemption {
         Some(redemption) => {
-            let result = HostedStorage::redeem(source, admission, &batch, redemption).await?;
+            let result = rtdb_query::sections::batch::redeem(source, admission, &batch, redemption).await?;
             Evaluated { result, columns: BTreeMap::new() }
         }
-        None => HostedStorage::read(source, admission, &batch, queries).await?,
+        None => rtdb_query::sections::batch::evaluate(source, admission, &batch, queries).await?,
     })
 }
 
@@ -600,7 +597,7 @@ pub async fn capture_indexed_interest(
     let mut admission = storage.read_budget()?;
     let names = selection_tables(std::iter::once(selection.predicate()));
     let (source, definitions) = open_typed_sections(head, storage, scope, &names, cut.system_time, &mut admission).await?;
-    rtdb_typed_engine::interest::capture_interest(selection, &source, &definitions, cut, head.incarnation_at(cut.basis.position()),
+    rtdb_query::interest::capture_interest(selection, &source, &definitions, cut, head.incarnation_at(cut.basis.position()),
         scope, now, positioned, &mut admission).await
 }
 
@@ -619,7 +616,7 @@ pub(super) async fn capture_indexed_registry(
     let (source, definitions) = open_typed_sections(head, storage, scope, &names, cut.system_time, admission).await?;
     let mut registry = BTreeMap::new();
     for (&id, selection) in selections {
-        registry.insert(id, rtdb_typed_engine::interest::registry_at(selection, &source, &definitions, cut, scope, admission).await?);
+        registry.insert(id, rtdb_query::interest::registry_at(selection, &source, &definitions, cut, scope, admission).await?);
     }
     Ok(RegistrySnapshot::new(cut, registry))
 }
@@ -627,7 +624,7 @@ pub(super) async fn capture_indexed_registry(
 
 
 /// The persisted sections and rows of one read, pinned at its cut.
-pub(crate) struct DurableSections<'a> {
+struct DurableSections<'a> {
     series_purpose: read::series::Purpose,
     head: &'a HeadAt<'a>,
     storage: &'a DatabaseFiles,

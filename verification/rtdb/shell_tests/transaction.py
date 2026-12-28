@@ -2012,10 +2012,10 @@ class TransactionShellTests(ShellCase):
              "engine: engine_table(schema, name)", "engine: false"),
             ("xt is a schema of the engine", ' || schema == "xt"', ""),
             ("every row a decision puts is checked against the units closed at its head before it is written",
-             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));\n                    rtdb_typed_engine::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));\n"),
+             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));\n                    rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));\n"),
             ("every row a decision puts is checked against the units closed at its head before it is written",
-             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));\n                    rtdb_typed_engine::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n",
-             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));\n                    let _ = rtdb_typed_engine::erase::check_units(&*self, units.iter().map(Vec::as_slice));\n"),
+             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));\n                    rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n",
+             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));\n                    let _ = rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice));\n"),
             ("a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)",
              "self.view.head.snapshot().closes_one([digest]);", "self.view.head.snapshot().closes_one([[0; 32]]);"),
             ("A published marker or a same-arm closure refuses the unit",
@@ -3829,7 +3829,7 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "decisions-refuse", law,
-            "if !submits(writes, rtdb_typed_engine::submit::erases_only(&submit.ops)) {",
+            "if !submits(writes, rtdb_query::submit::erases_only(&submit.ops)) {",
             ("if false {",),
         )
         self.check_rejected_replacements(

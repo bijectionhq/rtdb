@@ -5,7 +5,7 @@
         "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
-        "ordered failure recovery precedes a definitive refusal of versions and receipt disclosure cannot settle a key": "(?s)async fn submit_decided\\(.*?let basis_generation = order\\.basis;\\s*let expected_versions = order\\.versions;.*?let writes = visibility\\.row_writes\\(\\) == rtdb_domain::scope::RowWrites::Given;\\s*if !submits\\(writes, rtdb_typed_engine::submit::erases_only\\(&submit\\.ops\\)\\) \\{\\s*return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\);.*?versions: expected_versions\\.clone\\(\\),\\s*append,\\s*\\};\\s*let principal = self\\.receipt_principal\\(\\);\\s*let retry_key = submit\\.retry_key\\.clone\\(\\);\\s*let result = self\\.attachment\\(\\)\\s*\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility, work, options, fences, write_admission, self\\.descendant_reader\\.clone\\(\\), &self\\.cancellation,\\s*\\)\\.await;\\s*self\\.finish_submit\\(writer, principal, retry_key, order\\.commit_requirement, expected_versions, result\\)\\.await.*?let \\(receipt, exact\\) = match result \\{\\s*Ok\\(answer\\) => answer,\\s*Err\\(error\\) => \\{\\s*match authority_step::submit_failure\\(rtdb_database::errors::erase_acknowledged_late\\(&error\\), error\\.prior_use_unknown\\(\\)\\) \\{\\s*SubmitFailure::RecoverErase => \\{\\s*return Ok\\(self\\.erased_late\\(writer\\.database, &principal, &retry_key, &error, requirement\\)\\.await\\);\\s*\\}\\s*SubmitFailure::Unsettled => return Ok\\(indeterminate_submit\\(unsettled_write_reason\\(writer\\.database, &error\\)\\)\\),\\s*SubmitFailure::Refusal => \\{\\}\\s*\\}\\s*if let Some\\(\\(expected, mismatch\\)\\) = expected_versions\\.as_ref\\(\\)\\s*\\.zip\\(rtdb_domain::table_versions::VersionMismatch::of_anomaly\\(&error\\)\\)\\s*\\{\\s*return Err\\(WriteRefused::of\\(crate::protocol::table_versions::mismatch_reason\\(expected, &mismatch, None, false\\), &error\\)\\);\\s*\\}\\s*return Err\\(write_refused\\(&error\\)\\);\\s*\\}\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*Ok\\(self\\.submit_receipt\\(writer\\.database, &receipt, exact, requirement\\)\\.await\\.unwrap_or_else\\(indeterminate_submit\\)\\)"
+        "ordered failure recovery precedes a definitive refusal of versions and receipt disclosure cannot settle a key": "(?s)async fn submit_decided\\(.*?let basis_generation = order\\.basis;\\s*let expected_versions = order\\.versions;.*?let writes = visibility\\.row_writes\\(\\) == rtdb_domain::scope::RowWrites::Given;\\s*if !submits\\(writes, rtdb_query::submit::erases_only\\(&submit\\.ops\\)\\) \\{\\s*return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\);.*?versions: expected_versions\\.clone\\(\\),\\s*append,\\s*\\};\\s*let principal = self\\.receipt_principal\\(\\);\\s*let retry_key = submit\\.retry_key\\.clone\\(\\);\\s*let result = self\\.attachment\\(\\)\\s*\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility, work, options, fences, write_admission, self\\.descendant_reader\\.clone\\(\\), &self\\.cancellation,\\s*\\)\\.await;\\s*self\\.finish_submit\\(writer, principal, retry_key, order\\.commit_requirement, expected_versions, result\\)\\.await.*?let \\(receipt, exact\\) = match result \\{\\s*Ok\\(answer\\) => answer,\\s*Err\\(error\\) => \\{\\s*match authority_step::submit_failure\\(rtdb_database::errors::erase_acknowledged_late\\(&error\\), error\\.prior_use_unknown\\(\\)\\) \\{\\s*SubmitFailure::RecoverErase => \\{\\s*return Ok\\(self\\.erased_late\\(writer\\.database, &principal, &retry_key, &error, requirement\\)\\.await\\);\\s*\\}\\s*SubmitFailure::Unsettled => return Ok\\(indeterminate_submit\\(unsettled_write_reason\\(writer\\.database, &error\\)\\)\\),\\s*SubmitFailure::Refusal => \\{\\}\\s*\\}\\s*if let Some\\(\\(expected, mismatch\\)\\) = expected_versions\\.as_ref\\(\\)\\s*\\.zip\\(rtdb_domain::table_versions::VersionMismatch::of_anomaly\\(&error\\)\\)\\s*\\{\\s*return Err\\(WriteRefused::of\\(crate::protocol::table_versions::mismatch_reason\\(expected, &mismatch, None, false\\), &error\\)\\);\\s*\\}\\s*return Err\\(write_refused\\(&error\\)\\);\\s*\\}\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*Ok\\(self\\.submit_receipt\\(writer\\.database, &receipt, exact, requirement\\)\\.await\\.unwrap_or_else\\(indeterminate_submit\\)\\)"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "a binding takes the assigned clock, observed census floor, keeper witness and retirement of this adapter": "let binding_at = judgment_step::binding_clock\\(assigned\\.map\\(\\|time\\| time\\.0\\), view\\.cut\\.system_time\\.0\\);\\s*let binding_commit = judgment_step::census_time\\(\\s*census_moment\\.map\\(\\|time\\| time\\.0\\), binding_at, view\\.meta\\(\\)\\.census_fold\\(\\)\\.moment_time\\(\\)\\.0,\\s*\\);\\s*(?://[^\\n]*\\s*)?predecessor\\.binding_time = rtdb_typed_engine::erase::binding::BindingTime::new\\(witnessed_lower,\\s*adapter\\.binding_retirement\\.map\\(\\|retirement\\| \\{\\s*let commit = Timestamp\\(judgment_step::mint_clock\\(binding_commit, retirement\\.retired_through\\.map\\(\\|time\\| time\\.0\\)\\)\\);\\s*\\(commit, retirement\\.windows\\.w_floor, retirement\\.windows\\.skew_ceil\\)"
+        "a binding takes the assigned clock, observed census floor, keeper witness and retirement of this adapter": "let binding_at = judgment_step::binding_clock\\(assigned\\.map\\(\\|time\\| time\\.0\\), view\\.cut\\.system_time\\.0\\);\\s*let binding_commit = judgment_step::census_time\\(\\s*census_moment\\.map\\(\\|time\\| time\\.0\\), binding_at, view\\.meta\\(\\)\\.census_fold\\(\\)\\.moment_time\\(\\)\\.0,\\s*\\);\\s*(?://[^\\n]*\\s*)?predecessor\\.binding_time = rtdb_query::erase::binding::BindingTime::new\\(witnessed_lower,\\s*adapter\\.binding_retirement\\.map\\(\\|retirement\\| \\{\\s*let commit = Timestamp\\(judgment_step::mint_clock\\(binding_commit, retirement\\.retired_through\\.map\\(\\|time\\| time\\.0\\)\\)\\);\\s*\\(commit, retirement\\.windows\\.w_floor, retirement\\.windows\\.skew_ceil\\)"
       }
     },
     {
@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "indexed absence checks only the resolved data destinations": "(?s)fn guard_conflict<.*?Guard::Absent \\{ predicate \\} => \\{\\s*let def = check_guard\\(view, predicate, index, written\\)\\?;\\s*absence_conflict\\(view, head, predicate, index, def\\).*?fn absence_conflict<.*?if let Some\\(unmet\\) = predicate\\.unmet\\(def\\) \\{\\s*return Err\\(Refusal::InvalidPredicate \\{ detail: format!\\(\"Guard \\{index\\}: \\{unmet\\}\"\\) \\}\\);\\s*\\}\\s*let claim = Claim::Absent;\\s*let places = if predicate\\.has_membership\\(\\) \\{\\s*Places::Registry\\(indexed_guard\\(view, predicate, registry_at\\(claim\\)\\.map\\(Version\\), index\\)\\?\\.data\\.as_ref\\(\\)\\)\\s*\\} else \\{ Places::Own\\(predicate\\) \\};.*?if predicate\\.valid\\.before_present\\(view\\.time\\) \\{ return Ok\\(Some\\(head\\.cut\\.through\\)\\); \\}\\s*let Some\\(asked\\) = reads\\(claim, predicate\\.valid\\.is_present\\(\\), places\\) else \\{ return Ok\\(None\\); \\};\\s*let predicate = asked\\.of;\\s*let judged = predicate\\.with_valid\\(predicate\\.valid\\.at_commit\\(view\\.time\\)\\);\\s*Ok\\(view\\.any_visible\\(predicate, &judged\\)\\?\\.then_some\\(head\\.cut\\.through\\)\\)"
@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis": "(?s)Guard::Unchanged \\{ predicate, since \\} => \\{\\s*check_guard\\(view, predicate, index, written\\)\\?;\\s*unchanged_guard\\(view, head, predicate, index, Version\\(\\*since\\)\\).*?fn unchanged_guard<.*?judge_step::check_unchanged_basis\\(predecessor\\.0, since\\.0\\).*?let claim = Claim::Unchanged \\{ since: since\\.0 \\};\\s*let \\(places, registry_changed\\) = if predicate\\.has_membership\\(\\) \\{\\s*let selection = indexed_guard\\(view, predicate, registry_at\\(claim\\)\\.map\\(Version\\), index\\)\\?;\\s*if !evidence::is_of_window\\(since\\.0, predecessor\\.0, selection\\.registry_changed\\.map\\(\\|at\\| at\\.0\\), None, None\\).*?\\(Places::Registry\\(selection\\.data\\.as_ref\\(\\)\\), selection\\.registry_changed\\)\\s*\\} else \\{ \\(Places::Own\\(predicate\\), None\\) \\};\\s*(?:\\s*//[^\\n]*\\n)*\\s*let Some\\(question\\) = unchanged::Question::at\\(predicate\\.valid\\.present\\(\\), view\\.time\\) else \\{ return Ok\\(Some\\(predecessor\\)\\); \\};\\s*let Some\\(asked\\) = reads\\(claim, predicate\\.valid\\.is_present\\(\\), places\\) else \\{ return Ok\\(registry_changed\\); \\};\\s*judge_changes\\(view, index, asked, question, since, predecessor, registry_changed\\).*?fn judge_changes<.*?let read = asked\\.of;\\s*let after = asked\\.after\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s*let changes = view\\.view\\.changes\\(read, Version\\(after\\)\\).*?let every_time = read\\.with_valid\\(ValidSelect::All\\);\\s*let chosen = view\\.guard_matcher\\(&every_time\\);\\s*let conflict = unchanged::unchanged_conflict\\(\\s*&question,\\s*unchanged::Shown \\{\\s*registry: registry_changed\\.map\\(\\|at\\| at\\.0\\),\\s*wholesale,\\s*redacted,\\s*images: &images,\\s*expiring: &expiring,\\s*stored: &stored,\\s*\\},\\s*since\\.0, predecessor\\.0,\\s*\\|row\\| unchanged::Seen \\{ from: row\\.valid\\.from, to: row\\.valid\\.to, expires: row\\.expires, admitted: read\\.valid\\.admits\\(&row\\.valid\\) \\},\\s*\\|row\\| chosen\\(row\\),\\s*\\)\\.map_err\\(\\|refused\\| match refused \\{ Some\\(reason\\) => reason, None => Refusal::EvidenceUnavailable \\}\\)\\?;.*?Ok\\(conflict\\.map\\(Version\\)\\)"
@@ -104,7 +104,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "SubmitJudge::judge_at delegates receipt replay and conflict judgement to judge_step::decide_receipt": "match\\s+judge_step::decide_receipt\\(receipt_state\\)\\s*\\{\\s*judge_step::ReceiptStep::Proceed\\s*=>\\s*Ok\\(None\\),\\s*judge_step::ReceiptStep::Replay\\(recorded\\)\\s*=>\\s*Ok\\(Some\\(recorded\\)\\),\\s*judge_step::ReceiptStep::RetryUnverifiable\\s*\\{\\s*position\\s*\\}\\s*=>\\s*\\{\\s*Err\\(Refusal::RetryUnverifiable\\s*\\{\\s*position:\\s*Version\\(position\\)\\s*\\}\\)\\s*\\}\\s*judge_step::ReceiptStep::KeyExpired\\s*=>\\s*Err\\(Refusal::KeyExpired\\),\\s*judge_step::ReceiptStep::KeyConflict\\s*=>\\s*Err\\(Refusal::KeyConflict\\),\\s*\\}[\\s\\S]*?if let Some\\(recorded\\) = Self::compare_receipt\\(view\\.receipt\\(&principal, &submit\\.retry_key\\)\\?, work, \\|\\| fingerprint\\(submit\\)\\)\\? \\{\\s*return Ok\\(Resolution::Replay\\(recorded\\)\\);\\s*\\}",
@@ -125,7 +125,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "submit work counts only reached guards and mutations": "(?s)fn\\s+guard_conflict<V:\\s+Predecessor>\\(\\s+view:\\s+&AtCommit<'_,\\s+V>,\\s+head:\\s+Head,\\s+guard:\\s+&Guard,\\s+index:\\s+usize,\\s+written:\\s+&WrittenKeys,\\s+\\)\\s+->\\s+Result<Option<Version>,\\s+Refusal>\\s+\\{\\s+if\\s+let\\s+Some\\(work\\)\\s+=\\s+view\\.work\\s+\\{\\s+work\\.guard_checked\\(\\);\\s+\\}\\s+match\\s+guard\\s+\\{.*?for\\s+\\(mutation,\\s+op\\)\\s+in\\s+ops\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+mutation_starts\\.push\\(\\(op,\\s+writes\\.len\\(\\)\\)\\);\\s+if\\s+let\\s+Some\\(work\\)\\s+=\\s+judged\\.work\\s+\\{\\s+work\\.mutation_checked\\(\\);\\s+\\}"
@@ -149,7 +149,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-engine/src/submit.rs"
+        "rust/crates/typed-model/src/submit.rs", "rust/crates/query/src/submit.rs"
       ],
       "require": {
         "the owners' parts of one indexed guard fold into one deduplicated destination set (SHARD-v2 R43)": "pub\\s+fn\\s+absorb\\(&mut\\s+self,\\s+part:\\s+Self\\)\\s+\\{\\s+match\\s+\\(&mut\\s+self\\.data,\\s+part\\.data\\)\\s+\\{\\s+\\(Some\\(data\\),\\s+Some\\(more\\)\\)\\s+=>\\s+data\\.partition_in\\.extend\\(more\\.partition_in\\),\\s+\\(slot,\\s+more\\)\\s+=>\\s+if\\s+slot\\.is_none\\(\\)\\s+\\{\\s+\\*slot\\s+=\\s+more;\\s+\\},\\s+\\}\\s+\\}"
@@ -157,7 +157,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "commit-position terms use the granted position when it skips the predecessor": "(?s)let\\s+granted\\s+=\\s+granted_position\\.unwrap_or\\(position\\);\\s+if\\s+mutation_policy::regresses_position\\(granted\\.0,\\s+position\\.0\\)\\s+\\{\\s+return\\s+Err\\(Refusal::EvidenceUnavailable\\);\\s+\\}\\s+Ok\\(granted\\).*?let\\s+position\\s+=\\s+Self::assigned_position\\(head,\\s+granted_position\\)\\?;\\s+let\\s+previous\\s+=\\s+head\\.time\\.map\\(\\|time\\|\\s+time\\.0\\);\\s+let\\s+time\\s+=\\s+assign_time\\(previous\\)\\?;\\s+let\\s+fingerprint\\s+=\\s+fingerprint\\(submit\\)\\?;\\s+let\\s+identity\\s+=\\s+BatchIdentity\\s+\\{\\s+fingerprint:\\s+&fingerprint,\\s+time,\\s+position\\s+\\};"

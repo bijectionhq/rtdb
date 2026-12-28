@@ -14,7 +14,7 @@ mod erase_notice;
 #[path = "../../../rust/crates/typed-model/src/changes/feed_end.rs"]
 mod feed_end;
 
-#[path = "../../../rust/crates/typed-engine/src/changes/past_restore.rs"]
+#[path = "../../../rust/crates/query/src/changes/past_restore.rs"]
 mod past_restore;
 
 mod laws;

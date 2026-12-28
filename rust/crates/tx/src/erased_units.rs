@@ -2,8 +2,8 @@
 //! include a unit an erase at or before the write's position closed is refused `Erased{unit}`
 //! ([`rtdb_value::error::ConflictKind::Erased`]), so no later write resurrects an erased unit.
 //!
-//! The rule is one pure check, [`rtdb_typed_engine::erase::check_units`], over a narrow port,
-//! [`rtdb_typed_engine::erase::ErasedUnits`], that answers whether one unit is
+//! The rule is one pure check, [`rtdb_query::erase::check_units`], over a narrow port,
+//! [`rtdb_query::erase::ErasedUnits`], that answers whether one unit is
 //! closed. Each writer evaluates it against the erases ordered before the decision: the bounded writer's decision
 //! against its speculative head (the [`marker_table`] rows the head holds, read as one point read per unit, which the
 //! group-commit snapshot path re-reads whenever a later staged decision writes them), the typed submit's judge against
@@ -48,7 +48,7 @@ pub(crate) fn names_no_unit(units: Option<&Value>) -> bool {
 mod tests {
     use std::collections::BTreeSet;
 
-    use rtdb_typed_engine::erase::{check_units, ErasedUnits};
+    use rtdb_query::erase::{check_units, ErasedUnits};
     use rtdb_value::error::{Anomaly, Result};
 
     use super::*;

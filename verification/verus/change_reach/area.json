@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/query/src/sections/seek.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
-    "rust/crates/typed-engine/src/judge.rs"
+    "rust/crates/query/src/judge.rs"
   ],
   "flags": [
     "--cfg",

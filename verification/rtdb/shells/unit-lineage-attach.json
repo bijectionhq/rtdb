@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "an erase checks the open ancestor and scope key count before reading versions": "if\\s+!judge_w50_step::erase_allowed\\(view\\.has_open_ancestor\\(\\),\\s+erase\\.scope_keys\\.len\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidMutation\\s+\\{\\s+mutation:\\s+self\\.ordinal\\s+as\\s+usize\\s+\\}\\);",

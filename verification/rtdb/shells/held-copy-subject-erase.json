@@ -20,7 +20,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "an ordinary write checks every unit it lands, including the units of a held row": "let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed_model::model::UNITS\\)\\);\\s*rtdb_typed_engine::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;"
+        "an ordinary write checks every unit it lands, including the units of a held row": "let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed_model::model::UNITS\\)\\);\\s*rtdb_query::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;"
       },
       "forbid": {
         "no subject erase masks, purges or refuses a held copy: no decision exempts a held copy's units by its own erase (R75)": "fn erases_now\\b|is_held_row\\(table\\)\\s*\\|\\|\\s*!self\\.|filter\\(\\|unit\\| !self\\.closing\\.contains"

@@ -145,7 +145,7 @@ Feeds need no hold on the history for the sake of addresses, and none is built.
 
 - `rtdb-fold-persisted`: the register, the split, the page kinds, the walk, the copy for an import, and one reader for both parts (`SignedAddresses`).
 - `rtdb-database`: `adapter_changes.rs` and `read_progress.rs`. The questions about lanes, unnamed erases and single commits have to load pages, so they become asynchronous.
-- `rtdb-typed-engine`, `rtdb-row-deadlines` and `rtdb-cell-due`: a lane can have commits that nobody read yet, and the search for its newest work loads pages.
+- `rtdb-query`, `rtdb-row-deadlines` and `rtdb-cell-due`: a lane can have commits that nobody read yet, and the search for its newest work loads pages.
 - `rtdb-writer`: `firing_sources.rs`, `row_deadlines.rs`, the admission before a cut, and the import.
 
 **Two gaps stay open.** They concern a page of a feed below `signed_from`, which only a fork that is read from before its birth has, and a line after an ordered raise of the floor.

@@ -12,7 +12,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_domain::retry_identity::{RetryIdentity, same_slot};
 use rtdb_storage_encoding::key_id::KeyId;
 
-use rtdb_typed_engine::judge::judge_step::ReceiptStep;
+use rtdb_query::judge::judge_step::ReceiptStep;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -110,7 +110,7 @@ impl StoredReceipt {
 
     /// Compare only a body that survived the caller's retention policy.
     pub(super) fn compare(&self, wanted: [u8; 32]) -> bool {
-        rtdb_typed_engine::judge::judge_step::same_commitment(Some(self.fingerprint), wanted)
+        rtdb_query::judge::judge_step::same_commitment(Some(self.fingerprint), wanted)
     }
 }
 

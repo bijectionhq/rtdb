@@ -4063,9 +4063,9 @@ class WriterShellTests(ShellCase):
                 (admission.replace("transact_kind(request)", "RequestKind::Write"), answer),
             )
         classify = ("let erase_only = request.otherwise.is_empty() && "
-                    "rtdb_typed_engine::submit::erases_only(&submit.ops);\n"
+                    "rtdb_query::submit::erases_only(&submit.ops);\n"
                     "    if erase_only { RequestKind::Erasure } else { RequestKind::Write }")
-        shared = "rtdb_typed_engine::submit::erases_only(&submit.ops)"
+        shared = "rtdb_query::submit::erases_only(&submit.ops)"
         self.check_rejected_replacements(
             "suspension", "the erasure transaction kind requires erase-only operations", classify,
             # (a) any submit containing an erase classifies as erasure, which lets its writes through;

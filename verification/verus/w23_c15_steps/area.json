@@ -2,7 +2,7 @@
   "summary": "Worker assignment, erase charges, pool KEK dispatch, fork coordinates, lineage edge keys and Arrow page assembly.",
   "caller_sources": [
     "rust/crates/query-operators/src/morsel.rs",
-    "rust/crates/typed-engine/src/erase/parts.rs",
+    "rust/crates/query/src/erase/parts.rs",
     "rust/crates/cell/src/control/pool_kek.rs",
     "rust/crates/fold-persisted/src/history/fork_child.rs",
     "rust/crates/unit-store/src/lineage/body.rs",
@@ -27,15 +27,15 @@
     "proof::morsel_step::use_fallback": "rust/crates/query-operators/src/morsel_step.rs",
     "proof::morsel_step::keep_state": "rust/crates/query-operators/src/morsel_step.rs",
     "proof::morsel_step::ordered_threads": "rust/crates/query-operators/src/morsel_step.rs",
-    "proof::parts_step::posting_bytes": "rust/crates/typed-engine/src/erase/parts_step.rs",
-    "proof::parts_step::row_size": "rust/crates/typed-engine/src/erase/parts_step.rs",
-    "proof::parts_step::expiry_size": "rust/crates/typed-engine/src/erase/parts_step.rs",
-    "proof::parts_step::charge": "rust/crates/typed-engine/src/erase/parts_step.rs",
-    "proof::parts_step::repeated": "rust/crates/typed-engine/src/erase/parts_step.rs",
-    "proof::parts_step::keep_batch": "rust/crates/typed-engine/src/erase/parts_step.rs",
-    "proof::parts_step::more_versions": "rust/crates/typed-engine/src/erase/parts_step.rs",
-    "proof::parts_step::shifted": "rust/crates/typed-engine/src/erase/parts_step.rs",
-    "proof::parts_step::has_deferred": "rust/crates/typed-engine/src/erase/parts_step.rs",
+    "proof::parts_step::posting_bytes": "rust/crates/query/src/erase/parts_step.rs",
+    "proof::parts_step::row_size": "rust/crates/query/src/erase/parts_step.rs",
+    "proof::parts_step::expiry_size": "rust/crates/query/src/erase/parts_step.rs",
+    "proof::parts_step::charge": "rust/crates/query/src/erase/parts_step.rs",
+    "proof::parts_step::repeated": "rust/crates/query/src/erase/parts_step.rs",
+    "proof::parts_step::keep_batch": "rust/crates/query/src/erase/parts_step.rs",
+    "proof::parts_step::more_versions": "rust/crates/query/src/erase/parts_step.rs",
+    "proof::parts_step::shifted": "rust/crates/query/src/erase/parts_step.rs",
+    "proof::parts_step::has_deferred": "rust/crates/query/src/erase/parts_step.rs",
     "proof::pool_kek_step::read_answer": "rust/crates/cell/src/control/pool_kek_step.rs",
     "proof::pool_kek_step::rotation_answer": "rust/crates/cell/src/control/pool_kek_step.rs",
     "proof::pool_kek_step::unsettled": "rust/crates/cell/src/control/pool_kek_step.rs",
@@ -258,14 +258,14 @@
       "defect": "Omits the posting overhead.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "find": "    unit + key + 64\n",
           "replace": "    unit + key\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "function": "posting_bytes",
           "category": "postcondition not satisfied"
         }
@@ -275,14 +275,14 @@
       "defect": "Counts one fewer copy of the key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "find": "    (384 + 4 * key + postings) as u64\n",
           "replace": "    (384 + 3 * key + postings) as u64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "function": "row_size",
           "category": "postcondition not satisfied"
         }
@@ -292,14 +292,14 @@
       "defect": "Omits the second expiry key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "find": "    (2 * key + 128) as u64\n",
           "replace": "    (key + 128) as u64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "function": "expiry_size",
           "category": "postcondition not satisfied"
         }
@@ -309,14 +309,14 @@
       "defect": "Undercharges overflow.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "find": "    if used > u64::MAX - more { u64::MAX } else { used + more }\n",
           "replace": "    if used > u64::MAX - more { used } else { used + more }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "function": "charge",
           "category": "postcondition not satisfied"
         }
@@ -326,14 +326,14 @@
       "defect": "Treats an overflowing product as free.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "find": "    match size.checked_mul(count) { Some(bytes) => bytes, None => u64::MAX }\n",
           "replace": "    match size.checked_mul(count) { Some(bytes) => bytes, None => 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "function": "repeated",
           "category": "postcondition not satisfied"
         }
@@ -343,14 +343,14 @@
       "defect": "Splits a record exactly at budget.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "find": "    used <= budget\n",
           "replace": "    used < budget\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "function": "keep_batch",
           "category": "postcondition not satisfied"
         }
@@ -360,14 +360,14 @@
       "defect": "Stops counting before saturation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "find": "    if count > usize::MAX - total { usize::MAX } else { total + count }\n",
           "replace": "    if count > usize::MAX - total { total } else { total + count }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "function": "more_versions",
           "category": "postcondition not satisfied"
         }
@@ -377,14 +377,14 @@
       "defect": "Keeps the old offset across removed erases.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "find": "    position - removed\n",
           "replace": "    position\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "function": "shifted",
           "category": "postcondition not satisfied"
         }
@@ -394,14 +394,14 @@
       "defect": "Forgets a single deferred version.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "find": "    versions != 0\n",
           "replace": "    versions > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/erase/parts_step.rs",
+          "file": "rust/crates/query/src/erase/parts_step.rs",
           "function": "has_deferred",
           "category": "postcondition not satisfied"
         }

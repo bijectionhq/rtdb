@@ -2,8 +2,8 @@
   "summary": "What a decision may rest on over a table that its caller does not read whole. A predicate takes a place by naming, AtCommit::clear asks basis for the support of a guard, and DecisionScope::clear asks cleared before any row is read. What the request says holds of every row that the predicate selects, so a cleared decision matches only rows that its caller reads and rows at keys that its request writes.",
   "caller_sources": [
     "rust/crates/typed-model/src/filter.rs",
-    "rust/crates/typed-engine/src/interest.rs",
-    "rust/crates/typed-engine/src/judge.rs",
+    "rust/crates/query/src/interest.rs",
+    "rust/crates/query/src/judge.rs",
     "rust/crates/domain/src/scope.rs"
   ],
   "flags": [

@@ -639,7 +639,7 @@ impl RowReplay<'_> {
 fn check_remainders(tx: &ResolvedTransact, writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>) -> Result<()> {
     // An erase that leaves rows to later records names only those that the batch changes in another way too.
     if tx.effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }))
-        && !change_step::may_owe_rows(!closed.is_empty(), rtdb_typed_engine::erase::parts::names_only_changed(writes))
+        && !change_step::may_owe_rows(!closed.is_empty(), rtdb_query::erase::parts::names_only_changed(writes))
     {
         return Err(invalid_record());
     }
@@ -843,7 +843,7 @@ fn next_put_image<'a>(
 fn check_added_row(add: &adapter::AtomicAdd, row: &typed::Row, time: Timestamp) -> Result<()> {
     let Some(typed::Value::Int64(next)) = row.columns.get(&add.column) else { return Err(invalid_record()); };
     let (min, max) = change_step::add_limits(add.min, add.max);
-    let reachable = rtdb_typed_engine::judge::atomic_add::may_reach(add.delta, *next, min, max);
+    let reachable = rtdb_query::judge::atomic_add::may_reach(add.delta, *next, min, max);
     if !change_step::add_fits(row.valid.contains(time.0), row.live_at(time.0), reachable) {
         return Err(invalid_record());
     }
@@ -883,7 +883,7 @@ fn lowers_a_write(writes: &[adapter::Write], op: &LoweredOp) -> bool {
 /// The part of the check before an append that reads only `submit` and what the judge decided of it at `time`. A test of the
 /// judge over a predecessor of its own holds no head that a whole record could follow.
 #[cfg(test)]
-pub(crate) fn check_decision(submit: &adapter::Submit, batch: &rtdb_typed_engine::judge::PreparedBatch) -> Result<()> {
+pub(crate) fn check_decision(submit: &adapter::Submit, batch: &rtdb_query::judge::PreparedBatch) -> Result<()> {
     match batch.outcome() {
         BatchOutcome::Writes { writes, .. } => {
             let ops = submit.ops.as_slice();

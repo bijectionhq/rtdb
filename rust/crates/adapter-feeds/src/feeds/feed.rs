@@ -26,7 +26,7 @@ use super::batch_order::closes;
 use super::page_end::{FeedStop, GroupStep, PageBound, PageEnd, await_progress, before_stop, first_stop, group_step, page_bound, page_end};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::{history::require_database, typed_columns::{ReadDefinitions, may_define}};
-use rtdb_typed_engine::changes::Coverage;
+use rtdb_query::changes::Coverage;
 use rtdb_typed_model::changes::{
     erase_notice, expired_by_version, within, EraseNotice, ErasedRow,
 };

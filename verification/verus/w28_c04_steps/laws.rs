@@ -1,32 +1,9 @@
-//! Composition laws for the decisions used by the four production callers.
+//! Composition laws for the decisions used by the three production callers.
 
-use crate::{extension_step, reclaim_step, suspension_step, ticket_step};
-use suspension_step::Refused;
+use crate::{extension_step, reclaim_step, ticket_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// A writer that was replaced learns nothing of a suspension.
-proof fn a_replaced_writer_hears_no_other_reason(suspended: bool)
-    ensures suspension_step::admission(false, suspended) == Err::<(), Refused>(Refused::Replaced),
-{
-}
-
-/// The writer of a resume stands above the one that was suspended.
-proof fn an_issued_epoch_is_later(epoch: u64, next: u64)
-    requires suspension_step::following(epoch) == Ok::<u64, Refused>(next),
-    ensures next > epoch,
-{
-}
-
-/// Two epochs with one successor are the same, so no two suspended writers are followed by one.
-proof fn one_epoch_follows_one_writer(one: u64, other: u64, next: u64)
-    requires
-        suspension_step::following(one) == Ok::<u64, Refused>(next),
-        suspension_step::following(other) == Ok::<u64, Refused>(next),
-    ensures one == other,
-{
-}
 
 /// What a pass already decided stays where it is.
 proof fn no_decision_moves_an_earlier_one<D, K>(lists: (Seq<D>, Seq<K>), decision: Result<D, K>)

@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for the suspension register, the answer of a cold collection pass, the charge of a Flight SQL ticket and the staged writes over a read.",
+  "summary": "Pure decisions for the answer of a cold collection pass, the charge of a Flight SQL ticket and the staged writes over a read.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/suspension.rs",
     "rust/crates/writer-retention/src/reclaim.rs",
     "rust/crates/flight-sql/src/ticket.rs",
     "rust/crates/fold-persisted/src/read/partition_share.rs"
@@ -14,17 +13,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::suspension_step::require_same": "rust/crates/typed-engine/src/suspension_step.rs",
-    "proof::suspension_step::require_serving": "rust/crates/typed-engine/src/suspension_step.rs",
-    "proof::suspension_step::admitted": "rust/crates/typed-engine/src/suspension_step.rs",
-    "proof::suspension_step::next_epoch": "rust/crates/typed-engine/src/suspension_step.rs",
-    "proof::suspension_step::issued": "rust/crates/typed-engine/src/suspension_step.rs",
-    "proof::suspension_step::require_head": "rust/crates/typed-engine/src/suspension_step.rs",
-    "proof::suspension_step::require_held": "rust/crates/typed-engine/src/suspension_step.rs",
-    "proof::suspension_step::require_key": "rust/crates/typed-engine/src/suspension_step.rs",
-    "proof::suspension_step::replayed": "rust/crates/typed-engine/src/suspension_step.rs",
-    "proof::suspension_step::may_state": "rust/crates/typed-engine/src/suspension_step.rs",
-    "proof::suspension_step::is_borne_out": "rust/crates/typed-engine/src/suspension_step.rs",
     "proof::reclaim_step::record": "rust/crates/writer-retention/src/reclaim_step.rs",
     "proof::ticket_step::with_text": "rust/crates/flight-sql/src/ticket_step.rs",
     "proof::ticket_step::text": "rust/crates/flight-sql/src/ticket_step.rs",
@@ -38,9 +26,6 @@
     "proof::extension_step::names_position": "rust/crates/fold-persisted/src/read/partition_share/extension_step.rs",
     "proof::extension_step::ends_at": "rust/crates/fold-persisted/src/read/partition_share/extension_step.rs",
     "proof::extension_step::is_extension": "rust/crates/fold-persisted/src/read/partition_share/extension_step.rs",
-    "proof::laws::a_replaced_writer_hears_no_other_reason": "verification/verus/w28_c04_steps/laws.rs",
-    "proof::laws::an_issued_epoch_is_later": "verification/verus/w28_c04_steps/laws.rs",
-    "proof::laws::one_epoch_follows_one_writer": "verification/verus/w28_c04_steps/laws.rs",
     "proof::laws::no_decision_moves_an_earlier_one": "verification/verus/w28_c04_steps/laws.rs",
     "proof::laws::every_decision_is_kept_once": "verification/verus/w28_c04_steps/laws.rs",
     "proof::laws::a_longer_text_is_charged_no_less": "verification/verus/w28_c04_steps/laws.rs",
@@ -49,193 +34,6 @@
     "proof::laws::one_write_names_one_tip": "verification/verus/w28_c04_steps/laws.rs"
   },
   "controls": {
-    "w28_c04_suspension_require_same": {
-      "defect": "Takes a replaced writer for the one that stands.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "find": "if same { Ok(()) } else { Err(Refused::Replaced) }",
-          "replace": "if same { Ok(()) } else { Ok(()) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "function": "require_same",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c04_suspension_require_serving": {
-      "defect": "Takes writes while the database is suspended.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "find": "if suspended { Err(Refused::Suspended) } else { Ok(()) }",
-          "replace": "if suspended { Ok(()) } else { Ok(()) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "function": "require_serving",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c04_suspension_admitted": {
-      "defect": "Admits a writer without asking whether the database is suspended.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "find": "Ok(()) => require_serving(suspended),",
-          "replace": "Ok(()) => Ok(()),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "function": "admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c04_suspension_next_epoch": {
-      "defect": "Gives the next writer the epoch of the last one.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "find": "Ok(epoch + 1)",
-          "replace": "Ok(epoch)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "function": "next_epoch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c04_suspension_issued": {
-      "defect": "Names another reason where the host has no writer for the epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "find": "None => Err(Refused::Exhausted),",
-          "replace": "None => Err(Refused::Running),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "function": "issued",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c04_suspension_require_head": {
-      "defect": "Resumes on a head that moved.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "find": "if same { Ok(()) } else { Err(Refused::HeadMoved) }",
-          "replace": "if same { Ok(()) } else { Ok(()) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "function": "require_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c04_suspension_require_held": {
-      "defect": "Tells a database that runs as suspended.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "find": "None => Err(Refused::Running),",
-          "replace": "None => Err(Refused::Suspended),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "function": "require_held",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c04_suspension_require_key": {
-      "defect": "Lifts a suspension that the order does not name.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "find": "pub(crate) fn require_key(same: bool) -> Result<(), Refused> {\n    if same { Ok(()) } else { Err(Refused::Suspended) }",
-          "replace": "pub(crate) fn require_key(same: bool) -> Result<(), Refused> {\n    if same { Ok(()) } else { Ok(()) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "function": "require_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c04_suspension_replayed": {
-      "defect": "Forgets the receipt of the order that it answered.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "find": "if same { Some(receipt) } else { None }\n}",
-          "replace": "if same { None } else { None }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "function": "replayed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c04_suspension_may_state": {
-      "defect": "Takes a suspension from an image that is not durable.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "find": "    !suspended || durable\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "function": "may_state",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c04_suspension_is_borne_out": {
-      "defect": "Refuses the image of a register that only serves.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "find": "None => true,",
-          "replace": "None => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension_step.rs",
-          "function": "is_borne_out",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w28_c04_reclaim_record": {
       "defect": "Drops a kept object from the answer of a pass.",
       "mutate": [

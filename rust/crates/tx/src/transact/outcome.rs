@@ -918,8 +918,8 @@ mod tests {
 
     fn first_mint(
         unit: KeyId, founder: DatabaseId, window: std::num::NonZeroU64,
-    ) -> rtdb_typed_engine::erase::dated_work::OpenedDatedWork<'static> {
-        use rtdb_typed_engine::erase::dated_work::{OpenedDatedWork, RequestExpiry, RequestIdentity, UnitEvidence};
+    ) -> rtdb_query::erase::dated_work::OpenedDatedWork<'static> {
+        use rtdb_query::erase::dated_work::{OpenedDatedWork, RequestExpiry, RequestIdentity, UnitEvidence};
 
         OpenedDatedWork {
             request: RequestExpiry {

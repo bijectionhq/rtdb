@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_typed_engine::erase::dated_work::{admit, DatedUnitAdmission, OpenedDatedWork, Refusal, RequestIdentity};
+use rtdb_query::erase::dated_work::{admit, DatedUnitAdmission, OpenedDatedWork, Refusal, RequestIdentity};
 use rtdb_storage_encoding::{coord::{DatabaseId, TimedCut}, key_id::KeyId};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 

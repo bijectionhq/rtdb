@@ -419,7 +419,7 @@ impl ResolvedTransact {
     fn check_owed_effects(&self) -> Result<()> {
         let closed_empty = crate::record_effect::closed_by(&self.effects).is_empty();
         // Only an adapter batch that closes a unit leaves rows to later records. Its replay checks which of them it names
-        // itself ([`rtdb_typed_engine::erase::parts::names_only_changed`]).
+        // itself ([`rtdb_query::erase::parts::names_only_changed`]).
         let owed = self.effects.iter().filter(|effect| matches!(effect, Effect::RowsOwed { .. })).count();
         if !entry_step::rows_owed_admitted(owed, self.adapter_frame.is_some(), closed_empty) {
             return Err(invalid_record());

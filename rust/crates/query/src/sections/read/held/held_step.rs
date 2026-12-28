@@ -1,6 +1,6 @@
 //! Which held window a sought range is looked for in.
 //!
-//! `verification/verus/w22_c02_steps` mounts this file and `rust/crates/typed-engine` verifies it in place.
+//! `verification/verus/w22_c02_steps` mounts this file and `rust/crates/query` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

@@ -10,8 +10,8 @@ mod rows_w41_step;
 use rtdb_fold_core::erasure::{ErasedIids, LedgerTarget, RowBoundaries};
 use rtdb_index::derive::row_changes::{Left, told};
 use rtdb_typed_model::filter::ErasedAddresses;
-use rtdb_typed_engine::judge::judge_step;
-use rtdb_typed_engine::judge::row_history::{self, changed_slices, Kind, Masks, Sought, Stored};
+use rtdb_query::judge::judge_step;
+use rtdb_query::judge::row_history::{self, changed_slices, Kind, Masks, Sought, Stored};
 
 use super::{basis_held, counted_erase::{self, RowErase}, predecessor_step::{EditAt, edit_at}, whole_change::whole_change, *};
 use crate::typed::derive::RowHistories;

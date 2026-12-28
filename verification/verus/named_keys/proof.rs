@@ -61,9 +61,9 @@ pub mod at_order;
 
 #[path = "../../../rust/crates/typed-model/src/seen.rs"]
 mod seen;
-#[path = "../../../rust/crates/typed-engine/src/judge/removals.rs"]
+#[path = "../../../rust/crates/query/src/judge/removals.rs"]
 mod removals;
-#[path = "../../../rust/crates/typed-engine/src/judge/sweep_page.rs"]
+#[path = "../../../rust/crates/query/src/judge/sweep_page.rs"]
 mod sweep_page;
 
 mod laws;

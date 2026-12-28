@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/status/received.rs",
     "rust/crates/domain/src/pause.rs",
-    "rust/crates/typed-engine/src/judge.rs"
+    "rust/crates/query/src/judge.rs"
   ],
   "flags": [
     "--edition",
