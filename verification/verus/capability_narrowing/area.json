@@ -606,6 +606,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "coverage_invents_erase": {
+      "defect": "Claims that covering a requested right also grants Erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        ensures self.holds(right),\n",
+          "replace": "        ensures self.holds(right) && self.holds(Right::Erase),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "covered_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

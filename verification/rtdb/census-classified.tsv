@@ -33089,8 +33089,6 @@ rust/crates/token-issuer/src/token_keys.rs	invalid_metadata	shell	Forms the one 
 rust/crates/token-issuer/src/token_keys.rs	path	shell	takes the key of the write
 rust/crates/token-issuer/src/token_keys.rs	unavailable	shell	Forms the one anomaly for an authority without a key.
 rust/crates/token-issuer/src/token_keys.rs	write	shell	Names the object of a token key by its database and number.
-rust/crates/trust/src/access.rs	ceiling	shell	constructs the constant default assignment RootCeiling from verified RightSet
-rust/crates/trust/src/access.rs	registration	shell	builds RootTransition::Register for ASSIGNMENT_ROOT using RootId::try_from
 rust/crates/trust/src/access.rs	try_from	shell	base64-decodes SPKI bytes and delegates to PublicKey::from_spki
 rust/crates/trust/src/acl.rs	admits	shell	Projects explicit pool membership or an unrestricted ceiling for pool_allowed.
 rust/crates/trust/src/acl.rs	decision_visibility	shell	Projects the read scope and RightSet::contains(Write) into DecisionScope.
@@ -33098,20 +33096,18 @@ rust/crates/trust/src/acl.rs	only	shell	Constructs the singleton pool ceiling.
 rust/crates/trust/src/acl.rs	reach	shell	Projects the coverage variant to its lifecycle reach.
 rust/crates/trust/src/acl.rs	reader_scope	shell	Maps RightSet::contains(Read) to the database or denied scope.
 rust/crates/trust/src/acl.rs	try_from	shell	Sorts pool names and submits count and strict order to pool_set_valid.
+rust/crates/trust/src/actor.rs	account	shell	Supplies the local account tag, name and incarnation to identity.
 rust/crates/trust/src/actor.rs	administrator_principal	shell	hashes actor digest with Sha256 and formats hex
-rust/crates/trust/src/actor.rs	authority_revocation	shell	projects PermitOrigin and delegates to verified actor::layout::of_authority
-rust/crates/trust/src/actor.rs	configured_grant	shell	projects LabelCoverage and delegates to verified actor::layout::of_grant
+rust/crates/trust/src/actor.rs	configured_grant	shell	Projects the actor, database key, rights and control mark for layout::of_grant.
+rust/crates/trust/src/actor.rs	credential_digest	shell	Passes the cell and role key to layout::of_authority under the terminal authority domain.
 rust/crates/trust/src/actor.rs	digest	shell	selects domain prefix and delegates to verified actor::layout::of_actor
+rust/crates/trust/src/actor.rs	identity	shell	Supplies the receipt owner domain and ordered fields to layout::of_owner.
 rust/crates/trust/src/actor.rs	lifecycle_principal	shell	hashes stable member and actor digest with Sha256 and formats hex
+rust/crates/trust/src/actor.rs	member	shell	Supplies the database key tag, cell and subject digest to identity.
+rust/crates/trust/src/actor.rs	named	shell	Supplies the named account tag and name to identity.
+rust/crates/trust/src/actor.rs	oidc	shell	Supplies the OIDC tag, issuer and subject to identity.
+rust/crates/trust/src/actor.rs	retirement_principal	shell	Formats the proved operator key as a pool retirement principal.
 rust/crates/trust/src/actor.rs	terminal_revocation	shell	names the domain and delegates to verified actor::layout::of_actor
-rust/crates/trust/src/admin.rs	activate_signer	shell	checks verified root_change::activation and signer_custody_matches around custody stage/open
-rust/crates/trust/src/admin.rs	apply	shell	checks verified root_change::follows and publishes conditional RootSet transition
-rust/crates/trust/src/admin.rs	genesis	shell	checks verified root_change::genesis_needed and publishes initial assignment root with race settlement
-rust/crates/trust/src/admin.rs	invalid_transition	shell	constructs GRANT_ROOT_CHANGE Anomaly
-rust/crates/trust/src/admin.rs	record_policy	shell	publishes RootSet::record_policy and settles concurrent matching digest
-rust/crates/trust/src/admin.rs	record_revocations	shell	loops conditional RootSet::record_revocations over winning snapshots until carried
-rust/crates/trust/src/admin.rs	rotate	shell	publishes RootSet::rotate and settles replay after concurrent publication
-rust/crates/trust/src/admin.rs	successor	shell	wraps a transitioned Result value with the held register tag
 rust/crates/trust/src/authorization.rs	advance	shell	Projects target, lease and token equality for same_use, checks both positions with advance and reauthorizes the stored demand.
 rust/crates/trust/src/authorization.rs	authorize	shell	Passes pool, birth, coverage and rights to export_admitted, exact_birth and authorize before wrapping the permit.
 rust/crates/trust/src/authorization.rs	authorize_directory_page	shell	passes the cell and page facts to decision::directory_admitted and wraps the observation and expiry
@@ -33123,112 +33119,6 @@ rust/crates/trust/src/authorization.rs	check_page	shell	Checks the database toke
 rust/crates/trust/src/authorization.rs	facts	shell	Projects feed, route or journal rights and coverage for decision::directory_admitted.
 rust/crates/trust/src/authorization.rs	fresh_until	shell	Projects the deadline of the authorized target.
 rust/crates/trust/src/authorization.rs	into_reader_scope	shell	Clones the scope from the authorized target's visibility.
-rust/crates/trust/src/capability.rs	admits	shell	delegates admission to verified narrowing::covers and chain_step helpers
-rust/crates/trust/src/capability.rs	admits_pool_retirement	shell	delegates pool retirement check to verified LeafRights::retires_pool
-rust/crates/trust/src/capability.rs	after	shell	delegates signer activation ordering to verified root_change::may_sign_next
-rust/crates/trust/src/capability.rs	apply	shell	advances version via verified counter::next_u64 and applies edit then checks RootSet::valid
-rust/crates/trust/src/capability.rs	apply_edit	shell	delegates register/widen/remove admissibility to verified root_change::may_edit
-rust/crates/trust/src/capability.rs	assigned	shell	checks whether coordinates name ASSIGNMENT_ROOT
-rust/crates/trust/src/capability.rs	attest	shell	computes DUE_TICKET_MICROS expiry and signs Attestation with PoolSigner
-rust/crates/trust/src/capability.rs	birth_gated	shell	filters BIRTH_GATED rights via verified chain_step::waits_for_birth
-rust/crates/trust/src/capability.rs	check_chain_size	shell	delegates byte size bound to verified chain_step::size_fits
-rust/crates/trust/src/capability.rs	checked	shell	checks PoolSignerSlot::valid before accepting slot
-rust/crates/trust/src/capability.rs	configured_position	shell	matches recorded policy digest against node digest and returns stream position or CONFIGURATION_DRIFT
-rust/crates/trust/src/capability.rs	contains	shell	delegates containment to verified chain_step, narrowing, and RightSet helpers
-rust/crates/trust/src/capability.rs	decision_visibility	shell	projects LabelCoverage and verified RightSet to DecisionScope
-rust/crates/trust/src/capability.rs	decode	shell	decodes canonical CBOR using verified link_step bounds and ordering checks
-rust/crates/trust/src/capability.rs	decode_access	shell	delegates field count check to verified link_step::has_access and Access::from_bits
-rust/crates/trust/src/capability.rs	decode_base64url	shell	decode_cbor decides what the bytes hold; open callees: decode (this file)
-rust/crates/trust/src/capability.rs	decode_cbor	shell	decodes canonical CBOR via rtdb_crypto::cbor::Reader and verified link_step/chain_step checks
-rust/crates/trust/src/capability.rs	decode_ceiling	shell	decodes RootCeiling version 1 fields and validates RootCeiling::valid
-rust/crates/trust/src/capability.rs	decode_chain_body	shell	decodes Chain 5-element CBOR array via Coordinates::decode and decode_chain_links
-rust/crates/trust/src/capability.rs	decode_chain_links	shell	decodes leaf or delegated links from CBOR Reader
-rust/crates/trust/src/capability.rs	decode_coverage	shell	dispatches Coverage tag/arity via verified link_step::coverage_kind
-rust/crates/trust/src/capability.rs	decode_database_coverage	shell	decodes database id, birth key, and labels then validates Coverage::valid
-rust/crates/trust/src/capability.rs	decode_fixed	shell	converts CBOR byte slice to fixed-size array
-rust/crates/trust/src/capability.rs	decode_key_range	shell	decodes key-range bounds via verified link_step::range_bound_has_end
-rust/crates/trust/src/capability.rs	decode_key_ranges	shell	decodes key-range list checking verified link_step::range_count_valid
-rust/crates/trust/src/capability.rs	decode_label_coverage	shell	dispatches LabelCoverage tag/arity via verified link_step::label_coverage_kind
-rust/crates/trust/src/capability.rs	decode_label_set	shell	decodes sorted label set checking verified link_step::label_item_valid
-rust/crates/trust/src/capability.rs	decode_pool_ceiling	shell	dispatches PoolCeiling tag/arity via verified link_step::pool_ceiling_kind and checks strict order
-rust/crates/trust/src/capability.rs	decode_pool_name	shell	parses CBOR string into PoolName
-rust/crates/trust/src/capability.rs	decode_public_key	shell	parses SPKI bytes into PublicKey
-rust/crates/trust/src/capability.rs	decode_root_id	shell	parses CBOR string into RootId
-rust/crates/trust/src/capability.rs	decode_root_ref	shell	dispatches RootRef tag/arity via verified link_step::root_ref_kind
-rust/crates/trust/src/capability.rs	decode_rule	shell	dispatches RootRule tag/arity via verified link_step::rule_kind
-rust/crates/trust/src/capability.rs	decode_signed	shell	parses COSE_Sign1 bytes into Signed<T>
-rust/crates/trust/src/capability.rs	decode_threshold_rule	shell	decodes sorted SPKI keys up to MAX_KEYS and delegates to ThresholdRule::new
-rust/crates/trust/src/capability.rs	decode_usize	shell	converts CBOR u64 count to usize
-rust/crates/trust/src/capability.rs	delegate	shell	checks MAX_DELEGATIONS and chain size limit before appending delegation
-rust/crates/trust/src/capability.rs	delegated	shell	validates coordinates and delegations and constructs delegated Chain
-rust/crates/trust/src/capability.rs	delegation	shell	computes link_digest and builds chain_step link view for verified chain_step
-rust/crates/trust/src/capability.rs	delegation_count	shell	returns number of delegations in Prefix or Chain
-rust/crates/trust/src/capability.rs	digest	shell	computes SHA-256 digest of canonical Chain CBOR
-rust/crates/trust/src/capability.rs	encode	shell	encodes RootSigned, Coordinates, or Delegations to CBOR Writer
-rust/crates/trust/src/capability.rs	encode_access	shell	encodes optional verified Access bits to CBOR Writer
-rust/crates/trust/src/capability.rs	encode_base64url	shell	base64url-encodes canonical Chain CBOR
-rust/crates/trust/src/capability.rs	encode_cbor	shell	encodes canonical CBOR via rtdb_crypto::cbor::Writer
-rust/crates/trust/src/capability.rs	encode_ceiling	shell	encodes RootCeiling version 1 fields to CBOR Writer
-rust/crates/trust/src/capability.rs	encode_coverage	shell	encodes Coverage variant fields to CBOR Writer
-rust/crates/trust/src/capability.rs	encode_label_coverage	shell	encodes LabelCoverage tag and sorted label sets to CBOR Writer
-rust/crates/trust/src/capability.rs	encode_pool_ceiling	shell	encodes PoolCeiling tag and sorted pool names to CBOR Writer
-rust/crates/trust/src/capability.rs	encode_root_ref	shell	encodes RootRef tag and name to CBOR Writer
-rust/crates/trust/src/capability.rs	encode_rule	shell	encodes RootRule tag and SPKI keys to CBOR Writer
-rust/crates/trust/src/capability.rs	every	shell	maps delegation slice to Checked views for verified chain_step
-rust/crates/trust/src/capability.rs	extent	shell	projects Coverage or AccessTarget to verified narrowing::Extent
-rust/crates/trust/src/capability.rs	finish	shell	check_chain_size decides; open callees: check_chain_size (this file)
-rust/crates/trust/src/capability.rs	from_parts	shell	requires operator root for leafless Prefix
-rust/crates/trust/src/capability.rs	from_signed	shell	Checks the signed envelope with capability_w46_step::signed_size before decoding the unverified claims.
-rust/crates/trust/src/capability.rs	holds	shell	compares installed root_version against expected version
-rust/crates/trust/src/capability.rs	installed	shell	delegates root lookup ownership to verified chain_step::answers_for
-rust/crates/trust/src/capability.rs	invalid_attestation	shell	constructs SIGNATURE Anomaly
-rust/crates/trust/src/capability.rs	invalid_capability	shell	constructs WORKLOAD_GRANT Anomaly
-rust/crates/trust/src/capability.rs	invalid_transition	shell	constructs GRANT_ROOT_CHANGE Anomaly
-rust/crates/trust/src/capability.rs	issue	shell	computes DUE_TICKET_MICROS expiry and signs single-leaf PoolSigner chain
-rust/crates/trust/src/capability.rs	issuer_for	shell	projects root kind and leaf coverage to verified narrowing::Issuer
-rust/crates/trust/src/capability.rs	join_delegations	shell	projects delegations and calls verified chain_step::delegations_join
-rust/crates/trust/src/capability.rs	labels	shell	projects Coverage or AccessTarget to LabelCoverage
-rust/crates/trust/src/capability.rs	len	shell	returns total delegation count (1 + rest.len())
-rust/crates/trust/src/capability.rs	link_digest	shell	computes domain-separated SHA-256 digest of Signable CBOR
-rust/crates/trust/src/capability.rs	listed	shell	projects ScopeGrant BTreeSets to ordered byte slices for verified chain_step
-rust/crates/trust/src/capability.rs	names	shell	projects PoolCeiling to ordered byte slices for verified chain_step
-rust/crates/trust/src/capability.rs	naming	shell	delegates root version projection to verified RootVersions::of_root
-rust/crates/trust/src/capability.rs	new	shell	validates via verified threshold_step::is_rule, link_step helpers, or Ed25519KeyPair::from_seed_unchecked
-rust/crates/trust/src/capability.rs	position	shell	constructs AuthorityPosition for stream and root-set version
-rust/crates/trust/src/capability.rs	reach	shell	projects Coverage to verified access_step::Reach
-rust/crates/trust/src/capability.rs	reader_scope	shell	projects LabelCoverage and ReadProtected right to ScopeFilter
-rust/crates/trust/src/capability.rs	record_policy	shell	checks verified root_change::may_record_policy and advances version via verified counter::next_u64
-rust/crates/trust/src/capability.rs	record_revocations	shell	merges PrincipalRevocations delta and advances version via verified counter::next_u64
-rust/crates/trust/src/capability.rs	refused	shell	attaches RejectedGrantRoot metadata to Anomaly
-rust/crates/trust/src/capability.rs	require_policy	shell	Maps the stream and digest verdict from capability_w46_step::check_policy to the existing typed refusals.
-rust/crates/trust/src/capability.rs	resolve	shell	resolves version, ceiling, and rule from installed root
-rust/crates/trust/src/capability.rs	revocations	shell	collects RootSet revocations into PrincipalRevocations
-rust/crates/trust/src/capability.rs	revocations_valid	shell	checks canonical ordering and non-nil ids of RootSet revocations for verified root_change::root_set_valid
-rust/crates/trust/src/capability.rs	root	shell	looks up Root in BTreeMap or builds verified chain_step root grant
-rust/crates/trust/src/capability.rs	root_version	shell	projects installed root version
-rust/crates/trust/src/capability.rs	roots_valid	shell	checks each root entry via verified versions::root_stands and root_change::root_entry_valid
-rust/crates/trust/src/capability.rs	rotate	shell	delegates rotation admissibility and replay detection to verified root_change::rotation_under and Rotation::authorized_by
-rust/crates/trust/src/capability.rs	scope	shell	projects LabelCoverage to Option<&ScopeGrant>
-rust/crates/trust/src/capability.rs	sign	shell	one signature
-rust/crates/trust/src/capability.rs	sign_cose	shell	signs message with Ed25519KeyPair into 64-byte COSE signature
-rust/crates/trust/src/capability.rs	signed	shell	verifies cryptographic signature chain via RootRule::verify and Signed::verify
-rust/crates/trust/src/capability.rs	signer	shell	projects RootRef to verified chain_step::Signer
-rust/crates/trust/src/capability.rs	single_leaf	shell	validates coordinates and constructs single-leaf Chain
-rust/crates/trust/src/capability.rs	strictly_wider_than	shell	delegates strict widening check to verified link_step::strictly_wider
-rust/crates/trust/src/capability.rs	try_from	shell	delegates wire validation to ThresholdRule::new, NonemptyPools sort/distinct check, or RootSet::valid
-rust/crates/trust/src/capability.rs	under_root	shell	constructs verified chain_step::Root from coordinates and bounds
-rust/crates/trust/src/capability.rs	unverified_delegations	shell	decodes unverified delegation payloads for pre-trust route inspection
-rust/crates/trust/src/capability.rs	unverified_leaf	shell	decodes unverified leaf payload before trusted roots are available
-rust/crates/trust/src/capability.rs	unverified_payload	shell	decodes unverified CBOR payload across RootSigned signatures for pre-trust inspection
-rust/crates/trust/src/capability.rs	valid	shell	delegates validation to verified chain_step, link_step, or root_change helpers
-rust/crates/trust/src/capability.rs	verify	shell	RootRule dispatches signatures, ThresholdRule checks keys with Signed::verify and delegates count, agreement and quorum to threshold_step, Prefix checks signed links and pool admission, Chain projects verify_member
-rust/crates/trust/src/capability.rs	verify_at	shell	verifies Ed25519 signature and delegates activation/expiry to verified link_step::statement_counts
-rust/crates/trust/src/capability.rs	verify_at_root	shell	checks cell match, resolves root, and checks version and pool ceiling before verifying links
-rust/crates/trust/src/capability.rs	verify_links	shell	verifies signatures and delegates chain narrowing/expiry to verified chain_step::chain_joins
-rust/crates/trust/src/capability.rs	verify_member	shell	verifies links at root and checks leaf pool ceiling admits presenting pool
-rust/crates/trust/src/capability.rs	versions	shell	projects cell and signer versions into RootVersions
-rust/crates/trust/src/capability.rs	with_issuer	shell	Copies the assignment key into a root set at the version granted by capability_w46_step::issuer_version.
-rust/crates/trust/src/capability.rs	within_ceiling	shell	projects the installed root limits and signed claim shape into the token ceiling and shape rules
 rust/crates/trust/src/operator.rs	advance	shell	computes certificate_cutoff and delegates to verified operator_step::permit_use
 rust/crates/trust/src/operator.rs	authorize	shell	checks cell match and exhaustive operator_grant then delegates to Permit::advance
 rust/crates/trust/src/operator.rs	certificate_expired	shell	constructs expired operator Anomaly via denied
@@ -33239,11 +33129,16 @@ rust/crates/trust/src/operator.rs	principal	shell	formats stable operator lifecy
 rust/crates/trust/src/operator.rs	request_digest	shell	sorts JSON object keys with serde_json, serializes the request and hashes it under SigningDomain::OperatorRequest
 rust/crates/trust/src/operator.rs	require_live	shell	delegates certificate cutoff check to verified operator_step::is_live
 rust/crates/trust/src/operator.rs	revocation_principal	shell	hashes cell and operator name with Sha256 under operator domain
+rust/crates/trust/src/operator.rs	writes	shell	Delegates the operation effect to OperatorEffect::is_write.
+rust/crates/trust/src/policy.rs	configured_policy	shell	Borrows the optional configured revision.
+rust/crates/trust/src/policy.rs	from	shell	Projects the snapshot fields into the serialization wire type.
 rust/crates/trust/src/policy.rs	genesis	shell	Constructs the default empty cell policy.
 rust/crates/trust/src/policy.rs	in_stream	shell	Attaches an authenticated stream to the observation.
 rust/crates/trust/src/policy.rs	invalid_transition	shell	Builds the grant root change refusal.
+rust/crates/trust/src/policy.rs	issuer	shell	Borrows the optional public key.
 rust/crates/trust/src/policy.rs	join	shell	Wraps the two high water marks returned by join_versions.
 rust/crates/trust/src/policy.rs	new	shell	Validates stream coordinates through stream_valid or constructs a pool observation outside a stream.
+rust/crates/trust/src/policy.rs	pool_signer	shell	Borrows the optional signer slot.
 rust/crates/trust/src/policy.rs	reach	shell	Passes both position pairs to advance within the same observation stream.
 rust/crates/trust/src/policy.rs	record_policy	shell	Asks records_revision about the digest, advances the checked counter and validates the successor.
 rust/crates/trust/src/policy.rs	record_revocations	shell	Folds rows with PrincipalRevocations::observe, checks the delta with extends_revocations and validates the successor.
@@ -33279,6 +33174,7 @@ rust/crates/trust/src/principal/mod.rs	embedded_owner	shell	names the root accou
 rust/crates/trust/src/principal/mod.rs	entry	shell	projects the login out of the authority, or none for a key alone
 rust/crates/trust/src/principal/mod.rs	fmt	shell	Renders the identity of a proved account without its refresh handle.
 rust/crates/trust/src/principal/mod.rs	for_account	shell	Separates the wildcard entry from named grants and constructs an empty grant for an absent default.
+rust/crates/trust/src/principal/mod.rs	from_grants	shell	Pairs the supplied default and named overrides.
 rust/crates/trust/src/principal/mod.rs	grant_id_on	shell	Hashes the name and grant returned by deciding.
 rust/crates/trust/src/principal/mod.rs	grant_ids	shell	Enumerates the wildcard and named grants and collects their digests.
 rust/crates/trust/src/principal/mod.rs	grant_on	shell	Projects the grant from deciding.
@@ -33299,6 +33195,7 @@ rust/crates/trust/src/principal/mod.rs	require_erasure	shell	Passes tenant membe
 rust/crates/trust/src/principal/mod.rs	require_unrestricted_read	shell	Maps the database scope to success and a denied projection to hides_rows.
 rust/crates/trust/src/principal/mod.rs	requires_table_check	shell	Projects the configured table count or absence of a configured grant for has_table_role.
 rust/crates/trust/src/principal/mod.rs	revalidate	shell	Sequences revision, lease and provider checks, rechecking the role after an awaited credential refresh.
+rust/crates/trust/src/principal/mod.rs	rights	shell	Constructs a grant with the supplied rights, no control mark and no tables.
 rust/crates/trust/src/principal/mod.rs	rights_on	shell	Projects a policy grant's rights and passes configured authority or its absence to configured_rights.
 rust/crates/trust/src/principal/mod.rs	role_session	shell	Lends the session of a role authority.
 rust/crates/trust/src/principal/mod.rs	root	shell	Builds the local root identity with the fixed root incarnation.
@@ -33309,13 +33206,8 @@ rust/crates/trust/src/principal/mod.rs	table_reader	shell	Constructs a read-only
 rust/crates/trust/src/principal/mod.rs	tenant_member	shell	Uses identifies_member for configured accounts and projects authenticated bearer accounts or cell-qualified subject keys.
 rust/crates/trust/src/principal/mod.rs	user_id	shell	Projects the subject of an available account.
 rust/crates/trust/src/principal/mod.rs	with_control	shell	Checks for a table role with has_table_role before attaching the control mark.
-rust/crates/trust/src/receipt_namespace.rs	account	shell	Passes the account name and incarnation to the local receipt owner encoder.
-rust/crates/trust/src/receipt_namespace.rs	identity	shell	Frames the domain and ordered fields selected by receipt_namespace_w46_step and feeds them to SHA-256.
-rust/crates/trust/src/receipt_namespace.rs	member	shell	Passes the cell name and subject bytes to the member receipt owner encoder.
-rust/crates/trust/src/receipt_namespace.rs	named	shell	Passes the name to the single-field receipt owner encoder.
-rust/crates/trust/src/receipt_namespace.rs	of	shell	gives back what it holds
-rust/crates/trust/src/receipt_namespace.rs	oidc	shell	Passes issuer and subject bytes to the OIDC receipt owner encoder.
 rust/crates/trust/src/rights.rs	deserialize	shell	deserializes Vec<Right> and delegates duplicate check to verified RightSet::from_distinct
+rust/crates/trust/src/rights.rs	from	shell	Converts one right with RightSet::only.
 rust/crates/trust/src/rights.rs	from_iter	shell	folds iterator of Right using verified RightSet::with
 rust/crates/trust/src/rights.rs	iter	shell	iterates Right::ALL filtered by verified RightSet::contains
 rust/crates/trust/src/rights.rs	serialize	shell	collects RightSet::iter into Vec<Right> for serde
@@ -33345,56 +33237,6 @@ rust/crates/trust/src/session.rs	rights_at_birth	shell	Looks up the subject's ex
 rust/crates/trust/src/session.rs	rights_on	shell	Projects coverage and feed kind for Asked::for_target and RoleRights::on under the lease observation.
 rust/crates/trust/src/session.rs	role_rights	shell	Supplies signed rights and access to RoleRights::assigned.
 rust/crates/trust/src/session.rs	stating_signer	shell	Delegates installed and opened signer state to stating and maps absence of the required signer to unavailable.
-rust/crates/trust/src/trust_roots.rs	admit	shell	verifies chain under proof_sample, computes birth_gated and verified root_watch::left proof window
-rust/crates/trust/src/trust_roots.rs	admits_floor_request	shell	reads the act, the coverage, the reader scope and the rights of the capability; raises_floor decides
-rust/crates/trust/src/trust_roots.rs	admits_lifecycle	shell	checks observation freshness and delegates to verified Access::admits_lifecycle
-rust/crates/trust/src/trust_roots.rs	attest	shell	reads fresh PoolSigner and delegates to PoolSigner::attest
-rust/crates/trust/src/trust_roots.rs	authorize_copy_export	shell	checks verified Access::admits_copy_export and whole labels then delegates to authorization::authorize and bind_copy_actor
-rust/crates/trust/src/trust_roots.rs	authorize_database	shell	observed_roots and authorization::authorize decide; open callees: authorize (trust/src/authorization.rs or trust/src/operator.rs), observed_roots (this file)
-rust/crates/trust/src/trust_roots.rs	authorize_directory_page	shell	observed_roots and authorization::authorize_directory_page decide; open callees: authorize_directory_page (trust/src/authorization.rs), observed_roots (this file)
-rust/crates/trust/src/trust_roots.rs	authorize_footprint	shell	observed_roots and authorization::authorize_footprint decide; open callees: authorize_footprint (trust/src/authorization.rs), observed_roots (this file)
-rust/crates/trust/src/trust_roots.rs	authorize_member_page	shell	observed_roots and authorization::authorize_member_page decide; open callees: authorize_member_page (trust/src/authorization.rs), observed_roots (this file)
-rust/crates/trust/src/trust_roots.rs	binds_name	shell	delegates database-scoped name binding to verified access_step::is_name_under
-rust/crates/trust/src/trust_roots.rs	carried_signer	shell	preserves opened PoolSigner across refresh when slot is unchanged
-rust/crates/trust/src/trust_roots.rs	check	shell	observed_roots decides; open callees: observed_roots (this file)
-rust/crates/trust/src/trust_roots.rs	covers_database	shell	delegates exact database birth check to Coverage::admits
-rust/crates/trust/src/trust_roots.rs	expires_at	shell	converts leaf Timestamp micros to WallTime
-rust/crates/trust/src/trust_roots.rs	fmt	shell	Debug formatting for AdmittedCapability
-rust/crates/trust/src/trust_roots.rs	for_version	shell	reach decides whether the held roots serve; asks for a refresh and waits for it
-rust/crates/trust/src/trust_roots.rs	holds_lifecycle	shell	delegates to verified Access::holds_lifecycle
-rust/crates/trust/src/trust_roots.rs	install	shell	delegates offered root check to verified root_watch::offered and updates watch state
-rust/crates/trust/src/trust_roots.rs	install_signer	shell	checks verified root_watch::signer_install_allowed before storing opened PoolSigner
-rust/crates/trust/src/trust_roots.rs	invalid_grant	shell	constructs WORKLOAD_GRANT Anomaly
-rust/crates/trust/src/trust_roots.rs	issue_database_token	shell	Takes the signer of a fresh observation of the exact cell and pool, and passes it the claims to sign
-rust/crates/trust/src/trust_roots.rs	label_coverage	shell	projects LabelCoverage from Coverage variant
-rust/crates/trust/src/trust_roots.rs	last	shell	projects last observed Arc<PoolRoots> from Observation enum
-rust/crates/trust/src/trust_roots.rs	mark_stale	shell	transitions non-stale Observation to Stale preserving last and required
-rust/crates/trust/src/trust_roots.rs	may_cover_database	shell	projects optional covered database id and delegates to verified root_watch::may_cover_database
-rust/crates/trust/src/trust_roots.rs	new	shell	constructs TrustRootFreshness with default CapabilityProofClock
-rust/crates/trust/src/trust_roots.rs	observe_rotation	shell	delegates rotation version check to verified root_watch::told_of
-rust/crates/trust/src/trust_roots.rs	observed	shell	takes the roots of the snapshot, which decides; open callees: snapshot (this file)
-rust/crates/trust/src/trust_roots.rs	observed_roots	shell	samples snapshot and proof clock and delegates root/expiry check to verified decision::root_live
-rust/crates/trust/src/trust_roots.rs	orders_lifecycle	shell	Access::admits_lifecycle decides over the coverage and the rights of the leaf
-rust/crates/trust/src/trust_roots.rs	passed	shell	a process without keepers has no witnessed time
-rust/crates/trust/src/trust_roots.rs	pool_signer	shell	delegates to TrustRootFreshness::signer
-rust/crates/trust/src/trust_roots.rs	pool_signer_slot	shell	takes the signer of the snapshot, which decides; open callees: snapshot (this file)
-rust/crates/trust/src/trust_roots.rs	proof_sample	shell	updates monotonic wall-clock sample via verified root_watch::judged
-rust/crates/trust/src/trust_roots.rs	reader_scope	shell	passes the rights to reader_scope of the label coverage; open callees: label_coverage (this file), reader_scope (trust/src/capability.rs)
-rust/crates/trust/src/trust_roots.rs	required	shell	projects required RootVersions from Observation enum
-rust/crates/trust/src/trust_roots.rs	rights	shell	delegates to rights_at_birth with ExplicitCeilings::NONE
-rust/crates/trust/src/trust_roots.rs	rights_at_birth	shell	reads ExplicitCeilings for member key and delegates to verified LeafRights::at_birth
-rust/crates/trust/src/trust_roots.rs	rights_on	shell	maps AccessTarget to Asked and delegates to verified LeafRights::on (or observed_roots)
-rust/crates/trust/src/trust_roots.rs	roots_rotated	shell	passes the versions to observe_rotation and wakes the refresh; open callees: observe_rotation (this file)
-rust/crates/trust/src/trust_roots.rs	signer	shell	reads PoolSigner from fresh Observation within refresh window
-rust/crates/trust/src/trust_roots.rs	snapshot	shell	reads Arc<PoolRoots> and deadline Tick from fresh Observation
-rust/crates/trust/src/trust_roots.rs	stating_signer	shell	returns None when pool has no signer slot or Unavailable when slot is unopened
-rust/crates/trust/src/trust_roots.rs	unavailable	shell	constructs GRANT_ROOTS Anomaly
-rust/crates/trust/src/trust_roots.rs	versions	shell	projects RootVersions from last observed PoolRoots
-rust/crates/trust/src/trust_roots.rs	wait_for_version	shell	awaits watch observation reaching required RootVersions within refresh window
-rust/crates/trust/src/trust_roots.rs	with_proof_clock	shell	constructs TrustRootFreshness watch channel and Notify
-rust/crates/trust/src/trust_roots/signer_watch.rs	new	shell	constructs TrustRootFollower wrapping Arc<TrustRootFreshness>
-rust/crates/trust/src/trust_roots/signer_watch.rs	open_signer	shell	opens custody signer for installed pool_signer_slot and calls install_signer
-rust/crates/trust/src/trust_roots/signer_watch.rs	with_proof_clock	shell	constructs the freshness monitor from the supplied clock and shares its monotonic source with the follower
 rust/crates/tx-contract/src/adapter.rs	decide	shell	sets the one mark that the copies of a request share
 rust/crates/tx-contract/src/adapter.rs	is_decided	shell	reads the mark that the copies of a request share
 rust/crates/tx-contract/src/adapter.rs	premises	shell	puts the basis and the versions of the options in the fields that name them
