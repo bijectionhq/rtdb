@@ -6,9 +6,9 @@
 //! until that worker returned: a revoked worker keeps its shard, so no second one starts beside a fire that still drains.
 //! After a stop nothing is read, waited for or served anew.
 //!
-//! `verification/verus/due_director` proves those counts. [`review`] is outside that proof and has no contract there: the
-//! step checks again that a shard is free before it serves it. `verification/tla/Director` checks that an owned shard keeps
-//! being served and that a stop drains, over the transitions that this file is run for.
+//! `verification/verus/due_director` covers those counts and the grant decisions for each held or pending shard.
+//! [`review`] traverses the collections outside that proof and the step checks again that a shard is free before serving it.
+//! `verification/tla/Director` checks that an owned shard keeps being served and that a stop drains.
 
 #![allow(unexpected_cfgs)]
 
@@ -262,6 +262,34 @@ verus! {
     }
 }
 
+/// A lost shard or changed split permission revokes the worker, which still holds its slot until it returns.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> listed != Some(split),
+))]
+fn revokes_worker(split: bool, listed: Option<bool>) -> bool {
+    match listed {
+        Some(current) => current != split,
+        None => true,
+    }
+}
+
+/// A pending shard keeps its place under either grant and takes the new split permission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> listed is Some,
+        out ==> listed == Some(*final(split)),
+        !out ==> *final(split) == *old(split),
+))]
+fn refresh_pending(split: &mut bool, listed: Option<bool>) -> bool {
+    match listed {
+        Some(current) => {
+            *split = current;
+            true
+        }
+        None => false,
+    }
+}
+
 /// Takes up the shards that this node owns now, and answers the held ones whose grant they do not match any more.
 ///
 /// A pending shard keeps its place and takes the split bit that was read. A new or returning one goes behind it.
@@ -275,16 +303,12 @@ pub(super) fn review<K: Ord + Clone, H>(
     let mut owned: BTreeMap<K, bool> = listed.into_iter().collect();
     let mut revoked = Vec::new();
     for (shard, split) in held {
-        if owned.remove(shard) != Some(*split) {
+        if revokes_worker(*split, owned.remove(shard)) {
             revoked.push(shard.clone());
         }
     }
     hints.retain(|shard, _| owned.contains_key(shard));
-    pending.retain_mut(|(shard, split)| {
-        let Some(current) = owned.remove(shard) else { return false };
-        *split = current;
-        true
-    });
+    pending.retain_mut(|(shard, split)| refresh_pending(split, owned.remove(shard)));
     pending.extend(owned);
     pending.shrink_to(pending.len().max(ROOM).saturating_mul(2));
     revoked

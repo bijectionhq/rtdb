@@ -129,8 +129,8 @@
         "rust/crates/cell/src/maintenance/due_runner/director.rs"
       ],
       "require": {
-        "rank changes revoke the indexed worker until join": "(?s)for \\(shard, split\\) in held \\{\\s*if owned\\.remove\\(shard\\) != Some\\(\\*split\\) \\{\\s*revoked\\.push\\(shard\\.clone\\(\\)\\);\\s*\\}\\s*\\}\\s*hints\\.retain",
-        "pending survivors precede new prefixes": "(?s)pending\\.retain_mut\\(\\|\\(shard, split\\)\\| \\{\\s*let Some\\(current\\) = owned\\.remove\\(shard\\) else \\{ return false \\};\\s*\\*split = current;\\s*true\\s*\\}\\);\\s*pending\\.extend\\(owned\\);"
+        "rank changes revoke the indexed worker until join": "(?s)for \\(shard, split\\) in held \\{\\s*if revokes_worker\\(\\*split, owned\\.remove\\(shard\\)\\) \\{\\s*revoked\\.push\\(shard\\.clone\\(\\)\\);\\s*\\}\\s*\\}\\s*hints\\.retain\\(\\|shard, _\\| owned\\.contains_key\\(shard\\)\\);",
+        "pending survivors precede new prefixes": "(?s)pending\\.retain_mut\\(\\|\\(shard, split\\)\\| refresh_pending\\(split, owned\\.remove\\(shard\\)\\)\\);\\s*pending\\.extend\\(owned\\);"
       }
     },
     {

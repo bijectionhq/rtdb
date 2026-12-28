@@ -40,6 +40,18 @@ fn shards_get_slots_in_order_through_one_wait_at_a_time() {
 }
 
 #[test]
+fn a_changed_split_grant_revokes_a_worker_but_preserves_a_pending_place() {
+    let held = BTreeMap::from([("held", false), ("same", true)]);
+    let mut pending = VecDeque::from([("pending", true), ("gone", false)]);
+    let mut hints = BTreeMap::from([("pending", 7), ("gone", 8)]);
+    let listed = vec![("first", true), ("held", true), ("same", true), ("pending", false)];
+
+    assert_eq!(review(&held, &mut pending, &mut hints, listed), ["held"]);
+    assert_eq!(pending, VecDeque::from([("pending", false), ("first", true)]));
+    assert_eq!(hints, BTreeMap::from([("pending", 7)]));
+}
+
+#[test]
 fn a_revoked_worker_keeps_its_shard_until_it_returns() {
     let (desk, _) = told(Director::new(), [DirectorNews::Review, listed(&["a"]), DirectorNews::Admitted(())]);
     let (desk, starts) = told(desk, [DirectorNews::Review, listed(&[]), DirectorNews::Review, listed(&["a"])]);

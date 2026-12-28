@@ -1,5 +1,5 @@
 {
-  "summary": "The due director: one directory read, one wait for a process slot and one worker for each shard run at a time, through every run of `rtdb_effects::actor::drive`, and nothing is pending after a stop. The order and the clone of a shard's name are premises (`named`). `review`, which orders the pending shards, is not proved: it is external and has no contract, so nothing here rests on it.",
+  "summary": "The due director: one directory read, one wait for a process slot and one worker for each shard run at a time, through every run of `rtdb_effects::actor::drive`, and nothing is pending after a stop. The order and the clone of a shard's name are premises (`named`). A worker is revoked when its grant changes or disappears. A pending shard keeps its place with the listed split permission only while listed. The collection traversal in `review` remains external and has no contract.",
   "caller_sources": [
     "rust/crates/cell/src/maintenance/due_runner.rs",
     "rust/crates/effects/src/actor.rs"
@@ -13,11 +13,47 @@
     "proof::director::Director::new": "rust/crates/cell/src/maintenance/due_runner/director.rs",
     "proof::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs",
     "proof::passes::Passes::turn": "rust/crates/effects/src/actor/passes.rs",
+    "proof::director::refresh_pending": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+    "proof::director::revokes_worker": "rust/crates/cell/src/maintenance/due_runner/director.rs",
     "proof::director::starts": "rust/crates/cell/src/maintenance/due_runner/director.rs",
     "proof::director::Director::told": "rust/crates/cell/src/maintenance/due_runner/director.rs",
     "proof::laws::no_run_serves_a_shard_twice_at_a_time": "verification/verus/due_director/laws.rs"
   },
   "controls": {
+    "changed_split_keeps_worker": {
+      "defect": "A worker keeps splitting after its grant loses split permission.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "find": "Some(current) => current != split,",
+          "replace": "Some(current) => current && !split,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "function": "revokes_worker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pending_shard_requires_split": {
+      "defect": "A pending shard loses its place while still listed without split permission.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "find": "            *split = current;\n            true",
+          "replace": "            *split = current;\n            current"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "function": "refresh_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_director_begins_waiting": {
       "defect": "a director begins as if an admission were asked for",
       "mutate": [
