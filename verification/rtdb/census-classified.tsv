@@ -40155,7 +40155,7 @@ rust/crates/typed-model/src/submit/decision/leaf.rs	raised	shell	supplies the no
 rust/crates/typed-model/src/submit/envelope.rs	charged_erases	shell	take_edit of the verified envelope_step decides for each edit
 rust/crates/typed-model/src/submit/envelope.rs	charged_recipes	shell	take_guard of the verified envelope_step decides for each guard
 rust/crates/typed-model/src/submit/envelope.rs	guard_charge	shell	gives each form of guard its own charge; take_guard of the verified envelope_step judges it
-rust/crates/typed-model/src/submit/envelope.rs	local_plan	shell	candidate, terminal_fits and what the charged guards and edits leave decide; each step is verified in envelope_step
+rust/crates/typed-model/src/submit/envelope.rs	local_plan	shell	Checks record counts, folds guard and edit charges, then passes the admitted parts to whole_plan after part_charges_fit accepts them.
 rust/crates/typed-model/src/submit/envelope.rs	prepare_local	shell	admission of the verified envelope_step decides
 rust/crates/typed-model/src/submit/envelope.rs	records	shell	counts the guards; remaining of the verified envelope_step gives the rest
 rust/crates/typed-model/src/submit/envelope.rs	size	shell	measured of the verified envelope_step decides; reads the length that the codec would write

@@ -175,18 +175,22 @@ pub(crate) fn take_edit(held: Terminal, erase: bool, bytes: usize, operation: us
     }
 }
 
-/// Whether the erases fit the one part that they must share.
+/// The erases share one part. The recipes share a separate allowance of the same size.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (erases.count <= max_mutations && erases.bytes <= total),
+    ensures out <==> (erases.count <= max_mutations && erases.bytes <= total && recipes.bytes <= total),
 ))]
-pub(crate) fn terminal_fits(erases: Terminal, max_mutations: u32, total: usize) -> bool {
-    erases.count <= max_mutations as usize && erases.bytes <= total
+pub(crate) fn part_charges_fit(erases: Terminal, recipes: Recipes, max_mutations: u32, total: usize) -> bool {
+    erases.count <= max_mutations as usize && erases.bytes <= total && recipes.bytes <= total
 }
 
-/// Whether the request fits one envelope. Its recipes have an allowance of their own.
+/// After record and part admission, deduct only the recipe payload from the encoded request.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (records_fit && recipes <= total && rest(whole, recipes) <= total),
+    ensures out is Inline <==> (recipes.bytes <= total && rest(whole, recipes.bytes) <= total),
 ))]
-pub(crate) fn whole_fits(records_fit: bool, recipes: usize, whole: usize, total: usize) -> bool {
-    records_fit && recipes <= total && remaining(whole, recipes) <= total
+pub(crate) fn whole_plan(recipes: Recipes, whole: usize, total: usize) -> SubmissionPlan {
+    if recipes.bytes <= total && remaining(whole, recipes.bytes) <= total {
+        SubmissionPlan::Inline
+    } else {
+        SubmissionPlan::Exceeded
+    }
 }

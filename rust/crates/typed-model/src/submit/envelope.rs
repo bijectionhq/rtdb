@@ -79,13 +79,10 @@ impl Submit {
         if !self.records().within(limits) { return SubmissionPlan::Exceeded; }
         let Some(recipes) = self.charged_recipes() else { return SubmissionPlan::Exceeded };
         let Some(erases) = self.charged_erases() else { return SubmissionPlan::Exceeded };
-        if !step::terminal_fits(erases, SUBMIT_ENVELOPE.max_mutations, TOTAL_BYTES)
-            || recipes.bytes > TOTAL_BYTES
-            || !step::whole_fits(true, recipes.bytes, size(self), limits.max_bytes as usize)
-        {
+        if !step::part_charges_fit(erases, recipes, SUBMIT_ENVELOPE.max_mutations, TOTAL_BYTES) {
             return SubmissionPlan::Exceeded;
         }
-        SubmissionPlan::Inline
+        step::whole_plan(recipes, size(self), limits.max_bytes as usize)
     }
 
     /// The exact submitted order determines identity and receipt ordinals,
@@ -129,6 +126,17 @@ mod tests {
         request.guards = vec![Guard::Witnessed { sealed: vec![3] }; 2];
         request.ops.pop();
         assert_eq!(request.records(), SubmitRecords { mutations: SUBMIT_ENVELOPE.max_mutations as usize, guards: 2 });
+    }
+
+    #[test]
+    fn answer_recipes_share_one_allowance_even_for_a_larger_batch() {
+        let mut request = batch();
+        request.guards.push(Guard::Answer { sealed: vec![1], recipe: vec![0; TOTAL_BYTES - 1] });
+        request.guards.push(Guard::Answer { sealed: vec![2], recipe: vec![0] });
+        assert_eq!(request.local_plan(false), SubmissionPlan::Inline);
+        assert_eq!(request.local_plan(true), SubmissionPlan::Inline);
+        request.guards.push(Guard::Answer { sealed: vec![3], recipe: vec![0] });
+        assert_eq!(request.local_plan(false), SubmissionPlan::Exceeded);
     }
 
     #[test]
