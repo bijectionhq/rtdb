@@ -17772,7 +17772,7 @@ rust/crates/format/src/ipc/event_projection.rs	projected_operations	shell	rebuil
 rust/crates/format/src/ipc/event_projection.rs	select_decoded	shell	projects decoded columns in the repeated order from asked while preserving the original row count
 rust/crates/format/src/ipc/event_projection.rs	selected_column	shell	Uses reading to borrow or rebuild the operation union with its original tags and offsets.
 rust/crates/format/src/ipc/event_projection.rs	selected_leg	shell	Uses reading to borrow a leg or rebuild the selected put children with their original validity and row count.
-rust/crates/format/src/ipc/file.rs	add	shell	read_step decides
+rust/crates/format/src/ipc/file.rs	add	shell	Appends a fetched byte range under the shared lock.
 rust/crates/format/src/ipc/file.rs	block_slice	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	decode_event_page	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	decode_file_page	shell	read_step decides
@@ -17800,14 +17800,14 @@ rust/crates/format/src/ipc/file.rs	open_pages	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	page_allocation_bound	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	page_range	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	projection_indices	shell	read_step decides
-rust/crates/format/src/ipc/file.rs	read	shell	read_step decides
+rust/crates/format/src/ipc/file.rs	read	shell	Reads a buffered cursor or the newest fetched range selected by sparse_read_in_bounds and sparse_offset, then advances by the bytes read.
 rust/crates/format/src/ipc/file.rs	read_event_page	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	read_event_page_reserved	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	read_page	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	restore_spill_page_schema	shell	read_step decides
-rust/crates/format/src/ipc/file.rs	retain_from	shell	read_step decides
+rust/crates/format/src/ipc/file.rs	retain_from	shell	Drains the prefix chosen by discard_ranges under the shared lock.
 rust/crates/format/src/ipc/file.rs	schema	shell	read_step decides
-rust/crates/format/src/ipc/file.rs	seek	shell	read_step decides
+rust/crates/format/src/ipc/file.rs	seek	shell	Seeks a buffered cursor or applies relative_seek to the sparse file length or cursor, retaining the old position on refusal.
 rust/crates/format/src/ipc/file.rs	verify	shell	read_step decides
 rust/crates/format/src/ipc/pages.rs	arrow_pages	shell	reads the footer and lets page_cut::cut_file divide the file at its blocks
 rust/crates/format/src/ipc/pages.rs	buffers	shell	ColumnShape::buffers counts what a column owns itself, and pages_step::summed adds its children

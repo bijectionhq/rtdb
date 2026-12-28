@@ -38,6 +38,40 @@ pub fn sparse_range_covers(start: u64, range_len: u64, position: u64) -> bool {
     position >= start && position - start < range_len
 }
 
+/// The oldest prefix to drain so that at most the newest `keep` fetched ranges remain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= held,
+        held - out == if keep < held { keep as int } else { held as int },
+))]
+pub(super) fn discard_ranges(held: usize, keep: usize) -> usize {
+    held.saturating_sub(keep)
+}
+
+/// A relative seek can pass EOF but cannot leave the unsigned address space.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> 0 <= base as int + delta as int <= u64::MAX,
+        out matches Some(at) ==> at as int == base as int + delta as int,
+))]
+pub(super) fn relative_seek(base: u64, delta: i64) -> Option<u64> {
+    base.checked_add_signed(delta)
+}
+
+/// The byte within a fetched range, including when its mathematical end exceeds u64::MAX.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> start <= position < start as int + length as int,
+        out matches Some(offset) ==> offset < length && start as int + offset as int == position,
+))]
+pub(super) fn sparse_offset(start: u64, length: usize, position: u64) -> Option<usize> {
+    if sparse_range_covers(start, length as u64, position) {
+        Some((position - start) as usize)
+    } else {
+        None
+    }
+}
+
 /// Whether an open `ArrowFile` matches the published `PageDirectory` footer inventory.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

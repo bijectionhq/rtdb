@@ -55,22 +55,25 @@ impl SparseFile {
     pub fn add(&self, start: u64, bytes: Arc<dyn AsRef<[u8]> + Send + Sync>) {
         if let Ok(mut ranges) = self.ranges.lock() { ranges.push((start, bytes)); }
     }
-    /// Keeps only the ranges at and after `keep`, so that pages read before it release their bytes.
+    /// Keeps the last `keep` ranges, releasing the bytes of older pages.
     pub fn retain_from(&self, keep: usize) {
-        if let Ok(mut ranges) = self.ranges.lock() { let drop = ranges.len().saturating_sub(keep); ranges.drain(..drop); }
+        if let Ok(mut ranges) = self.ranges.lock() {
+            let drop = file_step::discard_ranges(ranges.len(), keep);
+            ranges.drain(..drop);
+        }
     }
 }
 impl Read for SparseFile {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         if !file_step::sparse_read_in_bounds(buffer.is_empty(), self.position, self.length) { return Ok(0); }
         let ranges = self.ranges.lock().map_err(|_| std::io::Error::other("Sparse file ranges are poisoned"))?;
-        let found = ranges.iter().rev().find(|(start, bytes)| {
-            file_step::sparse_range_covers(*start, bytes.as_ref().as_ref().len() as u64, self.position)
+        let found = ranges.iter().rev().find_map(|(start, bytes)| {
+            let bytes = bytes.as_ref().as_ref();
+            let offset = file_step::sparse_offset(*start, bytes.len(), self.position)?;
+            bytes.get(offset..)
         });
-        let Some((start, bytes)) = found else { return Err(std::io::Error::other("Read outside the ranges fetched of a sparse file")) };
-        let bytes = bytes.as_ref().as_ref();
-        let offset = (self.position - start) as usize;
-        let count = bytes.get(offset..).unwrap_or_default().read(buffer)?;
+        let Some(mut bytes) = found else { return Err(std::io::Error::other("Read outside the ranges fetched of a sparse file")) };
+        let count = bytes.read(buffer)?;
         self.position += count as u64;
         Ok(count)
     }
@@ -79,8 +82,8 @@ impl Seek for SparseFile {
     fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
         let next = match position {
             SeekFrom::Start(offset) => Some(offset),
-            SeekFrom::End(offset) => self.length.checked_add_signed(offset),
-            SeekFrom::Current(offset) => self.position.checked_add_signed(offset),
+            SeekFrom::End(offset) => file_step::relative_seek(self.length, offset),
+            SeekFrom::Current(offset) => file_step::relative_seek(self.position, offset),
         }.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "Seek outside a sparse file"))?;
         self.position = next;
         Ok(next)

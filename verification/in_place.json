@@ -44880,6 +44880,9 @@
         "rtdb_format::ipc::file::file_step::file_page_decode_route": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::has_event_markers": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::narrow_put_matches": "rust/crates/format/src/ipc/file_step.rs",
+        "rtdb_format::ipc::file::file_step::discard_ranges": "rust/crates/format/src/ipc/file_step.rs",
+        "rtdb_format::ipc::file::file_step::relative_seek": "rust/crates/format/src/ipc/file_step.rs",
+        "rtdb_format::ipc::file::file_step::sparse_offset": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::sparse_range_covers": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::file::file_step::sparse_read_in_bounds": "rust/crates/format/src/ipc/file_step.rs",
         "rtdb_format::ipc::page_cut::chunk_lengths": "rust/crates/format/src/ipc/page_cut.rs",
@@ -45740,6 +45743,27 @@
           "find": "name == \"list\" || name == \"set\" || name == \"struct\"",
           "replace": "name == \"list\" || name == \"struct\"",
           "defect": "Leaves the child of a set at its old file position when the leaf moves."
+        },
+        "format_ipc_file_step_discard_ranges": {
+          "function": "rtdb_format::ipc::file::file_step::discard_ranges",
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "held.saturating_sub(keep)",
+          "replace": "keep.saturating_sub(held)",
+          "defect": "Drains the wrong prefix when the file holds more ranges than requested."
+        },
+        "format_ipc_file_step_relative_seek": {
+          "function": "rtdb_format::ipc::file::file_step::relative_seek",
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "base.checked_add_signed(delta)",
+          "replace": "base.checked_add(delta as u64)",
+          "defect": "Treats a backward seek as an unsigned advance."
+        },
+        "format_ipc_file_step_sparse_offset": {
+          "function": "rtdb_format::ipc::file::file_step::sparse_offset",
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "Some((position - start) as usize)",
+          "replace": "Some(position as usize)",
+          "defect": "Indexes fetched bytes by absolute file position."
         },
         "format_page_cut_of_rows": {
           "function": "rtdb_format::trie::page_cut::PageLimit::of_rows",

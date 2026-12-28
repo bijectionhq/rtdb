@@ -1,3 +1,4 @@
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch};
@@ -5,6 +6,39 @@ use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_format::ipc::{ArrowFile, PageDecoder, SparseFile};
 use rtdb_ipc::{inspect_file_reserved, write_file};
+
+#[test]
+fn sparse_reads_use_the_newest_covering_range_and_retain_only_the_requested_suffix() {
+    let mut file = SparseFile::new(8);
+    file.add(2, Arc::new(vec![10u8, 11, 12, 13]));
+    file.add(3, Arc::new(vec![20u8, 21]));
+    file.retain_from(usize::MAX);
+    let mut byte = [0];
+    for (at, expected) in [(2, 10), (3, 20), (4, 21), (5, 13)] {
+        file.seek(SeekFrom::Start(at)).unwrap();
+        file.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [expected]);
+    }
+    file.retain_from(1);
+    file.seek(SeekFrom::End(-6)).unwrap();
+    assert!(file.read(&mut byte).is_err());
+    assert_eq!(file.seek(SeekFrom::Current(1)).unwrap(), 3);
+    file.read_exact(&mut byte).unwrap();
+    assert_eq!(byte, [20]);
+    file.retain_from(0);
+    assert!(file.read(&mut byte).is_err());
+}
+
+#[test]
+fn a_refused_relative_seek_preserves_the_sparse_cursor() {
+    let mut file = SparseFile::new(u64::MAX);
+    assert_eq!(file.seek(SeekFrom::Current(-1)).unwrap_err().kind(), ErrorKind::InvalidInput);
+    assert_eq!(file.stream_position().unwrap(), 0);
+    assert_eq!(file.seek(SeekFrom::End(0)).unwrap(), u64::MAX);
+    assert_eq!(file.seek(SeekFrom::Current(1)).unwrap_err().kind(), ErrorKind::InvalidInput);
+    assert_eq!(file.stream_position().unwrap(), u64::MAX);
+    assert_eq!(file.seek(SeekFrom::Current(i64::MIN)).unwrap(), i64::MAX as u64);
+}
 
 #[test]
 fn a_file_opened_from_its_footer_reads_a_page_from_that_page_s_bytes_alone() {

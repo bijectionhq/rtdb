@@ -7,6 +7,7 @@
     "rust/crates/columnar/src/lib.rs",
     "rust/crates/grpc-flight/src/flight.rs",
     "rust/crates/ipc/src/read.rs",
+    "rust/crates/format/src/ipc/file.rs",
     "rust/crates/format/src/metadata.rs",
     "rust/crates/format/src/batch.rs",
     "rust/crates/format/src/batch/columns.rs"
@@ -50,6 +51,9 @@
     "proof::col_batch_step::readable_list_kind_allowed": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::joined_nullable_child_compatible": "rust/crates/columnar/src/batch_step.rs",
     "proof::ipc_file_step::sparse_read_in_bounds": "rust/crates/format/src/ipc/file_step.rs",
+    "proof::ipc_file_step::discard_ranges": "rust/crates/format/src/ipc/file_step.rs",
+    "proof::ipc_file_step::relative_seek": "rust/crates/format/src/ipc/file_step.rs",
+    "proof::ipc_file_step::sparse_offset": "rust/crates/format/src/ipc/file_step.rs",
     "proof::ipc_file_step::sparse_range_covers": "rust/crates/format/src/ipc/file_step.rs",
     "proof::ipc_read_step::block_slice_accepted": "rust/crates/ipc/src/read_step.rs",
     "proof::ipc_file_step::directory_matches_footer": "rust/crates/format/src/ipc/file_step.rs",
@@ -125,6 +129,57 @@
     "proof::laws::appended_slot_index_in_bounds": "verification/verus/format_col_engine_steps/laws.rs"
   },
   "controls": {
+    "format_ipc_file_step_discard_ranges": {
+      "defect": "Drains the wrong prefix when the file holds more ranges than requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "held.saturating_sub(keep)",
+          "replace": "keep.saturating_sub(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "function": "discard_ranges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "format_ipc_file_step_relative_seek": {
+      "defect": "Treats a backward seek as an unsigned advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "base.checked_add_signed(delta)",
+          "replace": "base.checked_add(delta as u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "function": "relative_seek",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "format_ipc_file_step_sparse_offset": {
+      "defect": "Indexes fetched bytes by absolute file position.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "Some((position - start) as usize)",
+          "replace": "Some(position as usize)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "function": "sparse_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "gather_omits_positions": {
       "defect": "The pick vector is funded without the simultaneous position vector.",
       "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "plus(picks, positions)", "replace": "plus(picks, 0)"}],
