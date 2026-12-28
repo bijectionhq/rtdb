@@ -23,6 +23,23 @@
     "proof::laws::the_last_send_without_an_answer_is_told_as_such": "verification/verus/end_run/laws.rs"
   },
   "controls": {
+    "end_run_repeats_without_progress": {
+      "defect": "End resends its envelope without advancing the plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/end_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Send, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/end_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_end_of_another_act_is_told_as_this_one": {
       "defect": "The head ended with another envelope, and the caller is told that its own act ended it.",
       "mutate": [

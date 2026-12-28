@@ -28,6 +28,23 @@
     "proof::laws::an_ended_birth_gives_its_name_back": "verification/verus/bind_run/laws.rs"
   },
   "controls": {
+    "bind_run_repeats_without_progress": {
+      "defect": "Binding rereads the head without consuming the answer or advancing its stage.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Look, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_answer_before_the_mark": {
       "defect": "The caller hears \"born\" after the name was bound and before the head was published. The timer read the head before and ends it.",
       "mutate": [

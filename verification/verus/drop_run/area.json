@@ -22,6 +22,23 @@
     "proof::laws::a_seal_without_an_answer_is_told_as_such": "verification/verus/drop_run/laws.rs"
   },
   "controls": {
+    "drop_run_repeats_without_progress": {
+      "defect": "Drop rereads the head without advancing the pending drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Read, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_order_over_another_standing_is_carried_out": {
       "defect": "The database was suspended again after its holds were listed, and the Drop ends it.",
       "mutate": [

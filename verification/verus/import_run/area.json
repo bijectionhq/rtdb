@@ -26,6 +26,23 @@
     "proof::laws::another_attempt_is_told": "verification/verus/import_run/laws.rs"
   },
   "controls": {
+    "import_run_repeats_without_progress": {
+      "defect": "The import repeats its lookup without advancing the plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Look, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_import_begins_with_the_claim": {
       "defect": "The import claims the replacement before it reads whether the source is bound already.",
       "mutate": [

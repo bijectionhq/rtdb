@@ -24,6 +24,23 @@
     "proof::laws::a_birth_without_a_name_keeps_its_timer": "verification/verus/create_run/laws.rs"
   },
   "controls": {
+    "create_run_repeats_without_progress": {
+      "defect": "The birth timer is armed again without advancing the create plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Arm, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_record_is_skipped": {
       "defect": "A birth is written under an id that no record holds, so an import can take the same id.",
       "mutate": [

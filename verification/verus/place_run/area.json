@@ -24,6 +24,23 @@
     "proof::laws::a_head_that_can_be_parked_is_left_alone": "verification/verus/place_run/laws.rs"
   },
   "controls": {
+    "place_run_repeats_without_progress": {
+      "defect": "Placement seeks corroboration again while retaining the same pending work.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/place_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Corroborate, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/place_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_head_with_a_writer_is_ended": {
       "defect": "The contract and the step end a head whose writer has to park first.",
       "mutate": [

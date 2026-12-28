@@ -22,6 +22,23 @@
     "proof::laws::a_traced_fork_is_unsettled": "verification/verus/replay_run/laws.rs"
   },
   "controls": {
+    "replay_run_repeats_without_progress": {
+      "defect": "Replay asks for the birth again without consuming its answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::ReadBirth, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_replay_begins_at_the_end": {
       "defect": "The end is read first, so a child that ends meanwhile is told as a living birth.",
       "mutate": [

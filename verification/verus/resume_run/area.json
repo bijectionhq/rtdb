@@ -22,6 +22,23 @@
     "proof::laws::a_repeat_beside_a_completion_is_told_of_it": "verification/verus/resume_run/laws.rs"
   },
   "controls": {
+    "resume_run_repeats_without_progress": {
+      "defect": "Resume keeps checking completion without advancing the plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Look, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_selection_of_another_version_is_seated": {
       "defect": "The successor is seated although the head never showed the selection at the version that the seat replaces.",
       "mutate": [

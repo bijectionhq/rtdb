@@ -23,6 +23,23 @@
     "proof::laws::a_head_that_changed_keeps_its_mark": "verification/verus/clear_run/laws.rs"
   },
   "controls": {
+    "clear_run_repeats_without_progress": {
+      "defect": "Clearing a quarantine repeats the wake with the same pending stage.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Wake, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unrecorded_bound_is_skipped": {
       "defect": "The successor is installed although the head doesn't say how far the held batch was verified.",
       "mutate": [

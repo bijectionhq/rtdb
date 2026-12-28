@@ -24,6 +24,23 @@
     "proof::laws::a_writer_of_another_act_is_left_alone": "verification/verus/suspend_run/laws.rs"
   },
   "controls": {
+    "suspend_run_repeats_without_progress": {
+      "defect": "Suspension asks for the standing suspension again with no change of stage.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspend_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Read, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspend_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_seated_writer_is_kept_after_a_failure": {
       "defect": "The park failed, and the writer that nobody serves keeps its seat.",
       "mutate": [
