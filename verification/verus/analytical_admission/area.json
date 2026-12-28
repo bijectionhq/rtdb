@@ -47,6 +47,40 @@
     "proof::refusal_step::gone": "rust/crates/client/src/arrow/refusal/refusal_step.rs"
   },
   "controls": {
+    "primary_rows_erasure_as_pressure": {
+      "defect": "Retry a witnessed erasure as transient pressure.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Cause::ReadOvertaken | Cause::Erased => ReadError::ErasedSinceBasis,",
+          "replace": "Cause::ReadOvertaken => ReadError::ErasedSinceBasis,\n        Cause::Erased => ReadError::Transient(\"overloaded\"),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "diagnose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "primary_rows_span_busy_as_erasure": {
+      "defect": "Report span contention as erasure since the selection basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Cause::Overloaded | Cause::SpanBusy => ReadError::Transient(\"overloaded\"),",
+          "replace": "Cause::Overloaded => ReadError::Transient(\"overloaded\"),\n        Cause::SpanBusy => ReadError::ErasedSinceBasis,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "diagnose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "primary_rows_missing_reason_as_other": {
       "defect": "Accept a refusal with missing or contradictory evidence as an ordinary diagnostic.",
       "mutate": [

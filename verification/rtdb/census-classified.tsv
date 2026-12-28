@@ -8127,7 +8127,7 @@ rust/crates/client/src/arrow/refusal.rs	encode_row_page_unbounded	shell	Encodes 
 rust/crates/client/src/arrow/refusal.rs	from	shell	Checks read_envelope first and passes the optional decoded cause to diagnose, preserving the raw Busy name.
 rust/crates/client/src/arrow/refusal.rs	limit_cause	shell	Projects ordinary and delivery bounds into read_limit, preserving malformed bounds as errors.
 rust/crates/client/src/arrow/refusal.rs	request_cause	shell	Copies request diagnostics and delegates limits and routing.
-rust/crates/client/src/arrow/refusal.rs	route_cause	shell	Projects unified routing, overload and erasure reasons and passes the raw busy code to diagnose.
+rust/crates/client/src/arrow/refusal.rs	route_cause	shell	Projects unavailable routes and preserves distinct span, overload, erasure and overtaken causes and the raw Busy name for diagnose.
 rust/crates/client/src/arrow/refusal.rs	selection_cause	shell	Passes current scope presence to refusal_step::gone and forwards other selection tags to diagnose.
 rust/crates/client/src/caller.rs	contains	shell	Asks the trust set whether it contains the converted caller right.
 rust/crates/client/src/caller.rs	grant	shell	reads the rights of one grant

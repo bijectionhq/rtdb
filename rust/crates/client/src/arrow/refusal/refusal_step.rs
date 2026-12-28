@@ -53,7 +53,9 @@ pub(super) enum Cause {
     MalformedLimit,
     Unavailable,
     Overloaded,
+    SpanBusy,
     ReadOvertaken,
+    Erased,
     Busy(String),
     Other,
 }
@@ -91,7 +93,7 @@ pub(super) fn read_limit<E>(bound: Result<Option<(i32, Option<u64>)>, E>) -> Cau
                 &&& (out is SelectionUnavailable <==> (cause is BasisRetired || cause is HistoryTruncated
                         || cause is IncompleteHistory || cause is Gone || cause is UnknownTable
                         || cause is CutRetired || cause is CutUnsealable || cause is Undone))
-                &&& (out is ErasedSinceBasis <==> (cause is ReadOvertaken
+                &&& (out is ErasedSinceBasis <==> (cause is ReadOvertaken || cause is Erased
                         || (cause matches Cause::Busy(code) && encode_utf8(code@) == erased@)))
                 &&& (out is LimitExceeded <==> cause is OrdinaryLimit)
                 &&& (out is RowPageUnbounded <==> cause is RowPageUnbounded)
@@ -105,7 +107,7 @@ pub(super) fn read_limit<E>(bound: Result<Option<(i32, Option<u64>)>, E>) -> Cau
                 &&& (cause is DeliveryLimit ==> out == ReadError::Protocol("feed item bound on a PrimaryRows read"))
                 &&& (cause is MalformedLimit ==> out == ReadError::Protocol("invalid Data.Read limit"))
                 &&& (cause is Unavailable ==> out == ReadError::Transient("unavailable"))
-                &&& (cause is Overloaded ==> out == ReadError::Transient("overloaded"))
+                &&& ((cause is Overloaded || cause is SpanBusy) ==> out == ReadError::Transient("overloaded"))
                 &&& (cause matches Cause::Busy(code) ==> out == (if encode_utf8(code@) == erased@ {
                         ReadError::ErasedSinceBasis
                     } else {
@@ -128,8 +130,8 @@ pub(super) fn diagnose(reason: Option<Cause>, erased: &[u8]) -> ReadError {
         Cause::DeliveryLimit => ReadError::Protocol("feed item bound on a PrimaryRows read"),
         Cause::MalformedLimit => ReadError::Protocol("invalid Data.Read limit"),
         Cause::Unavailable => ReadError::Transient("unavailable"),
-        Cause::Overloaded => ReadError::Transient("overloaded"),
-        Cause::ReadOvertaken => ReadError::ErasedSinceBasis,
+        Cause::Overloaded | Cause::SpanBusy => ReadError::Transient("overloaded"),
+        Cause::ReadOvertaken | Cause::Erased => ReadError::ErasedSinceBasis,
         Cause::Busy(code) => {
             if erased_since_basis(Some(code.as_str().as_bytes()), erased) {
                 ReadError::ErasedSinceBasis

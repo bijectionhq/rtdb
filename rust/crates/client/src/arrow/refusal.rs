@@ -61,8 +61,10 @@ fn route_cause(reason: Reason) -> Cause {
         Reason::Unavailable(_) | Reason::Fenced(_) | Reason::WriterEpochStale(_) | Reason::NotSeat(_)
         | Reason::NotWriter(_) | Reason::Redirect(_) | Reason::Moved(_) | Reason::NotResident(_)
         | Reason::SealUnavailable(_) | Reason::Suspended(_) => Cause::Unavailable,
-        Reason::SpanBusy(_) | Reason::Overloaded(_) => Cause::Overloaded,
-        Reason::ReadOvertaken(_) | Reason::Erased(_) => Cause::ReadOvertaken,
+        Reason::SpanBusy(_) => Cause::SpanBusy,
+        Reason::Overloaded(_) => Cause::Overloaded,
+        Reason::ReadOvertaken(_) => Cause::ReadOvertaken,
+        Reason::Erased(_) => Cause::Erased,
         Reason::Busy(error) => Cause::Busy(error.code),
         _ => Cause::Other,
     }

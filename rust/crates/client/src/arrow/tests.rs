@@ -273,6 +273,7 @@ fn only_an_admitted_refusal_can_reduce_the_page_size() {
 fn erasure_and_byte_limits_survive_refusal_admission() {
     let refusal = |reason| judge(&request(), reply(Outcome::Refusal(wire::Refusal::from_reason(reason, wire::refusal::Effect::NotApplied as i32)))).unwrap_err();
     assert_eq!(refusal(Reason::ReadOvertaken(wire::Empty {})), ReadError::ErasedSinceBasis);
+    assert_eq!(refusal(Reason::Erased(Default::default())), ReadError::ErasedSinceBasis);
     let busy = |code: &str| refusal(Reason::Busy(wire::Busy { code: code.into(), ..Default::default() }));
     let erased = ERASED_SINCE_BASIS;
     assert_eq!(busy(erased), ReadError::ErasedSinceBasis);
