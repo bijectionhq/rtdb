@@ -6,7 +6,7 @@
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
-        "complete groups must use a covered ordered plan and fold all prefixes before issuing value evidence": "(?s)let ordered = matches!\\(operator, PageOperator::Ordered\\(_\\)\\);\\s*if matches!\\(query\\.shape, Shape::CompleteGroups \\{ \\.\\. \\}\\) && !ordered.*?return Err\\(invalid_predicate.*?let complete = matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?if !complete && examined == SECTION_PAGE_WORK \\{.*?aggregate_contributor_digest = Some\\(contributors\\.bytes\\(\\)\\);.*?Answer::Groups\\(groups\\.finish\\(\\)\\), SummaryWitness::Groups"
+        "complete groups must use a covered ordered plan and fold all prefixes before issuing value evidence": "(?s)fn open_prefixes\\(.*?complete: matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\),.*?fn prefix_batch.*?if page_policy::aggregate_stops\\(self\\.complete, self\\.examined, SECTION_PAGE_WORK\\) \\{\\s*self\\.stop = Some\\(stopped\\(\\&remaining\\.0, prefix\\.key\\)\\);\\s*break;\\s*\\}.*?fn aggregate_prefixes\\(.*?let mut walk = PrefixWalk::open_prefixes\\(def, query, plan\\);\\s*for range in ranges \\{.*?while pending\\.is_some\\(\\) \\{\\s*let batch = walk\\.prefix_batch\\(plan, read, \\&mut pending, budget\\)\\?;\\s*if !batch\\.is_empty\\(\\) \\{\\s*mass\\.add_batch\\(def, \\&selection, \\&batch, read, group_keys, work\\.as_deref_mut\\(\\), budget\\)\\?;.*?aggregate_contributor_digest = Some\\(contributors\\.bytes\\(\\)\\);\\s*\\(Answer::Groups\\(groups\\.finish\\(\\)\\), SummaryWitness::Groups \\{.*?inputs: group_inputs, contributors,"
       }
     },
     {
@@ -83,8 +83,8 @@
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
-        "a complete count crosses every ordinary section frontier in its signed fold": "(?s)let complete = matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?if !complete && examined == SECTION_PAGE_WORK \\{\\s*stop = Some\\(stopped\\(&remaining\\.0, prefix\\.key\\)\\);",
-        "the complete signed count captures and seals the digest of its admitted summary": "(?s)let \\(rows, selected\\) = read\\.count\\(range, window\\);\\s*contributors = contributors\\.combine\\(selected\\);.*?\\(Shape::Count \\| Shape::CompleteCount, None\\) => \\{\\s*count_contributor_digest = Some\\(contributors\\.bytes\\(\\)\\);\\s*\\(Answer::Count\\(count\\), SummaryWitness::Count \\{\\s*covered: \\(!plan\\.predicate_in_ranges\\)\\.then\\(covered\\), count, contributors,"
+        "a complete count crosses every ordinary section frontier in its signed fold": "(?s)fn open_prefixes\\(.*?complete: matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\),.*?fn prefix_batch.*?if page_policy::aggregate_stops\\(self\\.complete, self\\.examined, SECTION_PAGE_WORK\\) \\{\\s*self\\.stop = Some\\(stopped\\(\\&remaining\\.0, prefix\\.key\\)\\);\\s*break;\\s*\\}.*?fn aggregate_prefixes\\(.*?let mut walk = PrefixWalk::open_prefixes\\(def, query, plan\\);\\s*for range in ranges \\{.*?while pending\\.is_some\\(\\) \\{\\s*let batch = walk\\.prefix_batch\\(plan, read, \\&mut pending, budget\\)\\?;\\s*if !batch\\.is_empty\\(\\) \\{\\s*mass\\.add_batch\\(def, \\&selection, \\&batch, read, group_keys, work\\.as_deref_mut\\(\\), budget\\)\\?;",
+        "the complete signed count captures and seals the digest of its admitted summary": "(?s)let \\(rows, selected\\) = read\\.count\\(range, self\\.window\\);\\s*self\\.contributors = self\\.contributors\\.combine\\(selected\\);.*?let AggregateMass \\{ count, group_inputs, contributors, \\.\\. \\} = mass;.*?\\(Shape::Count \\| Shape::CompleteCount, None\\) => \\{\\s*count_contributor_digest = Some\\(contributors\\.bytes\\(\\)\\);\\s*\\(Answer::Count\\(count\\), SummaryWitness::Count \\{\\s*covered: \\(!plan\\.predicate_in_ranges\\)\\.then\\(covered\\), count, contributors,.*?DerivedFootprint::summary\\(key, ranges, summary\\)"
       }
     },
     {
@@ -360,6 +360,22 @@
       ],
       "require": {
         "row-backed membership answers retain admitted destinations alongside every registry interval (its part 2)": "(?s)if let Some\\(\\(places, _\\)\\) = \\&indexed\\[number\\] \\{\\s*ranges\\.places\\.extend\\(places\\.iter\\(\\)\\.cloned\\(\\)\\);\\s*continue;\\s*\\}.*?membership\\.is_none_or\\(\\|\\(places, _\\)\\| places\\.contains\\(\\&row\\.key\\.prefix\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/plan/src/sections.rs"
+      ],
+      "require": {
+        "complete groups require a covering ordered operator": "(?s)pub fn check_order\\(.*?let ordered = matches!\\(self, Self::Ordered\\(_\\)\\);\\s*if matches!\\(query\\.shape, Shape::CompleteGroups \\{ \\.\\. \\}\\) \\&\\& !ordered \\{\\s*return Err\\(invalid_predicate\\(\"No admitted ordered index covers the complete groups\"\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/sections/read/answers.rs"
+      ],
+      "require": {
+        "the batch checks every lowered operator before reading sections": "(?s)fn lower_pages<.*?PageOperator::lower\\(.*?for \\(query, operator\\) in queries\\.iter\\(\\)\\.zip\\(\\&operators\\) \\{\\s*operator\\.check_order\\(query\\)\\?;\\s*\\}\\s*Ok\\(operators\\).*?let operators = lower_pages\\(queries, \\&defined_per_query, \\&units, scope\\.access\\(\\)\\)\\?;.*?batch\\.read_table\\("
       }
     }
   ]

@@ -964,9 +964,10 @@ class TransactionShellTests(ShellCase):
         held = "held aggregate state stays in the authenticated recipe and is restored only after the erasure check"
         restore = "held live restoration replaces the matcher on the original authenticated section ranges"
         for law, original, mutants in (
-            (groups, "&& !ordered {\n                return Err(invalid_predicate(\"No admitted ordered index covers the complete groups\"));",
-             ("&& false {\n                ",)),
-            (groups, "if !complete && examined == SECTION_PAGE_WORK {", ("if examined == SECTION_PAGE_WORK {",)),
+            ("complete groups require a covering ordered operator", "Shape::CompleteGroups { .. }) && !ordered", ("Shape::CompleteGroups { .. }) && false",)),
+            ("the batch checks every lowered operator before reading sections", "operator.check_order(query)?;", ("",)),
+            (groups, "if page_policy::aggregate_stops(self.complete, self.examined, SECTION_PAGE_WORK) {",
+             ("if self.examined == SECTION_PAGE_WORK {",)),
             (held, "serialize_into(&mut recipe, &(operands, summary))", ("serialize_into(&mut recipe, &operands)",)),
             (held, "check_erasure(&self.erasure, self.witness.cut().basis.version())?;", ("",)),
             (held, "if held.recipe != recipe_digest(recipe)", ("if false",)),
@@ -983,11 +984,11 @@ class TransactionShellTests(ShellCase):
             (identity, "digest.update(entry.version.to_bytes());", ("digest.update(Version::default().to_bytes());", "")),
             (identity, "Coefficient::from_le_bytes(digest.finalize().into())", ("Coefficient::from_le_bytes([0; 32])",)),
             (identity, "Sign::Minus => coefficient::negate(contribution)", ("Sign::Minus => contribution",)),
-            (capture, "let (rows, selected) = read.count(range, window);", ("let (rows, selected) = read.count(range, None);",)),
-            (capture, "let (rows, selected) = read.count(range, window);\n            contributors = contributors.combine(selected);",
-             ("let (rows, selected) = read.count(range, window);\n            contributors = selected;",)),
+            (capture, "let (rows, selected) = read.count(range, self.window);", ("let (rows, selected) = read.count(range, None);",)),
+            (capture, "self.contributors = self.contributors.combine(selected);", ("self.contributors = selected;",)),
             ("a complete count crosses every ordinary section frontier in its signed fold",
-             "if !complete && examined == SECTION_PAGE_WORK {", ("if examined == SECTION_PAGE_WORK {", "if false {")),
+             "if page_policy::aggregate_stops(self.complete, self.examined, SECTION_PAGE_WORK) {",
+             ("if self.examined == SECTION_PAGE_WORK {", "if false {")),
             (capture, "count, contributors,", ("count, contributors: Default::default(),",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
