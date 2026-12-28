@@ -7,7 +7,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_step;
 
-use rtdb_storage_encoding::tree::Node;
+use rtdb_storage_encoding::tree::TreeNode;
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::tree::{Shape, Tree};
 #[cfg(verus_keep_ghost)]
@@ -121,7 +121,7 @@ pub fn family<T>(source: &T, first: usize, end: usize) -> Family<'_, T> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<T> Node for Family<'_, T> {
+impl<T> TreeNode for Family<'_, T> {
     fn count(&self) -> usize {
         match self {
             Self::Parent(_, first, end) => child_count(*first, *end),
@@ -129,7 +129,7 @@ impl<T> Node for Family<'_, T> {
         }
     }
 
-    #[allow(clippy::unreachable, reason = "The Node contract excludes a child of a leaf.")]
+    #[allow(clippy::unreachable, reason = "The TreeNode contract excludes a child of a leaf.")]
     fn member(&self, at: usize) -> Self {
         match self {
             Self::Parent(source, first, _) => Self::Child(*source, child_position(*first, at)),

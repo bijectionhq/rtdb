@@ -13,7 +13,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod matching_step;
 
-use crate::tree::Node;
+use crate::tree::TreeNode;
 #[cfg(verus_keep_ghost)]
 use {crate::tree::{Among, Rule, Shape, Tree, TruthRule, an_exchange_reverses, a_value_ties_with_itself, every, lawful, level, order,
         order_from, the_order_is_transitive, truth, truth_from}, rtdb_scalar::truth::{Order, conjunction}};
@@ -582,7 +582,7 @@ proof fn one_more_is_taken(to: Seq<int>, from: Seq<int>, rest: Seq<usize>, many:
 }
 
 /// The two callbacks implement these rules on a domain containing both trees.
-pub open spec fn describes<T: Node, F: Fn(&T, &T) -> bool, K: Fn(&T, &T) -> Kinds>(
+pub open spec fn describes<T: TreeNode, F: Fn(&T, &T) -> bool, K: Fn(&T, &T) -> Kinds>(
     left: &T, right: &T, tied: F, kinds: K, ways: Ways<T::Head>,
 ) -> bool {
     &&& stand(ways)
@@ -606,7 +606,7 @@ pub open spec fn describes<T: Node, F: Fn(&T, &T) -> bool, K: Fn(&T, &T) -> Kind
         ==> out == one_kind(ways, left.tree(), right.tree()),
     decreases left.tree(), 1int,
 ))]
-pub(super) fn of_one_kind<T: Node, F, K>(left: &T, right: &T, tied: F, kinds: K) -> bool
+pub(super) fn of_one_kind<T: TreeNode, F, K>(left: &T, right: &T, tied: F, kinds: K) -> bool
 where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
     match kinds(left, right) {
         Kinds::Are(said) => return said,
@@ -661,7 +661,7 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
     decreases member.tree(), 2int,
 ))]
 #[allow(clippy::ptr_arg, reason = "The proof reads the vector.")]
-fn last_together<T: Node, F, K>(member: &T, right: &T, rest: &Vec<usize>, tied: F, kinds: K) -> usize
+fn last_together<T: TreeNode, F, K>(member: &T, right: &T, rest: &Vec<usize>, tied: F, kinds: K) -> usize
 where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
     let mut free = rest.len();
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -704,7 +704,7 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
         ==> out == one_kind(ways, left.tree(), right.tree()),
     decreases left.tree(), 0int,
 ))]
-fn paired<T: Node, F, K>(left: &T, right: &T, tied: F, kinds: K) -> bool
+fn paired<T: TreeNode, F, K>(left: &T, right: &T, tied: F, kinds: K) -> bool
 where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
     let many = left.count();
     if many != right.count() { return false; }
@@ -845,13 +845,13 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::{Kinds, of_one_kind};
-    use crate::tree::Node;
+    use crate::tree::TreeNode;
 
     /// A number ties with those of its last digit, and is of one kind with those of its sign.
     #[derive(Clone)]
     enum Shown { Number(i32), Set(Vec<Shown>) }
 
-    impl Node for Shown {
+    impl TreeNode for Shown {
         fn count(&self) -> usize { match self { Self::Set(members) => members.len(), Self::Number(_) => 0 } }
         fn member(&self, at: usize) -> Self {
             match self { Self::Set(members) => members[at].clone(), Self::Number(_) => unreachable!("a number has no member") }

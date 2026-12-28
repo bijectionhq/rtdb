@@ -12,7 +12,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub use crate::tree::{Node, Shape};
+pub use crate::tree::{Shape, TreeNode};
 #[cfg(verus_keep_ghost)]
 use {crate::tree::{Tree, TruthRule, truth, truth_from}, rtdb_scalar::truth::conjunction};
 
@@ -139,7 +139,7 @@ pub proof fn a_sum_forgets_the_order<H>(by: Hashing<H>, a: Tree<H>, b: Tree<H>)
 }
 
 /// Successful head reads and both combination steps agree with the same hash model.
-pub open spec fn implements_hash<T: Node, E, S: Fn(&T) -> Result<Gather, E>, F: Fn(u32, u32) -> u32, A: Fn(u32, u32) -> u32>(
+pub open spec fn implements_hash<T: TreeNode, E, S: Fn(&T) -> Result<Gather, E>, F: Fn(u32, u32) -> u32, A: Fn(u32, u32) -> u32>(
     says: S, fold: F, add: A, by: Hashing<T::Head>,
 ) -> bool {
     &&& forall|node: &T, said: Result<Gather, E>| #[trigger] call_ensures(says, (node,), said) && said is Ok
@@ -165,7 +165,7 @@ pub open spec fn implements_hash<T: Node, E, S: Fn(&T) -> Result<Gather, E>, F: 
         out matches Err(refusal) ==> exists|node: &T| #[trigger] call_ensures(says, (node,), Err(refusal)),
     decreases value.tree(),
 ))]
-pub fn gather<T: Node, E, S, F, A>(value: &T, says: S, fold: F, add: A) -> Result<u32, E>
+pub fn gather<T: TreeNode, E, S, F, A>(value: &T, says: S, fold: F, add: A) -> Result<u32, E>
 where S: Fn(&T) -> Result<Gather, E> + Copy, F: Fn(u32, u32) -> u32 + Copy, A: Fn(u32, u32) -> u32 + Copy {
     let head = says(value);
     let ordered = match head {
@@ -219,7 +219,7 @@ mod tests {
     #[derive(Clone)]
     enum Shown { Number(u32), List(Vec<Shown>), Set(Vec<Shown>) }
 
-    impl Node for Shown {
+    impl TreeNode for Shown {
         fn count(&self) -> usize { match self { Self::List(members) | Self::Set(members) => members.len(), Self::Number(_) => 0 } }
         fn member(&self, at: usize) -> Self {
             match self { Self::List(members) | Self::Set(members) => members[at].clone(), Self::Number(_) => unreachable!() }

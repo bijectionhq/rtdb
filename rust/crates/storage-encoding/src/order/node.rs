@@ -11,7 +11,7 @@
 mod node_step;
 
 use super::{key::{OrderKey, text_of}, matching::Kinds, settled::{bytes, settled}};
-use {crate::tree::Node, rtdb_scalar::truth::{self, NullEquality, Order, Relation}};
+use {crate::tree::TreeNode, rtdb_scalar::truth::{self, NullEquality, Order, Relation}};
 #[cfg(verus_keep_ghost)]
 use super::{date_order::dates_of_one_zone_stand, number::{numbers_stand_in_one_order, reads_heights}, placed::placed_by, key::{buffer_of, is_date, is_number, rank_of}, matching::{Ways, a_group_is_an_equivalence, carried, grouped, meets_back, meets_itself, meets_on, mutual, stand}, settled::{bytes_order, settled_order}};
 #[cfg(verus_keep_ghost)]
@@ -463,7 +463,7 @@ pub proof fn keys_group_by_an_equivalence<'a>(
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Node for KeyNode<'_, '_> {
+impl TreeNode for KeyNode<'_, '_> {
     fn count(&self) -> usize {
         match self {
             Self::Key(OrderKey::List(items) | OrderKey::Set(items)) => items.len(),

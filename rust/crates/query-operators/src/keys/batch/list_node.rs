@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_storage_encoding::tree::Node;
+use rtdb_storage_encoding::tree::TreeNode;
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::tree::{Shape, Tree};
 #[cfg(verus_keep_ghost)]
@@ -75,7 +75,7 @@ impl<'a, T> ListNode<'a, T> {
                 Self::Cell(..) => false,
             },
     ))]
-    #[allow(clippy::unreachable, reason = "The Node contract excludes a child of a leaf.")]
+    #[allow(clippy::unreachable, reason = "The TreeNode contract excludes a child of a leaf.")]
     fn child_at(&self, at: usize) -> Self {
         match self {
             Self::List(reader, start, _) => Self::Cell(*reader, *start + at),
@@ -85,7 +85,7 @@ impl<'a, T> ListNode<'a, T> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<T> Node for ListNode<'_, T> {
+impl<T> TreeNode for ListNode<'_, T> {
     fn count(&self) -> usize { self.span_len() }
 
     fn member(&self, at: usize) -> Self { self.child_at(at) }

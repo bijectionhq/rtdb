@@ -1,6 +1,6 @@
 // What the step of the hash keeps apart.
 
-use crate::{family::{EntryPart, entry_part, family}, hash_step::combine, tree::{Node, Shape}};
+use crate::{family::{EntryPart, entry_part, family}, hash_step::combine, tree::{Shape, TreeNode}};
 use vstd::prelude::*;
 
 verus! {

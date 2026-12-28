@@ -8,7 +8,7 @@ use crate::{
     list_node::{ListNode, list},
     node::{KeyHead, Rest, head_equality},
     settled::settled_order,
-    tree::{Node, Shape},
+    tree::{Shape, TreeNode},
     truth::{NullEquality, Relation},
 };
 use vstd::prelude::*;

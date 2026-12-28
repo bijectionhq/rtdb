@@ -5,7 +5,7 @@
 //! pair of heads decides (`step`), and the walk here does the rest: it opens the members, in their order, only where the
 //! heads leave the answer to them. [`walk`] gives an order and [`agree`] a truth of three values.
 //!
-//! What stays outside the proof is the opening of a node ([`Node`]) and the step of the caller.
+//! What stays outside the proof is the opening of a node ([`TreeNode`]) and the step of the caller.
 
 #![allow(unexpected_cfgs)]
 
@@ -44,14 +44,14 @@ pub type Rule<H> = spec_fn(H, H) -> Option<Order>;
 
 pub type TruthRule<H> = spec_fn(H, H) -> Option<Option<bool>>;
 
-pub open spec fn orders_heads<T: Node, E, F: Fn(&T, &T) -> Result<Option<Order>, E>>(
+pub open spec fn orders_heads<T: TreeNode, E, F: Fn(&T, &T) -> Result<Option<Order>, E>>(
     step: F, rule: Rule<T::Head>,
 ) -> bool {
     forall|a: &T, b: &T, said: Result<Option<Order>, E>| #[trigger] call_ensures(step, (a, b), said) && said is Ok
         ==> said->Ok_0 == rule(a.tree().head, b.tree().head)
 }
 
-pub open spec fn agrees_heads<T: Node, F: Fn(&T, &T) -> Option<Option<bool>>>(
+pub open spec fn agrees_heads<T: TreeNode, F: Fn(&T, &T) -> Option<Option<bool>>>(
     step: F, rule: TruthRule<T::Head>,
 ) -> bool {
     forall|a: &T, b: &T, said: Option<Option<bool>>| #[trigger] call_ensures(step, (a, b), said)
@@ -234,7 +234,7 @@ proof fn members_are_transitive<H>(
 
 /// A node of a value: what opens it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Node: Shape + Sized {
+pub trait TreeNode: Shape + Sized {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.tree().members.len()))]
     fn count(&self) -> usize;
 
@@ -256,7 +256,7 @@ pub trait Node: Shape + Sized {
         out matches Err(refusal) ==> exists|a: &T, b: &T| #[trigger] call_ensures(step, (a, b), Err(refusal)),
     decreases left.tree(),
 ))]
-pub fn walk<T: Node, E, F: Fn(&T, &T) -> Result<Option<Order>, E> + Copy>(left: &T, right: &T, step: F) -> Result<Order, E> {
+pub fn walk<T: TreeNode, E, F: Fn(&T, &T) -> Result<Option<Order>, E> + Copy>(left: &T, right: &T, step: F) -> Result<Order, E> {
     match step(left, right) {
         Ok(Some(order)) => return Ok(order),
         Ok(None) => {}
@@ -309,7 +309,7 @@ pub fn walk<T: Node, E, F: Fn(&T, &T) -> Result<Option<Order>, E> + Copy>(left: 
             out == truth(rule, left.tree(), right.tree()),
     decreases left.tree(),
 ))]
-pub fn agree<T: Node, F: Fn(&T, &T) -> Option<Option<bool>> + Copy>(left: &T, right: &T, step: F) -> Option<bool> {
+pub fn agree<T: TreeNode, F: Fn(&T, &T) -> Option<Option<bool>> + Copy>(left: &T, right: &T, step: F) -> Option<bool> {
     if let Some(said) = step(left, right) { return said; }
     let many = left.count();
     if many != right.count() { return Some(false); }
@@ -351,7 +351,7 @@ mod tests {
     #[derive(Clone)]
     enum Shown { Number(i32), Unknown, List(Vec<Shown>) }
 
-    impl Node for Shown {
+    impl TreeNode for Shown {
         fn count(&self) -> usize { match self { Self::List(members) => members.len(), _ => 0 } }
         fn member(&self, at: usize) -> Self {
             match self { Self::List(members) => members[at].clone(), _ => unreachable!("a leaf has no member") }
