@@ -136,7 +136,7 @@
         "rust/crates/trust/src/policy.rs"
       ],
       "require": {
-        "configured access requires the observed digest in an active stream": "let agrees = self\\.roots\\.configured_policy\\(\\)\\.map\\(\\|policy\\| policy\\.digest\\(\\) == digest\\);\\s*match decision::agreement\\(self\\.stream\\.is_some\\(\\), agrees\\) \\{\\s*Agreement::Inactive => Err\\(unavailable\\(\\)\\),\\s*Agreement::Current => Ok\\(\\(\\)\\),"
+        "configured access requires the observed digest in an active stream": "match decision::agreement\\(self\\.stream\\.is_some\\(\\), self\\.roots\\.configured_policy, digest\\) \\{\\s*Agreement::Inactive => Err\\(unavailable\\(\\)\\),\\s*Agreement::Current => Ok\\(\\(\\)\\),"
       }
     },
     {

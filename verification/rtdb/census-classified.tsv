@@ -33115,9 +33115,9 @@ rust/crates/trust/src/policy.rs	invalid_transition	shell	Builds the grant root c
 rust/crates/trust/src/policy.rs	issuer	shell	Borrows the optional public key.
 rust/crates/trust/src/policy.rs	new	shell	Validates stream coordinates through stream_valid or constructs a pool observation outside a stream.
 rust/crates/trust/src/policy.rs	pool_signer	shell	Borrows the optional signer slot.
-rust/crates/trust/src/policy.rs	record_policy	shell	Asks records_revision about the digest, advances the checked counter and validates the successor.
+rust/crates/trust/src/policy.rs	record_policy	shell	Installs the digest and version from next_revision and validates the resulting snapshot.
 rust/crates/trust/src/policy.rs	record_revocations	shell	Folds rows with PrincipalRevocations::observe, checks the delta with extends_revocations and validates the successor.
-rust/crates/trust/src/policy.rs	require_policy	shell	Renders the agreement verdict as success, unavailability, missing revision or configuration drift.
+rust/crates/trust/src/policy.rs	require_policy	shell	Supplies the stream status, recorded revision and requested digest to agreement and maps its verdict to the policy result.
 rust/crates/trust/src/policy.rs	revocations	shell	Replays each observed row through PrincipalRevocations::observe for this cell.
 rust/crates/trust/src/policy.rs	revocations_valid	shell	Scans adjacent principals with follows and projects the presence of revocation IDs.
 rust/crates/trust/src/policy.rs	try_from	shell	Builds the wire snapshot and maps a failed valid check to invalid_transition.

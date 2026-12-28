@@ -11,7 +11,9 @@
     "--verify-module",
     "laws",
     "--verify-module",
-    "policy"
+    "policy",
+    "--verify-module",
+    "lex"
   ],
   "required_functions": {
     "proof::production::CopyActor::matches_member": "rust/crates/trust/src/authorization/decision.rs",
@@ -29,7 +31,6 @@
     "proof::production::copy_actor_bound": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::member_page_admitted": "rust/crates/trust/src/authorization/decision.rs",
     "proof::laws::copy_export_requires_exact_rights_unrestricted_scope_and_member_key": "verification/verus/capability_admission/laws.rs",
-    "proof::policy::records_revision": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::extends_revocations": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::follows": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::snapshot_valid": "rust/crates/trust/src/policy/decision.rs",
@@ -40,7 +41,10 @@
     "proof::production::exact_birth": "rust/crates/trust/src/authorization/decision.rs",
     "proof::policy::PolicyVersions::join": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::PolicyVersions::observed": "rust/crates/trust/src/policy/decision.rs",
-    "proof::policy::PolicyVersions::reach": "rust/crates/trust/src/policy/decision.rs"
+    "proof::policy::PolicyVersions::reach": "rust/crates/trust/src/policy/decision.rs",
+    "proof::policy::PolicyRevision::version": "rust/crates/trust/src/policy/decision.rs",
+    "proof::policy::PolicyRevision::digest": "rust/crates/trust/src/policy/decision.rs",
+    "proof::policy::next_revision": "rust/crates/trust/src/policy/decision.rs"
   },
   "controls": {
     "trust_copy_key_ignores_last_byte": {
@@ -350,18 +354,18 @@
       ]
     },
     "trust_policy_records_revision": {
-      "defect": "Records an unchanged policy as a new revision.",
+      "defect": "Reverses the check for an unchanged policy.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/policy/decision.rs",
-          "find": "    nonzero && !current\n",
-          "replace": "    nonzero\n"
+          "find": "if matches!(compare(&old.digest, &digest), Ordering::Equal)",
+          "replace": "if !matches!(compare(&old.digest, &digest), Ordering::Equal)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/trust/src/policy/decision.rs",
-          "function": "records_revision",
+          "function": "next_revision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -405,8 +409,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/policy/decision.rs",
-          "find": "nonzero && at != 0 && at <= version",
-          "replace": "nonzero && at != 0"
+          "find": "policy.version != 0 && policy.version <= version",
+          "replace": "policy.version != 0"
         }
       ],
       "expect": [
@@ -456,8 +460,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/policy/decision.rs",
-          "find": "    source_present && incarnation_present\n",
-          "replace": "    source_present\n"
+          "find": "        && !matches!(compare(incarnation, &ZERO_INCARNATION), Ordering::Equal)",
+          "replace": ""
         }
       ],
       "expect": [
@@ -549,6 +553,108 @@
         {
           "file": "rust/crates/trust/src/policy/decision.rs",
           "function": "observed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_revision_version": {
+      "defect": "Records a new digest at the old version.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "Some(PolicyRevision { digest, version: version + 1 })",
+          "replace": "Some(PolicyRevision { digest, version })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "next_revision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_nil_digest": {
+      "defect": "Records the nil digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "version == u64::MAX || matches!(compare(&digest, &ZERO_DIGEST), Ordering::Equal)",
+          "replace": "version == u64::MAX"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "next_revision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_read_version": {
+      "defect": "Reads every revision as genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "pub fn version(&self) -> u64 { self.version }",
+          "replace": "pub fn version(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_read_digest": {
+      "defect": "Reads a nil digest for every revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "pub fn digest(&self) -> &[u8; 32] { &self.digest }",
+          "replace": "pub fn digest(&self) -> &[u8; 32] { &ZERO_DIGEST }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_nil_source": {
+      "defect": "Accepts an unnamed stream source.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "!matches!(compare(source, &ZERO_DIGEST), Ordering::Equal)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "stream_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_substitute_digest": {
+      "defect": "Treats a different recorded digest as current.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "compare(&policy.digest, digest)",
+          "replace": "compare(digest, digest)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "agreement",
           "category": "postcondition not satisfied"
         }
       ]

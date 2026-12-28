@@ -112301,7 +112301,6 @@
         "rtdb_trust::session::floor::raises_floor": "rust/crates/trust/src/session/floor.rs",
         "rtdb_trust::session::floor::stating": "rust/crates/trust/src/session/floor.rs",
         "rtdb_trust::session::name::binds": "rust/crates/trust/src/session/name.rs",
-        "rtdb_trust::policy::decision::records_revision": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::extends_revocations": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::follows": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::snapshot_valid": "rust/crates/trust/src/policy/decision.rs",
@@ -112330,7 +112329,10 @@
         "rtdb_trust::policy::decision::PolicyVersions::join": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::PolicyVersions::observed": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::PolicyVersions::reach": "rust/crates/trust/src/policy/decision.rs",
-        "rtdb_trust::principal::principal_w46_step::table_read_rights": "rust/crates/trust/src/principal/principal_w46_step.rs"
+        "rtdb_trust::principal::principal_w46_step::table_read_rights": "rust/crates/trust/src/principal/principal_w46_step.rs",
+        "rtdb_trust::policy::decision::PolicyRevision::version": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::policy::decision::PolicyRevision::digest": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::policy::decision::next_revision": "rust/crates/trust/src/policy/decision.rs"
       },
       "controls": {
         "trust_table_reader_claims_control": {
@@ -112493,11 +112495,11 @@
           "replace": "Self { erases: false, writes: true, reads: false } }"
         },
         "trust_policy_records_revision": {
-          "function": "rtdb_trust::policy::decision::records_revision",
+          "function": "rtdb_trust::policy::decision::next_revision",
           "file": "rust/crates/trust/src/policy/decision.rs",
-          "find": "    nonzero && !current\n",
-          "replace": "    nonzero\n",
-          "defect": "Records an unchanged policy as a new revision."
+          "find": "if matches!(compare(&old.digest, &digest), Ordering::Equal)",
+          "replace": "if !matches!(compare(&old.digest, &digest), Ordering::Equal)",
+          "defect": "Reverses the check for an unchanged policy."
         },
         "trust_policy_extends_revocations": {
           "function": "rtdb_trust::policy::decision::extends_revocations",
@@ -112516,8 +112518,8 @@
         "trust_policy_snapshot_valid": {
           "function": "rtdb_trust::policy::decision::snapshot_valid",
           "file": "rust/crates/trust/src/policy/decision.rs",
-          "find": "nonzero && at != 0 && at <= version",
-          "replace": "nonzero && at != 0",
+          "find": "policy.version != 0 && policy.version <= version",
+          "replace": "policy.version != 0",
           "defect": "Allows a revision from a future snapshot."
         },
         "trust_policy_installs_issuer": {
@@ -112530,8 +112532,8 @@
         "trust_policy_stream_valid": {
           "function": "rtdb_trust::policy::decision::stream_valid",
           "file": "rust/crates/trust/src/policy/decision.rs",
-          "find": "    source_present && incarnation_present\n",
-          "replace": "    source_present\n",
+          "find": "        && !matches!(compare(incarnation, &ZERO_INCARNATION), Ordering::Equal)",
+          "replace": "",
           "defect": "Accepts an unnamed incarnation."
         },
         "trust_policy_agreement": {
@@ -112756,6 +112758,48 @@
           "find": "            Grant::ReadOnly\n",
           "replace": "            Grant::Refused\n",
           "defect": "Returns a generic refusal to a reader requesting Write."
+        },
+        "trust_policy_revision_version": {
+          "function": "rtdb_trust::policy::decision::next_revision",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "Some(PolicyRevision { digest, version: version + 1 })",
+          "replace": "Some(PolicyRevision { digest, version })",
+          "defect": "Records a new digest at the old version."
+        },
+        "trust_policy_nil_digest": {
+          "function": "rtdb_trust::policy::decision::next_revision",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "version == u64::MAX || matches!(compare(&digest, &ZERO_DIGEST), Ordering::Equal)",
+          "replace": "version == u64::MAX",
+          "defect": "Records the nil digest."
+        },
+        "trust_policy_read_version": {
+          "function": "rtdb_trust::policy::decision::PolicyRevision::version",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "pub fn version(&self) -> u64 { self.version }",
+          "replace": "pub fn version(&self) -> u64 { 0 }",
+          "defect": "Reads every revision as genesis."
+        },
+        "trust_policy_read_digest": {
+          "function": "rtdb_trust::policy::decision::PolicyRevision::digest",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "pub fn digest(&self) -> &[u8; 32] { &self.digest }",
+          "replace": "pub fn digest(&self) -> &[u8; 32] { &ZERO_DIGEST }",
+          "defect": "Reads a nil digest for every revision."
+        },
+        "trust_policy_nil_source": {
+          "function": "rtdb_trust::policy::decision::stream_valid",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "!matches!(compare(source, &ZERO_DIGEST), Ordering::Equal)",
+          "replace": "true",
+          "defect": "Accepts an unnamed stream source."
+        },
+        "trust_policy_substitute_digest": {
+          "function": "rtdb_trust::policy::decision::agreement",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "compare(&policy.digest, digest)",
+          "replace": "compare(digest, digest)",
+          "defect": "Treats a different recorded digest as current."
         }
       },
       "areas_only": [

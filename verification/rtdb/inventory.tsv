@@ -7748,6 +7748,7 @@ rust/crates/scalar/src/lex.rs	backfill_span	verus	keep	r-w4-query	which versions
 rust/crates/scalar/src/lex.rs	batch_cut	verus	keep	r-w4-query	A requested database identifier agrees byte for byte with the cursor cut	design	active
 rust/crates/scalar/src/lex.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/scalar/src/lex.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
+rust/crates/scalar/src/lex.rs	capability_admission	verus	keep	eg-w8-access	Policy revision digests and authenticated stream coordinates compare byte for byte [spec/trust.allium]	design	active
 rust/crates/scalar/src/lex.rs	capability_narrowing	verus	keep	r-w1-core	Shared input of capability_narrowing: the lexicographic order of bytes	design	active
 rust/crates/scalar/src/lex.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
 rust/crates/scalar/src/lex.rs	change_reach	verus	keep	r-w4-query	RTDB.Core.ChangePosting CHANGE-REACH-1: the ranges a guard seeks hold the change entry of every later batch at its places and families	design	active

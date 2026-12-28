@@ -3,7 +3,7 @@
 mod decision;
 
 use decision::Agreement;
-pub use decision::PolicyVersions;
+pub use decision::{PolicyRevision, PolicyVersions};
 use std::future::Future;
 use rtdb_crypto::{PublicKey, evidence::PoolSignerSlot};
 use rtdb_domain::names::{CellName, PoolName};
@@ -23,20 +23,6 @@ pub struct CellPolicySnapshot {
     issuer: Option<PublicKey>,
     configured_policy: Option<PolicyRevision>,
     revocations: Vec<rtdb_domain::principal_revocation::TerminalPrincipalRevocation>,
-}
-
-/// The digest of the cell's effective configured access policy and the root-set version that recorded it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PolicyRevision {
-    digest: [u8; 32],
-    version: u64,
-}
-
-impl PolicyRevision {
-    pub fn digest(&self) -> &[u8; 32] { &self.digest }
-
-    pub fn version(&self) -> u64 { self.version }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -85,12 +71,8 @@ impl CellPolicySnapshot {
     /// The successor that records `digest` as the cell's configured access policy at the next version. Recording the
     /// policy already current is refused, so each revision is created once.
     pub fn record_policy(&self, digest: [u8; 32]) -> Result<Self> {
-        let already = self.configured_policy.is_some_and(|current| current.digest == digest);
-        if !decision::records_revision(digest != [0; 32], already) {
-            return Err(invalid_transition());
-        }
-        let version = rtdb_storage_encoding::counter::next_u64(self.version, invalid_transition)?;
-        let next = Self { version, configured_policy: Some(PolicyRevision { digest, version }), ..self.clone() };
+        let revision = decision::next_revision(self.version, self.configured_policy, digest).ok_or_else(invalid_transition)?;
+        let next = Self { version: revision.version(), configured_policy: Some(revision), ..self.clone() };
         if !next.valid() {
             return Err(invalid_transition());
         }
@@ -126,8 +108,7 @@ impl CellPolicySnapshot {
 
     pub fn valid(&self) -> bool {
         let (ordered, identified) = self.revocations_valid();
-        let revision = self.configured_policy.map(|policy| (policy.digest != [0; 32], policy.version));
-        decision::snapshot_valid(self.version, self.issuer.is_some(), revision, ordered, identified)
+        decision::snapshot_valid(self.version, self.issuer.is_some(), self.configured_policy, ordered, identified)
     }
 
     fn revocations_valid(&self) -> (bool, bool) {
@@ -156,7 +137,7 @@ pub struct PolicyStream {
 
 impl PolicyStream {
     pub fn new(source: [u8; 32], incarnation: [u8; 16]) -> Result<Self> {
-        if !decision::stream_valid(source != [0; 32], incarnation != [0; 16]) {
+        if !decision::stream_valid(&source, &incarnation) {
             return Err(invalid_transition());
         }
         Ok(Self { source, incarnation })
@@ -200,8 +181,7 @@ impl PoolPolicy {
     }
 
     pub fn require_policy(&self, digest: &[u8; 32]) -> Result<()> {
-        let agrees = self.roots.configured_policy().map(|policy| policy.digest() == digest);
-        match decision::agreement(self.stream.is_some(), agrees) {
+        match decision::agreement(self.stream.is_some(), self.roots.configured_policy, digest) {
             Agreement::Inactive => Err(unavailable()),
             Agreement::Current => Ok(()),
             Agreement::Drift => Err(Anomaly::from_code(crate::errors::CONFIGURATION_DRIFT,
@@ -271,6 +251,35 @@ mod tests {
         assert_eq!(installed.version(), 1);
         assert_eq!(installed.issuer(), Some(issuer.key()));
         assert!(installed.with_issuer(&issuer).is_err());
+    }
+
+    #[test]
+    fn revisions_keep_all_digest_bytes_and_advance_the_snapshot_once() {
+        let mut digest = [0; 32];
+        digest[31] = 1;
+        let genesis = CellPolicySnapshot::genesis();
+        assert!(genesis.record_policy([0; 32]).is_err());
+        let first = genesis.record_policy(digest).unwrap();
+        assert!(first.record_policy(digest).is_err());
+        digest[31] = 2;
+        let second = first.record_policy(digest).unwrap();
+        let revision = second.configured_policy().unwrap();
+        assert_eq!(revision.digest(), &digest);
+        assert_eq!(revision.version(), 2);
+        assert_eq!(second.version(), 2);
+        assert!(!CellPolicySnapshot { version: 1, ..second.clone() }.valid());
+        assert!(CellPolicySnapshot { version: u64::MAX, ..second }.record_policy([1; 32]).is_err());
+    }
+
+    #[test]
+    fn both_stream_coordinates_must_be_named() {
+        let mut source = [0; 32];
+        let mut incarnation = [0; 16];
+        source[31] = 1;
+        incarnation[15] = 1;
+        assert!(PolicyStream::new(source, incarnation).is_ok());
+        assert!(PolicyStream::new([0; 32], incarnation).is_err());
+        assert!(PolicyStream::new(source, [0; 16]).is_err());
     }
 
     #[test]

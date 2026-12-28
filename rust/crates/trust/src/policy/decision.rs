@@ -1,13 +1,50 @@
 //! Admission and ordering of observations of the cell policy and pool signer.
 
+use std::cmp::Ordering;
+use rtdb_scalar::lex::compare;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> nonzero && !current,
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+const ZERO_DIGEST: [u8; 32] = [0; 32];
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+const ZERO_INCARNATION: [u8; 16] = [0; 16];
+
+/// The digest of the cell's effective configured access policy and the root-set version that recorded it.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub struct PolicyRevision {
+    digest: [u8; 32],
+    version: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PolicyRevision {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.digest@))]
+    pub fn digest(&self) -> &[u8; 32] { &self.digest }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.version))]
+    pub fn version(&self) -> u64 { self.version }
+}
+
+/// A distinct, nonzero policy occupies exactly the next snapshot version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> version < u64::MAX && digest@ != ZERO_DIGEST@ && match current {
+        None => true,
+        Some(old) => old.digest@ != digest@,
+    },
+    out matches Some(revision) ==> revision.version as int == version as int + 1 && revision.digest@ == digest@,
 ))]
-pub(super) fn records_revision(nonzero: bool, current: bool) -> bool {
-    nonzero && !current
+pub(super) fn next_revision(version: u64, current: Option<PolicyRevision>, digest: [u8; 32]) -> Option<PolicyRevision> {
+    if version == u64::MAX || matches!(compare(&digest, &ZERO_DIGEST), Ordering::Equal) {
+        return None;
+    }
+    if let Some(old) = current {
+        if matches!(compare(&old.digest, &digest), Ordering::Equal) { return None; }
+    }
+    Some(PolicyRevision { digest, version: version + 1 })
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -28,15 +65,16 @@ pub(super) fn follows(same_cell: bool, strictly_increasing: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> ordered && identified && (!issuer || version > 0) && match revision {
         None => true,
-        Some((nonzero, at)) => nonzero && 0 < at <= version,
+        Some(policy) => policy.digest@ != ZERO_DIGEST@ && 0 < policy.version <= version,
     },
 ))]
 pub(super) fn snapshot_valid(
-    version: u64, issuer: bool, revision: Option<(bool, u64)>, ordered: bool, identified: bool,
+    version: u64, issuer: bool, revision: Option<PolicyRevision>, ordered: bool, identified: bool,
 ) -> bool {
     let recorded = match revision {
         None => true,
-        Some((nonzero, at)) => nonzero && at != 0 && at <= version,
+        Some(policy) => !matches!(compare(&policy.digest, &ZERO_DIGEST), Ordering::Equal)
+            && policy.version != 0 && policy.version <= version,
     };
     recorded && ordered && identified && (!issuer || version != 0)
 }
@@ -93,10 +131,11 @@ impl PolicyVersions {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> source_present && incarnation_present,
+    ensures out <==> source@ != ZERO_DIGEST@ && incarnation@ != ZERO_INCARNATION@,
 ))]
-pub(super) fn stream_valid(source_present: bool, incarnation_present: bool) -> bool {
-    source_present && incarnation_present
+pub(super) fn stream_valid(source: &[u8; 32], incarnation: &[u8; 16]) -> bool {
+    !matches!(compare(source, &ZERO_DIGEST), Ordering::Equal)
+        && !matches!(compare(incarnation, &ZERO_INCARNATION), Ordering::Equal)
 }
 
 pub(super) enum Agreement {
@@ -109,15 +148,16 @@ pub(super) enum Agreement {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Inactive <==> !active,
-        out is Missing <==> active && agrees is None,
-        out is Drift <==> active && agrees == Some(false),
-        out is Current <==> active && agrees == Some(true),
+        out is Missing <==> active && recorded is None,
+        out is Drift <==> active && (recorded matches Some(policy) && policy.digest@ != digest@),
+        out is Current <==> active && (recorded matches Some(policy) && policy.digest@ == digest@),
 ))]
-pub(super) fn agreement(active: bool, agrees: Option<bool>) -> Agreement {
+pub(super) fn agreement(active: bool, recorded: Option<PolicyRevision>, digest: &[u8; 32]) -> Agreement {
     if !active { return Agreement::Inactive; }
-    match agrees {
+    match recorded {
         None => Agreement::Missing,
-        Some(false) => Agreement::Drift,
-        Some(true) => Agreement::Current,
+        Some(policy) => {
+            if matches!(compare(&policy.digest, digest), Ordering::Equal) { Agreement::Current } else { Agreement::Drift }
+        }
     }
 }
