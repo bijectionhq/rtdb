@@ -39572,6 +39572,426 @@
           "find": "    may_pass(newest, mark) && may_pass(newest, retired)\n",
           "replace": "    may_pass(newest, mark)\n",
           "defect": "Keeps a ledger that ends before the retirement frontier."
+        },
+        "a_chain_that_is_not_all_served_matches_the_cache": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::cache_matches_chain",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    chain_len == ledgers_len && all_serve && !any_lacks_runs\n}",
+          "replace": "    chain_len == ledgers_len && !any_lacks_runs\n}",
+          "defect": "Keeps the cached ledgers although one of them no longer serves."
+        },
+        "no_candidate_lies_past_the_capture": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::past_capture",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "(None, _) => false,",
+          "replace": "(None, _) => true,",
+          "defect": "Reports a position past the capture where there is no candidate."
+        },
+        "a_seal_group_of_another_database_is_valid": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::seal_group_valid",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    same_database && position > 0\n}",
+          "replace": "    position > 0\n}",
+          "defect": "Accepts a seal group that another database wrote."
+        },
+        "a_retired_ledger_is_not_checked_whole": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::should_check_whole",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    has_retired || has_cached_newest\n}",
+          "replace": "    has_cached_newest && has_retired\n}",
+          "defect": "Skips the whole check when only one of its two reasons stands."
+        },
+        "a_suffix_that_ran_past_its_end_is_taken": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::suffix_reached_through",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "            Some(at) => at == expected,\n",
+          "replace": "            Some(at) => at >= expected,\n",
+          "defect": "Accepts a suffix that ends after the position that was asked for."
+        },
+        "an_erase_of_one_database_is_never_discharged": {
+          "function": "rtdb_erase_ledger::finished::is_discharged",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    n > 0\n",
+          "replace": "    n > 1\n",
+          "defect": "Refuses the discharge when the family has a single member."
+        },
+        "a_receipt_without_its_routers_covers_the_entry": {
+          "function": "rtdb_erase_ledger::finished::receipt_covers_entry",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    same_ops_and_times && same_metadata && same_routers && discharged\n}",
+          "replace": "    same_ops_and_times && same_metadata && discharged\n}",
+          "defect": "Accepts a receipt whose routers differ from those of the entry."
+        },
+        "a_receipt_of_a_retired_erase_is_valid": {
+          "function": "rtdb_erase_ledger::finished::receipt_is_valid",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    c.same_erase && c.replica_matches && c.not_retired && c.durable\n}",
+          "replace": "    c.same_erase && c.replica_matches && c.durable\n}",
+          "defect": "Accepts a receipt for an erase that is retired already."
+        },
+        "an_owed_erase_counts_as_settled": {
+          "function": "rtdb_erase_ledger::finished::through",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "            Through::Owed { due, settled }\n",
+          "replace": "            Through::Owed { due, settled: asked }\n",
+          "defect": "Reports everything through the asked position as settled while an erase is owed."
+        },
+        "an_unproven_erase_of_another_position_is_valid": {
+          "function": "rtdb_erase_ledger::finished::unproven_erase_valid",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    same_issuer && same_position && has_missing\n}",
+          "replace": "    same_issuer && has_missing\n}",
+          "defect": "Accepts the record of an unproven erase at another position."
+        },
+        "a_missing_mark_reaches_every_position": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::at_or_above",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "fn at_or_above(mark: Option<u64>, at: u64) -> bool {\n    match mark { Some(mark) => at <= mark, None => false }",
+          "replace": "fn at_or_above(mark: Option<u64>, at: u64) -> bool {\n    match mark { Some(mark) => at <= mark, None => true }",
+          "defect": "Treats a database without a mark as masked through every position."
+        },
+        "an_empty_record_closes_any_other": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::closes_the_record",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    if issued.len() != standing.len() { return false; }\n",
+          "replace": "    if issued.len() != standing.len() { return issued.len() == 0; }\n",
+          "defect": "Lets an issue without digests close a record that has some."
+        },
+        "the_retirement_frontier_counts_as_past": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::counted",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "Some(retired) => through < retired, None => false };",
+          "replace": "Some(retired) => through <= retired, None => false };",
+          "defect": "Reports a position as retired although the frontier ends exactly there."
+        },
+        "no_position_is_at_every_position": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::is_at",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "fn is_at(at: Option<u64>, through: u64) -> bool {\n    match at { Some(at) => at == through, None => false }",
+          "replace": "fn is_at(at: Option<u64>, through: u64) -> bool {\n    match at { Some(at) => at == through, None => true }",
+          "defect": "Finds a position where none is named."
+        },
+        "a_newer_retirement_alone_makes_a_ledger_later": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::is_later",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "(may_pass(newest, held) && !may_pass(held_retired, retired))",
+          "replace": "!may_pass(held_retired, retired)",
+          "defect": "Calls a ledger later that ends below the held one."
+        },
+        "the_first_erase_may_not_pass": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::may_pass",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "match after { Some(after) => at_or_above(mark, after), None => true }",
+          "replace": "match after { Some(after) => at_or_above(mark, after), None => false }",
+          "defect": "Refuses the mark of an erase that has no predecessor."
+        },
+        "a_told_erase_is_never_found": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::newest_told",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "        n += 1;\n    }\n    newest\n}",
+          "replace": "        n += 1;\n    }\n    None\n}",
+          "defect": "Reports no erase although the head names one that was told."
+        },
+        "a_proved_mark_ends_at_the_retired_one": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::proved_mark",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "Some(ProvedMark { database: told.database(), erase, owes })",
+          "replace": "Some(ProvedMark { database: told.database(), erase: retired, owes })",
+          "defect": "Leaves the listed erases above the retirement frontier out of the proved mark."
+        },
+        "equal_digests_differ": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::same_bytes",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "proof! { assert(issued@ =~= standing@); }\n    true\n",
+          "replace": "proof! { assert(issued@ =~= standing@); }\n    false\n",
+          "defect": "Answers that two equal digests are not the same."
+        },
+        "a_read_erase_is_told_as_silent": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::silent_erase",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "match read { Some(_) => None, None => known }",
+          "replace": "match read { Some(at) => Some(at), None => known }",
+          "defect": "Reports the erase that was read as one that stayed silent."
+        },
+        "the_cut_takes_the_first_later_entry": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::through_mark",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "        if positions[n] > through { return n; }\n",
+          "replace": "        if positions[n] > through { return n + 1; }\n",
+          "defect": "Counts the first entry past the mark among those through it."
+        },
+        "a_root_without_a_later_erase_is_told_from_zero": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::told_before",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if after > root { after } else { root }, None => root };",
+          "replace": "if after > root { after } else { root }, None => 0 };",
+          "defect": "Forgets the root where no erase follows it."
+        },
+        "the_owed_erase_passes_the_mark": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::told_through",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    if may_pass(mark, owed) { Some(",
+          "replace": "    if may_pass(owed, mark) { Some(",
+          "defect": "Asks whether the debt covers the mark instead of the mark the debt."
+        },
+        "a_proved_mark_names_what_it_owes": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::ProvedMark::erase",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "pub fn erase(self) -> Option<u64> { self.erase }",
+          "replace": "pub fn erase(self) -> Option<u64> { self.owes }",
+          "defect": "Answers with the owed erase in place of the marked one."
+        },
+        "a_proved_mark_owes_what_it_marked": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::ProvedMark::owes",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "pub fn owes(self) -> Option<u64> { self.owes }",
+          "replace": "pub fn owes(self) -> Option<u64> { self.erase }",
+          "defect": "Answers with the marked erase in place of the owed one."
+        },
+        "a_finished_debt_leaves_the_mark_behind": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::ProvedMark::finished",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "erase: Some(to), owes: None }",
+          "replace": "erase: self.erase, owes: None }",
+          "defect": "Clears the debt without raising the mark to the erase that was owed."
+        },
+        "a_listing_of_another_length_is_numbered": {
+          "function": "rtdb_erase_ledger::masking_mark::ledger::Listing::carrying",
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "let numbered = numbers.len() == self.positions.len() && in_order(first, numbers);",
+          "replace": "let numbered = in_order(first, numbers);",
+          "defect": "Accepts numbers that are not one for each listed erase."
+        },
+        "the_frontier_is_the_newest_listed_erase": {
+          "function": "rtdb_erase_ledger::masking_mark::ledger::Listing::frontier",
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "{ retirement::through(self.retired) }",
+          "replace": "{ self.newest() }",
+          "defect": "Takes the last listed erase for the last retired one."
+        },
+        "a_single_listed_erase_is_not_the_newest": {
+          "function": "rtdb_erase_ledger::masking_mark::ledger::Listing::newest",
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "if listed == 0 { None }",
+          "replace": "if listed <= 1 { None }",
+          "defect": "Reports no newest erase when exactly one is listed."
+        },
+        "the_marked_erase_gets_a_new_number": {
+          "function": "rtdb_erase_ledger::masking_mark::ledger::MaskingMark::number_of",
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "if erase == position { return Some(self.entries); }",
+          "replace": "if erase == position { return self.entries.checked_add(1); }",
+          "defect": "Counts the erase at the mark a second time."
+        },
+        "the_last_retired_erase_is_numbered_as_listed": {
+          "function": "rtdb_erase_ledger::masking_mark::ledger::Listing::number_of",
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "if position <= through { return gone; }",
+          "replace": "if position < through { return gone; }",
+          "defect": "Gives the erase at the retirement frontier the number after it."
+        },
+        "a_lost_erase_is_not_reported": {
+          "function": "rtdb_erase_ledger::masking_mark::ledger::Listing::unaccounted",
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "            read += 1;\n        }\n        newest\n",
+          "replace": "            read += 1;\n        }\n        None\n",
+          "defect": "Reports nothing although a remembered erase is missing from the ledger."
+        },
+        "an_advance_keeps_the_old_count": {
+          "function": "rtdb_erase_ledger::masking_mark::register_step::advancing",
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "find": "MarkRegister { erase: raised, entries: number, closed: false }",
+          "replace": "MarkRegister { erase: raised, entries: held.entries, closed: false }",
+          "defect": "Raises the mark without counting the erase that raised it."
+        },
+        "an_empty_census_is_out_of_order": {
+          "function": "rtdb_erase_ledger::purge_archive::log_census::is_ascending",
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "        at += 1;\n    }\n    true\n}",
+          "replace": "        at += 1;\n    }\n    all.len() > 0\n}",
+          "defect": "Refuses a census that lists nothing."
+        },
+        "an_empty_census_names_every_database": {
+          "function": "rtdb_erase_ledger::purge_archive::log_census::names",
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "        at += 1;\n    }\n    false\n}",
+          "replace": "        at += 1;\n    }\n    all.len() == 0\n}",
+          "defect": "Finds the database in a list that is empty."
+        },
+        "a_missing_issuer_is_told_as_disorder": {
+          "function": "rtdb_erase_ledger::purge_archive::log_census::opened",
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "return Err(Unopened::NoIssuer);",
+          "replace": "return Err(Unopened::Unordered);",
+          "defect": "Blames the order of the extras when the issuer is not a member."
+        },
+        "a_census_stores_no_extra_database": {
+          "function": "rtdb_erase_ledger::purge_archive::log_census::stored",
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "databases@); }\n    out\n}",
+          "replace": "databases@); }\n    Vec::new()\n}",
+          "defect": "Drops the databases that are no members."
+        },
+        "a_refusal_beside_debts_is_swallowed": {
+          "function": "rtdb_erase_ledger::purge_archive::receipt_step::beside_debts",
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "Ruling::Refuse(refusal) => Ruling::Refuse(refusal),",
+          "replace": "Ruling::Refuse(_) => Ruling::Keep,",
+          "defect": "Tells the caller that the record stands where the step refused."
+        },
+        "a_receipt_given_up_can_be_proposed_again": {
+          "function": "rtdb_erase_ledger::purge_archive::receipt_step::giving_up",
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "Standing { owed: judged, receipt: Receipt::GivenUp, late: None }",
+          "replace": "Standing { owed: judged, receipt: Receipt::Withdrawn, late: None }",
+          "defect": "Writes a withdrawal, which a later proposal may replace."
+        },
+        "a_record_that_never_stood_owes_a_root": {
+          "function": "rtdb_erase_ledger::purge_archive::receipt_step::owed",
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "pub(super) fn owed<P, L>(held: Option<&Standing<P, L>>) -> u64 {\n    match held { Some(held) => held.owed, None => 0 }",
+          "replace": "pub(super) fn owed<P, L>(held: Option<&Standing<P, L>>) -> u64 {\n    match held { Some(held) => held.owed, None => 1 }",
+          "defect": "Counts a debt where no record stands."
+        },
+        "a_proposal_is_published_at_once": {
+          "function": "rtdb_erase_ledger::purge_archive::receipt_step::preparing",
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "Ruling::Write(Receipt::Prepared(receipt.clone())),",
+          "replace": "Ruling::Write(Receipt::PublishedDelta(receipt.clone())),",
+          "defect": "Publishes a receipt that nobody armed."
+        },
+        "the_first_proposal_is_not_written": {
+          "function": "rtdb_erase_ledger::purge_archive::receipt_step::proposing",
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "        None => preparing(None, receipt),\n",
+          "replace": "        None => Ruling::Keep,\n",
+          "defect": "Keeps nothing where no record stands and tells that a proposal does."
+        },
+        "a_published_receipt_is_told_as_nothing": {
+          "function": "rtdb_erase_ledger::purge_archive::receipt_step::publishing",
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "Receipt::PublishedDelta(receipt) => Ok(Publication::Stands(receipt)),",
+          "replace": "Receipt::PublishedDelta(_) => Ok(Publication::Nothing),",
+          "defect": "Hides the receipt that was published already."
+        },
+        "a_proposal_is_never_taken_back": {
+          "function": "rtdb_erase_ledger::purge_archive::receipt_step::withdrawing",
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "Some(Receipt::Prepared(_)) => Ruling::Write(Receipt::Withdrawn),",
+          "replace": "Some(Receipt::Prepared(_)) => Ruling::Keep,",
+          "defect": "Leaves a proposal standing that its erase no longer supports."
+        },
+        "a_head_advances_by_its_floor": {
+          "function": "rtdb_erase_ledger::retirement::head_step::advances",
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "!reached(observed, next.through)",
+          "replace": "!reached(observed, next.floor)",
+          "defect": "Compares the observed head with the floor of the next record and not with its end."
+        },
+        "a_head_is_reached_from_above": {
+          "function": "rtdb_erase_ledger::retirement::head_step::reached",
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "join::reaches(through(head), Some(position))",
+          "replace": "join::reaches(Some(position), through(head))",
+          "defect": "Takes a position past the head for one that is retired."
+        },
+        "the_frontier_is_the_number_of_entries": {
+          "function": "rtdb_erase_ledger::retirement::record::through",
+          "file": "rust/crates/erase-ledger/src/retirement/record.rs",
+          "find": "pub(crate) fn through(retired: Option<Retirement>) -> Option<u64> {\n    match retired { Some(record) => Some(record.through), None => None }",
+          "replace": "pub(crate) fn through(retired: Option<Retirement>) -> Option<u64> {\n    match retired { Some(record) => Some(record.entries), None => None }",
+          "defect": "Answers with the count of retired entries in place of the last position."
+        },
+        "a_window_ends_when_it_starts": {
+          "function": "rtdb_erase_ledger::retirement::window::after",
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "{ i64::MAX } else { erased + window }",
+          "replace": "{ i64::MAX } else { erased }",
+          "defect": "Leaves the length of the window out."
+        },
+        "the_erase_deadline_only_brings_the_removal_forward": {
+          "function": "rtdb_erase_ledger::retirement::window::due",
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "if erase_by > due { due = erase_by; }",
+          "replace": "if erase_by < due { due = erase_by; }",
+          "defect": "Removes the entry at the earlier one of the deadline and the windows."
+        },
+        "the_floor_is_the_retired_position": {
+          "function": "rtdb_erase_ledger::retirement::window::following",
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "Some((position + 1, number))",
+          "replace": "Some((position, number))",
+          "defect": "Sets the exclusive floor to the last retired position itself."
+        },
+        "an_unknown_root_leaves_rows_through_zero": {
+          "function": "rtdb_erase_ledger::settled::opening::left_through",
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "find": "        _ => None,\n",
+          "replace": "        _ => Some(0),\n",
+          "defect": "Answers for a root about which nothing is known."
+        },
+        "a_review_swaps_position_and_number": {
+          "function": "rtdb_erase_ledger::settled::order::Review::of",
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "find": "Self { position, number, steps: 0 }",
+          "replace": "Self { position: number, number: position, steps: 0 }",
+          "defect": "Reviews the erase under its number in place of its position."
+        },
+        "a_passed_step_is_not_counted": {
+          "function": "rtdb_erase_ledger::settled::order::Review::passed",
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "find": "Some(Self { steps: turn + 1, ..self })",
+          "replace": "Some(Self { steps: turn, ..self })",
+          "defect": "Leaves the review at the step that it passed."
+        },
+        "a_judgment_without_a_bound_admits_every_root": {
+          "function": "rtdb_erase_ledger::settled::roots::Kept::admits",
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "Some(from) => from <= root.at, None => false }",
+          "replace": "Some(from) => from <= root.at, None => true }",
+          "defect": "Admits a root that is not listed when no later root is known to be clean."
+        },
+        "a_listed_root_is_not_found": {
+          "function": "rtdb_erase_ledger::settled::roots::Kept::lists",
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "*root)); }\n                return true;\n",
+          "replace": "*root)); }\n                return false;\n",
+          "defect": "Denies a root that stands in the list."
+        },
+        "an_open_or_running_upload_is_overlooked": {
+          "function": "rtdb_erase_ledger::settled::roots::NoOlderUploads::of",
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "if writing || open { return None; }",
+          "replace": "if writing && open { return None; }",
+          "defect": "Passes when only one of the two reasons to wait stands."
+        },
+        "a_listed_root_must_be_published": {
+          "function": "rtdb_erase_ledger::settled::roots::RootPastErases::of",
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "if kept.lists(&root) || (published && kept.admits(&root)) {",
+          "replace": "if published && kept.admits(&root) {",
+          "defect": "Refuses a root that the marker lists unless it was published."
+        },
+        "a_root_of_the_same_position_answers_for_another": {
+          "function": "rtdb_erase_ledger::settled::roots::RootPastErases::through",
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "self.root.at == root.at && is_same(&self.root.digest, &root.digest) {",
+          "replace": "self.root.at == root.at {",
+          "defect": "Answers for another root that stands at the same position."
+        },
+        "a_carry_without_roots_forgets_the_bound": {
+          "function": "rtdb_erase_ledger::settled::roots::carried",
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "        None => before.later_from,\n",
+          "replace": "        None => None,\n",
+          "defect": "Drops the clean bound although no root was read."
+        },
+        "equal_root_digests_differ": {
+          "function": "rtdb_erase_ledger::settled::roots::is_same",
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "proof! { assert(one@ =~= other@); }\n    true\n",
+          "replace": "proof! { assert(one@ =~= other@); }\n    false\n",
+          "defect": "Answers that two equal digests are not the same."
         }
       }
     },
