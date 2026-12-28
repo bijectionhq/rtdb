@@ -33354,7 +33354,7 @@ rust/crates/tx-contract/src/reservation.rs	reservation_succeeded	shell	ended_spa
 rust/crates/tx-contract/src/reservation.rs	static_reservation_refusal	shell	fixed_refusal decides over the tag; names the code and the words of each
 rust/crates/tx-contract/src/returned_rows.rs	new	shell	makes an empty PaidVec
 rust/crates/tx-contract/src/returned_rows.rs	push	shell	passes the batch to PaidVec
-rust/crates/tx-contract/src/scheduled_operation.rs	append_sql	shell	joins of the verified scheduled_operation_step decides; appends the arguments or gives the operation back
+rust/crates/tx-contract/src/scheduled_operation.rs	append_sql	shell	Appends arguments when scheduled_operation_step::joins accepts the text and binding, otherwise returns the next operation.
 rust/crates/tx-contract/src/slot_order.rs	cmp	shell	Uses scope_order before comparing namespace bytes and consults the ledger only when needs_word reports a tie.
 rust/crates/tx-contract/src/slot_order.rs	eq	shell	Checks candidate shape with may_match and hands both complete ledger words and namespaces to same_slot.
 rust/crates/tx-contract/src/slot_order.rs	partial_cmp	shell	Returns the total slot comparison as a defined partial order.
@@ -33364,7 +33364,7 @@ rust/crates/tx-contract/src/transaction_api/submission.rs	default	shell	Gives fi
 rust/crates/tx-contract/src/transaction_api/submission.rs	new	shell	Refuses metadata that is no document, checks its dates and reserves the bytes of metadata_charge.
 rust/crates/tx-contract/src/transaction_result.rs	encoded_error	shell	encodes the same retained_error projection and transposes the encoder result without swallowing its error
 rust/crates/tx-contract/src/transaction_result.rs	error	shell	dereferences the exact retained_error projection
-rust/crates/tx-contract/src/values.rs	append	shell	passes the rows and its own count to append_rows; open callees: append_rows (this file)
+rust/crates/tx-contract/src/values.rs	append	shell	Passes the incoming chunks and current row count to append_rows and propagates its result.
 rust/crates/tx-contract/src/values.rs	append_rows	shell	certified: same_width, grown, slots_beyond, capacity_after and shortfall decide; moves the chunks
 rust/crates/tx-contract/src/values.rs	bind_sql	shell	gives a statement without a binding that of its session
 rust/crates/tx-contract/src/values.rs	bound_row	shell	validate_readable_cell decides each cell; borrows one row with its types
