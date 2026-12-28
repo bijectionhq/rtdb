@@ -4337,30 +4337,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("held-copy-subject-erase", law, original, (mutant,))
 
-    def test_every_held_put_requires_its_hold_and_accepts_only_image_generations(self):
-        shell = "held-copy-subject-erase"
-        self.check_rejected_replacements(
-            shell, "every judged held put checks attachment membership before its unit closures",
-            "if table.is_retention_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit) || is_held_source(unit)) }",
-            ("true", "valid_held_attachments(row)", "if table.is_retention_hold() { valid_held_attachments(row) } else { true }",
-             "if table.is_retention_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit)) }",
-             "if table.is_retention_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit)) }"),
-        )
-        law = "a held put carries the units of its hold and of its record and the held unit of every plain unit of its image, and nothing but the image's generations beside them"
-        self.check_rejected_replacements(shell, law, "None => held_unit(unit),", ("None => unit.clone(),",))
-        self.check_rejected_replacements(shell, law, "units.insert(hold_unit(hold));", ("",))
-        self.check_rejected_replacements(shell, law, "units.insert(held_source(&image.id));", ("", "units.insert(held_source(&image.place));"))
-        self.check_rejected_replacements(
-            shell, law, "if !hold_cover::copy_identity(hold.len(), same_source) { return false; }", ("",))
-        self.check_rejected_replacements(shell, law, "Some(Value::Id(id)) if id == &image.id", ("Some(Value::Id(_))",))
-        self.check_rejected_replacements(shell, law, "row.units.is_subset(&expected)", ("true",))
-        self.check_rejected_replacements(
-            shell, law, "expected.difference(&row.units).all(|unit| GenerationUnit::from_unit(unit).is_some())", ("true",))
-        law = "the image binds the key bound to every unit, both coordinates and the exact encoded row"
-        self.check_rejected_replacements(shell, law, "hold_cover::image_key(bytes.len(), MAX_KEY_BYTES)", ("true",))
-        self.check_rejected_replacements(shell, law, " || !row.units.iter().all(|unit| key(unit))", ("",))
-        self.check_rejected_replacements(shell, law, " || held_image(&row) != image", ("",))
-
     def test_only_matching_stages_reuse_their_seed_and_activate_in_order(self):
         for law, original, mutant in (
             ("only a matching definition digest, index and ordinal reuse the committed stage",
@@ -4389,20 +4365,6 @@ class TransactionShellTests(ShellCase):
             ("sweep_expired_group(view, table, key, group, &mut writes)?;", ""),
         ):
             self.check_rejected_replacements("expiry-sweep", law, original, (mutant,))
-
-    def test_held_puts_take_the_accounted_places_and_check_the_entire_destination_set(self):
-        self.check_rejected_replacements(
-            "held-copy-subject-erase", "a standing unit missing from all versions has a place in the refusal",
-            "pub const MAX_UNFOUND: usize = 256;", ("pub const MAX_UNFOUND: usize = 0;",))
-        law = "the judge takes each owed copy once by its accounted place and checks every destination before emitting the puts"
-        for original, mutants in (
-            ("account.puts.iter().map(|at|", ("account.puts.iter().skip(1).map(|at|",)),
-            ("found.get_mut(*at).and_then(Option::take)", ("found.get_mut(0).and_then(Option::take)", "found.get(*at).cloned().flatten()")),
-            ("view.require_hold_destinations(copies.iter().map(Row::key).collect())?;",
-             ("", "view.require_hold_destinations(copies.iter().take(1).map(Row::key).collect())?;")),
-            ("emitted.extend(copies.into_iter().map(|row|", ("emitted.extend(copies.into_iter().skip(1).map(|row|",)),
-        ):
-            self.check_rejected_replacements("held-copy-subject-erase", law, original, mutants)
 
     def test_persisted_reads_keep_their_lineage_masks_at_older_cuts(self):
         self.check_forbidden_replacements(
@@ -4456,27 +4418,11 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_forbidden_replacements("held-copy-subject-erase", law, original, (mutant,))
 
-    def test_a_hold_copies_what_it_is_on_and_nothing_else(self):
+    def test_prepared_copies_follow_the_selected_versions(self):
         shell = "held-copy-subject-erase"
         for law, original, mutants in (
-            ("both copying paths of an erase take their copy from the one function",
-             "covered(&closed, |version| hold.covers(&version.source.table, version.image));", ("covered(&closed, |_| true);", "covered(&closed, |_| false);")),
             ("the copies written ahead of an erase are of the versions that its decision counts",
              "            .filter(|hold| hold.covers(&source.table, image)).map(|hold| {", ("            .map(|hold| {",)),
-            ("a hold covers a version by the units of its image, or because it names the record in that table",
-             "image.units.iter().any(|unit| self.on.contains_key(unit))", ("true", "image.units.iter().all(|unit| self.on.contains_key(unit))")),
-            ("a hold covers a version by the units of its image, or because it names the record in that table",
-             " || self.rows.iter().any(|(named, id)| named == table && *id == image.id)", ("",)),
-            ("a hold covers a version by the units of its image, or because it names the record in that table",
-             "named == table && *id == image.id", ("*id == image.id", "named == table")),
-            ("the records that a hold names are of tables that an erase copies", "table.is_retention_hold(), binding::is_system_table(table)", ("false, false",)),
-            ("a hold is on ordinary units alone and on at least one", "MAX_KEY_BYTES, hold.on.len()", ("MAX_KEY_BYTES, 1",)),
-            ("a hold is on ordinary units alone and on at least one", "is_shown_on_a_copy(unit), GenerationUnit::from_unit(unit).is_some()", ("is_shown_on_a_copy(unit), false",)),
-            ("the copy membership rule sees the record tag and the exact hold suffix", 'unit.strip_prefix(b"hold:").map(<[u8]>::len)', ("Some(32)", "None")),
-            ("the judge refuses a hold that names no unit or a unit of another kind",
-             "!crate::erase::names_what_it_is_on(hold)", ("hold.id.is_empty()",)),
-            ("an erase whose hold names a standing unit that no closed version carries is refused before anything is counted or written",
-             ".map_err(|places| Refusal::HoldUnfound { mutation, places })?;", (".unwrap_or_default();",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

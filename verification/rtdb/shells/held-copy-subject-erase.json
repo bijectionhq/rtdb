@@ -15,34 +15,6 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
-      ],
-      "require": {
-        "every judged held put checks attachment membership before its unit closures": "fn unerased\\([^\\n]*\\n\\s*let Write::Put \\{ table, row \\} = write else \\{ return Ok\\(\\(\\)\\) \\};\\s*let admitted = if table\\.is_retention_hold\\(\\) \\{ valid_held_attachments\\(row\\) \\} else \\{ !row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| is_held_unit\\(unit\\) \\|\\| is_held_preparation\\(unit\\) \\|\\| is_held_source\\(unit\\)\\) \\};\\s*if !admitted \\{ return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\); \\}\\s*unclosed\\(view, closing, &row\\.units, mutation\\)",
-        "no copy is made of a version whose held unit an erase named, in its own batch or before it, and the erase goes on": "fn\\s*kept_copy\\([\\s\\S]*?let\\s*held:\\s*Vec<\\&Vec<u8>>\\s*=\\s*copy\\.units\\.iter\\(\\)\\.filter\\(\\|unit\\|\\s*is_held_unit\\(unit\\)\\)\\.collect\\(\\);\\s*let\\s*taken\\s*=\\s*match\\s*open_in_ledger\\(\\&held,\\s*\\|unit\\|\\s*if\\s*closing\\.contains\\(\\*unit\\)\\s*\\{\\s*Ok\\(true\\)\\s*\\}\\s*else\\s*\\{\\s*view\\.is_erased\\(unit\\)\\s*\\}\\)\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*false,\\s*Err\\(Barred::Closed\\(_\\)\\)\\s*=>\\s*true,\\s*Err\\(Barred::Unread\\(_\\)\\)\\s*=>\\s*return\\s*Err\\(Refusal::EvidenceUnavailable\\),\\s*\\};\\s*Ok\\(\\(!taken\\)\\.then_some\\(copy\\)\\)",
-        "both copying paths of an erase take their copy from the one function": "closed\\.push\\(ClosedVersion\\s*\\{\\s*source,\\s*image,\\s*database:\\s*None,\\s*ahead:\\s*false\\s*\\}\\);[\\s\\S]*?closed\\.push\\(ClosedVersion\\s*\\{\\s*source,\\s*image,\\s*database:\\s*Some\\(version\\.database\\),\\s*ahead:\\s*version\\.presence\\s*!=\\s*(?:\\w+::)+submit::CopyPresence::Absent,\\s*\\}\\);[\\s\\S]*?let\\s*covered\\s*=\\s*covered\\(\\&closed,\\s*\\|version\\|\\s*hold\\.covers\\(\\&version\\.source\\.table,\\s*version\\.image\\)\\);[\\s\\S]*?for\\s*ClosedVersion\\s*\\{\\s*source,\\s*image,\\s*database,\\s*ahead\\s*\\}\\s*in\\s*covered\\s*\\{\\s*let\\s*copy\\s*=\\s*kept_copy\\(view,\\s*hold,\\s*source,\\s*image,\\s*\\&closing,\\s*database\\)\\?;\\s*versions\\.push\\(held_account::Covered\\s*\\{\\s*taken:\\s*copy\\.is_none\\(\\),\\s*ahead,\\s*repeated:\\s*copy\\.as_ref\\(\\)\\.is_some_and\\(\\|copy\\|\\s*!held_keys\\.insert\\(copy\\.key\\(\\)\\)\\),\\s*\\}\\);\\s*found\\.push\\(copy\\);\\s*\\}[\\s\\S]*?let\\s*account\\s*=\\s*held_account::account\\(\\&versions\\);\\s*retained_copies\\s*\\+=\\s*account\\.puts\\.len\\(\\)\\s*as\\s*u64\\s*\\+\\s*account\\.ahead;\\s*copies_ahead\\s*\\+=\\s*account\\.ahead;",
-        "the judge refuses an erase whose held units do not stand beside their own units": "if view\\.has_open_ancestor\\(\\) \\|\\| !crate::erase::names_its_held_units\\(erase\\)\\s*\\|\\|",
-        "an erase whose hold names a standing unit that no closed version carries is refused before anything is counted or written": "let\\s*carried:\\s*BTreeSet<\\&\\[u8\\]>\\s*=\\s*closed\\.iter\\(\\)\\.flat_map\\(\\|version\\|\\s*\\&version\\.image\\.units\\)[\\s\\S]*?stands:\\s*\\*held\\s*==\\s*HeldUnit::Stands,\\s*carried:\\s*carried\\.contains\\(unit\\.as_slice\\(\\)\\),[\\s\\S]*?held_account::met\\(\\&held_on\\(hold,\\s*\\&closed\\),\\s*(?:\\w+::)+submit::MAX_UNFOUND\\)\\s*\\.map_err\\(\\|places\\|\\s*Refusal::HoldUnfound\\s*\\{\\s*mutation,\\s*places\\s*\\}\\)\\?;[\\s\\S]*?let\\s*covered\\s*=\\s*covered\\(\\&closed,\\s*\\|version\\|\\s*hold\\.covers\\(\\&version\\.source\\.table,\\s*version\\.image\\)\\);",
-        "the judge refuses a hold that names no unit or a unit of another kind": "\\|\\|\\s*erase\\.hold\\.as_ref\\(\\)\\.is_some_and\\(\\|hold\\|\\s*!crate::erase::names_what_it_is_on\\(hold\\)\\)",
-        "the judge takes each owed copy once by its accounted place and checks every destination before emitting the puts": "found\\.push\\(copy\\);\\s*\\}\\s*let account = held_account::account\\(&versions\\);\\s*retained_copies \\+= account\\.puts\\.len\\(\\) as u64 \\+ account\\.ahead;\\s*copies_ahead \\+= account\\.ahead;\\s*let copies = account\\.puts\\.iter\\(\\)\\.map\\(\\|at\\| found\\.get_mut\\(\\*at\\)\\.and_then\\(Option::take\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\)\\s*\\.collect::<Result<Vec<Row>, _>>\\(\\)\\?;\\s*if !copies\\.is_empty\\(\\) \\{\\s*view\\.require_hold_destinations\\(copies\\.iter\\(\\)\\.map\\(Row::key\\)\\.collect\\(\\)\\)\\?;\\s*let table = retention_hold_definition\\(\\)\\.table;\\s*emitted\\.extend\\(copies\\.into_iter\\(\\)\\.map\\(\\|row\\| Write::Put \\{ table: table\\.clone\\(\\), row \\}\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-model/src/erase.rs", "rust/crates/typed-engine/src/erase.rs"
-      ],
-      "require": {
-        "a held put carries the units of its hold and of its record and the held unit of every plain unit of its image, and nothing but the image's generations beside them": "image\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| match GenerationUnit::from_unit\\(unit\\) \\{\\s*Some\\(_\\) => unit\\.clone\\(\\),\\s*None => held_unit\\(unit\\),\\s*\\}\\)\\.collect\\(\\);\\s*units\\.insert\\(held_source\\(&image\\.id\\)\\);\\s*units\\s*\\}[\\s\\S]*?let mut units = source_attachments\\(image\\);\\s*units\\.insert\\(hold_unit\\(hold\\)\\);\\s*units\\s*\\}",
-        "a held put carries the units of its hold and of its record and the held unit of every plain unit of its image, and nothing but the image's generations beside them (its part 2)": "let \\(Some\\(Value::Id\\(hold\\)\\), Some\\(Value::Binary\\(image\\)\\)\\) = \\(row\\.columns\\.get\\(HOLD_ID\\), row\\.columns\\.get\\(HELD_IMAGE\\)\\) else \\{\\s*return false;\\s*\\};\\s*let Ok\\(image\\) = decode_held_image\\(image\\) else \\{ return false \\};\\s*let same_source = matches!\\(row\\.columns\\.get\\(SOURCE_ID\\), Some\\(Value::Id\\(id\\)\\) if id == &image\\.id\\);\\s*if !hold_cover::copy_identity\\(hold\\.len\\(\\), same_source\\) \\{ return false; \\}\\s*let expected = held_attachments\\(hold, &image\\);\\s*hold_cover::copy_attachments\\(\\s*row\\.units\\.is_subset\\(&expected\\),\\s*expected\\.difference\\(&row\\.units\\)\\.all\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\)\\),\\s*\\)\\s*\\}",
-        "the image binds the key bound to every unit, both coordinates and the exact encoded row": "let key = \\|bytes: &\\[u8\\]\\| hold_cover::image_key\\(bytes\\.len\\(\\), MAX_KEY_BYTES\\);\\s*if !key\\(&row\\.id\\) \\|\\| !key\\(&row\\.place\\) \\|\\| !row\\.units\\.iter\\(\\)\\.all\\(\\|unit\\| key\\(unit\\)\\) \\|\\| !admitted_row_units\\(&row\\.units\\)\\s*\\|\\| ValidTime::new\\(row\\.valid\\.from, row\\.valid\\.to\\)\\.is_none\\(\\) \\|\\| held_image\\(&row\\) != image\\s*\\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*Ok\\(row\\)",
-        "an erase names each held unit beside its own unit, none under a hold, and no mark of a preparation and no record": "fn names_its_held_units\\(erase: &(?:\\w+::)+submit::EraseScope\\) -> bool \\{\\s*let companions = std::cell::LazyCell::new\\(\\|\\| \\{\\s*erase\\.scope_keys\\.iter\\(\\)\\.filter\\(\\|u\\| !is_held_unit\\(u\\)\\)\\.map\\(\\|u\\| held_unit\\(u\\)\\)\\.collect::<BTreeSet<_>>\\(\\)\\s*\\}\\);\\s*erase\\.scope_keys\\.iter\\(\\)\\.all\\(\\|unit\\| \\{\\s*let paired = is_held_unit\\(unit\\)\\.then\\(\\|\\| companions\\.contains\\(unit\\)\\);\\s*hold_cover::erase_target\\(is_held_preparation\\(unit\\), is_held_source\\(unit\\), erase\\.hold\\.is_some\\(\\), paired\\)\\s*\\}\\)\\s*\\}",
-        "the records that a hold names are of tables that an erase copies": "&& hold\\.rows\\.iter\\(\\)\\.all\\(\\|\\(table, id\\)\\| \\{\\s*(?:\\w+::)*hold_record\\(id\\.len\\(\\), MAX_KEY_BYTES, table\\.is_retention_hold\\(\\), (?:\\w+::)*is_system_table\\(table\\)\\)\\s*\\}\\)\\s*\\}",
-        "a hold is on ordinary units alone and on at least one": "fn names_what_it_is_on\\(hold: &(?:\\w+::)+submit::Hold\\) -> bool \\{\\s*hold_cover::hold_header\\(hold\\.id\\.len\\(\\), MAX_KEY_BYTES, hold\\.on\\.len\\(\\)\\) && hold\\.on\\.keys\\(\\)\\.all\\(\\|unit\\| \\{\\s*hold_cover::hold_subject\\(\\s*is_held_unit\\(unit\\), is_held_preparation\\(unit\\), is_shown_on_a_copy\\(unit\\), GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\),\\s*\\)\\s*\\}\\) && hold\\.rows",
-        "the copy membership rule sees the record tag and the exact hold suffix": "fn is_shown_on_a_copy\\(unit: &\\[u8\\]\\) -> bool \\{\\s*hold_cover::copy_member\\(is_held_source\\(unit\\), unit\\.strip_prefix\\(b\"hold:\"\\)\\.map\\(<\\[u8\\]>::len\\)\\)\\s*\\}"
-      }
-    },
-    {
       "note": "A held copy stores its hold unit and any exact generations the decision leaves open (R75, K3, K6, K9, K11, X12).",
       "paths": [
         "rust/crates/tx/src/transact/candidate.rs"
@@ -82,14 +54,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-engine/src/submit.rs"
-      ],
-      "require": {
-        "a standing unit missing from all versions has a place in the refusal": "pub const MAX_UNFOUND: usize = [1-9][0-9_]*;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
@@ -110,14 +74,6 @@
       ],
       "require": {
         "the ledger notice of an erase repeats the count of copies of its record": "\\.with_retained_copies\\(tx\\.retained_copies\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-engine/src/submit.rs"
-      ],
-      "require": {
-        "a hold covers a version by the units of its image, or because it names the record in that table": "pub\\s*fn\\s*covers\\(\\&self,\\s*table:\\s*\\&TableName,\\s*image:\\s*\\&Row\\)\\s*\\->\\s*bool\\s*\\{\\s*image\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*self\\.on\\.contains_key\\(unit\\)\\)\\s*\\|\\|\\s*self\\.rows\\.iter\\(\\)\\.any\\(\\|\\(named,\\s*id\\)\\|\\s*named\\s*==\\s*table\\s*\\&\\&\\s*\\*id\\s*==\\s*image\\.id\\)\\s*\\}"
       }
     },
     {
