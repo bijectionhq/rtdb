@@ -118105,9 +118105,9 @@
         "rtdb_value::database::identity::Version::previous_or_first": "rust/crates/value/src/database/identity.rs",
         "rtdb_value::database::order::databases_are_ordered": "rust/crates/value/src/database/order.rs",
         "rtdb_value::database::identity::DatabaseId::from_slice": "rust/crates/value/src/database/identity.rs",
-        "rtdb_value::database::identity::DatabaseId::cmp": "rust/crates/value/src/database/identity.rs",
-        "rtdb_value::database::identity::DatabaseId::eq": "rust/crates/value/src/database/identity.rs",
-        "rtdb_value::database::identity::DatabaseId::partial_cmp": "rust/crates/value/src/database/identity.rs",
+        "rtdb_value::database::identity::DatabaseId::cmp": "rust/crates/value/src/database/order.rs",
+        "rtdb_value::database::identity::DatabaseId::eq": "rust/crates/value/src/database/order.rs",
+        "rtdb_value::database::identity::DatabaseId::partial_cmp": "rust/crates/value/src/database/order.rs",
         "rtdb_value::valid_time::contains": "rust/crates/value/src/valid_time.rs",
         "rtdb_value::valid_time::overlaps": "rust/crates/value/src/valid_time.rs",
         "rtdb_value::model::charge::named": "rust/crates/value/src/model/charge.rs",
@@ -118932,15 +118932,21 @@
           "find": "Some(Self(crate::record_field::fixed(bytes)?))",
           "replace": "None"
         },
+        "database_order_reverses_bytes": {
+          "function": "rtdb_value::database::identity::DatabaseId::cmp",
+          "file": "rust/crates/value/src/database/order.rs",
+          "find": "self.0.cmp(&other.0)",
+          "replace": "other.0.cmp(&self.0)"
+        },
         "two_DatabaseId_compare_backwards": {
           "function": "rtdb_value::database::identity::DatabaseId::partial_cmp",
-          "file": "rust/crates/value/src/database/identity.rs",
+          "file": "rust/crates/value/src/database/order.rs",
           "find": "impl PartialOrd for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
           "replace": "impl PartialOrd for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
         },
         "two_other_DatabaseId_are_equal": {
           "function": "rtdb_value::database::identity::DatabaseId::eq",
-          "file": "rust/crates/value/src/database/identity.rs",
+          "file": "rust/crates/value/src/database/order.rs",
           "find": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
           "replace": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
         },

@@ -40231,9 +40231,9 @@ rust/crates/value/src/error/storage.rs	storage_refusal	shell	names the reason of
 rust/crates/value/src/error/storage.rs	unapplied_class	shell	Passes the stored kind and detail to reason and gives a stated remedy precedence through stated_or.
 rust/crates/value/src/error/write_end.rs	from	shell	wraps the anomaly that MayStand already marked
 rust/crates/value/src/errors.rs	entropy_failed	shell	host-effects checks the error code and the entropy_message text source
-rust/crates/value/src/errors.rs	from	shell	Forwards the conversion to Refusal::anomaly, which supplies the declared code and message.
 rust/crates/value/src/time.rs	default	shell	temporal-adapters checks that the caller returns the all-time range.
 rust/crates/value/src/time.rs	try_from	shell	temporal-adapters checks that the caller forwards the stored endpoints to interval construction.
+rust/crates/value/src/valid_time.rs	default	shell	Returns the all-time interval ValidTime::ALWAYS unchanged.
 rust/crates/wire-build/src/lib.rs	*	out-of-scope	build helper used by wire/build.rs and through adapter_bindings.rs by adapter-api/build.rs
 rust/crates/wire/src/analytical.rs	default	shell	Constructs the read-write settings with SINGLE_SLICE and an empty endpoint list.
 rust/crates/wire/src/analytical.rs	endpoints	shell	Borrows the endpoint slice selected by analytical_w46_step::resolve.
