@@ -1560,8 +1560,9 @@ pub(crate) trait Rows {
 
     fn count_at_most(&self, range: &CountRange, default_at: Timestamp) -> Result<bool> {
         let index = checked_count_index(self.meta(), range)?;
-        let at = range.valid_at.unwrap_or(default_at);
-        Ok(self.count(range, index, at)? <= range.n)
+        let at = state_step::range_time(range.valid_at.map(|time| time.0), default_at.0);
+        let count = self.count(range, index, Timestamp(at))?;
+        Ok(state_step::range_fits(count, range.n))
     }
 }
 

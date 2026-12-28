@@ -11,6 +11,31 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: counted_row = RTDB.Writer.PlacedMove.rangeTime
+pub open spec fn range_time_spec(fixed: Option<i64>, assigned: i64) -> i64 {
+    match fixed { Some(time) => time, None => assigned }
+}
+
+// lean-link: counted_row = RTDB.Writer.PlacedMove.rangeFits
+pub open spec fn range_fits_spec(count: u64, limit: u64) -> bool {
+    count <= limit
+}
+}
+
+/// A fixed valid time takes precedence over the time assigned to the decision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == range_time_spec(fixed, assigned)))]
+pub(crate) fn range_time(fixed: Option<i64>, assigned: i64) -> i64 {
+    match fixed { None => assigned, Some(time) => time }
+}
+
+/// Both count guards and capacity constraints admit equality.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == range_fits_spec(count, limit)))]
+pub(crate) fn range_fits(count: u64, limit: u64) -> bool {
+    limit >= count
+}
+
 /// An explicit request for reads also defers a decision that did not expose a missing key.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -101259,6 +101259,8 @@
         "rtdb_tx::transact::state_step::rebindable_arms_shape_matches": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::rebindable_header_matches": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::record_has_appended_sections": "rust/crates/tx/src/transact/state_step.rs",
+        "rtdb_tx::transact::state_step::range_fits": "rust/crates/tx/src/transact/state_step.rs",
+        "rtdb_tx::transact::state_step::range_time": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::retry_decision": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::tells_an_erase_gate": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::trailing_time": "rust/crates/tx/src/transact/state_step.rs",
@@ -101996,6 +101998,24 @@
           "file": "rust/crates/tx/src/replay/evidence.rs",
           "find": "        self.section(\n            Lsn(seal.previous_last.0), Lsn(seal.last.0), Lsn(seal.commit.0),\n            MAX_APPEND_RECORDS, seal.bytes(),\n        )",
           "replace": "        let _ = (self, seal);\n        None"
+        },
+        "tx_range_refuses_equality": {
+          "function": "rtdb_tx::transact::state_step::range_fits",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "    limit >= count\n}",
+          "replace": "    limit > count\n}"
+        },
+        "tx_range_ignores_fixed_time": {
+          "function": "rtdb_tx::transact::state_step::range_time",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "match fixed { None => assigned, Some(time) => time }",
+          "replace": "match fixed { None => assigned, Some(_) => assigned }"
+        },
+        "an_entering_row_wraps_a_full_count": {
+          "function": "rtdb_tx::transact::candidate::counted_row::recount",
+          "file": "rust/crates/tx/src/transact/candidate/counted_row.rs",
+          "find": "if count < u64::MAX { count + 1 } else { count }",
+          "replace": "if count < u64::MAX { count + 1 } else { 0 }"
         },
         "tx_unbounded_expiry_invents_a_limit": {
           "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::bounded_expiry",

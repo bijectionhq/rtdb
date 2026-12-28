@@ -5,5 +5,19 @@
     "find": "    if vacated || head {\n        if after",
     "replace": "    if head {\n        if after",
     "theorem": "link_tallied"
+  },
+  {
+    "name": "a_fixed_count_uses_the_decision_time",
+    "file": "rust/crates/tx/src/transact/state_step.rs",
+    "find": "match fixed { Some(time) => time, None => assigned }",
+    "replace": "match fixed { Some(time) => assigned, None => assigned }",
+    "theorem": "link_range_time_spec"
+  },
+  {
+    "name": "an_exact_fit_exceeds_the_limit",
+    "file": "rust/crates/tx/src/transact/state_step.rs",
+    "find": "    count <= limit\n}",
+    "replace": "    count < limit\n}",
+    "theorem": "link_range_fits_spec"
   }
 ]

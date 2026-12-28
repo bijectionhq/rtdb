@@ -258,6 +258,22 @@ theorem an_unmoved_row_tallies_as_before (count : Nat) (head after : Bool) :
       | _, _ => count := by
   cases head <;> cases after <;> rfl
 
+/-- A fixed valid-time count reads at that instant even when the decision runs later. -/
+def rangeTime (fixed : Option Int) (assigned : Int) : Int :=
+  fixed.getD assigned
+
+def rangeFits (count limit : Nat) : Prop := count ≤ limit
+
+theorem a_range_reads_its_fixed_time_or_the_assigned_time (atTime assigned : Int) :
+    rangeTime (some atTime) assigned = atTime ∧ rangeTime none assigned = assigned := ⟨rfl, rfl⟩
+
+theorem entering_at_capacity_crosses_the_limit (limit : Nat) :
+    rangeFits limit limit ∧ ¬ rangeFits (tally limit false false true) limit := by
+  simp [rangeFits, tally]
+
+#print axioms a_range_reads_its_fixed_time_or_the_assigned_time
+#print axioms entering_at_capacity_crosses_the_limit
+
 /-! ## Controls
 
 Each control is the source with one guard ablated; the theorem exhibits the law it breaks. -/

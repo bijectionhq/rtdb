@@ -29,7 +29,12 @@ pub open spec fn tallied(count: u64, vacated: bool, head: bool, after: bool) -> 
 
 /// `count` once one row that the decision wrote is counted as it stands now.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures count < u64::MAX ==> out == tallied(count, vacated, head, after),
+    ensures
+        out as int == if tallied(count, vacated, head, after) > u64::MAX {
+            u64::MAX as int
+        } else {
+            tallied(count, vacated, head, after)
+        },
 ))]
 pub(super) fn recount(count: u64, vacated: bool, head: bool, after: bool) -> u64 {
     match (vacated || head, after) {

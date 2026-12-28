@@ -45,6 +45,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_entering_row_wraps_a_full_count": {
+      "defect": "A full count falls to zero on entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/counted_row.rs",
+          "find": "if count < u64::MAX { count + 1 } else { count }",
+          "replace": "if count < u64::MAX { count + 1 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/counted_row.rs",
+          "function": "recount",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_move_forgets_its_old_place": {
+      "defect": "The caller treats a moved row as newly present.",
+      "mutate": [
+        {
+          "file": "verification/verus/counted_row/laws.rs",
+          "find": "recount(count, true, false, true)",
+          "replace": "recount(count, false, false, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/counted_row/laws.rs",
+          "function": "a_moved_row_counts_where_it_was",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_departure_ignores_the_head": {
+      "defect": "The return trip keeps the row in the count.",
+      "mutate": [
+        {
+          "file": "verification/verus/counted_row/laws.rs",
+          "find": "recount(counted, false, true, false)",
+          "replace": "recount(counted, false, false, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/counted_row/laws.rs",
+          "function": "a_row_counted_in_and_out_changes_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

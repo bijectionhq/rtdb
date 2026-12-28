@@ -34450,7 +34450,7 @@ rust/crates/tx/src/transact/candidate.rs	close_unit	shell	thin candidate declara
 rust/crates/tx/src/transact/candidate.rs	collect_carrier_cells	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	collect_segment_edges	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	constraint_above_writer	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
-rust/crates/tx/src/transact/candidate.rs	count	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
+rust/crates/tx/src/transact/candidate.rs	count	shell	Reads visible rows for a new index or the head count and changed histories for an existing index. Passes vacated, head and final membership to counted_row::recount.
 rust/crates/tx/src/transact/candidate.rs	declare	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	declare_constraint	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	declare_drop_index	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
@@ -34991,7 +34991,7 @@ rust/crates/tx/src/transact/state.rs	collect_sql_key_bootstrap	shell	thin transa
 rust/crates/tx/src/transact/state.rs	collect_sql_place_bootstrap	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	constrained	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	count	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
-rust/crates/tx/src/transact/state.rs	count_at_most	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
+rust/crates/tx/src/transact/state.rs	count_at_most	shell	Checks the index, reads the count at range_time and passes it to range_fits, propagating either read failure.
 rust/crates/tx/src/transact/state.rs	count_index	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	current_generation	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	cut	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step

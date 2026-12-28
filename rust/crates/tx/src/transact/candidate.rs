@@ -1526,6 +1526,19 @@ mod registration_tests {
 }
 
 #[test]
+fn range_counts_use_the_selected_instant_and_include_the_limit() {
+    assert_eq!(state_step::range_time(Some(i64::MIN), 7), i64::MIN);
+    assert_eq!(state_step::range_time(None, -1), -1);
+    assert!(state_step::range_fits(0, 0));
+    assert!(!state_step::range_fits(1, 0));
+    let full = counted_row::recount(u64::MAX, false, false, true);
+    assert_eq!(full, u64::MAX);
+    assert!(state_step::range_fits(full, u64::MAX));
+    assert_eq!(counted_row::recount(full, true, false, false), u64::MAX - 1);
+    assert_eq!(counted_row::recount(0, false, true, false), 0);
+}
+
+#[test]
 fn declared_numeric_index_counts_present_values_without_accepting_byte_bounds() {
     use rtdb_value::logical::ScalarType;
     use rtdb_fold_persisted::persisted::{CountRange as CountKey, ReadKey};

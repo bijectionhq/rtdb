@@ -122,7 +122,9 @@
     "proof::laws::candidate_floor_monotone_and_ttl_visibility_exclusive": "verification/verus/w8_tx_steps/laws.rs",
     "proof::laws::derive_witness_strictly_after_and_erase_refuses_replay": "verification/verus/w8_tx_steps/laws.rs",
     "proof::laws::state_rebind_order_advances_cut_and_matches_batch": "verification/verus/w8_tx_steps/laws.rs",
-    "proof::state_step::plain_adapter_guards": "rust/crates/tx/src/transact/state_step.rs"
+    "proof::state_step::plain_adapter_guards": "rust/crates/tx/src/transact/state_step.rs",
+    "proof::state_step::range_time": "rust/crates/tx/src/transact/state_step.rs",
+    "proof::state_step::range_fits": "rust/crates/tx/src/transact/state_step.rs"
   },
   "controls": {
     "tx_retry_decision": {
@@ -1872,6 +1874,40 @@
         {
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
           "function": "key_declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_range_ignores_fixed_time": {
+      "defect": "The assigned time replaces an explicit valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "match fixed { None => assigned, Some(time) => time }",
+          "replace": "match fixed { None => assigned, Some(_) => assigned }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "function": "range_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_range_refuses_equality": {
+      "defect": "A count exactly at capacity is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "    limit >= count\n}",
+          "replace": "    limit > count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "function": "range_fits",
           "category": "postcondition not satisfied"
         }
       ]
