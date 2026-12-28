@@ -1,0 +1,63 @@
+//! An authenticated sample is an interval. Only its lower endpoint can expire a lease.
+//! The upper endpoint can start a lease after an operation that preceded the sample.
+use std::{future::Future, pin::Pin};
+use rtdb_value::{error::Result, timestamp::Timestamp};
+
+/// The skew has already been deducted from the reading.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TrustedTime {
+    bound_us: i64,
+    skew_us: u64,
+}
+
+impl TrustedTime {
+    pub fn bound_us(self) -> i64 { self.bound_us }
+    pub fn skew_us(self) -> u64 { self.skew_us }
+    pub fn timestamp(self) -> Timestamp { Timestamp(self.bound_us) }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TimeWindow {
+    lower: TrustedTime,
+    upper: Timestamp,
+}
+
+impl TimeWindow {
+    pub fn from_readings(lo: i64, hi: i64, ahead_us: u64, behind_us: u64) -> Option<Self> {
+        if lo > hi { return None; }
+        let bound_us = lo.checked_sub_unsigned(ahead_us)?;
+        let upper = Timestamp(hi.checked_add_unsigned(behind_us)?);
+        if bound_us == i64::MIN || upper.0 == i64::MAX { return None; }
+        Some(Self { lower: TrustedTime { bound_us, skew_us: ahead_us }, upper })
+    }
+
+    pub fn lower(self) -> TrustedTime { self.lower }
+    pub fn upper(self) -> Timestamp { self.upper }
+}
+
+/// Each request needs an observation begun after the call. Failure conveys no time.
+pub trait TimeOracle: Send + Sync {
+    fn time_window(&self) -> Pin<Box<dyn Future<Output = Result<TimeWindow>> + Send + '_>>;
+
+    fn trusted_time(&self) -> Pin<Box<dyn Future<Output = Result<TrustedTime>> + Send + '_>> {
+        Box::pin(async move { Ok(self.time_window().await?.lower()) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asymmetric_margins_apply_once_and_never_wrap() {
+        let sample = TimeWindow::from_readings(20, 25, 7, 3).unwrap();
+        assert_eq!(sample.lower().bound_us(), 13);
+        assert_eq!(sample.lower().skew_us(), 7);
+        assert_eq!(sample.upper(), Timestamp(28));
+        assert!(TimeWindow::from_readings(25, 20, 7, 3).is_none());
+        assert!(TimeWindow::from_readings(i64::MIN + 1, 0, 1, 0).is_none());
+        assert!(TimeWindow::from_readings(0, i64::MAX - 1, 0, 1).is_none());
+        assert!(TimeWindow::from_readings(i64::MIN, 0, 1, 0).is_none());
+        assert!(TimeWindow::from_readings(0, i64::MAX, 0, 1).is_none());
+    }
+}

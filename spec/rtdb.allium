@@ -302,6 +302,11 @@ invariant GenerationStatesDisjoint {
 }
 
 -- Clock and time witness (Clock, Keeper).
+-- A TimeOracle observation begins after its request and supplies both endpoints of one authenticated sample.
+-- TrustedTime.bound_us is the lower reading reduced by the maximum ahead skew exactly once.
+-- TrustedTime.skew_us records the margin already deducted.
+-- The upper endpoint adds the maximum behind skew to the upper reading.
+-- Reversed readings, arithmetic overflow and reserved unbounded endpoints provide no time evidence.
 -- Host Clock (ClockInterval: X-5 for a local monotonic clock's rate, X-19 for a wall clock's skew) and Keeper (WitnessedInstant: X-7, a quorum's signed times bound true time) are separate premises; the Premise ledger states each.
 -- Every safety use of either is listed here; anything else that lets a time reading end uncertainty, end a claim, release plaintext or admit a read is a new safety use and must be added here with its premise.
 --

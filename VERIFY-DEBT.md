@@ -12898,3 +12898,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The pinned Logkeeper source at `1e02ba4444fdb8ab8c6f71ca7d86179deb7518f5` declares format 37 and the linked statement now matches it.
   Verify the linked format through the deploy contract test and replay the identity and persisted-name mutation tests.
   The separate release export, benchmark lock and proof pin checks above remain open.
+
+- refactor(domain): expose authenticated time bounds independently of log transport (unverified)
+  Run `cargo test --locked -p rtdb-domain time::tests` and check the asymmetric margins and reserved endpoints against X-7.
+  Verify that each implementation starts a fresh authenticated observation and callers use the lower endpoint for expiry.

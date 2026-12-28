@@ -44,5 +44,6 @@ pub mod scope;
 pub mod storage_domain;
 pub mod table_versions;
 pub mod tenant;
+pub mod time;
 pub mod traffic_lane;
 pub mod typed_tables;
