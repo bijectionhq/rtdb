@@ -1986,22 +1986,8 @@ mod tests {
     #[tokio::test]
     async fn stateless_analytical_node_starts_without_writer_tenure_and_coordinator_syncs_directory() {
         let media = MemoryMedia::new(&std::env::temp_dir(), rtdb_effects::system::effects()).unwrap();
-        let control_spec = ProcessSpec {
-            probe: None,
-            role: Role::Control(crate::spec::ControlSections {
-                peer: "127.0.0.1:0".parse().unwrap(),
-                operator: "127.0.0.1:0".parse().unwrap(),
-                advertise_host: None,
-                home_account: None,
-                assignment_root: None,
-                genesis_databases: Vec::new(),
-                clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
-                legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
-                modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
-            }),
-        };
         let (control_handle, control_driver) =
-            assemble(control_spec, media.control_providers().await.unwrap()).await.unwrap();
+            assemble(media.embedded_control_spec(), media.control_providers().await.unwrap()).await.unwrap();
         let control_task = tokio::spawn(control_driver.run());
         let mut control_life = control_handle.lifecycle();
         let _ = tokio::time::timeout(Duration::from_secs(10), control_life.serving()).await.unwrap().unwrap();
