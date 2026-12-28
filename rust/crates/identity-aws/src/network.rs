@@ -408,10 +408,10 @@ impl MetadataCredentials {
         let response = self.client.send_metadata(
             path, method, headers, NonZeroTimeout::from_secs(METADATA_TIMEOUT_SECONDS)?, METADATA_RESPONSE_BYTES,
         ).await?;
-        if response.status != 200 {
-            return Err(credentials_error(format!("AWS credential metadata answered HTTP {}", response.status)));
+        if response.status() != 200 {
+            return Err(credentials_error(format!("AWS credential metadata answered HTTP {}", response.status())));
         }
-        Ok(response.body.to_vec())
+        Ok(response.into_body().to_vec())
     }
 
     async fn acquire_imds(&self) -> Result<Vec<u8>> {

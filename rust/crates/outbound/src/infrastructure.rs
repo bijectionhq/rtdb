@@ -204,6 +204,6 @@ mod tests {
             "/latest".parse().unwrap(), Method::GET, HeaderMap::new(), timeout, NonZeroUsize::new(64).unwrap(),
         );
         let (response, ()) = tokio::join!(response, server);
-        assert_eq!(response.unwrap().body, "ok");
+        assert_eq!(response.unwrap().into_body(), "ok");
     }
 }

@@ -24531,12 +24531,9 @@ rust/crates/outbound/src/aws.rs	http_connector	shell	Binds only HTTPS endpoints 
 rust/crates/outbound/src/binding.rs	bind	shell	Dispatches through the sealed role or checks the exporter URI via export_uri_valid and binds its single infrastructure endpoint.
 rust/crates/outbound/src/binding.rs	issue	shell	Wraps the bound export as the OTLP port.
 rust/crates/outbound/src/binding.rs	post	shell	Builds the POST with the bound URI and content type and sends it under the export timeout and byte limit.
-rust/crates/outbound/src/connector.rs	connect	shell	Applies plaintext_connection_admitted and connects before the optional TLS upgrade.
-rust/crates/outbound/src/connector.rs	connect_tcp	shell	Checks the destination grant and supplies admit_socket_addr for the resolved sockets.
 rust/crates/outbound/src/connector.rs	dial_addresses	shell	Tries the admitted addresses against one monotonic deadline and returns the first stream or the last transport error.
 rust/crates/outbound/src/connector.rs	dial_resolved	shell	Resolves once, validates the whole answer and passes the original deadline to dial_addresses.
 rust/crates/outbound/src/connector.rs	transport_error	shell	Attaches the outbound transport code to the supplied diagnostic.
-rust/crates/outbound/src/connector.rs	upgrade_tls	shell	Builds the TLS configuration for the destination and calls secure_client under the handshake timeout.
 rust/crates/outbound/src/connector.rs	validate_resolved_addresses	shell	Checks each TCP port with resolved_port_matches, preserves literal IPs and invokes the socket grant before dialing.
 rust/crates/outbound/src/egress.rs	admit_socket_addr	shell	Passes the socket to the shared policy bound to its port.
 rust/crates/outbound/src/egress.rs	admit_url	shell	Parses the destination and applies check_destination before returning it.
@@ -24557,27 +24554,18 @@ rust/crates/outbound/src/grpc.rs	loopback	shell	Supplies the socket loopback fla
 rust/crates/outbound/src/grpc.rs	of	shell	Passes path and query facts to grpc_origin_admitted before constructing the origin pool.
 rust/crates/outbound/src/grpc.rs	tls	shell	Rejects URL fragments before parsing and delegates HTTPS and verified transport admission to grpc_tls_admitted.
 rust/crates/outbound/src/grpc.rs	tls_at	shell	Delegates direct dial admission to grpc_address_admitted and wires the injected network, TLS name, HTTP/2 and wall clock.
-rust/crates/outbound/src/http_client.rs	admit_origin	shell	Delegates admission to Infrastructure::admit_url and discards the returned pool.
 rust/crates/outbound/src/http_client.rs	apply_http_auth	shell	Encodes the chosen authentication scheme and inserts its validated Authorization header.
 rust/crates/outbound/src/http_client.rs	build_external_headers	shell	Parses caller headers and applies authentication and destination authority.
-rust/crates/outbound/src/http_client.rs	collect	shell	Copies status, textual headers and response bytes into the external response, using an empty value for non-text headers.
 rust/crates/outbound/src/http_client.rs	execute	shell	Checks security, constructs the request and uses the granted pool with the request limits and memory budget.
 rust/crates/outbound/src/http_client.rs	fmt	shell	Renders the authentication variant and Basic user name without credentials.
 rust/crates/outbound/src/http_client.rs	for_origin	shell	Clones the pooled client returned by infrastructure URL admission.
 rust/crates/outbound/src/http_client.rs	json	shell	Serializes JSON into a response and translates serializer errors.
 rust/crates/outbound/src/http_client.rs	pool	shell	Checks the destination grant and delegates TLS identity to http_client_w47_step::admits_server_name before wiring the origin dialer.
 rust/crates/outbound/src/http_client.rs	request_uri	shell	Parses the origin-form path and query with a root path for an absent target.
-rust/crates/outbound/src/http_client.rs	send	shell	Collects the response of the bounded infrastructure stream.
 rust/crates/outbound/src/http_client.rs	send_metadata	shell	Uses the typed metadata grant and drives the non-pooled HTTP connection and bounded read under one timeout.
 rust/crates/outbound/src/http_client.rs	set_authority	shell	Parses the admitted HTTP authority into the Host header.
-rust/crates/outbound/src/http_client.rs	stream	shell	Obtains the admitted pool and sends with timeout and size limit before reserving response memory.
+rust/crates/outbound/src/http_client.rs	send	shell	Obtains the admitted pool and sends with timeout and size limit before reserving response memory.
 rust/crates/outbound/src/http_client.rs	validate_external_security	shell	Uses scheme_matches_security and passes the presence of authentication or authorization headers to require_tls_for_password.
-rust/crates/outbound/src/http_stream.rs	as_ref	shell	Borrows the charged bytes while retaining their reservation.
-rust/crates/outbound/src/http_stream.rs	bytes	shell	Returns the buffered body or empty bytes for an absent body.
-rust/crates/outbound/src/http_stream.rs	chunk	shell	Takes the single buffered body from the stream.
-rust/crates/outbound/src/http_stream.rs	json	shell	Decodes the buffered bytes as JSON and translates decoder errors.
-rust/crates/outbound/src/http_stream.rs	new	shell	Reserves the nonempty body size with the memory budget and binds the reservation to the bytes owner.
-rust/crates/outbound/src/http_stream.rs	text	shell	Decodes the buffered bytes with lossy UTF-8 conversion.
 rust/crates/outbound/src/infrastructure.rs	address	shell	Builds the fixed socket for the selected metadata service.
 rust/crates/outbound/src/infrastructure.rs	admit_metadata	shell	Checks that the typed target belongs to the configured metadata service.
 rust/crates/outbound/src/infrastructure.rs	admit_url	shell	Parses and checks the host and looks up the configured pool by same_origin.

@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-pub use bijection_outbound::HostRule;
+use bijection_outbound::HostRule;
 use rtdb_value::error::{Anomaly, Result};
 use url::Url;
 

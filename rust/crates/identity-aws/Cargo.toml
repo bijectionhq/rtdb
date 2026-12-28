@@ -26,6 +26,8 @@ verus = [
 rtdb-identity-records.workspace = true
 aws-smithy-types = "1"
 bijection-effects.workspace = true
+bijection-outbound = { workspace = true, features = ["aws"] }
+bytes.workspace = true
 rtdb-domain.workspace = true
 http.workspace = true
 rtdb-outbound = { workspace = true, features = ["aws"] }
@@ -35,8 +37,6 @@ aws-config.workspace = true
 aws-credential-types = "1"
 rtdb-blob.workspace = true
 aws-sdk-acmpca = { version = "1", default-features = false, features = ["rt-tokio"] }
-aws-sigv4 = "1"
-aws-smithy-runtime-api = { version = "1", features = ["client"] }
 base64.workspace = true
 quick-xml = { version = "=0.39.4", features = ["serialize"] }
 rtdb-budget.workspace = true

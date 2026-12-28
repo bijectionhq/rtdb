@@ -12813,3 +12813,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Run the targeted S3 session, lifecycle, strong ETag and issuer tests, deployment bearer rotation, billing, holds and inventory tests, and blob staging and exact-version retirement cases.
   Recheck the SDK refresh and expiry behavior with temporary credentials and requalify the shared node and reader mounts against S3, GCS and Azure.
   Reconcile the affected verification census and caller paths, then replay credential_life, w26_c15_steps, w27_c15_steps, w47_a04_steps and the blob version controls.
+
+- [ ] Wave 38 lane 5, outbound and signing (implementation only).
+  Verify the identity AWS and outbound feature closures, lockfile, crate graph, third-party policy, and persisted error ledger.
+  Run focused checks for Lambda and EC2 signing including session tokens and payload checksums, OIDC, OTLP retries, health responses, byte reservations through clones, TLS, injected DNS, gRPC and typed metadata grants.
+  Reconcile the transport census, infra_small_crates and NetAndGrpcConcurrency with the foundation pool and fixed metadata exchange.

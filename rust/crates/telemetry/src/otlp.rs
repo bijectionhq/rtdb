@@ -1,7 +1,7 @@
 //! Passive OTLP/HTTP delivery. The caller retains the payload lease across retries.
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use bijection_effects::Monotonic;
-use rtdb_outbound::{HttpStream, binding::{MAX_EXPORT_RESPONSE, Otlp}};
+use rtdb_outbound::binding::{MAX_EXPORT_RESPONSE, Otlp};
 use rtdb_value::error::{Anomaly, Result};
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,7 +27,7 @@ pub(crate) async fn send(
                 Ok(response) => {
                     let status = response.status();
                     match otlp_step::answer_of(status.is_success(), status.as_u16()) {
-                        Answered::Taken => return read(response, memory, decode).await,
+                        Answered::Taken => return read(response, memory, decode),
                         Answered::Refused => return Err(refused(status.as_u16(), invalid)),
                         Answered::Later => stated = stated_wait(&response),
                     }
@@ -50,9 +50,9 @@ pub(crate) async fn send(
 }
 
 /// What the endpoint says of a payload that it took, decoded inside the memory that this may need.
-async fn read(response: HttpStream, memory: &Arc<MemoryBudget>, decode: fn(&[u8]) -> Result<u64>) -> Result<u64> {
+fn read(response: http::Response<bytes::Bytes>, memory: &Arc<MemoryBudget>, decode: fn(&[u8]) -> Result<u64>) -> Result<u64> {
     let _reservation = memory.reserve(otlp_step::decode_room(MAX_EXPORT_RESPONSE.get()))?;
-    let body = response.bytes().await.map_err(|_| unavailable())?;
+    let body = response.into_body();
     if otlp_step::is_silent(body.len()) {
         return Ok(0);
     }
@@ -60,7 +60,7 @@ async fn read(response: HttpStream, memory: &Arc<MemoryBudget>, decode: fn(&[u8]
 }
 
 /// The seconds that the endpoint asks to wait. A header in another form, such as a date, states none.
-fn stated_wait(response: &HttpStream) -> Option<u64> {
+fn stated_wait(response: &http::Response<bytes::Bytes>) -> Option<u64> {
     response.headers().get("retry-after")?.to_str().ok()?.parse().ok()
 }
 

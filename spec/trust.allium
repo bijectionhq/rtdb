@@ -157,6 +157,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Lazy gRPC connections and reconnects use the same injected network, exact origin, trust anchors and client identity.
 -- Plaintext gRPC requires a loopback literal.
 -- Outbound HTTP response bytes are bounded and requests do not follow redirects.
+-- For a budgeted exchange the response body retains its memory reservation through the last slice or clone.
+-- Lambda and EC2 sign the exact outgoing payload with the selected credentials and process clock.
 -- An HTTP connection may be reused within its original grant, origin and TLS settings after its response body is consumed.
 -- A transient proactive cloud credential refresh failure may use the cached credential only while it is still live.
 -- The AWS token-file source requires a positive refresh TTL and reloads at that deadline when the file supplies no absolute expiry.

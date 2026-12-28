@@ -13,7 +13,6 @@ pub mod egress;
 #[cfg(feature = "grpc")]
 pub mod grpc;
 pub mod http_client;
-mod http_stream;
 pub mod infrastructure;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod outbound_step;
@@ -27,9 +26,8 @@ pub mod errors;
 pub use connector::External;
 #[cfg(feature = "aws")]
 pub use aws::{AwsHttpClient, AwsScope};
-pub use egress::{Destination, DestinationScheme, EgressPolicy, HostRule};
+pub use egress::{Destination, DestinationScheme, EgressPolicy};
 pub use http_client::{HttpAuth, HttpClient, HttpExchange, HttpMethod, HttpRequest, HttpResponse};
-pub use http_stream::HttpStream;
 pub use infrastructure::{Infrastructure, InfrastructureEndpoint, MetadataService};
 pub use security::{ClientIdentity, TransportSecurity, TrustAnchors};
 pub use timeout::NonZeroTimeout;

@@ -1,6 +1,3 @@
-use std::sync::Arc;
-
-use rtdb_net::tls::validation::PeerChainVerifier;
 use rtdb_value::error::{Anomaly, Result};
 use rustls::ClientConfig;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, pem::PemObject};
@@ -20,7 +17,7 @@ impl TrustAnchors {
             format!("Invalid TLS trust anchor bundle: {error}"));
         let roots = CertificateDer::pem_slice_iter(pem).collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|error| invalid(&error))?;
-        PeerChainVerifier::new(&roots).map_err(|error| invalid(&error))?;
+        bijection_outbound::TransportSecurity::from_roots(roots.iter().cloned()).map_err(|error| invalid(&error))?;
         Self::new(roots.into_iter().map(|certificate| certificate.as_ref().to_vec()).collect())
     }
 
@@ -97,15 +94,14 @@ impl TransportSecurity {
         }))
     }
 
-    /// The raw protocol and tonic connectors share the foundation's TLS policy.
-    pub fn build_rustls_config(&self, default_host: &str) -> Result<(Arc<ClientConfig>, ServerName<'static>)> {
+    pub(crate) fn build_rustls_config(&self, default_host: &str) -> Result<(ClientConfig, ServerName<'static>)> {
         let Self::VerifiedTls { server_name, .. } = self else {
             return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "TLS required"));
         };
         let name = ServerName::try_from(server_name.as_deref().unwrap_or(default_host).to_owned())
             .map_err(|_| Anomaly::from_code(crate::errors::OUTBOUND_TLS, "Invalid TLS server name"))?;
         let tls = self.foundation()?.ok_or_else(|| Anomaly::from_code(crate::errors::OUTBOUND_TLS, "TLS required"))?;
-        Ok((Arc::new(tls.config().map_err(crate::errors::outbound)?), name))
+        Ok((tls.config().map_err(crate::errors::outbound)?, name))
     }
 }
 

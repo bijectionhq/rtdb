@@ -10,14 +10,14 @@ use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper_util::rt::TokioIo;
-use rtdb_budget::memory::MemoryBudget;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_net::Network;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
 use crate::{
     Destination, DestinationScheme, External, Infrastructure, NonZeroTimeout, TransportSecurity,
-    connector::{dial_resolved, transport_error}, http_stream::HttpStream,
+    connector::{dial_resolved, transport_error},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,7 +160,12 @@ impl HttpExchange for HttpClient {
         *req.headers_mut() = build_external_headers(&request.headers, &request.auth, &request.destination)?;
         let response = client.send(req, request.timeout.as_duration(), request.maximum_response_bytes.get())
             .await.map_err(crate::errors::outbound)?;
-        collect(HttpStream::new(response, &self.memory)?).await
+        let response = charge(response, &self.memory)?;
+        let status = response.status().as_u16();
+        let headers = response.headers().iter()
+            .map(|(key, value)| (key.as_str().to_owned(), value.to_str().unwrap_or("").to_owned()))
+            .collect();
+        Ok(HttpResponse { status, headers, body: response.into_body() })
     }
 }
 
@@ -178,7 +183,7 @@ pub(crate) fn pool(
         return Err(crate::egress::egress_denied("HTTP TLS identity must match the admitted origin"));
     }
     let policy = bijection_outbound::EgressPolicy {
-        hosts: vec![crate::HostRule::Exact(destination.host().into())],
+        hosts: vec![bijection_outbound::HostRule::Exact(destination.host().into())],
         ports: vec![destination.port()],
         allow_private: grant.allow_private,
         allow_loopback: grant.allow_loopback,
@@ -197,10 +202,6 @@ pub(crate) fn pool(
 }
 
 impl HttpClient<Infrastructure> {
-    pub fn admit_origin(&self, url: &str) -> Result<()> {
-        self.connector.admit_url(url).map(drop)
-    }
-
     pub fn for_origin(&self, url: &str) -> Result<bijection_outbound::HttpClient> {
         self.connector.admit_url(url).map(|(_, client)| client.clone())
     }
@@ -210,20 +211,11 @@ impl HttpClient<Infrastructure> {
         request: Request<Bytes>,
         timeout: NonZeroTimeout,
         maximum_response_bytes: NonZeroUsize,
-    ) -> Result<HttpResponse> {
-        collect(self.stream(request, timeout, maximum_response_bytes).await?).await
-    }
-
-    pub async fn stream(
-        &self,
-        request: Request<Bytes>,
-        timeout: NonZeroTimeout,
-        maximum_response_bytes: NonZeroUsize,
-    ) -> Result<HttpStream> {
+    ) -> Result<http::Response<Bytes>> {
         let client = self.for_origin(&request.uri().to_string())?;
         let response = client.send(request, timeout.as_duration(), maximum_response_bytes.get())
             .await.map_err(crate::errors::outbound)?;
-        HttpStream::new(response, &self.memory)
+        charge(response, &self.memory)
     }
 
     /// One bounded exchange with the grant's own typed metadata service at the origin-form `path`.
@@ -235,7 +227,7 @@ impl HttpClient<Infrastructure> {
         headers: HeaderMap,
         timeout: NonZeroTimeout,
         maximum_response_bytes: NonZeroUsize,
-    ) -> Result<HttpResponse> {
+    ) -> Result<http::Response<Bytes>> {
         let destination = self.connector.metadata(path)?;
         let target = self.connector.admit_metadata(&destination)?;
         let mut request = Request::new(Full::new(Bytes::new()));
@@ -254,7 +246,7 @@ impl HttpClient<Infrastructure> {
                     .map_err(|_| transport_error("Metadata request failed"))?.into_parts();
                 let bytes = Limited::new(body, maximum_response_bytes.get()).collect().await
                     .map_err(|_| transport_error("Invalid metadata body"))?.to_bytes();
-                collect(HttpStream::new(http::Response::from_parts(head, bytes), &self.memory)?).await
+                charge(http::Response::from_parts(head, bytes), &self.memory)
             };
             tokio::pin!(read);
             tokio::select! {
@@ -267,13 +259,20 @@ impl HttpClient<Infrastructure> {
     }
 }
 
-async fn collect(stream: HttpStream) -> Result<HttpResponse> {
-    let status = stream.status().as_u16();
-    let headers = stream.headers().iter()
-        .map(|(key, value)| (key.as_str().to_owned(), value.to_str().unwrap_or("").to_owned()))
-        .collect();
-    let body = stream.bytes().await?;
-    Ok(HttpResponse { status, headers, body })
+/// Keep the grant's memory reservation through the last slice or clone of the body.
+fn charge(response: http::Response<Bytes>, memory: &Arc<MemoryBudget>) -> Result<http::Response<Bytes>> {
+    if response.body().is_empty() { return Ok(response); }
+    let reservation = memory.reserve(response.body().len())?;
+    Ok(response.map(|bytes| Bytes::from_owner(Charged { bytes, _reservation: reservation })))
+}
+
+struct Charged {
+    bytes: Bytes,
+    _reservation: Arc<MemoryReservation>,
+}
+
+impl AsRef<[u8]> for Charged {
+    fn as_ref(&self) -> &[u8] { &self.bytes }
 }
 
 fn request_uri(destination: &Destination) -> Result<http::Uri> {
@@ -314,7 +313,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn streams_and_reuses_an_admitted_connection_only_after_the_body_finishes() {
+    async fn reuses_the_granted_pool_and_charges_the_last_body_clone() {
         let network = Arc::new(rtdb_net::TcpNetwork::new(system::monotonic()));
         let mut listener = network.bind(NetAddress::Tcp("127.0.0.1:0".parse().unwrap())).await.unwrap();
         let url = format!("http://{}/", listener.local_addr());
@@ -335,16 +334,18 @@ mod tests {
             }
         };
         let use_client = async {
-            let denied = client.stream(request("http://unlisted.example/"), timeout, limit).await;
+            let denied = client.send(request("http://unlisted.example/"), timeout, limit).await;
             assert_eq!(denied.err().unwrap().code, crate::errors::OUTBOUND_EGRESS);
-            let mut response = client.stream(request(&format!("{url}first")), timeout, limit).await.unwrap();
-            let chunk = response.chunk().await.unwrap().unwrap();
+            let response = client.send(request(&format!("{url}first")), timeout, limit).await.unwrap();
+            let chunk = response.body().clone();
+            drop(response);
             assert_eq!(&chunk[..], b"abc");
             assert_eq!(memory.used_bytes(), 3);
-            assert!(response.chunk().await.unwrap().is_none());
-            drop(chunk);
+
             let response = client.send(request(&format!("{url}second")), timeout, limit).await.unwrap();
-            assert_eq!(&response.body[..], b"abc");
+            assert_eq!(&response.body()[..], b"abc");
+            assert_eq!(memory.used_bytes(), 6);
+            drop(chunk);
             drop(response);
             assert_eq!(memory.used_bytes(), 0);
         };

@@ -36,15 +36,13 @@ impl KeeperPlacement for Ec2KeeperPlacement {
         let now = signing_time(self.wall.as_ref(), KEEPER_PLACEMENT)?;
         let body = format!("Action=DescribeInstances&Version=2016-11-15&InstanceId.1={instance}");
         let request = signed_post(&self.credentials, &self.region, "ec2", &self.endpoint,
-            "application/x-www-form-urlencoded", now, body.as_bytes()).await?
-            .body(body.into_bytes().into()).map_err(|error| unavailable(KEEPER_PLACEMENT, error))?;
-        let response = self.http.stream(request, NonZeroTimeout::from_secs(4)?, const { NonZeroUsize::new(1 << 16).unwrap() })
+            "application/x-www-form-urlencoded", now, body.into()).await?;
+        let response = self.http.send(request, NonZeroTimeout::from_secs(4)?, const { NonZeroUsize::new(1 << 16).unwrap() })
             .await.map_err(|error| unavailable(KEEPER_PLACEMENT, error))?;
         if !response.status().is_success() {
             return Err(unavailable(KEEPER_PLACEMENT, response.status()));
         }
-        let bytes = response.bytes().await.map_err(|error| unavailable(KEEPER_PLACEMENT, error))?;
-        placed_zone(bytes.as_ref(), self.account.as_str(), instance)
+        placed_zone(response.body(), self.account.as_str(), instance)
     }
 }
 

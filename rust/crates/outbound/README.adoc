@@ -9,8 +9,8 @@ External requests check the caller's host and port policy.
 The injected network checks the entire resolution before dialing.
 The shared client uses this dialer for HTTP and every lazy gRPC reconnect, including in simulation.
 The typed metadata grant uses a separate, fixed socket and a bounded HTTP exchange.
-Raw protocol upgrades use the shared TLS configuration on the injected stream.
+The gRPC connector uses the shared TLS configuration with the process clock and HTTP/2 ALPN.
 
 The shared HTTP port returns bounded whole responses.
 RTDB retains a memory reservation on the returned bytes until their last clone drops.
-See the Cut #69b entry in VERIFY-DEBT.md for outstanding qualification.
+Lambda and EC2 use the foundation SigV4 signer with the process credentials and clock.

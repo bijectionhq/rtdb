@@ -481,7 +481,6 @@
    "rtdb.clock/idle-beacon-superseded",
    "rtdb.clock/round-undetermined",
    "rtdb.clock/unwitnessed",
-   "rtdb.cloud-identity/aws-credentials",
    "rtdb.columnar/argument-columns",
    "rtdb.columnar/argument-rows",
    "rtdb.columnar/binary-cell",
@@ -15940,6 +15939,12 @@
     "error.code rtdb.lang/illegal-argument-exception"
    ],
    "reason": "The Rust regex migration retires the Java pattern exception code. Malformed patterns now raise rtdb.regex/invalid-pattern."
+  },
+  {
+   "names": [
+    "error.code rtdb.cloud-identity/aws-credentials"
+   ],
+   "reason": "S3 uses the process AWS credential provider directly."
   },
   {
    "names": [

@@ -41,7 +41,6 @@
   "zstd": ["arrow-ipc", "format", "log"]
  },
  "L-token": {
-  "aws-sigv4": ["identity-aws"],
   "jsonwebtoken": ["auth"],
   "rcgen": ["identity"],
   "rustls-webpki": [],
@@ -108,10 +107,10 @@
   "aws-sdk-acmpca": ["identity-aws"],
   "aws-sdk-cloudwatch": [],
   "aws-sdk-dynamodb": ["aws-dr"],
-  "aws-sdk-kms": ["aws-dr"],
+  "aws-sdk-kms": ["aws-dr", "keys"],
   "aws-sdk-s3": [],
   "aws-sdk-sts": [],
-  "aws-smithy-runtime-api": ["identity-aws"],
+  "aws-smithy-runtime-api": [],
   "aws-smithy-types": ["identity-aws"]
  },
  "L-host": {

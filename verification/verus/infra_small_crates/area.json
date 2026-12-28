@@ -23,7 +23,6 @@
     "rust/crates/outbound/src/egress.rs",
     "rust/crates/outbound/src/grpc.rs",
     "rust/crates/outbound/src/http_client.rs",
-    "rust/crates/outbound/src/http_stream.rs",
     "rust/crates/outbound/src/infrastructure.rs",
     "rust/crates/outbound/src/security.rs",
     "rust/crates/outbound/src/timeout.rs"

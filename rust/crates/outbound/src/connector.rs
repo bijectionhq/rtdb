@@ -3,7 +3,7 @@ use std::{fmt, sync::Arc};
 use rtdb_net::{NetStream, Network};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{Destination, EgressPolicy, NonZeroTimeout, TransportSecurity};
+use crate::{Destination, EgressPolicy, NonZeroTimeout};
 
 /// Passive connector for destinations admitted by the node's egress policy.
 #[derive(Clone)]
@@ -29,53 +29,6 @@ impl External {
 
     pub(crate) fn network(&self) -> Arc<dyn Network> {
         self.network.clone()
-    }
-
-    /// Admits the entire resolution before dialing any of its addresses.
-    /// A named memory address represents the same admitted origin on in-process networks.
-    pub async fn connect_tcp(
-        &self,
-        destination: &Destination,
-        connect_timeout: NonZeroTimeout,
-    ) -> Result<NetStream> {
-        self.policy.check_destination(destination)?;
-        dial_resolved(self.network.as_ref(), destination, connect_timeout, |address| {
-            self.policy.admit_socket_addr(address).map(drop)
-        }).await
-    }
-
-    pub async fn connect(
-        &self,
-        destination: &Destination,
-        security: &TransportSecurity,
-        connect_timeout: NonZeroTimeout,
-    ) -> Result<NetStream> {
-        if !crate::outbound_step::plaintext_connection_admitted(
-            matches!(security, TransportSecurity::Plaintext),
-            self.policy.allow_plaintext,
-        ) {
-            return Err(crate::egress::egress_denied("Plaintext outbound connection is forbidden"));
-        }
-        let stream = self.connect_tcp(destination, connect_timeout).await?;
-        match security {
-            TransportSecurity::Plaintext => Ok(stream),
-            TransportSecurity::VerifiedTls { .. } => {
-                self.upgrade_tls(stream, destination, security, connect_timeout).await
-            }
-        }
-    }
-
-    /// Upgrades a connected stream after an in-protocol request such as Postgres SSLRequest.
-    pub async fn upgrade_tls(
-        &self,
-        stream: NetStream,
-        destination: &Destination,
-        security: &TransportSecurity,
-        handshake_timeout: NonZeroTimeout,
-    ) -> Result<NetStream> {
-        let (config, server_name) = security.build_rustls_config(destination.host())?;
-        stream.secure_client(server_name, config, handshake_timeout.as_duration()).await
-            .map_err(|error| transport_error(format!("TLS handshake failed for {}: {error}", destination.authority())))
     }
 }
 
@@ -202,8 +155,8 @@ mod tests {
             });
             let policy = Arc::new(EgressPolicy::exact_hosts(["service.example"]));
             let destination = policy.admit_url("https://service.example").unwrap();
-            let connector = External::new(policy, network.clone());
-            let result = connector.connect_tcp(&destination, NonZeroTimeout::from_secs(2).unwrap()).await;
+            let result = dial_resolved(network.as_ref(), &destination, NonZeroTimeout::from_secs(2).unwrap(),
+                |address| policy.admit_socket_addr(address)).await;
             assert_eq!(result.is_ok(), expected_dials == 1);
             assert_eq!(network.resolutions.load(Ordering::SeqCst), 1);
             assert_eq!(network.dials.load(Ordering::SeqCst), expected_dials);

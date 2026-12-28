@@ -65,15 +65,14 @@ impl GrpcOrigin {
         if !outbound_step::grpc_address_admitted(tcp_loopback) {
             return Err(egress_denied("Only a loopback or memory address is reached by network address"));
         }
-        let (base_config, name) = security.build_rustls_config(server_name)?;
-        let mut tls_config = (*base_config).clone();
+        let (mut tls_config, name) = security.build_rustls_config(server_name)?;
         tls_config.alpn_protocols = vec![b"h2".to_vec()];
         tls_config.time_provider = Arc::new(WallTimeProvider(wall));
         let tls_config = Arc::new(tls_config);
         let destination = Destination::parse_http("http://127.0.0.1:1")?;
         let origin = destination.uri()?;
         let policy = bijection_outbound::EgressPolicy {
-            hosts: vec![crate::HostRule::Exact(destination.host().into())],
+            hosts: vec![bijection_outbound::HostRule::Exact(destination.host().into())],
             ports: vec![destination.port()],
             allow_private: true,
             allow_loopback: true,

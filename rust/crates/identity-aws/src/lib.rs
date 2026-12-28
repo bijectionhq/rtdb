@@ -25,11 +25,6 @@ use aws_sdk_acmpca::{
         GeneralName, KeyUsage, SigningAlgorithm, Validity, ValidityPeriodType,
     },
 };
-use aws_sigv4::{
-    http_request::{SignableBody, SignableRequest, SigningSettings, sign},
-    sign::v4,
-};
-use aws_smithy_runtime_api::client::identity::Identity;
 use rtdb_value::{error::{Anomaly, Code, Result}};
 use rtdb_domain::{names::DomainName};
 use rustls::pki_types::CertificateDer;
@@ -255,14 +250,12 @@ impl FunctionUrlPort {
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let now = signing_time(self.wall.as_ref(), crate::errors::ISSUANCE)?;
         let request = signed_post(&self.credentials, &self.region, "lambda", self.url.as_str(),
-            "application/json", now, &body).await?
-            .body(body.into())
-            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
-        let response = self.http.stream(request, NonZeroTimeout::from_secs(30)?,
+            "application/json", now, body.into()).await?;
+        let response = self.http.send(request, NonZeroTimeout::from_secs(30)?,
             const { std::num::NonZeroUsize::new(1 << 20).unwrap() }).await
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let status = response.status();
-        let bytes = response.bytes().await.map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
+        let bytes = response.into_body();
         match function_response_action(status.as_u16()) {
             FunctionResponseAction::Refused => {
                 Err(Anomaly::from_code(rtdb_identity::errors::ISSUANCE_REFUSED, String::from_utf8_lossy(&bytes).into_owned()))
@@ -277,25 +270,13 @@ impl FunctionUrlPort {
 
 async fn signed_post(
     credentials: &SharedCredentialsProvider, region: &str, service: &str, url: &str,
-    content_type: &str, now: SystemTime, body: &[u8],
-) -> Result<http::request::Builder> {
-    let failed = |error: &dyn std::fmt::Display| unavailable(crate::errors::ISSUANCE, error);
-    let identity: Identity = credentials.provide_credentials().await.map_err(|error| failed(&error))?.into();
-    let params: aws_sigv4::http_request::SigningParams<'_> = v4::SigningParams::builder()
-        .identity(&identity)
-        .region(region)
-        .name(service)
-        .time(now)
-        .settings(SigningSettings::default())
-        .build().map_err(|error| failed(&error))?.into();
-    let headers = [("content-type", content_type)];
-    let signable = SignableRequest::new("POST", url, headers.iter().copied(), SignableBody::Bytes(body))
-        .map_err(|error| failed(&error))?;
-    let (instructions, _) = sign(signable, &params).map_err(|error| failed(&error))?.into_parts();
-    let mut request = http::Request::post(url);
-    for (name, value) in headers.into_iter().chain(instructions.headers()) {
-        request = request.header(name, value);
-    }
+    content_type: &str, now: SystemTime, body: bytes::Bytes,
+) -> Result<http::Request<bytes::Bytes>> {
+    let credentials = credentials.provide_credentials().await.map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
+    let mut request = http::Request::post(url).header(http::header::CONTENT_TYPE, content_type).body(body)
+        .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
+    bijection_outbound::aws::sigv4(&mut request, &credentials, service, region, now)
+        .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
     Ok(request)
 }
 
@@ -348,7 +329,7 @@ mod tests {
         let http = HttpClient::new(Infrastructure::new(network, vec![endpoint], None).unwrap(),
             rtdb_budget::memory::MemoryBudget::new(1 << 20));
         let trust = Trust::new(&[ca.der().clone()], Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper())).unwrap();
-        let creds = SharedCredentialsProvider::new(Credentials::new("access", "secret", None, None, "test"));
+        let creds = SharedCredentialsProvider::new(Credentials::new("access", "secret", Some("session".into()), None, "test"));
         let port = FunctionUrlPort::new(&url, "us-east-1", creds, trust, rtdb_effects::system::wall(), http).unwrap();
         let server = async {
             let mut stream = listener.accept().await.unwrap().secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
@@ -357,6 +338,8 @@ mod tests {
             let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
             assert!(head.starts_with("post /issue http/1.1\r\n"));
             assert!(head.contains("authorization: aws4-hmac-sha256 credential=access/"));
+            assert!(head.contains("x-amz-security-token: session\r\n"));
+            assert!(head.contains("x-amz-content-sha256: "));
             let length = head.lines().find_map(|line| line.strip_prefix("content-length: ")).unwrap().parse().unwrap();
             stream.read_exact(&mut vec![0; length]).await.unwrap();
             stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 6\r\nConnection: close\r\n\r\ndenied").await.unwrap();

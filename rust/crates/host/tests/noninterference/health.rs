@@ -91,10 +91,10 @@ async fn operator_observations(client: &HttpClient<Infrastructure>, base: &str) 
         let request = http::Request::builder().method(method).uri(format!("{base}/{path}"))
             .header(http::header::AUTHORIZATION, format!("Basic {credential}"))
             .body(bytes::Bytes::new()).unwrap();
-        let reply = client.stream(request, NonZeroTimeout::from_secs(5).unwrap(), NonZeroUsize::new(4096).unwrap()).await.unwrap();
+        let reply = client.send(request, NonZeroTimeout::from_secs(5).unwrap(), NonZeroUsize::new(4096).unwrap()).await.unwrap();
         let status = reply.status();
         assert_eq!(status, expected, "{path}");
-        replies.push((status, reply.text().await.unwrap()));
+        replies.push((status, String::from_utf8(reply.into_body().to_vec()).unwrap()));
     }
     replies
 }
@@ -103,11 +103,11 @@ async fn probe(client: &HttpClient<Infrastructure>, base: &str) -> Vec<(http::St
     let mut replies = Vec::new();
     for path in ["started", "alive", "ready"] {
         let request = http::Request::get(format!("{base}/healthz/{path}")).body(bytes::Bytes::new()).unwrap();
-        let reply = client.stream(request, NonZeroTimeout::from_secs(5).unwrap(), NonZeroUsize::new(4096).unwrap()).await.unwrap();
+        let reply = client.send(request, NonZeroTimeout::from_secs(5).unwrap(), NonZeroUsize::new(4096).unwrap()).await.unwrap();
         let status = reply.status();
         let mut headers = reply.headers().clone();
         headers.remove(http::header::DATE);
-        replies.push((status, headers, reply.text().await.unwrap()));
+        replies.push((status, headers, String::from_utf8(reply.into_body().to_vec()).unwrap()));
     }
     replies
 }

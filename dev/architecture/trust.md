@@ -23,11 +23,15 @@ It selects one closed credential source (`RTDB_AWS_CREDENTIALS`), acquires its f
 Each service client receives an `rtdb_outbound::AwsScope` cut from the configured origin ceiling to its own service and region; ECS and EC2 credentials use RTDB's own typed metadata exchanges.
 Their HTTPS trust comes from explicitly configured PEM anchors under exact Infrastructure grants.
 Those grants also govern the AWS clients RTDB provides for Logkeeper's storage and segment-key custody.
+The function URL and EC2 requests use the SigV4 signer in `bijection-outbound` with the process clock and selected credentials.
 The signed function URL has a separate HTTPS origin and trust bundle, and the cell CA anchors validate the node certificates returned by the issuer.
 EC2 and ECS metadata use a typed Infrastructure target outside URL admission.
 OIDC discovery and issuer-advertised endpoints use an HTTPS External grant scoped to the issuer host and configured endpoint hosts.
 The configured issuer supplies the anchors for every exchange.
 `rtdb_auth`'s private `IssuerExchange` binds that egress scope and anchor set once when the provider opens; discovery and every discovered token, introspection, UserInfo, JWKS and device endpoint become admitted `IssuerEndpoint`s, and no request site chooses a destination or TLS settings (pc-d29 slice 3).
+The foundation client handles HTTP, TLS and connection reuse for admitted URLs.
+The metadata exchange uses a fixed socket because EC2 and ECS metadata addresses are forbidden to all URL grants.
+A budgeted response retains its memory charge through the last clone of its bytes.
 The outbound transport admits the entire resolution before dialing, bounds response bytes and leaves redirects to the caller.
 The pool reuses a connection within its admitted grant, origin and TLS settings once its response body is consumed.
 Process composition passes each configured OTLP endpoint independently to `rtdb_outbound::binding::bind`.

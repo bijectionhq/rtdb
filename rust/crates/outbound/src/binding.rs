@@ -7,7 +7,7 @@ use http::{Request, Uri, header::CONTENT_TYPE, uri::Scheme};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_net::Network;
 use crate::{
-    HttpClient, HttpStream, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors,
+    HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors,
     errors::OUTBOUND_TLS,
 };
 use rtdb_value::error::{Anomaly, Result};
@@ -93,12 +93,12 @@ impl Export {
         })
     }
 
-    async fn post(&self, content_type: &'static str, payload: Bytes) -> Result<HttpStream> {
+    async fn post(&self, content_type: &'static str, payload: Bytes) -> Result<http::Response<Bytes>> {
         let mut request = Request::new(payload);
         *request.method_mut() = http::Method::POST;
         *request.uri_mut() = self.uri.clone();
         request.headers_mut().insert(CONTENT_TYPE, http::HeaderValue::from_static(content_type));
-        self.client.stream(request, self.timeout, MAX_EXPORT_RESPONSE).await
+        self.client.send(request, self.timeout, MAX_EXPORT_RESPONSE).await
     }
 }
 
@@ -106,7 +106,7 @@ impl Export {
 pub struct Otlp(Export);
 
 impl Otlp {
-    pub async fn post(&self, payload: Bytes) -> Result<HttpStream> {
+    pub async fn post(&self, payload: Bytes) -> Result<http::Response<Bytes>> {
         self.0.post("application/x-protobuf", payload).await
     }
 }

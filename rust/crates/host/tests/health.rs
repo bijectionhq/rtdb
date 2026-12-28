@@ -20,27 +20,27 @@ async fn probe_listener_serves_only_three_public_checks_and_joins_idle_connectio
         if let Some(credential) = credential {
             request = request.header(http::header::AUTHORIZATION, credential);
         }
-        client.stream(request.body(bytes::Bytes::new()).unwrap(),
+        client.send(request.body(bytes::Bytes::new()).unwrap(),
             rtdb_outbound::NonZeroTimeout::from_secs(2).unwrap(), std::num::NonZeroUsize::new(1 << 20).unwrap())
     };
     for (path, body) in [("ready", "Ready."), ("alive", "Alive."), ("started", "Started.")] {
         let response = send(http::Method::GET, &format!("healthz/{path}"), None).await.unwrap();
         assert_eq!(response.status(), 200);
         assert!(response.headers().keys().all(|header| !header.as_str().starts_with("x-rtdb-")));
-        assert_eq!(response.text().await.unwrap(), body);
+        assert_eq!(String::from_utf8(response.into_body().to_vec()).unwrap(), body);
     }
     for path in ["metrics", "metrics?db=rtdb", "healthz", "healthz/ready/", "healthz/status", "system", "system/unrecognized", "missing"] {
         for credential in [None, Some("Basic cnRkYjpzZWNyZXQ=")] {
             let response = send(http::Method::GET, path, credential).await.unwrap();
             assert_eq!(response.status(), 404, "{path}");
-            assert_eq!(response.text().await.unwrap(), "Not found");
+            assert_eq!(String::from_utf8(response.into_body().to_vec()).unwrap(), "Not found");
         }
     }
     assert_eq!(send(http::Method::POST, "healthz/ready", None).await.unwrap().status(), 405);
     for credential in [None, Some("Basic cnRkYjpzZWNyZXQ=")] {
         let response = send(http::Method::POST, "system/finish-block?db=rtdb", credential).await.unwrap();
         assert_eq!(response.status(), 404);
-        assert_eq!(response.text().await.unwrap(), "Not found");
+        assert_eq!(String::from_utf8(response.into_body().to_vec()).unwrap(), "Not found");
     }
     let idle = tokio::net::TcpStream::connect(health.address().as_tcp().unwrap()).await.unwrap();
     health.shutdown();
