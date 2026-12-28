@@ -108234,12 +108234,14 @@
         "rtdb_store_fs::settled::ascii_lower": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::checked_range_len": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::child_cursor_matches": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::child_interrupted": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::child_listing_ended": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::child_page_limit": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::decode_change_count": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::fork_candidate": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::inspect_path_step": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::inventory_path_step": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::inventory_visit": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::is_changed": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::is_dot_entry": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::is_hidden_inventory_name": "rust/crates/store-fs/src/settled.rs",
@@ -108342,6 +108344,12 @@
           "find": "    if start > end || end > length {",
           "replace": "    if start > end {"
         },
+        "child_cursor_forgets_prior_gap": {
+          "function": "rtdb_store_fs::settled::child_interrupted",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    prior_interruption || missing_names\n",
+          "replace": "    missing_names\n"
+        },
         "child_cursor_resumes_wrong_prefix": {
           "function": "rtdb_store_fs::settled::child_cursor_matches",
           "file": "rust/crates/store-fs/src/settled.rs",
@@ -108395,6 +108403,12 @@
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "        InventoryPathStep::Invalid\n",
           "replace": "        InventoryPathStep::Absent\n"
+        },
+        "inventory_reads_beyond_lookahead": {
+          "function": "rtdb_store_fs::settled::inventory_visit",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if collected >= bound {\n        InventoryVisit::Stop",
+          "replace": "    if collected > bound {\n        InventoryVisit::Stop"
         },
         "inventory_skips_later_leaf": {
           "function": "rtdb_store_fs::settled::should_skip_inventory_entry",

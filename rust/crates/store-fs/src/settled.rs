@@ -341,10 +341,52 @@ pub(crate) fn should_skip_inventory_entry(at_or_before_after: bool, is_dir: bool
     at_or_before_after && (!is_dir || !after_under_dir)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum InventoryVisit {
+    Stop,
+    Skip,
+    Directory,
+    Object,
+    Invalid,
+}
+
+/// The bound includes the lookahead object.
+/// Only an entry in the remaining window can trigger descent, a metadata read or a refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Stop <==> collected >= bound,
+    out is Skip <==> (collected < bound && at_or_before && !(directory && contains_cursor)),
+    out is Directory <==> (collected < bound && directory && (!at_or_before || contains_cursor)),
+    out is Object <==> (collected < bound && !at_or_before && !directory && file),
+    out is Invalid <==> (collected < bound && !at_or_before && !directory && !file),
+))]
+pub(crate) fn inventory_visit(
+    collected: usize, bound: usize, at_or_before: bool, contains_cursor: bool, directory: bool, file: bool,
+) -> InventoryVisit {
+    if collected >= bound {
+        InventoryVisit::Stop
+    } else if should_skip_inventory_entry(at_or_before, directory, contains_cursor) {
+        InventoryVisit::Skip
+    } else if directory {
+        InventoryVisit::Directory
+    } else if file {
+        InventoryVisit::Object
+    } else {
+        InventoryVisit::Invalid
+    }
+}
+
 /// Caps a child-listing request limit to the provider's maximum page size.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if requested < cap { requested } else { cap }))]
 pub(crate) fn child_page_limit(requested: usize, cap: usize) -> usize {
     if requested < cap { requested } else { cap }
+}
+
+/// A read failure taints the rest of the traversal, even if a later page has no missing names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (!prior_interruption && !missing_names),
+))]
+pub(crate) fn child_interrupted(prior_interruption: bool, missing_names: bool) -> bool {
+    prior_interruption || missing_names
 }
 
 /// Whether a child listing reached a certified complete end.

@@ -37,9 +37,10 @@ use crate::{
     names::{Custody, RootGuard, RootLock},
     object_metadata,
     settled::{
-        InventoryPathStep, ReadPathStep, Step, TagState, Unsettled, checked_range_len, child_cursor_matches,
-        child_listing_ended, child_page_limit, fork_candidate, inspect_path_step, inventory_path_step,
-        is_hidden_inventory_name, read_capacity, same_tag, should_skip_inventory_entry, tag_state,
+        InventoryPathStep, InventoryVisit, ReadPathStep, Step, TagState, Unsettled, checked_range_len,
+        child_cursor_matches, child_interrupted, child_listing_ended, child_page_limit, fork_candidate,
+        inspect_path_step, inventory_path_step, inventory_visit, is_hidden_inventory_name, read_capacity,
+        same_tag, tag_state,
     },
 };
 
@@ -365,9 +366,6 @@ struct Inventory<'a> {
 
 impl Inventory<'_> {
     fn object(&mut self, key: ObjectKey) -> Result<()> {
-        if self.after.is_some_and(|after| key.as_str() <= after) {
-            return Ok(());
-        }
         match self.cas_lock.lock(self.custody)?.meta(&key, self.caller, Step::Before) {
             Ok(meta) => self.entries.push(meta),
             Err(Error::MissingObject(_)) => (),
@@ -419,23 +417,22 @@ impl Inventory<'_> {
         Ok(ordered)
     }
 
-    fn visit_ordered_entries(&mut self, ordered: Vec<(String, fs::FileType)>) -> Result<()> {
+    fn visit_ordered_entries(&mut self, ordered: impl IntoIterator<Item = (String, fs::FileType)>) -> Result<()> {
         for (name, kind) in ordered {
-            if self.entries.len() >= self.bound {
-                break;
-            }
-            if let Some(after) = self.after
-                && should_skip_inventory_entry(name.as_str() <= after, kind.is_dir(), after.starts_with(&name))
-            {
-                continue;
-            }
-            if kind.is_dir() {
-                let child = ObjectKey::new(name.trim_end_matches('/'))?;
-                self.directory(Some(&child))?;
-            } else if kind.is_file() {
-                self.object(ObjectKey::new(name)?)?;
-            } else {
-                return Err(Error::InvalidKey(name));
+            let (at_or_before, contains_cursor) = self.after.map_or((false, false), |after| {
+                (name.as_str() <= after, after.starts_with(&name))
+            });
+            match inventory_visit(
+                self.entries.len(), self.bound, at_or_before, contains_cursor, kind.is_dir(), kind.is_file(),
+            ) {
+                InventoryVisit::Stop => break,
+                InventoryVisit::Skip => continue,
+                InventoryVisit::Directory => {
+                    let child = ObjectKey::new(name.trim_end_matches('/'))?;
+                    self.directory(Some(&child))?;
+                }
+                InventoryVisit::Object => self.object(ObjectKey::new(name)?)?,
+                InventoryVisit::Invalid => return Err(Error::InvalidKey(name)),
             }
         }
         Ok(())
@@ -542,7 +539,7 @@ fn parse_child_entry(
     }
     let name = entry.name();
     let name = name.to_str()?;
-    if name.starts_with('.') {
+    if !ObjectKey::valid_component(name) {
         return None;
     }
     ObjectKey::new(format!("{}/{}", prefix.as_str(), name)).ok()
@@ -550,7 +547,7 @@ fn parse_child_entry(
 
 fn collect_child_page(
     root: &Path, prefix: ObjectKey, namespace: NamespaceId, limit: usize, worker: &Weak<()>,
-    mut entries: crate::member_directory::Directory, mut interrupted: bool,
+    mut entries: crate::member_directory::Directory, prior_interruption: bool,
 ) -> Result<ChildPage> {
     let mut page = ChildPage {
         keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: false, tail: ChildTail::Unknown,
@@ -566,17 +563,16 @@ fn collect_child_page(
                 }
             }
             Ok(None) => {
+                let interrupted = child_interrupted(prior_interruption, page.missing_names);
                 if child_listing_ended(interrupted, entries.certifies_complete(root, &prefix, worker)) {
                     page.tail = ChildTail::End;
                 }
                 return Ok(page);
             }
-            Err(_read_error) => {
-                interrupted = true;
-                page.missing_names = true;
-            }
+            Err(_read_error) => page.missing_names = true,
         }
     }
+    let interrupted = child_interrupted(prior_interruption, page.missing_names);
     page.tail = ChildTail::More(ChildCursor::Local(Box::new(ChildDirectory { namespace, prefix, entries, interrupted })));
     Ok(page)
 }
@@ -775,7 +771,7 @@ impl BlobStore for FsBlobStore {
                     let (directory, kind) = inventory_kind(&root, &prefix)?;
                     match kind {
                         Some(kind) if kind.is_dir() => inventory.directory(Some(&prefix))?,
-                        Some(kind) if kind.is_file() => inventory.object(prefix)?,
+                        Some(kind) if kind.is_file() => inventory.visit_ordered_entries([(prefix.to_string(), kind)])?,
                         Some(_) => return Err(Error::InvalidKey(prefix.to_string())),
                         None => lock.lock(custody)?.settle(&directory, Unsettled::new((), false, Step::Before))?,
                     }
@@ -1226,6 +1222,22 @@ mod tests {
         assert!(matches!(second.tail, ChildTail::Unknown));
     }
 
+    #[test]
+    fn a_prior_read_failure_prevents_a_clean_final_page_from_certifying_the_listing() {
+        let directory = tempfile::tempdir().unwrap();
+        let prefix = ObjectKey::new("members").unwrap();
+        fs::create_dir(directory.path().join(prefix.as_str())).unwrap();
+        let caller = Arc::new(());
+        let worker = Arc::downgrade(&caller);
+        let entries = crate::member_directory::Directory::open(directory.path(), &prefix, &worker).unwrap().unwrap();
+        let page = collect_child_page(
+            directory.path(), prefix, NamespaceId::from_probe("fs:test"), 1, &worker, entries, true,
+        ).unwrap();
+        assert!(page.keys.is_empty());
+        assert!(!page.missing_names);
+        assert!(matches!(page.tail, ChildTail::Unknown));
+    }
+
     #[tokio::test]
     async fn child_listing_resumes_the_owned_directory_cursor() {
         let directory = tempfile::tempdir().unwrap();
@@ -1363,6 +1375,28 @@ mod tests {
             AbortOutcome::AlreadyEnded { completed: None }
         );
         assert!(opened.immutable.complete_staged(&aborted, sha256(&bytes), 4).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn inventory_resumes_inside_a_directory_and_excludes_the_exact_cursor() {
+        let directory = tempfile::tempdir().unwrap();
+        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy()).await.unwrap();
+        let prefix = ObjectKey::new("inventory").unwrap();
+        let first = ObjectKey::new("inventory/nested/a").unwrap();
+        let second = ObjectKey::new("inventory/nested/b").unwrap();
+        let last = ObjectKey::new("inventory/z").unwrap();
+        for key in [&first, &second, &last] {
+            store.create(key, Bytes::from_static(b"x")).await.unwrap();
+        }
+        let ctx = ReadContext::foreground();
+        let after = ListContinuation::new(first.as_str());
+        let page = store.list_page(Some(&prefix), Some(&after), 1, &ctx).await.unwrap();
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].key, second);
+        assert_eq!(page.next.unwrap().as_str(), second.as_str());
+        let exact = store.list_page(Some(&first), Some(&after), 1, &ctx).await.unwrap();
+        assert!(exact.entries.is_empty());
+        assert!(exact.next.is_none());
     }
 
     #[cfg(unix)]

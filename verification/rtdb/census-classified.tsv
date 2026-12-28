@@ -32269,7 +32269,7 @@ rust/crates/store-fs/src/blob_store.rs	cancel_fork	shell	decodes fork token, rev
 rust/crates/store-fs/src/blob_store.rs	canonical_root	shell	probes that root exists as a directory and canonicalizes its path
 rust/crates/store-fs/src/blob_store.rs	certifies_tagged_absence	shell	reports platform cfg capability for tagged absence certification
 rust/crates/store-fs/src/blob_store.rs	check_matching_tag	shell	reads metadata under RootGuard, maps only MissingObject to absence and passes the tag comparison to settled::tag_state
-rust/crates/store-fs/src/blob_store.rs	collect_child_page	shell	enumerates up to limit directory entries and delegates completion to settled::child_listing_ended
+rust/crates/store-fs/src/blob_store.rs	collect_child_page	shell	reads a bounded page, carries gaps with settled::child_interrupted and certifies the end with settled::child_listing_ended
 rust/crates/store-fs/src/blob_store.rs	complete	shell	uses TagState::matching for retries, publishes under RootGuard and cleans up the stage marker
 rust/crates/store-fs/src/blob_store.rs	completed	shell	cleans up a remaining marker only for the generation returned by TagState::matching
 rust/crates/store-fs/src/blob_store.rs	completed_fork	shell	reads metadata under RootGuard, gates the payload read on settled::fork_candidate and checks the bytes with ExpectedObject::check
@@ -32289,9 +32289,9 @@ rust/crates/store-fs/src/blob_store.rs	inspect_read_path	shell	walks read path s
 rust/crates/store-fs/src/blob_store.rs	inventory_kind	shell	walks inventory prefix segments using settled::inventory_path_step
 rust/crates/store-fs/src/blob_store.rs	link_unsynced	shell	hard-links an ephemeral stage file without syncing
 rust/crates/store-fs/src/blob_store.rs	list_children	shell	caps page limit via settled::child_page_limit, enumerates children, and settles via RootGuard::settle
-rust/crates/store-fs/src/blob_store.rs	list_page	shell	enumerates inventory under prefix, cuts page via verified Page::cut, and settles absence
+rust/crates/store-fs/src/blob_store.rs	list_page	shell	sends exact files and directory entries through visit_ordered_entries, settles missing prefixes and cuts the result with Page::cut
 rust/crates/store-fs/src/blob_store.rs	new	shell	constructs FsConfig with default AppleSync::Full
-rust/crates/store-fs/src/blob_store.rs	object	shell	reads one inventory object metadata if after cursor
+rust/crates/store-fs/src/blob_store.rs	object	shell	reads metadata for a key selected by settled::inventory_visit and ignores only a vanished object
 rust/crates/store-fs/src/blob_store.rs	open	shell	probes the root, shares it with the lease handle and passes both handles to OpenedProvider::from_probed
 rust/crates/store-fs/src/blob_store.rs	open_child_cursor	shell	downcasts local ChildDirectory cursor and checks namespace/prefix via settled::child_cursor_matches
 rust/crates/store-fs/src/blob_store.rs	open_local	shell	opens object via RootLock::find and wraps it as LocalFile
@@ -32299,7 +32299,7 @@ rust/crates/store-fs/src/blob_store.rs	open_probed	shell	canonicalizes root, pro
 rust/crates/store-fs/src/blob_store.rs	open_retirement	shell	opens store, probes full sync durability, and returns RetirementHandle
 rust/crates/store-fs/src/blob_store.rs	open_staged_for_complete	shell	opens a staged upload file or reports ended after stage sync
 rust/crates/store-fs/src/blob_store.rs	open_store	shell	canonicalizes root, opens RootLock, and constructs FsBlobStore
-rust/crates/store-fs/src/blob_store.rs	parse_child_entry	shell	filters regular non-hidden UTF-8 child entry into an ObjectKey
+rust/crates/store-fs/src/blob_store.rs	parse_child_entry	shell	reads a regular entry and delegates UTF-8 component and key validation to ObjectKey::valid_component and ObjectKey::new
 rust/crates/store-fs/src/blob_store.rs	prepare_stage	shell	wraps the file from write_stage in Written, syncs it and retains the temporary path until publication
 rust/crates/store-fs/src/blob_store.rs	read	shell	opens file via RootLock::find and dispatches whole or ranged read
 rust/crates/store-fs/src/blob_store.rs	read_all_interruptible	shell	reads file chunks in a loop retrying EINTR while caller lives
@@ -32312,7 +32312,7 @@ rust/crates/store-fs/src/blob_store.rs	stage	shell	writes and durably publishes 
 rust/crates/store-fs/src/blob_store.rs	stage_path	shell	joins stage directory and UUID hex name
 rust/crates/store-fs/src/blob_store.rs	sweep_stage_dir	shell	creates stage directory, removes stale entries, and syncs stage and root directories
 rust/crates/store-fs/src/blob_store.rs	transfer_fork	shell	stages fork payload, verifies digest and marker under RootGuard, publishes, and cleans marker
-rust/crates/store-fs/src/blob_store.rs	visit_ordered_entries	shell	walks sorted entries using settled::should_skip_inventory_entry up to page bound
+rust/crates/store-fs/src/blob_store.rs	visit_ordered_entries	shell	compares sorted names to the cursor and dispatches the stop, skip, descent, read or refusal selected by settled::inventory_visit
 rust/crates/store-fs/src/blob_store.rs	write_ephemeral_replacement	shell	writes ephemeral metadata and persists replacement file without barrier
 rust/crates/store-fs/src/blob_store.rs	write_stage	shell	writes the payload to a temporary file, optionally flushing a prefix for fault injection, and records the generation and digest
 rust/crates/store-fs/src/bucket.rs	access	shell	offloads the operation, takes the root file lock, and syncs the root entry before invoking the callback
