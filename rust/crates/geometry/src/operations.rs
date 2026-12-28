@@ -105,6 +105,23 @@ pub fn overlay(
     })
 }
 
+/// Topological boundary of an admitted XY operand, admitted at the large tier.
+pub fn boundary(
+    of: &Geometry, work: &mut GeometryWork,
+) -> Result<Geometry, GeometryRefusal> {
+    of.space.validate_kernel()?;
+    if !of.space.is_ground() {
+        return Err(crate::unsupported_space("a boundary is defined on XY positions"));
+    }
+    work.scoped(|work| {
+        let (result, rounding, _) = crate::generator::boundary(&of.space, of, work)?;
+        if rounding > of.space.numerics.distance_absolute_m.get() {
+            return Err(crate::offset::bound_refusal("the boundary exceeds the space's rounding bound"));
+        }
+        Ok(result)
+    })
+}
+
 /// Finite binary64 constants normalize signed zero at semantic admission.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -436,8 +453,14 @@ fn direct_construction_checks_spaces_and_spends_the_supplied_allowance() {
         GeometryRefusalCode::UnsupportedCoordinateSpace);
     assert_eq!(overlay(&invalid, &invalid, Overlay::Difference, &mut work).unwrap_err().code,
         GeometryRefusalCode::UnsupportedCoordinateSpace);
+    assert_eq!(boundary(&invalid, &mut work).unwrap_err().code,
+        GeometryRefusalCode::UnsupportedCoordinateSpace);
+    let elevated = Geometry::new(Kind::Point, Coords::Point([1., 2.]), GeometrySpace::wgs84_xyz());
+    assert_eq!(boundary(&elevated, &mut work).unwrap_err().code,
+        GeometryRefusalCode::UnsupportedCoordinateSpace);
     let mut exhausted = GeometryWork::with_limits(0, 0);
     assert_eq!(buffer(&point, 0., 0., &mut exhausted).unwrap_err().code, GeometryRefusalCode::SpatialWorkLimit);
+    assert_eq!(boundary(&point, &mut exhausted).unwrap_err().code, GeometryRefusalCode::SpatialWorkLimit);
     for operation in [Overlay::Intersection, Overlay::Union, Overlay::Difference, Overlay::SymmetricDifference] {
         assert_eq!(overlay(&point, &point, operation, &mut exhausted).unwrap_err().code,
             GeometryRefusalCode::SpatialWorkLimit);

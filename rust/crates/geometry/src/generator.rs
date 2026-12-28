@@ -609,14 +609,22 @@ fn dimensions(geometry: &crate::Geometry) -> (bool, bool, bool) {
 
 use crate::overlay::construct;
 
-fn empty_value() -> Value {
-    serde_json::json!({ "type": "GeometryCollection", "geometries": [] })
+fn empty_geometry(space: &GeometrySpace) -> crate::Geometry {
+    crate::Geometry::new(crate::Kind::GeometryCollection, crate::Coords::Collection(Vec::new()), space.clone())
 }
 
 /// The points that an odd number of a line's directions leave.
-fn line_boundary(geometry: &crate::Geometry, work: &mut GeometryWork) -> Result<Value, GeometryRefusal> {
+fn line_boundary(space: &GeometrySpace, geometry: &crate::Geometry, work: &mut GeometryWork) -> Result<crate::Geometry, GeometryRefusal> {
     let ends = crate::topology::relation::line_ends(geometry, work)?;
-    Ok(if ends.is_empty() { empty_value() } else { serde_json::json!({ "type": "MultiPoint", "coordinates": ends }) })
+    Ok(if ends.is_empty() {
+        empty_geometry(space)
+    } else {
+        crate::Geometry::new(
+            crate::Kind::MultiPoint,
+            crate::Coords::MultiPoint(ends.into_iter().map(Some).collect()),
+            space.clone(),
+        )
+    })
 }
 
 /// The exposed pieces of areas joined into lines, with the rounding they report.
@@ -629,8 +637,7 @@ struct Outline<'a> {
 
 impl Outline<'_> {
     fn meets(&self, p: Pos, q: Pos) -> bool {
-        let key = |p: Pos| crate::arcs::embed(self.frame, p).map(f64::to_bits);
-        key(p) == key(q)
+        crate::overlay::key(self.frame, p) == crate::overlay::key(self.frame, q)
     }
 
     fn add(&mut self, start: Pos, end: Pos, rounding_error_m: f64) {
@@ -657,9 +664,10 @@ impl Outline<'_> {
     }
 }
 
-fn area_boundary(space: &GeometrySpace, geometry: &crate::Geometry, work: &mut GeometryWork) -> Result<(Value, f64, Created), GeometryRefusal> {
+fn area_boundary(space: &GeometrySpace, geometry: &crate::Geometry, work: &mut GeometryWork) -> Result<(crate::Geometry, f64, Created), GeometryRefusal> {
     let mut outline = Outline { frame: &space.frame, chains: Vec::new(), rounding: 0.0, created: Created::default() };
-    crate::topology::visit_boundary(geometry, &[geometry], crate::topology::BoundaryDomain::Areas, work, &mut |piece, _| {
+    crate::topology::visit_boundary(geometry, &[geometry], crate::topology::BoundaryDomain::Areas, work, &mut |piece, work| {
+        work.allocate(std::mem::size_of::<Pos>())?;
         outline.add(piece.start, piece.end, piece.rounding_error_m);
         Ok(false)
     })?;
@@ -667,7 +675,11 @@ fn area_boundary(space: &GeometrySpace, geometry: &crate::Geometry, work: &mut G
     if generator_step::boundary_vanished(chains.len(), created.collapsed) {
         return Err(refused("realize: the whole boundary is shorter than its coordinates' rounding, so no value writes it"));
     }
-    let value = if chains.is_empty() { empty_value() } else { serde_json::json!({ "type": "MultiLineString", "coordinates": chains }) };
+    let value = if chains.is_empty() {
+        empty_geometry(space)
+    } else {
+        crate::Geometry::new(crate::Kind::MultiLineString, crate::Coords::Lines(chains), space.clone())
+    };
     Ok((value, rounding, created))
 }
 
@@ -677,15 +689,18 @@ fn area_boundary(space: &GeometrySpace, geometry: &crate::Geometry, work: &mut G
 /// exposed boundary of their union, cut where edges cross (each crossing
 /// rounded to binary64) and joined into lines. A cut along the antimeridian
 /// is interior and no part of it.
-fn boundary(space: &GeometrySpace, geometry: &crate::Geometry, work: &mut GeometryWork) -> Result<(crate::Geometry, f64, Created), GeometryRefusal> {
+pub(crate) fn boundary(space: &GeometrySpace, geometry: &crate::Geometry, work: &mut GeometryWork) -> Result<(crate::Geometry, f64, Created), GeometryRefusal> {
     let (points, lines, areas) = dimensions(geometry);
-    let (value, rounding, created) = match generator_step::boundary_kind(points, lines, areas) {
-        BoundaryKind::Empty => (empty_value(), 0.0, Created::default()),
-        BoundaryKind::LineEnds => (line_boundary(geometry, work)?, 0.0, Created::default()),
+    let (candidate, rounding, created) = match generator_step::boundary_kind(points, lines, areas) {
+        BoundaryKind::Empty => (empty_geometry(space), 0.0, Created::default()),
+        BoundaryKind::LineEnds => (line_boundary(space, geometry, work)?, 0.0, Created::default()),
         BoundaryKind::AreaEdges => area_boundary(space, geometry, work)?,
         BoundaryKind::Mixed => return Err(refused("realize: boundary takes points, lines or areas, not a mix of dimensions")),
     };
-    Ok((construct(space, value, work)?, rounding, created))
+    work.allocate(candidate.retained_bytes())?;
+    let declaration = GeometryDeclaration::parse(space.clone(), "large").map_err(crate::unsupported_space)?;
+    let admitted = crate::admit_value_with_work(&Gv::from(&candidate), &declaration, work)?;
+    Ok((admitted, rounding, created))
 }
 
 /// The space a realized term lands in: its operands' space, except a

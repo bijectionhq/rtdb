@@ -195,3 +195,45 @@ fn collapsed_buffer_stadium_refuses_precision_loss_not_invalid_geometry() {
         .expect_err("sub-resolution stadium collapses");
     assert_eq!(tiny.code, GeometryRefusalCode::SpatialPrecisionLoss);
 }
+
+#[test]
+fn direct_boundary_handles_points_lines_polygons_collections_and_refusals() -> Result<(), GeometryRefusal> {
+    let point = planar("POINT (1 2)")?;
+    let point_boundary = boundary(&point, &mut GeometryWork::default())?;
+    assert_eq!(point_boundary.kind, Kind::GeometryCollection);
+    assert!(point_boundary.is_empty());
+
+    let open_line = planar("LINESTRING (0 0,1 1,2 0)")?;
+    let ends = boundary(&open_line, &mut GeometryWork::default())?;
+    assert_eq!(ends.kind, Kind::MultiPoint);
+    assert_eq!(ends.position_count(), 2);
+
+    let closed_line = planar("LINESTRING (0 0,1 0,1 1,0 0)")?;
+    let closed_boundary = boundary(&closed_line, &mut GeometryWork::default())?;
+    assert_eq!(closed_boundary.kind, Kind::GeometryCollection);
+    assert!(closed_boundary.is_empty());
+
+    // Mod-2 rule: overlapping lines cancel their interior meeting vertex.
+    let multi = planar("MULTILINESTRING ((0 0,1 0),(0 0,2 0))")?;
+    let multi_ends = boundary(&multi, &mut GeometryWork::default())?;
+    assert_eq!(multi_ends.kind, Kind::MultiPoint);
+    assert_eq!(multi_ends.position_count(), 2);
+
+    // Polygon with hole emits both boundary rings and relates to the polygon as its boundary.
+    let holed = planar("POLYGON ((0 0,4 0,4 4,0 4,0 0),(1 1,1 3,3 3,3 1,1 1))")?;
+    let rings = boundary(&holed, &mut GeometryWork::default())?;
+    assert_eq!(rings.kind, Kind::MultiLineString);
+    assert_eq!(rings.lines().len(), 2);
+    assert_eq!(
+        crate::topology::relation::matrix(&rings, &holed, &mut GeometryWork::default())?,
+        "F1FFFF2F2",
+    );
+
+    // Mixed-dimension collection is refused as InvalidGeometry.
+    let mixed = planar("GEOMETRYCOLLECTION (POINT (0 0),LINESTRING (0 0,1 0))")?;
+    assert_eq!(
+        boundary(&mixed, &mut GeometryWork::default()).expect_err("mixed dimensions").code,
+        GeometryRefusalCode::InvalidGeometry,
+    );
+    Ok(())
+}

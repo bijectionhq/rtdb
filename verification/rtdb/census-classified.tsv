@@ -18629,7 +18629,7 @@ rust/crates/geometry/src/generator.rs	cube_forward	shell	refuses what generator_
 rust/crates/geometry/src/generator.rs	cube_position	shell	refuses what generator_step does not admit and calls the chart
 rust/crates/geometry/src/generator.rs	dimensions	shell	calls the operation of the term and keeps what generator_step says of its sides
 rust/crates/geometry/src/generator.rs	direct	shell	finite_pair of the verified measurement_step decides; calls the direct problem of the frame
-rust/crates/geometry/src/generator.rs	empty_value	shell	builds the value from its own arguments
+rust/crates/geometry/src/generator.rs	empty_geometry	shell	builds an empty GeometryCollection in the target space without JSON
 rust/crates/geometry/src/generator.rs	evaluate	shell	parses the request and hands it on; the limits and the evaluation answer
 rust/crates/geometry/src/generator.rs	exact	shell	builds the value from its own arguments
 rust/crates/geometry/src/generator.rs	exact_operand	shell	builds the value from its own arguments
@@ -18876,6 +18876,7 @@ rust/crates/geometry/src/offset.rs	towards	shell	dispatches the coordinate frame
 rust/crates/geometry/src/offset.rs	walk	shell	dispatches a geometry by its type to its mapper
 rust/crates/geometry/src/operations.rs	admit_space	shell	operations_w29_step::space_refusal decides; told words the refusal
 rust/crates/geometry/src/operations.rs	arity	shell	counts the operands of the description
+rust/crates/geometry/src/operations.rs	boundary	shell	validates the XY kernel and rounding bound and runs native boundary under scoped work
 rust/crates/geometry/src/operations.rs	buffer	shell	validates the XY kernel and deviation bound and runs the nearest offset
 rust/crates/geometry/src/operations.rs	description	shell	names the operands and result that the operation table declares for each variant
 rust/crates/geometry/src/operations.rs	deserialize	shell	geometry-spatial checks JSON number conversion hands its result to Finite::try_from or reports the conversion error

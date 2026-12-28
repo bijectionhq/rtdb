@@ -34,6 +34,7 @@ use "./read.allium" as read
 -- Sphere direct and inverse steps use exact degree trigonometry without polar cancellation, so polar buffers remain nondegenerate caps.
 -- Geographic buffer measurement searches both the interior minimum and interior maximum along each chord, bounding outward chord bow past a quarter meridian.
 -- A buffer stadium that collapses below coordinate resolution refuses SpatialPrecisionLoss rather than InvalidGeometry.
+-- Direct topological boundary validates one XY kernel space, builds native geometry without JSON, scopes scratch, and enforces the space rounding bound.
 -- Geographic area uses the same edge turns for a polygon and the exposed boundary of a collection.
 -- Between nonpolar endpoints an edge crosses a pole only when its auxiliary directions are exactly coplanar with the polar axis and lie on opposite meridians.
 -- The initial tangent selects the crossed pole.
