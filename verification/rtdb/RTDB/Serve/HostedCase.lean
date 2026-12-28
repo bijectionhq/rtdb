@@ -11,7 +11,6 @@ inductive Case where
   | AnswerRecipeBudget
   | FamilyScopeKeys
   | UnwitnessedRead
-  | Join
   deriving DecidableEq, Repr
 
 inductive Feature where
@@ -24,7 +23,6 @@ inductive Feature where
   | SharedAnswerRecipeBudget
   | FamilyScopeKeys
   | UnwitnessedRead
-  | Join
   deriving DecidableEq, Repr
 
 def requiresFamily : Case → Bool
@@ -40,7 +38,6 @@ def features : Case → List Feature
   | .AnswerRecipeBudget => [.SharedAnswerRecipeBudget]
   | .FamilyScopeKeys => [.FamilyScopeKeys]
   | .UnwitnessedRead => [.UnwitnessedRead]
-  | .Join => [.Join]
 
 /-- Every hosted capability has one responsible case, including secondary capabilities. -/
 def owner : Feature → Case
@@ -53,7 +50,6 @@ def owner : Feature → Case
   | .SharedAnswerRecipeBudget => .AnswerRecipeBudget
   | .FamilyScopeKeys => .FamilyScopeKeys
   | .UnwitnessedRead => .UnwitnessedRead
-  | .Join => .Join
 
 theorem coverage (c : Case) (f : Feature) : f ∈ features c ↔ owner f = c := by
   cases c <;> cases f <;> decide

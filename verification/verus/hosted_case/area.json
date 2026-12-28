@@ -1,5 +1,5 @@
 {
-  "summary": "All nine hosted cases occur in the roster. Each probe serves its first advertised feature. Only scope keys require a family fixture.",
+  "summary": "All eight hosted cases occur in the roster. Each probe serves its first advertised feature. Only scope keys require a family fixture.",
   "caller_sources": [
     "rust/crates/acceptance/tests/family_conformance/adapter/mod.rs",
     "rust/crates/conformance/src/lib.rs"
@@ -49,12 +49,12 @@
       ]
     },
     "hosted_case_roster": {
-      "defect": "Repeats the join instead of exercising the unwitnessed read.",
+      "defect": "Repeats the family scope case and omits the unwitnessed read.",
       "mutate": [
         {
           "file": "rust/crates/conformance/src/hosted.rs",
-          "find": "Self::UnwitnessedRead, Self::Join,",
-          "replace": "Self::Join, Self::Join,"
+          "find": "Self::UnwitnessedRead,",
+          "replace": "Self::FamilyScopeKeys,"
         }
       ],
       "expect": [
@@ -66,12 +66,12 @@
       ]
     },
     "hosted_case_probe": {
-      "defect": "Routes a join to the unwitnessed count probe.",
+      "defect": "Routes an unwitnessed read to the selector probe.",
       "mutate": [
         {
           "file": "rust/crates/conformance/src/hosted.rs",
-          "find": "Self::Join => Probe::Read(ReadProbe::Join)",
-          "replace": "Self::Join => Probe::Read(ReadProbe::Unwitnessed)"
+          "find": "Self::UnwitnessedRead => Probe::Read(ReadProbe::Unwitnessed)",
+          "replace": "Self::UnwitnessedRead => Probe::Read(ReadProbe::Selectors)"
         }
       ],
       "expect": [

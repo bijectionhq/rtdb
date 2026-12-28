@@ -12,7 +12,6 @@ def toCase : HostedCase → RTDB.Serve.HostedCase.Case
   | .AnswerRecipeBudget => .AnswerRecipeBudget
   | .FamilyScopeKeys => .FamilyScopeKeys
   | .UnwitnessedRead => .UnwitnessedRead
-  | .Join => .Join
 
 def toFeature : Feature → RTDB.Serve.HostedCase.Feature
   | .ReadRequestBytes => .ReadRequestBytes
@@ -24,7 +23,6 @@ def toFeature : Feature → RTDB.Serve.HostedCase.Feature
   | .SharedAnswerRecipeBudget => .SharedAnswerRecipeBudget
   | .FamilyScopeKeys => .FamilyScopeKeys
   | .UnwitnessedRead => .UnwitnessedRead
-  | .Join => .Join
 
 theorem link_requires_family_spec (c : HostedCase) :
     requires_family_spec c ↔ RTDB.Serve.HostedCase.requiresFamily (toCase c) = true := by
