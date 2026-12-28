@@ -175,7 +175,25 @@ proof fn every_incident(events: Seq<ServedRecord>, key: Index)
 
 /// No premises on order, position, loss, replays or interleaving. The
 /// decoded journal and the queried database and segment are arbitrary.
-fn replay_observations(records: &[ServedRecord], db: LogId, segment: SegmentId, base: Lsn, position: Lsn) {
+fn replay_observations(records: &[ServedRecord], db: LogId, segment: SegmentId, base: Lsn, position: Lsn)
+    -> (out: (ServedLedger, Option<Lsn>, Option<ServedRecord>))
+    ensures
+        out.0.invariant(),
+        out.0.feed() == crossings(records@),
+        {
+            let key = (db.0, segment.0);
+            let f = facts(records@, key);
+            &&& out.0.cell(key) == f.residual()
+            &&& count(out.0.feed(), key) == (if f.crossed() { 1nat } else { 0nat })
+            &&& out.1 == match f.first_loss {
+                Some(frontier) if frontier.0 < position.0 => Some(frontier),
+                _ => None,
+            }
+            &&& out.2 == (if !f.crossed() && (f.maximum is None || f.maximum.unwrap().0 < position.0) {
+                Some(ServedRecord::Claim { db, segment, base, position })
+            } else { None })
+        },
+{
     let ledger = ServedLedger::replay(records);
     let ghost key = (db.0, segment.0);
     let ghost f = facts(records@, key);
@@ -188,13 +206,7 @@ fn replay_observations(records: &[ServedRecord], db: LogId, segment: SegmentId, 
     let claim = ledger.claim(db, segment, base, position);
     assert(incident_feed@ == crossings(records@));
     assert(count(incident_feed@, key) == if f.crossed() { 1nat } else { 0nat });
-    assert(refusal == match f.first_loss {
-        Some(frontier) if frontier.0 < position.0 => Some(frontier),
-        _ => None,
-    });
-    assert(claim == if !f.crossed() && (f.maximum is None || f.maximum.unwrap().0 < position.0) {
-        Some(ServedRecord::Claim { db, segment, base, position })
-    } else { None });
+    (ledger, refusal, claim)
 }
 
 proof fn identifier_roundtrip(id: u128)
@@ -264,20 +276,26 @@ proof fn journal_canonical(bytes: Seq<u8>, event: ServedRecord)
 
 /// Both codec directions, over every record and every candidate byte
 /// string. Accepted bytes determine one record and vice versa.
-fn journal_bijection(event: ServedRecord, raw: &[u8]) {
+fn journal_bijection(event: ServedRecord, raw: &[u8])
+    -> (out: (Option<ServedRecord>, Option<Vec<u8>>))
+    ensures
+        out.0 == Some(event),
+        out.1 is Some <==> (raw@.len() >= 2 && raw@[0] == 2 &&
+            ((raw@[1] == 0 && raw@.len() == 50) ||
+             ((raw@[1] == 1 || raw@[1] == 2) && raw@.len() == 42))),
+        out.1 is Some ==> out.1.unwrap()@ == raw@,
+{
     let encoded_event = event.encode();
     let back = ServedRecord::decode(&encoded_event);
     proof { journal_roundtrip(event); }
-    assert(back == Some(event));
-    let parsed = ServedRecord::decode(raw);
-    if let Some(item) = parsed {
-        let canonical = item.encode();
-        proof { journal_canonical(raw@, item); }
-        assert(canonical@ == raw@);
-    }
-    assert((parsed is Some) <==> (raw@.len() >= 2 && raw@[0] == 2 &&
-        ((raw@[1] == 0 && raw@.len() == 50) ||
-         ((raw@[1] == 1 || raw@[1] == 2) && raw@.len() == 42))));
+    let canonical = match ServedRecord::decode(raw) {
+        Some(item) => {
+            proof { journal_canonical(raw@, item); }
+            Some(item.encode())
+        },
+        None => None,
+    };
+    (back, canonical)
 }
 
 type RawJournal = Seq<(Lsn, Vec<u8>)>;

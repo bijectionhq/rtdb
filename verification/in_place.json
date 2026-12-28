@@ -141971,7 +141971,9 @@
         "rtdb_served::served::breaks::Breaks::succeeded": "rust/crates/served/src/served/breaks.rs",
         "rtdb_served::served::breaks::Breaks::works": "rust/crates/served/src/served/breaks.rs",
         "rtdb_served::served::journal::journal_step::rows_taken": "rust/crates/served/src/served/journal/journal_step.rs",
+        "rtdb_served::served::journal::laws::journal_bijection": "rust/crates/served/src/served/journal/laws.rs",
         "rtdb_served::served::journal::laws::replay_bytes": "rust/crates/served/src/served/journal/laws.rs",
+        "rtdb_served::served::journal::laws::replay_observations": "rust/crates/served/src/served/journal/laws.rs",
         "rtdb_served::served::journal::replay::Replay::accept": "rust/crates/served/src/served/journal/replay.rs",
         "rtdb_served::served::journal::replay::Replay::finish": "rust/crates/served/src/served/journal/replay.rs",
         "rtdb_served::served::journal::replay::Replay::fold_rows": "rust/crates/served/src/served/journal/replay.rs",
@@ -142136,12 +142138,40 @@
           "replace": "DurablePoint::Checkpoint(_) => TailEnd::Unrelated,",
           "defect": "Treats a durable checkpoint for the served segment as unrelated."
         },
+        "journal_decodes_unrelated_bytes": {
+          "function": "rtdb_served::served::journal::laws::journal_bijection",
+          "file": "rust/crates/served/src/served/journal/laws.rs",
+          "find": "let back = ServedRecord::decode(&encoded_event);",
+          "replace": "let back = ServedRecord::decode(raw);",
+          "defect": "Decodes the candidate bytes instead of the record just encoded."
+        },
+        "journal_reuses_unrelated_encoding": {
+          "function": "rtdb_served::served::journal::laws::journal_bijection",
+          "file": "rust/crates/served/src/served/journal/laws.rs",
+          "find": "Some(item.encode())",
+          "replace": "Some(encoded_event)",
+          "defect": "Returns the supplied event's bytes for every accepted record."
+        },
         "replay_discards_complete_ledger": {
           "function": "rtdb_served::served::journal::laws::replay_bytes",
           "file": "rust/crates/served/src/served/journal/laws.rs",
           "find": "    Some(ledger)\n}",
           "replace": "    None\n}",
           "defect": "Discards the finished ledger after an exact replay."
+        },
+        "replay_checks_loss_at_base": {
+          "function": "rtdb_served::served::journal::laws::replay_observations",
+          "file": "rust/crates/served/src/served/journal/laws.rs",
+          "find": "let refusal = ledger.above_loss(db, segment, position);",
+          "replace": "let refusal = ledger.above_loss(db, segment, base);",
+          "defect": "Checks the base against the loss frontier and can miss a revoked position."
+        },
+        "replay_claim_loses_base": {
+          "function": "rtdb_served::served::journal::laws::replay_observations",
+          "file": "rust/crates/served/src/served/journal/laws.rs",
+          "find": "let claim = ledger.claim(db, segment, base, position);",
+          "replace": "let claim = ledger.claim(db, segment, position, position);",
+          "defect": "Records the served position as the segment base on a new claim."
         },
         "w14_c06_served_cancelled": {
           "function": "rtdb_served::served::served_step::cancelled",
