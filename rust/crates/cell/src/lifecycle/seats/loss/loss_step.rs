@@ -19,3 +19,20 @@ pub(super) fn terms_stand(same: Option<bool>) -> bool {
         None => false,
     }
 }
+
+/// Whether a cursor of the log is about the lost database and ends at the cut that the successor continues.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_database && end == through)))]
+pub(super) fn ends_at_cut(same_database: bool, end: u64, through: u64) -> bool {
+    same_database && end == through
+}
+
+/// Whether the standing holds the reservation of this order: the same successor and bytes, at the same cut, over the
+/// revision that admitted it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_successor && same_order && reserved == through && found == expected),
+))]
+pub(super) fn is_reserved(
+    same_successor: bool, same_order: bool, reserved: u64, through: u64, found: u64, expected: u64,
+) -> bool {
+    same_successor && same_order && reserved == through && holds_version(found, expected)
+}

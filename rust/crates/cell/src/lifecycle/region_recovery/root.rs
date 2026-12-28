@@ -35,7 +35,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
 
 use super::types::{ReplacementBirth, ReplacementRoot};
 use super::replacement_run::{self, Act, Told, Unfinished};
-use crate::{databases::WriterDatabases, lifecycle::{birth_maintenance, seats::{BIRTH_BOUND, BIRTH_IN_FLIGHT, arm_late_birth}}};
+use crate::{databases::WriterDatabases, lifecycle::{birth_head, birth_maintenance, seats::{BIRTH_BOUND, BIRTH_IN_FLIGHT, arm_late_birth}}};
 
 /// Passive Object over this Cell's writer storage domain and its pool's log.
 ///
@@ -182,25 +182,28 @@ impl ImportedRoots {
     async fn stand_head(&self, replacement: Uuid, image: &CertifiedImage, cold: ColdImage) -> Result<Option<Born>> {
         let ColdRoot::Imported(imported) = cold.decode()? else { return Ok(None) };
         if imported.predecessor() != image.database() { return Ok(None); }
+        let Some(head) = self.newborn_head(replacement, rtdb_log::root_digest(&cold.root)).await? else { return Ok(None) };
+        if !self.stands_at_birth(Db(replacement)).await? { return Ok(None); }
+        Ok(Some((cold, head)))
+    }
+
+    /// The parked head on the root `digest`, created now or by an earlier attempt.
+    async fn newborn_head(&self, replacement: Uuid, digest: [u8; 32]) -> Result<Option<State>> {
         let id = rtdb_storage_encoding::coord::DatabaseId::from(replacement);
-        let digest = rtdb_log::root_digest(&cold.root);
         let log = self.log.log.as_ref();
         match log.birth(id, digest).await {
             Ok(()) | Err(MutationError::Refused(StorageRefusal::AlreadyExists)) => {}
             Err(error) => return Err(error.anomaly()),
         }
-        let Some(head) = log.state(id).await.map_err(StorageRefusal::anomaly)? else { return Ok(None) };
-        if !matches!(head, State::Parked { through, digest: current } if through.0 == 0 && current == digest) {
-            return Ok(None);
-        }
+        Ok(log.state(id).await.map_err(StorageRefusal::anomaly)?.filter(|head| birth_head::is_newborn(head, &digest)))
+    }
+
+    /// Whether the standing of `db` is that of its birth, written now or by an earlier attempt.
+    async fn stands_at_birth(&self, db: Db) -> Result<bool> {
         let records = self.registers.control_records();
-        let db = rtdb_store::register::Db(replacement);
         let standing = rtdb_cell_registers::standing::Standing::at_birth();
-        if records.create_standing(&self.cell, db, None, &standing).await?.applied().is_none() {
-            let Some(row) = records.read_standing(&self.cell, db).await? else { return Ok(None) };
-            if row.value.standing()? != standing || row.value.loss().is_some() { return Ok(None); }
-        }
-        Ok(Some((cold, head)))
+        if records.create_standing(&self.cell, db, None, &standing).await?.applied().is_some() { return Ok(true); }
+        records.read_standing(&self.cell, db).await?.map_or(Ok(false), |row| birth_head::is_untouched(&row.value))
     }
 
     /// Carries out one act of `birth`. An error says nothing of whether a write landed.

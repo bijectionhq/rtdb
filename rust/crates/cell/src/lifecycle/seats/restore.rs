@@ -212,10 +212,7 @@ fn unsettled(db: Db, port: &SettlePort<'_>, end: Unsettled<Anomaly>) -> Result<A
 impl Seats {
     pub(in crate::lifecycle) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<RestoreFrontier> {
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
-        let standing = self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?;
-        if standing.value.revision() != expected.0 || standing.value.loss().is_some() {
-            return Err(head_moved(db, "the restore's standing changed"));
-        }
+        self.require_restore_standing(db, expected).await?;
         if observed.head.version != expected {
             return Err(head_moved(db, "the restore's recorded head changed"));
         }
@@ -242,6 +239,15 @@ impl Seats {
             _ => applied.version,
         };
         Ok(RestoreFrontier { version, last_commit: applied.cut.basis.version(), writer_epoch })
+    }
+
+    /// Refuses a restore whose standing changed after it was admitted at `expected`.
+    async fn require_restore_standing(&self, db: Db, expected: HeadVersion) -> Result<()> {
+        let standing = self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?;
+        if !restore_step::admits_restore(standing.value.revision(), expected.0, standing.value.loss().is_some()) {
+            return Err(head_moved(db, "the restore's standing changed"));
+        }
+        Ok(())
     }
 
     pub(super) async fn checked_restore_root(&self, db: Db, head: &Versioned<Head>) -> Result<Option<ColdRoot>> {

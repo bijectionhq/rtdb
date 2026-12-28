@@ -9,6 +9,11 @@ use serde::{Deserialize, Serialize};
 use super::ControlRecords;
 use crate::standing::{Standing, StandingEvent, StandingRefusal, TerminalDecision};
 
+#[path = "database_standing_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod database_standing_step;
+use database_standing_step as step;
+
 /// A retry must resume the same order if the backend did not answer.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +23,13 @@ pub struct LossIntent {
     pub writer_epoch: u64,
     #[serde(with = "crate::byte_text")]
     pub order: Vec<u8>,
+}
+
+impl LossIntent {
+    /// The one end that the reserved loss leads to.
+    fn end(&self) -> StandingEvent {
+        StandingEvent::End(TerminalDecision::Lost { successor: self.successor.0, end_position: self.through })
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -39,15 +51,10 @@ impl StandingRecord {
     pub fn standing(&self) -> Result<Standing> { Standing::decode(&self.body) }
 
     fn next(&self, event: StandingEvent) -> Result<Self> {
-        if let Some(intent) = &self.loss {
-            let expected = StandingEvent::End(TerminalDecision::Lost {
-                successor: intent.successor.0, end_position: intent.through,
-            });
-            if event != expected { return Err(pending_loss()); }
-        } else if matches!(&event, StandingEvent::End(TerminalDecision::Lost { .. })) {
-            return Err(pending_loss());
-        }
-        let revision = self.revision.checked_add(1).ok_or_else(|| {
+        let names = self.loss.as_ref().is_some_and(|intent| event == intent.end());
+        let declares_loss = matches!(&event, StandingEvent::End(TerminalDecision::Lost { .. }));
+        if !step::takes(self.loss.is_some(), names, declares_loss) { return Err(pending_loss()); }
+        let revision = step::next_revision(self.revision).ok_or_else(|| {
             Anomaly::from_code(rtdb_log::errors::LOG_EXHAUSTED, "The standing revision is exhausted")
         })?;
         let next = self.standing()?.step(event).map_err(StandingRefusal::into_anomaly)?;
@@ -76,7 +83,7 @@ impl ControlRecords {
     pub async fn read_standing(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<StandingRecord>>> {
         let observed = self.standings().read(&key(cell, db)?).await?;
         if let Some(record) = &observed {
-            if record.value.database != db || record.value.revision == 0 {
+            if !step::is_addressed(record.value.database == db, record.value.revision) {
                 return Err(Anomaly::from_code(crate::errors::STANDING_STEP, "Misdirected or unnumbered standing"));
             }
             record.value.standing()?;
@@ -89,14 +96,13 @@ impl ControlRecords {
     pub async fn reserve_loss(
         &self, cell: &Cell, prior: &Tagged<StandingRecord>, intent: LossIntent,
     ) -> Result<CasOutcome> {
-        if prior.value.loss.is_some() || intent.order.is_empty() || intent.successor == prior.value.database {
+        if !step::may_reserve(prior.value.loss.is_some(), intent.order.len(), intent.successor == prior.value.database) {
             return Err(pending_loss());
         }
         let mut next = prior.value.clone();
-        next.loss = Some(intent.clone());
-        next.next(StandingEvent::End(TerminalDecision::Lost {
-            successor: intent.successor.0, end_position: intent.through,
-        }))?;
+        let end = intent.end();
+        next.loss = Some(intent);
+        next.next(end)?;
         let key = key(cell, next.database)?;
         let expected = Expected::at(&key, Some(&prior.tag))?;
         self.standings().cas(expected, &next).await

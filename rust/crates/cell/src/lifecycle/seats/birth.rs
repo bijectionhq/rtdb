@@ -6,7 +6,7 @@ use rtdb_effects::plan::drive;
 use rtdb_history::succession::Succession;
 
 use super::*;
-use crate::lifecycle::OwnWrite;
+use crate::lifecycle::{OwnWrite, birth_head};
 
 #[path = "birth_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -181,15 +181,25 @@ impl Seats {
     }
 
     async fn found_birth(&self, bearing: Bearing<'_>, image: RootImage) -> Result<Result<rtdb_log::State>> {
-        use rtdb_log::{MutationError, State, StorageRefusal};
+        use rtdb_log::StorageRefusal;
         let db = bearing.db;
-        let id = DatabaseId::from(db.0);
         let digest = rtdb_log::root_digest(&image.root);
         if !matches!(image.basis, RootBasis::Empty) {
             bearing.succession.ok_or_else(|| StorageRefusal::IntegrityFault.anomaly())?;
             let registered = self.registered_fork_image(db, &image).await?;
             self.fold_fork_birth(&registered).await?;
         }
+        let state = self.bear_head(bearing, digest).await?;
+        if !birth_head::is_newborn(&state, &digest) || !self.stands_at_birth(db).await? {
+            return Ok(Err(StorageRefusal::AlreadyExists.anomaly()));
+        }
+        Ok(Ok(state))
+    }
+
+    /// The head of the database after its birth on the root `digest`. Only a repeated birth may find one there.
+    async fn bear_head(&self, bearing: Bearing<'_>, digest: [u8; 32]) -> Result<rtdb_log::State> {
+        use rtdb_log::{MutationError, StorageRefusal};
+        let id = DatabaseId::from(bearing.db.0);
         let log = self.own.log.as_ref();
         match log.birth(id, digest).await {
             Ok(()) => {}
@@ -197,20 +207,17 @@ impl Seats {
                 if bearing.admission != crate::lifecycle::acts::BirthAdmission::Fresh => {}
             Err(error) => return Err(error.anomaly()),
         }
-        let state = log.state(id).await.map_err(StorageRefusal::anomaly)?.ok_or_else(no_head)?;
-        if !matches!(state, State::Parked { through, digest: installed } if through.0 == 0 && installed == digest) {
-            return Ok(Err(StorageRefusal::AlreadyExists.anomaly()));
-        }
+        log.state(id).await.map_err(StorageRefusal::anomaly)?.ok_or_else(no_head)
+    }
+
+    /// Whether the standing of `db` is that of its birth, written now or by an earlier attempt.
+    async fn stands_at_birth(&self, db: Db) -> Result<bool> {
         match self.records.create_standing(&self.cell, db, None, &Standing::at_birth()).await? {
-            CasOutcome::Applied(_) => {}
+            CasOutcome::Applied(_) => Ok(true),
             CasOutcome::Conflict => {
-                let current = self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?;
-                if current.value.standing()? != Standing::at_birth() || current.value.loss().is_some() {
-                    return Ok(Err(StorageRefusal::AlreadyExists.anomaly()));
-                }
+                birth_head::is_untouched(&self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?.value)
             }
         }
-        Ok(Ok(state))
     }
 
     pub(crate) async fn arm_unbound_birth(&self, db: Db) -> Result<crate::maintenance::due_queue::ArmedTimer> {

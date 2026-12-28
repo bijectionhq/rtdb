@@ -123,3 +123,30 @@ pub(super) fn cutoff(covered: bool, expired: Option<i64>) -> Cutoff {
         None => Cutoff::BeforeEpoch,
     }
 }
+
+/// Whether a clock sampled under the rate `sampled` can witness a policy that allows `rate`. A higher rate needs the length
+/// of the round, which the sample no longer has.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> rate <= sampled,
+))]
+pub(super) fn covers_rate(rate: u32, sampled: u32) -> bool { rate <= sampled }
+
+/// The window from `lo` to `hi`, sampled under the skews `sampled_ahead` and `sampled_behind`, widened to one that allows for
+/// `ahead` and `behind`. `None` for a skew below the sampled one, and where an end leaves the range of a time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some((low, high)) => ahead >= sampled_ahead && behind >= sampled_behind
+            && low == lo - (ahead - sampled_ahead) && high == hi + (behind - sampled_behind),
+        None => ahead < sampled_ahead || behind < sampled_behind
+            || lo - (ahead - sampled_ahead) < i64::MIN || hi + (behind - sampled_behind) > i64::MAX,
+    },
+))]
+pub(super) fn widened(
+    lo: i64, hi: i64, ahead: u64, sampled_ahead: u64, behind: u64, sampled_behind: u64,
+) -> Option<(i64, i64)> {
+    if ahead < sampled_ahead || behind < sampled_behind { return None; }
+    let low = lo as i128 - (ahead - sampled_ahead) as i128;
+    let high = hi as i128 + (behind - sampled_behind) as i128;
+    if low < i64::MIN as i128 || high > i64::MAX as i128 { return None; }
+    Some((low as i64, high as i64))
+}

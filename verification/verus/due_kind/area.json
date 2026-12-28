@@ -13,6 +13,7 @@
     "proof::due_kind::DueKind::outlives_disposal": "rust/crates/cell/src/maintenance/due_kind.rs",
     "proof::due_kind::DueKind::told": "rust/crates/cell/src/maintenance/due_kind.rs",
     "proof::due_kind::DueKind::pays_all_owed": "rust/crates/cell/src/maintenance/due_kind.rs",
+    "proof::due_kind::DueKind::advances_when_armed": "rust/crates/cell/src/maintenance/due_kind.rs",
     "proof::due_kind::DueKind::keeps_id_when_retimed": "rust/crates/cell/src/maintenance/due_kind.rs",
     "proof::due_kind::Told::not_handed_over": "rust/crates/cell/src/maintenance/due_kind.rs",
     "proof::due_kind::Told::tells": "rust/crates/cell/src/maintenance/due_kind.rs",
@@ -38,6 +39,23 @@
         {
           "file": "rust/crates/cell/src/maintenance/due_kind.rs",
           "function": "not_handed_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_arm_for_any_kind_moves_the_standing_item": {
+      "defect": "An arm for any kind moves the item that stands to its own time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_kind.rs",
+          "find": "            Self::RowExpiry => true,\n            _ => false,",
+          "replace": "            Self::RowExpiry => true,\n            _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_kind.rs",
+          "function": "advances_when_armed",
           "category": "postcondition not satisfied"
         }
       ]

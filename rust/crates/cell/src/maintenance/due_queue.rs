@@ -100,8 +100,7 @@ pub struct DatabaseDue {
 impl DatabaseDue {
     pub fn new(marker: DueMarker, armed_by: &str) -> Self {
         let body = MarkerBody::new(&marker, armed_by, None);
-        // A held seat keeps this one after its next expiry, and the park then names the expiry itself.
-        let schedule = if marker.kind == DueKind::RowExpiry { ArmSchedule::Advance } else { ArmSchedule::Keep };
+        let schedule = if marker.kind.advances_when_armed() { ArmSchedule::Advance } else { ArmSchedule::Keep };
         Self { marker, body, schedule }
     }
 

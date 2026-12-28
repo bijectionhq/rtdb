@@ -123,3 +123,11 @@ pub(super) fn after_mark(written: bool) -> TimeStand {
 pub(super) fn after_fence(settled: bool) -> TimeStand {
     if settled { TimeStand::Settled } else { TimeStand::Open }
 }
+
+/// Whether a standing still admits the restore: at the revision that admitted it, and with no loss reserved since.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (revision == expected && !loss_reserved),
+))]
+pub(super) fn admits_restore(revision: u64, expected: u64, loss_reserved: bool) -> bool {
+    revision == expected && !loss_reserved
+}

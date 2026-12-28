@@ -15608,7 +15608,13 @@
         "rtdb_cell::store_admission::store_admission_step::turns": "rust/crates/cell/src/store_admission_step.rs",
         "rtdb_cell::zone_peers::zone_peers_step::admitted": "rust/crates/cell/src/zone_peers_step.rs",
         "rtdb_cell::zone_peers::zone_peers_step::roster": "rust/crates/cell/src/zone_peers_step.rs",
-        "rtdb_cell::zone_peers::zone_peers_step::routed": "rust/crates/cell/src/zone_peers_step.rs"
+        "rtdb_cell::zone_peers::zone_peers_step::routed": "rust/crates/cell/src/zone_peers_step.rs",
+        "rtdb_cell::lifecycle::birth_head::birth_head_step::stands_at_birth": "rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs",
+        "rtdb_cell::lifecycle::birth_head::birth_head_step::is_unspent": "rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs",
+        "rtdb_cell::lifecycle::seats::loss::loss_step::ends_at_cut": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+        "rtdb_cell::lifecycle::seats::loss::loss_step::is_reserved": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+        "rtdb_cell::lifecycle::seats::restore::restore_step::admits_restore": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
+        "rtdb_cell::maintenance::due_kind::DueKind::advances_when_armed": "rust/crates/cell/src/maintenance/due_kind.rs"
       },
       "controls": {
         "a_closed_route_takes_a_due": {
@@ -22535,6 +22541,48 @@
           "find": "current: fields.previous_marker, newer })",
           "replace": "current: None, newer })",
           "defect": "Ends a walk at a record that names an earlier restore."
+        },
+        "birth_accepts_a_head_past_its_root": {
+          "function": "rtdb_cell::lifecycle::birth_head::birth_head_step::stands_at_birth",
+          "file": "rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs",
+          "find": "=> through == 0 && same_root,",
+          "replace": "=> through == 0 || same_root,",
+          "defect": "Take a head that already moved on, or one on another root, for the newborn one."
+        },
+        "birth_goes_on_over_a_reserved_loss": {
+          "function": "rtdb_cell::lifecycle::birth_head::birth_head_step::is_unspent",
+          "file": "rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs",
+          "find": "    at_birth && !loss_reserved\n",
+          "replace": "    at_birth\n",
+          "defect": "Finish a birth whose database is being declared lost."
+        },
+        "loss_cut_of_another_database": {
+          "function": "rtdb_cell::lifecycle::seats::loss::loss_step::ends_at_cut",
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "find": "    same_database && end == through\n",
+          "replace": "    end == through\n",
+          "defect": "Take the cursor of another database for the cut of the lost one."
+        },
+        "loss_reserved_at_another_cut": {
+          "function": "rtdb_cell::lifecycle::seats::loss::loss_step::is_reserved",
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "find": "    same_successor && same_order && reserved == through && holds_version(found, expected)\n",
+          "replace": "    same_successor && same_order && holds_version(found, expected)\n",
+          "defect": "Declare the loss under a reservation of another cut."
+        },
+        "restore_goes_on_over_a_reserved_loss": {
+          "function": "rtdb_cell::lifecycle::seats::restore::restore_step::admits_restore",
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
+          "find": "    revision == expected && !loss_reserved\n",
+          "replace": "    revision == expected\n",
+          "defect": "Restore a database whose loss is reserved."
+        },
+        "due_kind_every_kind_advances_when_armed": {
+          "function": "rtdb_cell::maintenance::due_kind::DueKind::advances_when_armed",
+          "file": "rust/crates/cell/src/maintenance/due_kind.rs",
+          "find": "            Self::RowExpiry => true,\n            _ => false,",
+          "replace": "            Self::RowExpiry => true,\n            _ => true,",
+          "defect": "An arm for any kind moves the item that stands to its own time."
         }
       }
     },
@@ -24226,7 +24274,15 @@
         "rtdb_cell_registers::timing::timing_step::lower_with": "rust/crates/cell-registers/src/timing_step.rs",
         "rtdb_cell_registers::timing::timing_step::margin": "rust/crates/cell-registers/src/timing_step.rs",
         "rtdb_cell_registers::timing::timing_step::since_epoch": "rust/crates/cell-registers/src/timing_step.rs",
-        "rtdb_cell_registers::timing::timing_step::upper_with": "rust/crates/cell-registers/src/timing_step.rs"
+        "rtdb_cell_registers::timing::timing_step::upper_with": "rust/crates/cell-registers/src/timing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::takes": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::next_revision": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::is_addressed": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::may_reserve": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::feed_standing::step::ends_at": "rust/crates/cell-registers/src/feed_standing/step.rs",
+        "rtdb_cell_registers::feed_standing::step::reaches_hint": "rust/crates/cell-registers/src/feed_standing/step.rs",
+        "rtdb_cell_registers::timing::timing_step::covers_rate": "rust/crates/cell-registers/src/timing_step.rs",
+        "rtdb_cell_registers::timing::timing_step::widened": "rust/crates/cell-registers/src/timing_step.rs"
       },
       "controls": {
         "grant_policy_accepts_another_digest": {
@@ -26656,6 +26712,62 @@
           "find": "if expected.position > held.verified || !selects {",
           "replace": "if expected.position > held.verified {",
           "defect": "Resumes at a cut that the log does not select."
+        },
+        "reserved_loss_admits_another_end": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::takes",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    if reserved { names } else { !declares_loss }\n",
+          "replace": "    if reserved { names || !declares_loss } else { !declares_loss }\n",
+          "defect": "Let a drop end a standing whose declared loss is pending."
+        },
+        "standing_revision_wraps": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::next_revision",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "{ Some(revision + 1) } else { None }",
+          "replace": "{ Some(revision + 1) } else { Some(1) }",
+          "defect": "Start the revisions of a standing over, so that a stale one matches again."
+        },
+        "unnumbered_standing_is_accepted": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::is_addressed",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    same_database && revision != 0\n",
+          "replace": "    same_database\n",
+          "defect": "Accept a standing without a revision."
+        },
+        "second_loss_replaces_the_first": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::may_reserve",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    !reserved && order > 0 && !succeeds_itself\n",
+          "replace": "    order > 0 && !succeeds_itself\n",
+          "defect": "Reserve a second loss over a pending one."
+        },
+        "ended_standing_covers_a_later_position": {
+          "function": "rtdb_cell_registers::feed_standing::step::ends_at",
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
+          "find": "{ end == through }",
+          "replace": "{ end <= through }",
+          "defect": "Tell a feed of an end that lies below the head that was read."
+        },
+        "log_below_its_hint_is_told": {
+          "function": "rtdb_cell_registers::feed_standing::step::reaches_hint",
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
+          "find": "        Some(at) => lost || at <= through,\n        None => true,",
+          "replace": "        Some(_) => true,\n        None => true,",
+          "defect": "Answer a commit hint with a head from before that commit."
+        },
+        "fork_time_ignores_a_higher_rate": {
+          "function": "rtdb_cell_registers::timing::timing_step::covers_rate",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
+          "find": "{ rate <= sampled }",
+          "replace": "{ rate <= sampled || sampled == 0 }",
+          "defect": "Witness a clock rate that the sample was not held to."
+        },
+        "fork_time_keeps_the_sampled_upper_end": {
+          "function": "rtdb_cell_registers::timing::timing_step::widened",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
+          "find": "    let high = hi as i128 + (behind - sampled_behind) as i128;",
+          "replace": "    let high = hi as i128;",
+          "defect": "Leave out the wider skew at the upper end of the window."
         }
       },
       "areas_only": [

@@ -186,11 +186,11 @@ impl ForkTimeWitness {
         let unavailable = || Anomaly::from_code(
             rtdb_log::errors::UNWITNESSED, "The clock sample cannot cover the required policy",
         );
-        if policy.max_rate_ppm > baseline.max_rate_ppm { return Err(unavailable()); }
-        let lo = window.lower().bound_us().checked_sub_unsigned(policy.max_ahead_us - baseline.max_ahead_us)
-            .ok_or_else(unavailable)?;
-        let hi = window.upper().0.checked_add_unsigned(policy.max_behind_us - baseline.max_behind_us)
-            .ok_or_else(unavailable)?;
+        if !timing_step::covers_rate(policy.max_rate_ppm, baseline.max_rate_ppm) { return Err(unavailable()); }
+        let (lo, hi) = timing_step::widened(
+            window.lower().bound_us(), window.upper().0,
+            policy.max_ahead_us, baseline.max_ahead_us, policy.max_behind_us, baseline.max_behind_us,
+        ).ok_or_else(unavailable)?;
         Self::from_validated(lo, hi, floor, floor)
     }
 

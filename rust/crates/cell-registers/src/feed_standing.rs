@@ -28,16 +28,21 @@ fn disagreement() -> Anomaly {
     Anomaly::from_code(crate::errors::STANDING_STEP, "The database standing does not cover this log position")
 }
 
+/// Where a database ended, and how its feed says so.
+fn ended(terminal: &TerminalDecision) -> (u64, HeadEnd) {
+    match terminal {
+        TerminalDecision::Dropped { end_position } => (*end_position, HeadEnd::Dropped),
+        TerminalDecision::Sealed { successor, capture_digest, end_position, .. } => (*end_position,
+            HeadEnd::Decided { successor: DatabaseId(successor.into_bytes()), capture_digest: *capture_digest }),
+        TerminalDecision::Lost { successor, end_position } => (*end_position,
+            HeadEnd::Lost { successor: Some(DatabaseId(successor.into_bytes())) }),
+    }
+}
+
 fn project(standing: &Standing, through: Lsn) -> Result<FeedStanding> {
     if let Standing::Ended(terminal) = standing {
-        let (position, end) = match terminal {
-            TerminalDecision::Dropped { end_position } => (*end_position, HeadEnd::Dropped),
-            TerminalDecision::Sealed { successor, capture_digest, end_position, .. } => (*end_position,
-                HeadEnd::Decided { successor: DatabaseId(successor.into_bytes()), capture_digest: *capture_digest }),
-            TerminalDecision::Lost { successor, end_position } => (*end_position,
-                HeadEnd::Lost { successor: Some(DatabaseId(successor.into_bytes())) }),
-        };
-        if position != through.0 { return Err(disagreement()); }
+        let (position, end) = ended(terminal);
+        if !step::ends_at(position, through.0) { return Err(disagreement()); }
         return Ok(FeedStanding::Ended(end));
     }
     Ok(match step::feed_standing_kind(standing_feed_input(standing)).ok_or_else(disagreement)? {
@@ -46,6 +51,20 @@ fn project(standing: &Standing, through: Lsn) -> Result<FeedStanding> {
         step::FeedStandingTag::Suspended => FeedStanding::Suspended,
         step::FeedStandingTag::Resuming => FeedStanding::Resuming,
     })
+}
+
+/// The end of the log whose state was read as `state`. An open log is read again, so that the end belongs to that state.
+async fn sampled(log: &dyn RtdbLog, id: DatabaseId, state: &State) -> Result<Lsn> {
+    match state {
+        State::Writing(_) => {
+            let at = log.tip(id).await.map_err(StorageRefusal::anomaly)?;
+            if log.state(id).await.map_err(StorageRefusal::anomaly)?.as_ref() != Some(state) {
+                return Err(StorageRefusal::Changed.anomaly());
+            }
+            Ok(at)
+        }
+        State::Parked { through, .. } | State::Closed { through } | State::Lost { through } => Ok(*through),
+    }
 }
 
 /// Bracket the fresh log sample with the same standing revision.
@@ -57,17 +76,8 @@ pub async fn read_feed_change(
     let id = DatabaseId(db.db.into_bytes());
     let observed = records.read_standing(&cell, Db(db.db)).await?.ok_or_else(disagreement)?;
     let Some(state) = log.state(id).await.map_err(StorageRefusal::anomaly)? else { return Ok(None) };
-    let through = match &state {
-        State::Writing(_) => {
-            let at = log.tip(id).await.map_err(StorageRefusal::anomaly)?;
-            if log.state(id).await.map_err(StorageRefusal::anomaly)?.as_ref() != Some(&state) {
-                return Err(StorageRefusal::Changed.anomaly());
-            }
-            at
-        }
-        State::Parked { through, .. } | State::Closed { through } | State::Lost { through } => *through,
-    };
-    if !matches!(state, State::Lost { .. }) && hint.is_some_and(|at| through < at) {
+    let through = sampled(log, id, &state).await?;
+    if !step::reaches_hint(matches!(state, State::Lost { .. }), hint.map(|at| at.0), through.0) {
         return Err(StorageRefusal::Transient.anomaly());
     }
     let current = records.read_standing(&cell, Db(db.db)).await?.ok_or_else(disagreement)?;

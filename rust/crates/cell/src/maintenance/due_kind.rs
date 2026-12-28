@@ -181,6 +181,16 @@ impl DueKind {
         }
     }
 
+    /// Whether an arm for this kind moves an item that stands to its own time. A held seat keeps a row expiry after its next
+    /// one, and the park then names the expiry itself.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is RowExpiry)))]
+    pub(crate) fn advances_when_armed(self) -> bool {
+        match self {
+            Self::RowExpiry => true,
+            _ => false,
+        }
+    }
+
     /// For these invitations the subject's token is part of the obligation's identity.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out <==> (several_per_database(self) || self is Maintenance || self is FinishErase),

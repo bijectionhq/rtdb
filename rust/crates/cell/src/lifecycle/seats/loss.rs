@@ -1,7 +1,8 @@
 //! A loss belongs to the cell's standing and the backend's authenticated cut.
 use super::*;
-use rtdb_cell_registers::{records::LossIntent, standing::TerminalDecision};
+use rtdb_cell_registers::{records::{LossIntent, StandingRecord}, standing::TerminalDecision};
 use rtdb_log::{MutationError, State, StorageRefusal};
+use rtdb_store::register::Tagged;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod loss_step;
@@ -33,29 +34,14 @@ impl Seats {
         if self.loss_predecessor(successor).await? != Some(db) { return Err(mismatched(db)); }
         let through = self.surviving_cut(successor).await?.ok_or_else(|| mismatched(db))?.position;
         let bytes = serde_json::to_vec(&order).map_err(|_| mismatched(db))?;
-        let log = self.own.log.as_ref();
-        let id = DatabaseId::from(db.0);
         let prior = self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?;
-        if prior.value.revision() != version { return Err(head_moved(db, "the loss admission expired")); }
-        if prior.value.loss().is_none() {
-            let Some(State::Writing(generation)) = log.state(id).await.map_err(StorageRefusal::anomaly)? else {
-                return Err(decide::not_lost(&db.to_string(), db));
-            };
-            let root = log.durable_root(id).await.map_err(StorageRefusal::anomaly)?.ok_or_else(|| mismatched(db))?;
-            if root.cursor().database() != id || root.cursor().through().0 != through { return Err(mismatched(db)); }
-            let intent = LossIntent { successor, through, writer_epoch: generation.epoch().0, order: bytes.clone() };
-            if let CasOutcome::Conflict = self.records.reserve_loss(&self.cell, &prior, intent).await? {
-                return Err(head_moved(db, "another order reserved this standing"));
-            }
-        }
+        if !loss_step::holds_version(prior.value.revision(), version) { return Err(head_moved(db, "the loss admission expired")); }
+        if prior.value.loss().is_none() { self.reserve_order(db, &prior, successor, through, &bytes).await?; }
         let pending = self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?;
-        let intent = pending.value.loss().filter(|intent| intent.successor == successor && intent.through == through
-            && intent.order == bytes && pending.value.revision() == version).ok_or_else(|| mismatched(db))?;
-        let cut = log.admin().declare_loss(id).await.map_err(MutationError::anomaly)?;
-        let verified = log.verify_loss(id, cut.proof()).map_err(StorageRefusal::anomaly)?;
-        if verified.cursor() != cut.cursor() || verified.cursor().database() != id || verified.cursor().through().0 != through {
-            return Err(crate::lifecycle::pool_heads::seal_unsettled(db));
-        }
+        let intent = pending.value.loss().filter(|intent| loss_step::is_reserved(
+            intent.successor == successor, intent.order == bytes, intent.through, through, pending.value.revision(), version,
+        )).ok_or_else(|| mismatched(db))?;
+        self.end_lost_log(db, through).await?;
         let decision = TerminalDecision::Lost { successor: successor.0, end_position: through };
         let event = StandingEvent::End(decision);
         if let CasOutcome::Conflict = self.records.change_standing(&self.cell, &pending, event).await? {
@@ -65,6 +51,37 @@ impl Seats {
         self.arm_lost_collection(db).await?;
         let version = version.checked_add(1).ok_or_else(|| crate::lifecycle::pool_heads::seal_unsettled(db))?;
         Ok(SealOutcome::Sealed { version, lsn: through, writer_epoch: intent.writer_epoch })
+    }
+
+    /// Reserves the order over the open log of `db`, whose installed root has to end at the cut that `successor` continues.
+    async fn reserve_order(
+        &self, db: Db, prior: &Tagged<StandingRecord>, successor: Db, through: u64, order: &[u8],
+    ) -> Result<()> {
+        let log = self.own.log.as_ref();
+        let id = DatabaseId::from(db.0);
+        let Some(State::Writing(generation)) = log.state(id).await.map_err(StorageRefusal::anomaly)? else {
+            return Err(decide::not_lost(&db.to_string(), db));
+        };
+        let root = log.durable_root(id).await.map_err(StorageRefusal::anomaly)?.ok_or_else(|| mismatched(db))?;
+        if !loss_step::ends_at_cut(root.cursor().database() == id, root.cursor().through().0, through) { return Err(mismatched(db)); }
+        let intent = LossIntent { successor, through, writer_epoch: generation.epoch().0, order: order.to_vec() };
+        if let CasOutcome::Conflict = self.records.reserve_loss(&self.cell, prior, intent).await? {
+            return Err(head_moved(db, "another order reserved this standing"));
+        }
+        Ok(())
+    }
+
+    /// Declares the log of `db` lost, and checks the proof that it ended at `through`.
+    async fn end_lost_log(&self, db: Db, through: u64) -> Result<()> {
+        let log = self.own.log.as_ref();
+        let id = DatabaseId::from(db.0);
+        let cut = log.admin().declare_loss(id).await.map_err(MutationError::anomaly)?;
+        let verified = log.verify_loss(id, cut.proof()).map_err(StorageRefusal::anomaly)?;
+        let cursor = verified.cursor();
+        if cursor != cut.cursor() || !loss_step::ends_at_cut(cursor.database() == id, cursor.through().0, through) {
+            return Err(crate::lifecycle::pool_heads::seal_unsettled(db));
+        }
+        Ok(())
     }
 
     /// The cut that `successor` shares with the lost database that it continues. The version is the one its lineage register

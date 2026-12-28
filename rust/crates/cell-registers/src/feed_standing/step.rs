@@ -44,3 +44,20 @@ pub fn feed_standing_kind(input: StandingFeedInput) -> Option<FeedStandingTag> {
         StandingFeedInput::Resuming => Some(FeedStandingTag::Resuming),
     }
 }
+
+/// Whether an ended standing is about the head that was read: both end at one position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> end == through,
+))]
+pub fn ends_at(end: u64, through: u64) -> bool { end == through }
+
+/// Whether the log answers for the commit that a hint names. A lost log may end below it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (lost || match hint { Some(at) => at <= through, None => true }),
+))]
+pub fn reaches_hint(lost: bool, hint: Option<u64>, through: u64) -> bool {
+    match hint {
+        Some(at) => lost || at <= through,
+        None => true,
+    }
+}
