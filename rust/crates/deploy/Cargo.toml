@@ -38,6 +38,7 @@ verus = ["logkeeper-primitives/verus", "logkeeper-pki/verus", "logkeeper-objects
     "rtdb-telemetry/verus",
     "rtdb-trust/verus",
     "rtdb-value/verus",
+    "rtdb-wire/verus",
     "rtdb-aws-dr/verus",
 ]
 
@@ -96,6 +97,7 @@ rtdb-store.workspace = true
 rtdb-store-fs.workspace = true
 rtdb-trust.workspace = true
 rtdb-value.workspace = true
+rtdb-wire.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true

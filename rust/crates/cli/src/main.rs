@@ -380,7 +380,7 @@ async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects)
 }
 
 fn print(answer: &impl serde::Serialize) -> Result<()> {
-    println!("{}", serde_json::to_string(answer).map_err(|error| Anomaly::from_code(crate::errors::OPERATOR, error.to_string()))?);
+    println!("{}", serde_json::to_string(answer).map_err(|error| Anomaly::from_code(rtdb_deploy::errors::OPERATOR, error.to_string()))?);
     Ok(())
 }
 

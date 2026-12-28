@@ -766,8 +766,8 @@ Tests of `rtdb-acceptance` and `rtdb-sim` may drive other artifacts except the C
 - `rtdb-cli` and `rtdb-deploy` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
 - The library of `rtdb-testkit` takes only `rtdb-auth`, `rtdb-cell-registers`, `rtdb-client`, `rtdb-effects`, `rtdb-host`, `rtdb-log` and `rtdb-net` in this workspace.
 - `rtdb-sim` takes only `rtdb-client-api`, `rtdb-domain`, `rtdb-effects`, `rtdb-embedded`, `rtdb-storage-encoding`, `rtdb-typed-model` and `rtdb-value`, and Logkeeper's simulated disk.
-- `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-deploy`, `rtdb-deploy-config`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
-  It constructs the destruction record locally and reaches the cell through `rtdb_deploy::operator`.
+- `rtdb-cli` takes only `rtdb-deploy`, `rtdb-deploy-config`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
+  It passes typed regional failover orders to `rtdb_deploy::operator`, which constructs the wire request and reports the matching reply.
 - `rtdb-host` and `rtdb-ffi-core` may use `rtdb-engine`, and `rtdb-ffi-core` alone `rtdb-engine-memory`.
 - The C roots take only `rtdb-ffi-core`.
   `rtdb-ffi-core` takes above the passive bands only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-client-api` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-trust` and `rtdb-session` for its ephemeral one.

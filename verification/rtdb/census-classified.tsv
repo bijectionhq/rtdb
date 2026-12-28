@@ -7642,12 +7642,9 @@ rust/crates/cli/src/arguments.rs	present	shell	thin CLI orchestration/IO shell d
 rust/crates/cli/src/arguments.rs	required	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/arguments.rs	required_number	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/arguments.rs	usage	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
-rust/crates/cli/src/failover_region.rs	certified_cut	shell	copies the certified cut into JSON
 rust/crates/cli/src/failover_region.rs	failover_region	shell	makes one operator call for the order of the action and prints its outcome
-rust/crates/cli/src/failover_region.rs	hex	shell	writes bytes as hexadecimal digits
 rust/crates/cli/src/failover_region.rs	id	shell	reads one UUID of a flag
 rust/crates/cli/src/failover_region.rs	order	shell	reads the flags of one action into its order
-rust/crates/cli/src/failover_region.rs	taken_over	shell	copies the certificate into JSON
 rust/crates/cli/src/main.rs	answered	shell	prints the report and passes the exit code of the answer on
 rust/crates/cli/src/main.rs	birth_look	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	destroyed_keeper_store	shell	parses the arguments and passes the statement to record_destroyed_keeper_store; open callees: required (cli/src/arguments.rs), parse (cli/src/arguments.rs), register_store (deploy/src/providers.rs), record_destroyed_keeper_store (cell-registers/src/records/keeper_release.rs)
@@ -10190,6 +10187,11 @@ rust/crates/deploy/src/operator.rs	give_up_node_logs	shell	passes the statement 
 rust/crates/deploy/src/operator.rs	look_at_birth	shell	passes the head to the provider; birth_report words what it found
 rust/crates/deploy/src/operator.rs	look_at_head	shell	passes the caller's place to the provider and copies the report with its exit code
 rust/crates/deploy/src/operator.rs	record_destroyed_keeper_store	shell	passes the statement to ControlRecords
+rust/crates/deploy/src/operator/failover_region.rs	certified_cut	shell	copies the certified cut into JSON
+rust/crates/deploy/src/operator/failover_region.rs	execute	shell	sends one order to Control and reports its reply
+rust/crates/deploy/src/operator/failover_region.rs	report	shell	matches the reply to its requested order and renders the outcome
+rust/crates/deploy/src/operator/failover_region.rs	taken_over	shell	copies the certificate into JSON
+rust/crates/deploy/src/operator/failover_region.rs	wire	shell	constructs the wire order and draws a fresh challenge for a cut
 rust/crates/deploy/src/providers.rs	apple_sync	shell	reads one setting; AppleSync::from_setting decides
 rust/crates/deploy/src/providers.rs	aws	shell	gives the bound composition or refuses
 rust/crates/deploy/src/providers.rs	bind_aws	shell	binds the composition over a new network
@@ -11112,6 +11114,7 @@ rust/crates/engine/src/node_assembly.rs	open_with_memory	shell	builds the resolv
 rust/crates/engine/src/node_assembly.rs	open_with_role	shell	opens the node and gives it the serving role
 rust/crates/engine/src/node_assembly.rs	plugin	shell	the plug-in of each built-in side index
 rust/crates/engine/src/node_assembly.rs	scalars	shell	the functions of each built-in side index
+rust/crates/engine/src/process_runtime.rs	private_scratch	shell	creates one private directory beneath the process scratch parent
 rust/crates/engine/src/process_runtime.rs	remove_abandoned_files	shell	sweeps the temporary directory and logs what process_runtime_step::cleanup says
 rust/crates/erase-ledger/src/carried.rs	acknowledged_mark	shell	reads the issuer masking mark position if marks are configured
 rust/crates/erase-ledger/src/carried.rs	answered	shell	projects closures and erases for verified answer::first_unmasked

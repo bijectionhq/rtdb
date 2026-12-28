@@ -19,7 +19,6 @@ path = "src/main.rs"
 cloudwatch = ["rtdb-host/cloudwatch"]
 verus = [
     "rtdb-deploy-config/verus",
-    "rtdb-adapter-api/verus",
     "rtdb-deploy/verus",
     "rtdb-effects/verus",
     "rtdb-host/verus",
@@ -29,7 +28,6 @@ verus = [
 
 [dependencies]
 rtdb-deploy-config.workspace = true
-rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true
 rtdb-host.workspace = true

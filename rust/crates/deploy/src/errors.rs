@@ -3,6 +3,8 @@
 use rtdb_value::error::public;
 use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, UnavailableKind};
 
+/// An operator command received no usable answer or could not prepare its request.
+pub const OPERATOR: Code = Code::new("rtdb.cli/operator", Kind::Fault(FaultKind::Internal));
 pub const CELL: Code = Code::new("rtdb.deploy/cell", Kind::Incorrect(IncorrectKind::Invalid));
 /// A document that does not decode, or whose sections do not fit its deployment.
 pub const INVALID_CONFIG: Code = Code::new("rtdb.deploy/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));

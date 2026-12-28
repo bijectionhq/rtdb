@@ -4339,7 +4339,6 @@ name = "rtdb-cli"
 version = "0.1.0"
 dependencies = [
  "mimalloc",
- "rtdb-adapter-api",
  "rtdb-deploy",
  "rtdb-deploy-config",
  "rtdb-effects",
@@ -4588,6 +4587,7 @@ dependencies = [
  "rtdb-telemetry",
  "rtdb-trust",
  "rtdb-value",
+ "rtdb-wire",
  "serde",
  "serde_json",
  "serde_yaml",

@@ -31,7 +31,7 @@ pub(crate) async fn store_admission(action: &str, arguments: &Arguments, effects
         Reply::StoreAdmissionMoved { admission, .. } => Err(Anomaly::from_code(crate::errors::STORE_ADMISSION_MOVED, format!(
             "The cell's store admission is at generation {}; nothing was recorded", admission.map_or(0, |record| record.generation),
         ))),
-        _ => Err(Anomaly::from_code(crate::errors::OPERATOR, "Control did not answer about its store admission")),
+        _ => Err(Anomaly::from_code(rtdb_deploy::errors::OPERATOR, "Control did not answer about its store admission")),
     }
 }
 

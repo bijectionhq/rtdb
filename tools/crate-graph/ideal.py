@@ -171,8 +171,8 @@ CLIENT_INTERNAL_MODULES = {'algebra', 'maintained', 'operators', 'planning', 're
 CLIENT_MODULE_REASON = 'The public client declares requests and answers. The database owns operator and publication state.'
 MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate that holds the evidence names it.'
 # What the `rtdb` binary takes: the process that a document names, the acts of an operator and the policies, each behind the crate
-# that owns it, and the wire contract that it prints.
-CLI_USES = {'adapter-api', 'deploy', 'deploy-config', 'effects', 'host', 'iam', 'value'}
+# that owns it. Deployment handles Control's wire contract and produces the operator report.
+CLI_USES = {'deploy', 'deploy-config', 'effects', 'host', 'iam', 'value'}
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
 SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'storage-encoding', 'typed-model', 'value'}

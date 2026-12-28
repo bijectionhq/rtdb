@@ -17,10 +17,13 @@ use rtdb_identity::PoolAddress;
 use rtdb_net::MemberNetwork;
 use rtdb_value::error::Result;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::deployment::{Deployment, IdentitySource};
 use crate::providers::{self, Bound};
 use crate::secret::Environment;
+
+pub mod failover_region;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operator_w41_step;

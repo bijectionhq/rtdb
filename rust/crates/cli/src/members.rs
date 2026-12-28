@@ -36,5 +36,5 @@ pub(crate) async fn read(dialer: &OperatorDialer, control: &str) -> Result<CellM
 }
 
 fn unexpected() -> Anomaly {
-    Anomaly::from_code(crate::errors::OPERATOR, "Control did not answer the question about its members")
+    Anomaly::from_code(rtdb_deploy::errors::OPERATOR, "Control did not answer the question about its members")
 }

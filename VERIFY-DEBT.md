@@ -12497,3 +12497,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] fix(fold-persisted): classify malformed spatial projections as invalid records (unverified)
   - [ ] `cargo test --locked -p rtdb-fold-persisted spatial`. Check malformed stored declarations and verify the SQL projection shell with the new error kind.
+
+- [ ] refactor(deploy): own regional failover requests and reports (unverified)
+  - [ ] `cargo test --locked -p rtdb-cli failover_region`, `cargo test --locked -p rtdb-deploy failover_region`. Exercise all three operator commands against Control, including mismatched replies, fresh cut challenges, JSON fields and operator errors.
