@@ -36735,7 +36735,6 @@ rust/crates/typed-memory/src/memory.rs	cover	shell	gathers the inputs and acts o
 rust/crates/typed-memory/src/memory.rs	coverage	shell	delegates held/missing coverage counts to memory_step::table_coverage_counts
 rust/crates/typed-memory/src/memory.rs	covered_before	shell	gathers the inputs and acts on the result; engine_step::cover decides
 rust/crates/typed-memory/src/memory.rs	create	shell	thin collection traversal shell over bounded entries
-rust/crates/typed-memory/src/memory.rs	custody_at	shell	joins the custody of the retained state with the mask cover of the family
 rust/crates/typed-memory/src/memory.rs	cut	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	deref_mut	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	drop_database	shell	thin projection, arithmetic or adapter shell within ceiling 8
@@ -36761,13 +36760,11 @@ rust/crates/typed-memory/src/memory.rs	feed_notice	shell	Supplies the affected t
 rust/crates/typed-memory/src/memory.rs	feed_span	shell	refuses an opening above the head and maps the admitted span to its catalog
 rust/crates/typed-memory/src/memory.rs	feed_start	shell	Converts valid_feed_ordinal admission into an inclusive or exclusive history bound
 rust/crates/typed-memory/src/memory.rs	feed_upper	shell	maps decide_feed_bounds and steps over the birth gap that between_lines names
-rust/crates/typed-memory/src/memory.rs	finalize	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	fingerprint	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	finish_feed	shell	Clears transitions on an incomplete commit and reports range completeness at its cursor
 rust/crates/typed-memory/src/memory.rs	first	shell	passes the root to line_start
 rust/crates/typed-memory/src/memory.rs	first_expiry	shell	Scans the head expiry index in order through within_walk and passes each row admitted by can_end_answer to the same ends_answer matcher.
 rust/crates/typed-memory/src/memory.rs	floor_selection	shell	offers a position that no own restore undid to the inherited spans
-rust/crates/typed-memory/src/memory.rs	flush	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	fold_commit	shell	folds the admitted entries of one commit into the matcher or the clock
 rust/crates/typed-memory/src/memory.rs	forget	shell	removes the positions of one feed from the postings
 rust/crates/typed-memory/src/memory.rs	fork	shell	Uses fork_needs_birth to route older cuts to a birth frame, otherwise opens the exact basis and forks under the family lock.
@@ -36812,7 +36809,6 @@ rust/crates/typed-memory/src/memory.rs	masked	shell	gathers the inputs and acts 
 rust/crates/typed-memory/src/memory.rs	match_witness	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	meeting	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	named_global_changes	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed-memory/src/memory.rs	names	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	names_series	shell	gathers what was seen of the covered samples; engine_step::cover and changes::names_series decide
 rust/crates/typed-memory/src/memory.rs	newest_first	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	next	shell	thin variant projection or dispatch shell over typed enum variants
@@ -36922,7 +36918,6 @@ rust/crates/typed-memory/src/memory.rs	without	shell	copies the versions that ar
 rust/crates/typed-memory/src/memory.rs	witness_changes	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	witness_gap	shell	checks the witness and passes on the span of the gap
 rust/crates/typed-memory/src/memory.rs	witness_verdict	shell	thin constructor or default accessor returning a fixed structural value
-rust/crates/typed-memory/src/memory.rs	write	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	yield_read	shell	Requeues the caller once using the single turn granted by take_read_turn.
 rust/crates/typed-memory/src/memory/ancestry.rs	after	shell	derives the next value from the bytes of the position
 rust/crates/typed-memory/src/memory/ancestry.rs	bytes	shell	tag decides the first byte; copies what the step names
@@ -36965,11 +36960,9 @@ rust/crates/typed-memory/src/memory/decided.rs	of	shell	thin decided-submit shel
 rust/crates/typed-memory/src/memory/decided.rs	own_erasures	shell	Hands out the erases of an applied record that has any.
 rust/crates/typed-memory/src/memory/decided.rs	payload_coherent	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	receipt_key	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
-rust/crates/typed-memory/src/memory/decided.rs	receipt_only_cover	shell	residual_cover decides over the applied branch, stamps_state and the bound cover.
 rust/crates/typed-memory/src/memory/decided.rs	receipt_units	shell	Joins the units of the record with those of its writes, without the ones that it closed.
 rust/crates/typed-memory/src/memory/decided.rs	record_erase	shell	Reflects the family in the history, collects what the closed units reach and records the erase in the ledger.
 rust/crates/typed-memory/src/memory/decided.rs	stage	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
-rust/crates/typed-memory/src/memory/decided.rs	stamps_state	shell	Whether it erases, or one of its applied writes puts, deletes or erases a row or edits a series.
 rust/crates/typed-memory/src/memory/decided.rs	window_of	shell	HistoryWindow::from_bounds decides; two bounds that it refuses make the record invalid.
 rust/crates/typed-memory/src/memory/decided.rs	written_units	shell	Gives the digests of the units on the row or sample that a write stores or removes.
 rust/crates/typed-memory/src/memory/ended_rows.rs	at_floor	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
@@ -37307,7 +37300,6 @@ rust/crates/typed-memory/src/memory/purge.rs	latest_pending	shell	thin memory pu
 rust/crates/typed-memory/src/memory/purge.rs	lease_of	shell	lends the copy of a member or an empty lease
 rust/crates/typed-memory/src/memory/purge.rs	lineage	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	live_child_of	shell	looks up the child and passes its lease count, parent identity and recorded birth to direct_child
-rust/crates/typed-memory/src/memory/purge.rs	mask_cover	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	names_keys_at	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	note	shell	records a position while a publication tracks edits
 rust/crates/typed-memory/src/memory/purge.rs	observe_terminal	shell	passes the recorded terminal of a member on
@@ -37734,7 +37726,6 @@ rust/crates/typed-memory/src/memory/submissions.rs	submission_time	shell	Project
 rust/crates/typed-memory/src/memory/submissions.rs	submit	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_recording	shell	Dispatches retry_route before fresh admission, then passes the admitted reservation and decision to finish_order.
-rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_erasure	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_versions	shell	Prepares the request, delegates ordering to submit_ordered_recording and restores input ordinals.
 rust/crates/typed-memory/src/memory/submissions.rs	unticketed	shell	names the evidence or the refusal of each answer without a ticket
 rust/crates/typed-memory/src/memory/table_versions.rs	check_table_versions	shell	opens the requested retained cut or head and forwards the ledger independence flag and expectation to TableVersions::check

@@ -35,18 +35,6 @@ theorem link_can_install_spec (adjacent : Bool) (later : Bool) (predecessor : Bo
 
 #print axioms link_can_install_spec
 
-theorem link_ancestor (raw : Bool) (position birth : Nat) :
-    ancestor raw position birth ↔ RTDB.Writer.MemoryEvidence.inheritedCut raw position birth := by
-  rfl
-
-#print axioms link_ancestor
-
-theorem link_flags (raw ended here inherited : Bool) :
-    flags raw ended here inherited = RTDB.Writer.MemoryEvidence.pageFlags raw ended here inherited := by
-  cases raw <;> cases ended <;> cases here <;> cases inherited <;> rfl
-
-#print axioms link_flags
-
 theorem link_contribution (own namesKeys : Bool) :
     contribution own namesKeys = RTDB.Writer.MemoryEvidence.contribution own namesKeys := by
   cases own <;> cases namesKeys <;> rfl

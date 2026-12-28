@@ -22,12 +22,6 @@ def successor (head : Nat) (through : Nat) : Prop :=
 def canInstall (adjacent : Bool) (later : Bool) (predecessor : Bool) : Prop :=
   adjacent ∧ later ∧ predecessor
 
-def inheritedCut (raw : Bool) (position birth : Nat) : Prop :=
-  raw ∧ 0 < position ∧ position ≤ birth
-
-def pageFlags (raw ended here inherited : Bool) : Bool × Bool :=
-  (raw && ended, raw && (here || inherited))
-
 def contribution (own namesKeys : Bool) : Nat × Nat :=
   ((!own).toNat, (!namesKeys).toNat)
 
@@ -43,10 +37,6 @@ theorem foreignLog (occupied : Bool) : admission true false occupied = .regresse
 theorem replayAdvances (head through : Nat) (next : successor head through) : head < through := by
   unfold successor at next
   omega
-
-theorem restricted (position birth : Nat) (ended here inherited : Bool) :
-    ¬inheritedCut false position birth ∧ pageFlags false ended here inherited = (false, false) := by
-  simp [inheritedCut, pageFlags]
 
 theorem settlement (own namesKeys : Bool) (i k : Nat) :
     let delta := contribution own namesKeys
