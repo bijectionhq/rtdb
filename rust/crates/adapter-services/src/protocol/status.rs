@@ -29,6 +29,8 @@ mod class;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effect;
 mod order;
+mod reason;
+use reason::class;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod status_step;
 mod write;
@@ -38,11 +40,11 @@ pub use write::WriteRefused;
 pub(crate) use write::WriteStatus;
 pub(super) use status_step::{RefusalSite, exchange_append};
 
-pub(super) fn routed_refusal(site: RefusalSite, error: &Anomaly) -> Reason {
+fn request_failure(error: &Anomaly) -> status_step::RequestFailure<rtdb_value::error::NotFoundKind> {
     use rtdb_value::error::FaultKind;
-    use status_step::{RefusalRoute, RequestFailure, refusal_route};
+    use status_step::RequestFailure;
 
-    let failure = match error.kind {
+    match error.kind {
         Kind::NotFound(missing) => RequestFailure::Missing(missing),
         Kind::Fault(FaultKind::Internal) if error.code.detail.is_none() => RequestFailure::Internal,
         Kind::Forbidden(_) => RequestFailure::Forbidden,
@@ -50,20 +52,26 @@ pub(super) fn routed_refusal(site: RefusalSite, error: &Anomaly) -> Reason {
         Kind::Incorrect(_) => RequestFailure::Incorrect,
         Kind::Unsupported(_) | Kind::Conflict(_) | Kind::Busy(_) | Kind::Unavailable(_) | Kind::Interrupted(_)
         | Kind::Fault(_) | Kind::Route(_) => RequestFailure::Other,
-    };
-    let named = || super::anomaly_refusal(error);
-    match refusal_route(site, failure) {
+    }
+}
+
+fn named_or(error: &Anomaly, fallback: impl FnOnce() -> Reason) -> Reason {
+    super::anomaly_refusal(error).unwrap_or_else(fallback)
+}
+
+pub(super) fn routed_refusal(site: RefusalSite, error: &Anomaly) -> Reason {
+    use status_step::{RefusalRoute, refusal_route};
+    match refusal_route(site, request_failure(error)) {
         RefusalRoute::StaleCursor => Reason::RankedContinuationStale(Empty {}),
         RefusalRoute::Internal => Reason::Internal(Empty {}),
         RefusalRoute::Forbidden => Reason::Forbidden(Empty {}),
-        RefusalRoute::InvalidRequestOnly => match named() {
-            Some(cured @ Reason::InvalidRequest(_)) => cured,
-            _ => Reason::InvalidRequest(Default::default()),
-        },
-        RefusalRoute::NamedOrAbsent(missing) => named().unwrap_or_else(|| rtdb_adapter_api::status::absent_reason(missing, error.code.detail)),
-        RefusalRoute::NamedOrForbidden => named().unwrap_or(Reason::Forbidden(Empty {})),
-        RefusalRoute::NamedOrInvalid => named().unwrap_or_else(|| Reason::InvalidRequest(Default::default())),
-        RefusalRoute::NamedOrUnavailable => named().unwrap_or_else(super::lifecycle::unavailable),
+        RefusalRoute::InvalidRequestOnly => reason::invalid_request_only(
+            super::anomaly_refusal(error), Reason::InvalidRequest(Default::default()),
+        ),
+        RefusalRoute::NamedOrAbsent(missing) => named_or(error, || rtdb_adapter_api::status::absent_reason(missing, error.code.detail)),
+        RefusalRoute::NamedOrForbidden => named_or(error, || Reason::Forbidden(Empty {})),
+        RefusalRoute::NamedOrInvalid => named_or(error, || Reason::InvalidRequest(Default::default())),
+        RefusalRoute::NamedOrUnavailable => named_or(error, super::lifecycle::unavailable),
     }
 }
 
@@ -134,66 +142,6 @@ pub(crate) fn open_effect() -> RefusalEffect { told_of(WriteState::MaybeHeld) }
 /// The refusal of a submission that has no recorded decision, as its writer told it.
 pub(crate) fn unrecorded_refusal(reason: Reason, effect: RefusalEffect, appended_nothing: bool) -> Refusal {
     Refusal { appended_nothing, ..Refusal::new(reason, effect) }
-}
-
-/// Every reason is listed, so a new one is classified where it is added. The classes that leave the outcome open or end the
-/// binding are the safe sides: a client asks again for the key, or opens another session. A binding that is wrongly kept
-/// applies nothing either, because the writer confirms it at each ordered append.
-fn class(reason: &Reason) -> Class {
-    match reason {
-        // This node reaches no writer of a log that another replication policy wrote.
-        Reason::Unavailable(_) | Reason::ReplicationDiffers(_) => Class::Lost,
-        Reason::Cancelled(_) => Class::Stopped,
-        Reason::Internal(_) => Class::Fault,
-        Reason::UnrecordableDecision(_) => Class::OwnRecord,
-        Reason::SealUnavailable(_) => Class::SealUnavailable,
-        Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_) | Reason::KeyMissing(_) => Class::KeyUnanswered,
-        Reason::RetryUnverifiable(_) | Reason::KeyExpired(_) => Class::KeyClosed,
-        Reason::Fenced(_) | Reason::WriterEpochStale(_) | Reason::LogRegressed(_)
-        | Reason::HistoryTruncated(_) => Class::EpochOver,
-        Reason::Gone(_) | Reason::Moved(_) => Class::DatabaseLeft,
-        Reason::NotWriter(_) | Reason::Redirect(_) => Class::NotTheWriter,
-        Reason::AppendEnvelopeExceeded(_) => Class::TooLarge,
-        Reason::Unauthorized(_) => Class::Unauthenticated,
-        Reason::NoStableActor(_)
-        | Reason::LifecycleCapabilityRequired(_)
-        | Reason::ConfigurationDrift(_) | Reason::Forbidden(_) | Reason::DatabaseIdTaken(_)
-        | Reason::ConstraintAboveWriter(_) | Reason::GrantRootRotationNotAuthorized(_)
-        | Reason::ProtectedRowUnreadable(_) => Class::Forbidden,
-        Reason::FounderAuthorityIntegrity(_) | Reason::NotAFounder(_)
- | Reason::OutOfWindow(_) | Reason::InvalidPredicate(_) | Reason::RowPageUnbounded(_)
-        | Reason::MemberIpv4(_)
-        | Reason::InvalidReadWitness(_) | Reason::ErasedAggregateField(_) | Reason::VectorWork(_)
-        | Reason::LimitExceeded(_) | Reason::InvalidRequest(_) => Class::BadRequest,
-        Reason::Unsupported(_) | Reason::ReservationDisabled(_) => Class::Unsupported,
-        Reason::StagingExhausted(_) | Reason::ErasureBehind(_) | Reason::Overloaded(_) | Reason::SpanBusy(_)
-        => Class::Exhausted,
-        Reason::UnitErasedSinceDecision(_) | Reason::EraseRetired(_)
-        | Reason::ReadOvertaken(_) => Class::Overtaken,
-        Reason::FounderUndeclared(_) | Reason::UnknownTable(_) | Reason::CutRetired(_) | Reason::CutUnsealable(_) =>
-            Class::Absent,
-        Reason::Withdrawn(_) => Class::Withdrawn,
-        Reason::Busy(_) | Reason::NoBirthPool(_) | Reason::Unindexed(_) | Reason::IncompleteHistory(_)
-        | Reason::NotSeat(_) | Reason::NotResident(_) | Reason::VectorUncalibrated(_) | Reason::CertificateRequired(_) =>
-            Class::NotYet,
-        Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::BackupErased(_) | Reason::Conflict(_)
-        | Reason::RankedContinuationStale(_)
-        | Reason::FusionImageConflict(_) | Reason::IncarnationChanged(_)
-        | Reason::NotAfterPredecessor(_) | Reason::LeadsTooFar(_) | Reason::AssertFailed(_) | Reason::KeyConflict(_)
-        | Reason::PublicationWrongDatabase(_) | Reason::RetryBirthRebound(_)
-        | Reason::EraseStagingHeld(_) | Reason::ErasureFenced(_) | Reason::CounterBound(_) | Reason::Withheld(_)
-        | Reason::ClockExhausted(_) | Reason::BasisAfterPredecessor(_) | Reason::CounterType(_) | Reason::ZeroVector(_)
-        | Reason::GenerationEnded(_) | Reason::GenerationBelowFloor(_)
-        | Reason::NotErasable(_) | Reason::PinConflict(_) | Reason::FeedPinLapsed(_) | Reason::NameTaken(_)
-        | Reason::ErasureIssuedByAncestor(_) | Reason::NoDecision(_) | Reason::HeadMoved(_) | Reason::NotForkedAt(_) | Reason::Terminal(_)
-        | Reason::Suspended(_) | Reason::WriterQuarantined(_) | Reason::Undone(_) | Reason::OutsideWindow(_)
-
-        | Reason::ForkIdSpent(_) | Reason::BirthEndedUnborn(_) | Reason::BirthPoolUncovered(_)
-        | Reason::RestoreGivenUp(_) | Reason::InvalidMutation(_)
-        | Reason::IncompatibleDefinition(_) | Reason::IndexBuilding(_) | Reason::Erased(_)
-        | Reason::Expired(_) | Reason::Duplicate(_) | Reason::CapacityExceeded(_)
-        | Reason::PoolNotEmpty(_) | Reason::PoolClosed(_) | Reason::VersionMismatch(_) => Class::StateForbids,
-    }
 }
 
 /// Whether `reason` leaves unknown what a mutating backend did with the attempt.

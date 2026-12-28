@@ -143,6 +143,7 @@ verification/verus/ranked_answer/proof.rs	model::TableName	model	crate	The real 
 verification/verus/read_selection/proof.rs	carried::Followed	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/read_selection/proof.rs	carried::UnopenedHead	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/rebuildable/proof.rs	Db	model	crate	`Uuid` is a number of 128 bits
+verification/verus/refusal_effect/proof.rs	Reason	model	crate	The 112 variants of the adapter Reason carry one field each. Classification reads only the tag. A token represents the invalid-request payload forwarded intact by the subscription filter.
 verification/verus/reply_inputs/hashing.rs	hashing::Hashing	model	law	The real `Hashing` is SHA-256: `finish` is a function of the domain and the parts, in their order and in nothing else, and gives 32 bytes (X-1)
 verification/verus/retained_watch_ack/proof.rs	Payload	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/scope_verdict/proof.rs	Db	model	crate	`Uuid` is a number of 128 bits, and two are equal when the numbers are

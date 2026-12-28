@@ -3587,7 +3587,8 @@
     },
     "rust/crates/adapter-services": {
       "areas_only": [
-        "rust/crates/adapter-services/src/protocol/interests/held_keys.rs"
+        "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+        "rust/crates/adapter-services/src/protocol/status/reason.rs"
       ],
       "required": {
         "rtdb_adapter_services::admin::admin_step::call_named": "rust/crates/adapter-services/src/admin/admin_step.rs",

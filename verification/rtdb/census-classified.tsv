@@ -2730,7 +2730,6 @@ rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_sealed_restore
 rust/crates/adapter-services/src/protocol/status.rs	after_handoff_reason	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	anomaly_effect	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	cancelled_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
-rust/crates/adapter-services/src/protocol/status.rs	class	shell	exhaustive protobuf reason to Class projection, passing Fenced identity presence to fenced for the writer epoch decision
 rust/crates/adapter-services/src/protocol/status.rs	decode_status_refusal	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	effect_behind	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	effect_for	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
@@ -2744,13 +2743,15 @@ rust/crates/adapter-services/src/protocol/status.rs	indeterminate_submit	shell	g
 rust/crates/adapter-services/src/protocol/status.rs	internal_status	shell	puts one fixed reason with the words and the effect of its arguments; open callees: status_from_refusal (this file)
 rust/crates/adapter-services/src/protocol/status.rs	limit_exceeded_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	lost_effect	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
+rust/crates/adapter-services/src/protocol/status.rs	named_or	shell	Uses the named adapter refusal when available, otherwise invokes the route-selected wire constructor.
 rust/crates/adapter-services/src/protocol/status.rs	open_effect	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	open_refusal	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	outcome_unknown	shell	class::outcome_unknown decides; open callees: class (this file)
 rust/crates/adapter-services/src/protocol/status.rs	read_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	reason_for_code	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	reason_for_group	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
-rust/crates/adapter-services/src/protocol/status.rs	routed_refusal	shell	Projects typed anomaly kinds into refusal_route and renders its selected diagnostic policy, retaining only an InvalidRequest in the filtered arm
+rust/crates/adapter-services/src/protocol/status.rs	request_failure	shell	Projects anomaly kinds and public detail presence into the typed input of refusal_route.
+rust/crates/adapter-services/src/protocol/status.rs	routed_refusal	shell	Renders refusal_route, passing subscription details through invalid_request_only with a redacted invalid request.
 rust/crates/adapter-services/src/protocol/status.rs	settled_refusal	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	status_after_handoff	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	status_before_handoff	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect

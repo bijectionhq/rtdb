@@ -7,6 +7,10 @@
     "rust/crates/adapter-services/src/protocol/status/order.rs"
   ],
   "flags": [
+    "--cfg",
+    "refusal_effect_model",
+    "--verify-module",
+    "reason",
     "--no-external-by-default",
     "--triggers-mode",
     "silent",
@@ -20,6 +24,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::reason::invalid_request_only": "rust/crates/adapter-services/src/protocol/status/reason.rs",
+    "proof::reason::class": "rust/crates/adapter-services/src/protocol/status/reason.rs",
     "proof::laws::a_lost_open_preserves_the_pin_claim": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::refusal_evidence_is_monotone": "verification/verus/refusal_effect/laws.rs",
     "proof::effect::replay_knowledge": "rust/crates/adapter-services/src/protocol/status/effect.rs",
@@ -70,6 +76,40 @@
     "proof::laws::an_open_order_says_so_in_its_detail": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
+    "subscription_discloses_other_details": {
+      "defect": "Return a diagnostic other than invalid request to a subscription.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/status/reason.rs",
+          "find": "Some(cured @ Reason::InvalidRequest(_)) => cured,",
+          "replace": "Some(cured) => cured,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/status/reason.rs",
+          "function": "invalid_request_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_writer_blames_request": {
+      "defect": "Report loss of the writer as an invalid request with a definite outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/status/reason.rs",
+          "find": "Reason::Unavailable(_) | Reason::ReplicationDiffers(_) => Class::Lost,",
+          "replace": "Reason::Unavailable(_) | Reason::ReplicationDiffers(_) => Class::BadRequest,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/status/reason.rs",
+          "function": "class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "spent_fork_settles_birth": {
       "defect": "A spent id rules out the very fork that could have been born under it.",
       "mutate": [
