@@ -506,15 +506,21 @@ fn lasting(
     work.allocate(pieces.len().saturating_mul(160))?;
     let mut pending: BTreeMap<_, Vec<usize>> = BTreeMap::new();
     let mut cancelled = vec![false; pieces.len()];
-    for (i, piece) in pieces.iter().enumerate() {
-        let (a, b) = (key(frame, piece.start), key(frame, piece.end));
-        if let Some(j) = pending.get_mut(&(b, a)).and_then(Vec::pop) {
-            cancelled[i] = true;
-            cancelled[j] = true;
-            *deviation = deviation.max(piece.start_error_m + pieces[j].end_error_m)
-                .max(piece.end_error_m + pieces[j].start_error_m);
-        } else {
-            pending.entry((a, b)).or_default().push(i);
+    for rounded_pass in [true, false] {
+        for (i, piece) in pieces.iter().enumerate() {
+            let rounded = piece.start_error_m > 0.0 || piece.end_error_m > 0.0;
+            if rounded != rounded_pass {
+                continue;
+            }
+            let (a, b) = (key(frame, piece.start), key(frame, piece.end));
+            if let Some(j) = pending.get_mut(&(b, a)).and_then(Vec::pop) {
+                cancelled[i] = true;
+                cancelled[j] = true;
+                *deviation = deviation.max(piece.start_error_m + pieces[j].end_error_m)
+                    .max(piece.end_error_m + pieces[j].start_error_m);
+            } else {
+                pending.entry((a, b)).or_default().push(i);
+            }
         }
     }
     Ok(pieces.into_iter().zip(cancelled).filter_map(|(p, gone)| (!gone).then_some(p)).collect())
@@ -787,4 +793,30 @@ fn first_ring(frame: &CoordinateFrame, rings: &[Vec<Pos>], exact: &[arcs::Ring],
         twice > 0.0 && winding.abs() < 0.5
     });
     Ok(unwound.unwrap_or(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lasting_prefers_cancelling_rounded_mates_over_exact_edges() -> Result<(), GeometryRefusal> {
+        let frame = CoordinateFrame::Wgs84;
+        let exact = Piece { start: [0.0, 0.0], end: [1.0, 0.0], start_error_m: 0.0, end_error_m: 0.0, origin: (0, 0) };
+        let rounded_fwd = Piece { start: [0.0, 0.0], end: [1.0, 0.0], start_error_m: 1e-6, end_error_m: 0.0, origin: (1, 0) };
+        let rounded_rev = Piece { start: [1.0, 0.0], end: [0.0, 0.0], start_error_m: 0.0, end_error_m: 2e-6, origin: (1, 1) };
+        for order in [
+            vec![exact.clone(), rounded_rev.clone(), rounded_fwd.clone()],
+            vec![rounded_fwd.clone(), exact.clone(), rounded_rev.clone()],
+        ] {
+            let mut deviation = 0.0;
+            let kept = lasting(&frame, order, &mut deviation, &mut GeometryWork::default())?;
+            assert_eq!(kept.len(), 1);
+            assert_eq!(kept[0].origin, (0, 0));
+            assert_eq!(kept[0].start_error_m, 0.0);
+            assert_eq!(kept[0].end_error_m, 0.0);
+            assert_eq!(deviation, 3e-6);
+        }
+        Ok(())
+    }
 }

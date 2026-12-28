@@ -18609,7 +18609,7 @@ rust/crates/geometry/src/exact.rs	bytes	shell	geometry-spatial checks that both 
 rust/crates/geometry/src/generator.rs	add	shell	writes the boundary that boundary_kind chose
 rust/crates/geometry/src/generator.rs	affine_position	shell	invertible of the verified measurement_step decides; binary64 arithmetic of the affine map
 rust/crates/geometry/src/generator.rs	along	shell	piece_end of the verified measurement_step decides; binary64 interpolation on the curve of the frame
-rust/crates/geometry/src/generator.rs	area_boundary	shell	writes the boundary that boundary_kind chose
+rust/crates/geometry/src/generator.rs	area_boundary	shell	writes the boundary that boundary_kind chose, collapsing a single chain to LineString
 rust/crates/geometry/src/generator.rs	area_under	shell	sums a Gauss-Legendre quadrature in binary64, which no proof reads
 rust/crates/geometry/src/generator.rs	boundary	shell	writes the boundary that boundary_kind chose
 rust/crates/geometry/src/generator.rs	boundary_pieces	shell	gathers the ring pieces of areas and the ends of open lines
@@ -18843,7 +18843,7 @@ rust/crates/geometry/src/measure.rs	turn	shell	reduces a difference of longitude
 rust/crates/geometry/src/measure.rs	zone_per_radian	shell	takes the zone area of the frame, a sphere or WGS84
 rust/crates/geometry/src/offset.rs	adjust	shell	hands an outer trial to pushed_out and an inner one to pulled_in
 rust/crates/geometry/src/offset.rs	bound_refusal	shell	Constructs the typed geometry refusal
-rust/crates/geometry/src/offset.rs	buffer	shell	valid_distance, unchanged and allows_none admit the buffer, each piece goes through settle and maps collapsed stadium construction to SpatialPrecisionLoss
+rust/crates/geometry/src/offset.rs	buffer	shell	valid_distance, unchanged, allows_none and the frame half-meridian limit admit the buffer, each piece goes through settle and maps collapsed stadium construction to SpatialPrecisionLoss
 rust/crates/geometry/src/offset.rs	buffer_turn	shell	spans_distance and turn_fits judge the turn and turn_size sizes it
 rust/crates/geometry/src/offset.rs	chord_extremum	shell	golden section over one chord using lies_before to minimize or maximize distance
 rust/crates/geometry/src/offset.rs	deviation	shell	takes the difference on its side, and strays for both sides
@@ -18865,7 +18865,7 @@ rust/crates/geometry/src/offset.rs	position	shell	reads two ordinates; a missing
 rust/crates/geometry/src/offset.rs	positions	shell	Reads coordinate arrays from the geometry value
 rust/crates/geometry/src/offset.rs	reexpress	shell	ground_map admits the spaces and exceeds judges the deviation of the walk
 rust/crates/geometry/src/offset.rs	refused	shell	Constructs the typed geometry refusal
-rust/crates/geometry/src/offset.rs	settle	shell	at most eight trials: exceeds, refine, adjust and is_used_up decide each
+rust/crates/geometry/src/offset.rs	settle	shell	at most eight trials: guards finite radius below any half-meridian limit, and exceeds, refine, adjust and is_used_up decide each
 rust/crates/geometry/src/offset.rs	stadium	shell	lays out a round or an edge stadium, deduplicates adjacent and closing vertices, and refuses SpatialPrecisionLoss when collapsed
 rust/crates/geometry/src/offset.rs	towards	shell	dispatches the coordinate frame to its inverse solution
 rust/crates/geometry/src/offset.rs	walk	shell	dispatches a geometry by its type to its mapper
@@ -18907,7 +18907,7 @@ rust/crates/geometry/src/overlay.rs	heading	shell	computes one angle in floating
 rust/crates/geometry/src/overlay.rs	inside	shell	Ring::locate_point decides at the first edge off the other ring; vertex_after of the verified overlay_step names its end
 rust/crates/geometry/src/overlay.rs	is_held	shell	holds of the verified overlay_step decides from the membership in both operands
 rust/crates/geometry/src/overlay.rs	key	shell	the bits of the embedded position, with one zero
-rust/crates/geometry/src/overlay.rs	lasting	shell	drops collapsed pieces and opposite rounded sides while accounting for their width
+rust/crates/geometry/src/overlay.rs	lasting	shell	drops collapsed pieces and opposite sides, pairing rounded mates before exact pieces while accounting for their width
 rust/crates/geometry/src/overlay.rs	member	shell	Shape::area_relation decides, then on_edge for each candidate
 rust/crates/geometry/src/overlay.rs	neighbours	shell	collects the candidates of both operands, without the edge itself and collapsed ones
 rust/crates/geometry/src/overlay.rs	of_one_kind	shell	writes no part, one part or several as JSON
@@ -37816,7 +37816,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	encode	shell	admits row and 
 rust/crates/lang/src/functions/spatial/execution.rs	envelope	shell	builds a WGS84 bounding-box geometry from a prepared geometry
 rust/crates/lang/src/functions/spatial/execution.rs	envelope_area	shell	builds a valid WGS84 envelope polygon without antimeridian inversion or antipodal edges
 rust/crates/lang/src/functions/spatial/execution.rs	envelope_bounds	shell	computes minimal longitude span and great-elliptic latitude bounds for ST_Envelope
-rust/crates/lang/src/functions/spatial/execution.rs	envelope_parallel	shell	Splits long lines by edges and uses an enclosing area when split_fits_step refuses the shared endpoints.
+rust/crates/lang/src/functions/spatial/execution.rs	envelope_parallel	shell	Splits long lines by edges and uses an enclosing area when samples overflowed or split_fits_step refuses the shared endpoints.
 rust/crates/lang/src/functions/spatial/execution.rs	envelope_side	shell	subdivides an envelope edge at safe angular steps
 rust/crates/lang/src/functions/spatial/execution.rs	eval_bound	shell	Decodes a unary geometry and wraps the directed bound_ordinate result as a SQL float or NULL.
 rust/crates/lang/src/functions/spatial/execution.rs	eval_constructor	shell	propagates nulls and converts SQL arguments for geometry constructors
@@ -37842,7 +37842,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	eval_st_within	shell	binds t
 rust/crates/lang/src/functions/spatial/execution.rs	evaluate_region	shell	reserves work, evaluates the decoded geometry and filters by past_lower_bound
 rust/crates/lang/src/functions/spatial/execution.rs	extend	shell	Reserves span_batch slots for vertices and edges, folds their extrema, releases full-turn spans and forwards requested samples to update_samples.
 rust/crates/lang/src/functions/spatial/execution.rs	extend_arcs	shell	Charges the path and accumulates extrema for bounded_arc edges, retaining polar intervals or appending the one or two spans from arc_spans.
-rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	Encodes the retained band, extent, ordered collection or union, dissolving a solitary geometry collection once.
+rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	Encodes the retained band, extent, ordered collection or union, running self-overlay once for solitary collections, multilinestrings and multipoints.
 rust/crates/lang/src/functions/spatial/execution.rs	finish_extent	shell	builds and validates the canonical envelope geometry from accumulated extent state
 rust/crates/lang/src/functions/spatial/execution.rs	full_band	shell	constructs bounding parallels or complementary hemispheres for a complete turn
 rust/crates/lang/src/functions/spatial/execution.rs	geometry_part	shell	Indexes the admitted ordinal from part_index and wraps the selected member with its geometry kind and part_coords.
@@ -37858,7 +37858,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	parallel_samples	shell	Order
 rust/crates/lang/src/functions/spatial/execution.rs	polygon_poles	shell	checks whether each pole remains inside every ring under the geometry work budget
 rust/crates/lang/src/functions/spatial/execution.rs	record_vertex	shell	Updates latitude extrema and applies the pole, covered or singleton longitude selected by vertex_step.
 rust/crates/lang/src/functions/spatial/execution.rs	reduce	shell	Starts the selected reduction on the first decoded geometry before release_empty can discard it, and returns NULL for absent groups.
-rust/crates/lang/src/functions/spatial/execution.rs	update_samples	shell	Reserves and appends the current longitudes or releases the sample buffer according to keep_samples.
+rust/crates/lang/src/functions/spatial/execution.rs	update_samples	shell	Reserves and appends the current longitudes, dropping and marking overflow past LARGE.coordinates after compaction, or releases the sample buffer according to keep_samples.
 rust/crates/lang/src/functions/spatial/execution.rs	reserve_batch	shell	Compacts only when batch_fits fails and applies the reservation and incremental charge selected by compacted_batch and batch_charge.
 rust/crates/lang/src/functions/spatial/execution.rs	spatial_predicate	shell	translates operation names and reported_center into geometry predicates
 rust/crates/lang/src/functions/spatial/execution.rs	tagged	shell	tags a validated geometry as a SQL binary SpatialValue

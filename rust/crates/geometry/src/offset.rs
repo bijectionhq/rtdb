@@ -287,7 +287,15 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
     if bounds::allows_none(budget) {
         return Err(bound_refusal("a buffer of a positive distance is curved; it needs a positive deviation bound"));
     }
-    let sampling = Sampling::new(space, metres, budget, side)?;
+    let limit = match &space.frame {
+        CoordinateFrame::Wgs84 => Some(crate::predicates::MAX_POINT_DISTANCE_METRES),
+        CoordinateFrame::Wgs84Sphere { radius_m } => Some(core::f64::consts::PI * radius_m.get()),
+        CoordinateFrame::Cartesian { .. } => None,
+    };
+    if limit.is_some_and(|max| metres >= max) {
+        return Err(refused("the buffer covers the whole earth, which has no boundary, so no polygon writes it"));
+    }
+    let sampling = Sampling::new(space, metres, budget, side, limit)?;
     let mut components = Vec::new();
     let mut deviation = 0.0_f64;
     let mut created = overlay::Created::default();
@@ -334,10 +342,11 @@ struct Sampling {
     metres: f64,
     budget: f64,
     turn: usize,
+    limit: Option<f64>,
 }
 
 impl Sampling {
-    fn new(space: &GeometrySpace, metres: f64, budget: f64, side: Side) -> Result<Self, GeometryRefusal> {
+    fn new(space: &GeometrySpace, metres: f64, budget: f64, side: Side, limit: Option<f64>) -> Result<Self, GeometryRefusal> {
         // Half the bound to the chords' sag; the rest to measurement.
         let sag = bounds::chord_sag(budget, metres);
         let turn = buffer_turn(sag, metres, budget)?;
@@ -349,16 +358,19 @@ impl Sampling {
             Side::Outer => metres / libm::cos(core::f64::consts::PI / turn as f64) + margin,
         };
         let earth = space.frame.sphere_radius_m().unwrap_or(crate::geodesy::SEMI_MAJOR_AXIS_METRES);
-        Ok(Self { earth, sag, base, margin, side, metres, budget, turn })
+        Ok(Self { earth, sag, base, margin, side, metres, budget, turn, limit })
     }
 
     fn settle(&self, space: &GeometrySpace, piece: (Pos, Pos), work: &mut GeometryWork) -> Result<(Vec<Pos>, f64), GeometryRefusal> {
-        let Self { earth, sag, base, metres, budget, turn, .. } = *self;
+        let Self { earth, sag, base, metres, budget, turn, limit, .. } = *self;
         let (length, ..) = towards(space, piece.0, piece.1);
         let reach = earth * libm::sqrt(8.0 * sag / base.max(sag));
         let mut stations = offset_step::station_count((length / reach).ceil() as usize);
         let mut radius = base;
         for _ in 0..8 {
+            if !radius.is_finite() || limit.is_some_and(|max| radius >= max) {
+                break;
+            }
             let ring = stadium(space, piece, radius, turn, stations, work)?;
             let (least, most) = measure(space, &ring, piece, work)?;
             let off = self.deviation(least, most);

@@ -367,6 +367,26 @@ mod aggregate_tests {
         let last = call("st_makepoint", &[Value::F64(-50.0 + ((count - 1) as f64) * 0.002), Value::F64(9.9)]).unwrap();
         assert_eq!(call("st_covers", &[result.clone(), first]).unwrap(), Value::Bool(true));
         assert_eq!(call("st_covers", &[result, last]).unwrap(), Value::Bool(true));
+
+        // Constant non-equatorial latitude past LARGE.coordinates drops samples cleanly
+        // and falls back directly to the padded envelope area under WORK_BYTES.
+        let parallel_count = 50_000usize;
+        let west = -50.0_f64;
+        let step = 0.002_f64;
+        let east = west + ((parallel_count - 1) as f64) * step;
+        let parallel_rows = (0..parallel_count).map(|i| {
+            let x = west + (i as f64) * step;
+            super::GeometryInput::Point([x, 30.0])
+                .encode(&mut rtdb_geometry::GeometryWork::default())
+                .map(Value::Binary)
+        });
+        let parallel = Extent.reduce(parallel_rows, &MemoryBudget::new(32 << 20)).unwrap();
+        let expected_area = call(
+            "st_makeenvelope",
+            &[west, 30.0 - 1e-12, east, 30.0 + 1e-12].map(Value::F64),
+        )
+        .unwrap();
+        assert_eq!(parallel, expected_area);
     }
 
     #[test]
@@ -389,5 +409,13 @@ mod aggregate_tests {
         assert_eq!(call("st_equals", &[dissolved, call("st_union", &[a, b]).unwrap()]).unwrap(), Value::Bool(true));
         let dup_point = geometry("POINT(5 6)");
         assert_eq!(reduce(Union, &[dup_point.clone(), dup_point.clone()]).unwrap(), dup_point);
+        // Single-row ST_Union deduplicates MultiPoint and nodes crossing MultiLineString.
+        let dup_multi = geometry("MULTIPOINT((5 6),(5 6))");
+        assert_eq!(reduce(Union, &[dup_multi]).unwrap(), dup_point);
+        let crossing = geometry("MULTILINESTRING((0 0,2 0),(1 -1,1 1))");
+        let noded = reduce(Union, &[crossing]).unwrap();
+        let scalar_lines = call("st_union", &[geometry("LINESTRING(0 0,2 0)"), geometry("LINESTRING(1 -1,1 1)")]).unwrap();
+        assert_eq!(call("st_equals", &[noded.clone(), scalar_lines]).unwrap(), Value::Bool(true));
+        assert_eq!(call("st_npoints", &[noded]).unwrap(), Value::I64(6));
     }
 }

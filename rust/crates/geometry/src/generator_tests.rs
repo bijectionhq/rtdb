@@ -87,7 +87,7 @@ fn realize_answers_values_unions_and_boundaries() {
     assert_eq!(union["value"]["value"]["geometries"].as_array().map(Vec::len), Some(2));
     // A square's boundary is its ring, as it is.
     let ring = realize(json!({"kind":"boundary","of":value(square(0., 0.))}), 0.0, "nearest");
-    assert_eq!(ring["value"]["value"]["type"], json!("MultiLineString"), "{ring}");
+    assert_eq!(ring["value"]["value"]["type"], json!("LineString"), "{ring}");
     assert_eq!(ring["value"]["deviation_m"], json!(0.0));
     assert_eq!(relate(ring["value"]["value"].clone(), square(0., 0.)), json!("F1FFFF2F2"));
     // A line's boundary is its ends.

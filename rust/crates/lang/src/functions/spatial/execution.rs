@@ -365,6 +365,7 @@ struct ExtentState {
     seam: f64,
     full_turn: bool,
     collect_samples: bool,
+    samples_overflowed: bool,
     spans: Vec<(f64, f64)>,
     spans_bytes: usize,
     samples: Vec<f64>,
@@ -412,7 +413,7 @@ impl ExtentState {
     fn new(collect_samples: bool) -> Self {
         Self {
             south: 90., north: -90., pole_x: 0., seam: 180., full_turn: false, collect_samples,
-            spans: Vec::new(), spans_bytes: 0, samples: Vec::new(), samples_bytes: 0,
+            samples_overflowed: false, spans: Vec::new(), spans_bytes: 0, samples: Vec::new(), samples_bytes: 0,
         }
     }
 
@@ -458,6 +459,9 @@ impl ExtentState {
     }
 
     fn update_samples(&mut self, geometry: &Geometry, count: usize, work: &mut GeometryWork) -> Result<()> {
+        if self.samples_overflowed {
+            return Ok(());
+        }
         let level = arcs::direction([0., self.south]);
         if spatial_step::keep_samples(level == arcs::direction([0., self.north]), level == arcs::direction([0., 0.])) {
             reserve_batch(&mut self.samples, &mut self.samples_bytes, count, work, |xs| {
@@ -465,6 +469,16 @@ impl ExtentState {
                 xs.dedup();
             })?;
             geometry.for_each(|&[x, _]| self.samples.push(x));
+            if self.samples.len() > LARGE.coordinates {
+                work.charge(self.samples.len()).map_err(geometry_error)?;
+                self.samples.sort_unstable_by(f64::total_cmp);
+                self.samples.dedup();
+                if self.samples.len() > LARGE.coordinates {
+                    work.release(std::mem::take(&mut self.samples_bytes));
+                    self.samples = Vec::new();
+                    self.samples_overflowed = true;
+                }
+            }
         } else {
             work.release(std::mem::take(&mut self.samples_bytes));
             self.samples = Vec::new();
@@ -538,10 +552,15 @@ fn parallel_samples(
 }
 
 fn envelope_parallel(
-    samples: &[f64], west: f64, east: f64, latitude: f64, work: &mut GeometryWork,
+    samples: &[f64], samples_overflowed: bool, west: f64, east: f64, latitude: f64, work: &mut GeometryWork,
 ) -> Result<(Kind, Coords)> {
     if arcs::direction([west, latitude]) == arcs::direction([west, 0.0]) {
         return Ok((Kind::LineString, Coords::Points(envelope_side(west, east, 0.0, true))));
+    }
+    if samples_overflowed {
+        let south = (latitude - LATITUDE_PADDING).max(-90.0);
+        let north = (latitude + LATITUDE_PADDING).min(90.0);
+        return Ok(envelope_area([west, south, east, north]));
     }
     let line = parallel_samples(samples, west, east, latitude, work)?;
     if line.len() <= LARGE.ring_coordinates {
@@ -588,7 +607,7 @@ fn finish_extent(mut state: ExtentState, space: GeometrySpace, work: &mut Geomet
                     let line = if north - south >= 180.0 { vec![lo, [west, 0.0], hi] } else { vec![lo, hi] };
                     (Kind::LineString, Coords::Points(line))
                 }
-                Envelope::Parallel => work.scoped(|work| envelope_parallel(&state.samples, west, east, south, work))?,
+                Envelope::Parallel => work.scoped(|work| envelope_parallel(&state.samples, state.samples_overflowed, west, east, south, work))?,
                 Envelope::Area => envelope_area([west, south, east, north]),
             }
         }
@@ -664,7 +683,9 @@ impl Reduction<ExtentState, Geometry> {
                 wkb::decode_with_work(&collection.wkb(), &collection.space, &LARGE, work).map_err(geometry_error)
             }
             Self::Union(UnionState::Empty) => Ok(Geometry::new(Kind::GeometryCollection, Coords::Empty, space)),
-            Self::Union(UnionState::Single(geometry)) if geometry.kind == Kind::GeometryCollection => {
+            Self::Union(UnionState::Single(geometry))
+                if matches!(geometry.kind, Kind::GeometryCollection | Kind::MultiLineString | Kind::MultiPoint) =>
+            {
                 let empty = Geometry::new(Kind::GeometryCollection, Coords::Empty, space);
                 work.scoped(|work| {
                     rtdb_geometry::operations::overlay(&geometry, &empty, Overlay::Union, work)
@@ -1269,5 +1290,40 @@ pub(super) mod tests {
         let diagonal = shape(Kind::LineString, Coords::Points(vec![[1., 0.], [0., 1.]]));
         let rect = call("st_envelope", &[diagonal]).unwrap();
         assert_eq!(call("st_equals", &[rect, square()]).unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn extent_state_drops_overflowed_parallel_samples_and_keeps_duplicate_parallels() {
+        let space = GeometrySpace::wgs84_xy();
+        let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+        let mut state = ExtentState::new(true);
+        let count = LARGE.coordinates + 1;
+        let west = -50.0_f64;
+        let step = 0.002_f64;
+        let east = west + ((count - 1) as f64) * step;
+        for i in 0..count {
+            let pt = Geometry::new(Kind::Point, Coords::Point([west + (i as f64) * step, 30.0]), space.clone());
+            state.extend(&pt, &mut work).unwrap();
+        }
+        assert!(state.samples_overflowed);
+        assert!(state.samples.is_empty());
+        assert_eq!(state.samples.capacity(), 0);
+        assert_eq!(state.samples_bytes, 0);
+        let result = finish_extent(state, space.clone(), &mut work).unwrap();
+        let (expected_kind, expected_coords) = envelope_area([west, 30.0 - LATITUDE_PADDING, east, 30.0 + LATITUDE_PADDING]);
+        assert_eq!(result.kind, expected_kind);
+        assert_eq!(result.coords, expected_coords);
+
+        // Duplicate longitudes at a constant non-equatorial latitude compact without overflowing.
+        let mut dup_state = ExtentState::new(true);
+        for i in 0..LARGE.coordinates + 10 {
+            let x = if i % 2 == 0 { 0.0 } else { 1.0 };
+            let pt = Geometry::new(Kind::Point, Coords::Point([x, 30.0]), space.clone());
+            dup_state.extend(&pt, &mut work).unwrap();
+        }
+        assert!(!dup_state.samples_overflowed);
+        let dup_line = finish_extent(dup_state, space, &mut work).unwrap();
+        assert_eq!(dup_line.kind, Kind::LineString);
+        assert_eq!(dup_line.coords, Coords::Points(vec![[0.0, 30.0], [1.0, 30.0]]));
     }
 }

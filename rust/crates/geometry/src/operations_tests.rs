@@ -186,14 +186,73 @@ fn collapsed_buffer_stadium_refuses_precision_loss_not_invalid_geometry() {
     let radius_m = 6_371_000.0;
     let sphere = GeometrySpace::wgs84_sphere(radius_m).expect("sphere space");
     let pole = Geometry::new(Kind::Point, crate::Coords::Point([0.0, 90.0]), sphere);
-    let antipode = buffer(&pole, core::f64::consts::PI * radius_m, 1_000.0, &mut GeometryWork::default())
-        .expect_err("antipodal stadium collapses");
-    assert_eq!(antipode.code, GeometryRefusalCode::SpatialPrecisionLoss);
+    let polar_tiny = buffer(&pole, 1e-10, 1.0, &mut GeometryWork::default())
+        .expect_err("polar sub-resolution stadium collapses");
+    assert_eq!(polar_tiny.code, GeometryRefusalCode::SpatialPrecisionLoss);
 
     let point = Geometry::new(Kind::Point, crate::Coords::Point([10.0, 20.0]), GeometrySpace::wgs84_xy());
     let tiny = buffer(&point, 1e-12, 1.0, &mut GeometryWork::default())
         .expect_err("sub-resolution stadium collapses");
     assert_eq!(tiny.code, GeometryRefusalCode::SpatialPrecisionLoss);
+}
+
+#[test]
+fn geographic_buffer_at_or_past_half_meridian_refuses_whole_earth_and_outer_overshoot() -> Result<(), GeometryRefusal> {
+    let radius_m = 6_371_000.0;
+    let sphere = GeometrySpace::wgs84_sphere(radius_m).expect("sphere space");
+    let sphere_origin = Geometry::new(Kind::Point, crate::Coords::Point([0.0, 0.0]), sphere.clone());
+    let sphere_pole = Geometry::new(Kind::Point, crate::Coords::Point([0.0, 90.0]), sphere.clone());
+    let sphere_half = core::f64::consts::PI * radius_m;
+
+    for (geom, metres, budget) in [
+        (&sphere_origin, 20_020_000.0, 10_000.0),
+        (&sphere_pole, sphere_half, 1_000.0),
+    ] {
+        let err = buffer(geom, metres, budget, &mut GeometryWork::default())
+            .expect_err("sphere buffer at or past pi*R covers the whole earth");
+        assert_eq!(err.code, GeometryRefusalCode::InvalidGeometry, "{err:?}");
+        assert!(err.message.contains("whole earth"), "{err:?}");
+    }
+
+    let wgs84 = GeometrySpace::wgs84_xy();
+    let wgs84_origin = Geometry::new(Kind::Point, crate::Coords::Point([0.0, 0.0]), wgs84.clone());
+    for metres in [20_020_000.0, crate::predicates::MAX_POINT_DISTANCE_METRES] {
+        let err = buffer(&wgs84_origin, metres, 10_000.0, &mut GeometryWork::default())
+            .expect_err("wgs84 buffer at or past half-meridian covers the whole earth");
+        assert_eq!(err.code, GeometryRefusalCode::InvalidGeometry, "{err:?}");
+        assert!(err.message.contains("whole earth"), "{err:?}");
+    }
+
+    // Empty inputs remain unchanged regardless of buffer distance.
+    for space in [sphere.clone(), wgs84.clone()] {
+        let empty = Geometry::new(Kind::Point, crate::Coords::Empty, space);
+        let unchanged = buffer(&empty, 20_020_000.0, 10_000.0, &mut GeometryWork::default())?;
+        assert!(unchanged.is_empty());
+    }
+
+    // Outer buffer close enough to the half-meridian that its offset radius overshoots past the antipode refuses cleanly.
+    let outer_sphere = crate::offset::buffer(
+        &sphere,
+        &sphere_origin,
+        sphere_half - 100.0,
+        10_000.0,
+        crate::generator::generator_step::Side::Outer,
+        &mut GeometryWork::default(),
+    )
+    .expect_err("outer sphere buffer pushing past pi*R must refuse");
+    assert_eq!(outer_sphere.code, GeometryRefusalCode::SpatialPrecisionLoss, "{outer_sphere:?}");
+
+    let outer_wgs84 = crate::offset::buffer(
+        &wgs84,
+        &wgs84_origin,
+        crate::predicates::MAX_POINT_DISTANCE_METRES - 100.0,
+        10_000.0,
+        crate::generator::generator_step::Side::Outer,
+        &mut GeometryWork::default(),
+    )
+    .expect_err("outer wgs84 buffer pushing past half-meridian must refuse");
+    assert_eq!(outer_wgs84.code, GeometryRefusalCode::SpatialPrecisionLoss, "{outer_wgs84:?}");
+    Ok(())
 }
 
 #[test]
@@ -218,6 +277,15 @@ fn direct_boundary_handles_points_lines_polygons_collections_and_refusals() -> R
     let multi_ends = boundary(&multi, &mut GeometryWork::default())?;
     assert_eq!(multi_ends.kind, Kind::MultiPoint);
     assert_eq!(multi_ends.position_count(), 2);
+
+    // Single-ring polygon emits a LineString; polygon with hole emits a MultiLineString.
+    let square = planar("POLYGON ((0 0,2 0,2 2,0 2,0 0))")?;
+    let shell = boundary(&square, &mut GeometryWork::default())?;
+    assert_eq!(shell.kind, Kind::LineString);
+    assert_eq!(
+        crate::topology::relation::matrix(&shell, &square, &mut GeometryWork::default())?,
+        "F1FFFF2F2",
+    );
 
     // Polygon with hole emits both boundary rings and relates to the polygon as its boundary.
     let holed = planar("POLYGON ((0 0,4 0,4 4,0 4,0 0),(1 1,1 3,3 3,3 1,1 1))")?;

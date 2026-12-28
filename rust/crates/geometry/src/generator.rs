@@ -671,12 +671,14 @@ fn area_boundary(space: &GeometrySpace, geometry: &crate::Geometry, work: &mut G
         outline.add(piece.start, piece.end, piece.rounding_error_m);
         Ok(false)
     })?;
-    let Outline { chains, rounding, created, .. } = outline;
+    let Outline { mut chains, rounding, created, .. } = outline;
     if generator_step::boundary_vanished(chains.len(), created.collapsed) {
         return Err(refused("realize: the whole boundary is shorter than its coordinates' rounding, so no value writes it"));
     }
     let value = if chains.is_empty() {
         empty_geometry(space)
+    } else if chains.len() == 1 && let Some(one) = chains.pop() {
+        crate::Geometry::new(crate::Kind::LineString, crate::Coords::Points(one), space.clone())
     } else {
         crate::Geometry::new(crate::Kind::MultiLineString, crate::Coords::Lines(chains), space.clone())
     };
