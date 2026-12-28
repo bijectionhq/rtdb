@@ -161,6 +161,34 @@
     "theorem": "link_receipt_backed"
   },
   {
+    "name": "collection_reopens_retired_cuts",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "if old < limit { limit } else { old }",
+    "replace": "limit",
+    "theorem": "link_retained_floor_spec"
+  },
+  {
+    "name": "fork_wins_hold_tie",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "floor < requested && fork < hold",
+    "replace": "floor < requested && fork <= hold",
+    "theorem": "link_fork_clamps"
+  },
+  {
+    "name": "omit_floor_cursor_start",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "out == (started && after == Some(floor))",
+    "replace": "out == (after == Some(floor))",
+    "theorem": "link_cursor_at_floor"
+  },
+  {
+    "name": "erase_unfinished_floor",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "out == (names_keys_at_floor && tells_no_more)",
+    "replace": "out == names_keys_at_floor",
+    "theorem": "link_should_end_floor_commit"
+  },
+  {
     "name": "pin_refusal_crosses_databases",
     "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "find": "armed && !remains && same_database && head == proposed && same_parent",

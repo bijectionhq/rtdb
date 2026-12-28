@@ -272,6 +272,29 @@ theorem link_register_fits (trailing : Nat) (snapshot prior : Option Int) :
     register_fits trailing snapshot prior ↔ EmbeddedWal.registerPayload trailing snapshot prior := by
   rfl
 
+theorem link_retained_floor_spec (prior requested blocker : Nat) :
+    retained_floor_spec prior requested blocker = EmbeddedWal.collectionFloor prior requested blocker := by
+  simp only [retained_floor_spec, EmbeddedWal.collectionFloor, Nat.min_def, Nat.max_def] <;> grind
+
+theorem link_fork_clamps (floor requested hold fork : Nat) :
+    fork_clamps floor requested hold fork ↔ EmbeddedWal.forkClamps floor requested hold fork := by
+  simp [fork_clamps, EmbeddedWal.forkClamps]
+
+theorem link_cursor_at_floor (started : Bool) (position : Option Nat) (floor : Nat) :
+    cursor_at_floor started position floor ↔ EmbeddedWal.cursorAtFloor started position floor := by
+  simp [cursor_at_floor, EmbeddedWal.cursorAtFloor]
+
+theorem link_should_end_floor_commit (namesKeys allDone : Bool) :
+    should_end_floor_commit namesKeys allDone ↔ EmbeddedWal.endFloorCommit namesKeys allDone := by
+  simp [should_end_floor_commit, EmbeddedWal.endFloorCommit]
+
+#print axioms link_retained_floor_spec
+#print axioms link_fork_clamps
+#print axioms link_cursor_at_floor
+#print axioms link_should_end_floor_commit
+#print axioms EmbeddedWal.fork_is_binding
+#print axioms EmbeddedWal.unfinished_cursor_keeps_floor
+
 theorem link_raises_floor (held recorded : Nat) :
     raises_floor held recorded ↔ EmbeddedWal.needsCollection held recorded := by
   rfl

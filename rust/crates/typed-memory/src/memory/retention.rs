@@ -462,7 +462,9 @@ impl Retention {
 /// Whether nobody still has to read the rest of the commit at `floor`. A feed hold that is no cursor pin reads from the end of
 /// its commit.
 fn tells_no_more(floor: u64, holds: &BTreeMap<String, HistoryPinState>, done: &BTreeSet<String>) -> bool {
-    !holds.iter().any(|(name, pin)| pin.cursor_started.is_some() && pin.after == Some(floor) && !done.contains(name))
+    holds.iter()
+        .filter(|(_, pin)| retention_step::cursor_at_floor(pin.cursor_started.is_some(), pin.after, floor))
+        .all(|(name, _)| done.contains(name))
 }
 
 /// Both collectors use the captured positions without taking a new expiry witness.
@@ -472,12 +474,13 @@ fn retained_floor(
 ) -> RaisedFloor<u64> {
     let hold = holds.min().unwrap_or(u64::MAX);
     let fork = forks.min().unwrap_or(u64::MAX);
-    let floor = retention_step::retained_floor_step(old, requested, hold.min(fork));
-    // As in the writer, a pin wins a tie with a fork. Both facts
-    // come from the same observation, even if the child is dropped now.
-    let clamp = (floor < requested).then(|| FloorClamp {
+    let (floor, blocker) = retention_step::collection_step(old, requested, hold, fork);
+    let clamp = blocker.map(|cause| FloorClamp {
         at: floor,
-        holder: if fork < hold { FloorHolder::ForkBirth } else { FloorHolder::Hold },
+        holder: match cause {
+            retention_step::Blocker::ForkBirth => FloorHolder::ForkBirth,
+            retention_step::Blocker::Hold => FloorHolder::Hold,
+        },
     });
     RaisedFloor { floor, clamp }
 }
@@ -1073,12 +1076,21 @@ impl FrozenPins {
 
 #[cfg(test)]
 mod retention_tests {
-    use super::{FloorClamp, FloorHolder, RaisedFloor, Version, retained_floor};
+    use super::{FloorClamp, FloorHolder, RaisedFloor, retained_floor, retention_step::cursor_at_floor};
+
+    #[test]
+    fn only_a_started_cursor_at_the_floor_needs_a_completion_marker() {
+        assert!(cursor_at_floor(true, Some(40), 40));
+        assert!(!cursor_at_floor(false, Some(40), 40));
+        assert!(!cursor_at_floor(true, None, 40));
+        assert!(!cursor_at_floor(true, Some(39), 40));
+        assert!(!cursor_at_floor(true, Some(41), 40));
+    }
 
     #[test]
     fn collection_reports_the_earliest_blocker_without_reopening_retired_cuts() {
         let collect = |requested, child: Option<u64>| {
-            retained_floor(40, requested, [46, 47].into_iter(), child.into_iter(), Some(Version(45)))
+            retained_floor(40, requested, [46, 45, 47].into_iter(), child.into_iter())
         };
         let held = |at, holder| RaisedFloor { floor: at, clamp: Some(FloorClamp { at, holder }) };
         assert_eq!(collect(47, Some(43)), held(43, FloorHolder::ForkBirth));
@@ -1086,8 +1098,8 @@ mod retention_tests {
         assert_eq!(collect(47, Some(45)), held(45, FloorHolder::Hold));
         assert_eq!(collect(42, Some(42)), RaisedFloor { floor: 42, clamp: None });
         assert_eq!(collect(39, None), RaisedFloor { floor: 40, clamp: None });
-        assert_eq!(retained_floor(40, 47, [42].into_iter(), [42].into_iter(), None), held(42, FloorHolder::Hold));
-        assert_eq!(retained_floor(40, 47, std::iter::empty(), std::iter::empty(), None),
-            RaisedFloor { floor: 47, clamp: None });
+        assert_eq!(retained_floor(40, 47, [42].into_iter(), [42].into_iter()), held(42, FloorHolder::Hold));
+        assert_eq!(retained_floor(40, u64::MAX, std::iter::empty(), std::iter::empty()),
+            RaisedFloor { floor: u64::MAX, clamp: None });
     }
 }

@@ -105926,6 +105926,8 @@
         "rtdb_typed_memory::memory::retention_step::census_scope_admitted": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::child_stamp": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::clock_witness": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::collection_step": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::cursor_at_floor": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::cursor_pin_ordinal_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::cursor_stand_transition": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::event_list_ended": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -109378,6 +109380,30 @@
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
           "find": "pub fn census_scope_admitted(has_all_row_access: bool) -> bool {\n    has_all_row_access\n}",
           "replace": "pub fn census_scope_admitted(has_all_row_access: bool) -> bool {\n    true\n}"
+        },
+        "w7_retention_tie_goes_to_fork": {
+          "function": "rtdb_typed_memory::memory::retention_step::collection_step",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "else if fork < hold { Some(Blocker::ForkBirth) }",
+          "replace": "else if fork <= hold { Some(Blocker::ForkBirth) }"
+        },
+        "w7_retention_ignore_fork": {
+          "function": "rtdb_typed_memory::memory::retention_step::collection_step",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "retained_floor_step(old, requested, if fork < hold { fork } else { hold })",
+          "replace": "retained_floor_step(old, requested, hold)"
+        },
+        "w7_retention_feed_hold_needs_completion": {
+          "function": "rtdb_typed_memory::memory::retention_step::cursor_at_floor",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(at) => started && at == floor,",
+          "replace": "Some(at) => at == floor,"
+        },
+        "w7_retention_earlier_cursor_blocks_floor": {
+          "function": "rtdb_typed_memory::memory::retention_step::cursor_at_floor",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(at) => started && at == floor,",
+          "replace": "Some(at) => started && at <= floor,"
         },
         "w7_retention_end_floor_ignores_tells_no_more": {
           "function": "rtdb_typed_memory::memory::retention_step::should_end_floor_commit",

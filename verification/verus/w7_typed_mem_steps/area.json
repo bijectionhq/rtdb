@@ -77,6 +77,8 @@
     "proof::retention_step::sealed_bounds_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::sealed_complete_cut": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::cursor_stand_transition": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::collection_step": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::cursor_at_floor": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::cursor_pin_ordinal_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::release_pin_action": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::reclaim_requested_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -1284,6 +1286,74 @@
         {
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
           "function": "event_list_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_tie_goes_to_fork": {
+      "defect": "A fork takes precedence over a hold on the same cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "else if fork < hold { Some(Blocker::ForkBirth) }",
+          "replace": "else if fork <= hold { Some(Blocker::ForkBirth) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "collection_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_ignore_fork": {
+      "defect": "The floor advances past a linked child.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "retained_floor_step(old, requested, if fork < hold { fork } else { hold })",
+          "replace": "retained_floor_step(old, requested, hold)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "collection_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_feed_hold_needs_completion": {
+      "defect": "An ordinary feed hold blocks retirement of the floor commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(at) => started && at == floor,",
+          "replace": "Some(at) => at == floor,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "cursor_at_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_earlier_cursor_blocks_floor": {
+      "defect": "A cursor at a different version requires completion at the current floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(at) => started && at == floor,",
+          "replace": "Some(at) => started && at <= floor,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "cursor_at_floor",
           "category": "postcondition not satisfied"
         }
       ]

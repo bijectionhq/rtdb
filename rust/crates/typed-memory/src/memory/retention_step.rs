@@ -254,6 +254,20 @@ pub enum ReleasePinAction {
     CloseTombstone,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.collectionFloor
+pub(super) open spec fn retained_floor_spec(old: u64, requested: u64, blocker: u64) -> u64 {
+    let limit = if requested <= blocker { requested } else { blocker };
+    if old < limit { limit } else { old }
+}
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.forkClamps
+pub(super) open spec fn fork_clamps(floor: u64, requested: u64, hold: u64, fork: u64) -> bool {
+    floor < requested && fork < hold
+}
+}
+
 /// Computes the next retained floor from `old`, `requested` and the minimum active
 /// hold/fork blocker `min_blocker`.
 /// Never lowers `old` and never exceeds `requested` or `min_blocker`
@@ -261,16 +275,44 @@ pub enum ReleasePinAction {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out >= old,
-        out == {
-            let limit = if requested <= min_blocker { requested } else { min_blocker };
-            if old < limit { limit } else { old }
-        },
+        out == retained_floor_spec(old, requested, min_blocker),
         (requested >= old && min_blocker >= old) ==> (out <= requested && out <= min_blocker),
         out == old || out == requested || out == min_blocker,
 ))]
-pub fn retained_floor_step(old: u64, requested: u64, min_blocker: u64) -> u64 {
+pub(super) fn retained_floor_step(old: u64, requested: u64, min_blocker: u64) -> u64 {
     let clamped = if requested <= min_blocker { requested } else { min_blocker };
     if old >= clamped { old } else { clamped }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Blocker { Hold, ForkBirth }
+
+/// The floor and its explanation come from the same observation.
+/// A hold wins a tie with a fork, and reaching the request never reports a blocker.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == retained_floor_spec(old, requested, if hold <= fork { hold } else { fork }),
+    (out.1 is None) <==> requested <= out.0,
+    (out.1 == Some(Blocker::ForkBirth)) <==> fork_clamps(out.0, requested, hold, fork),
+    (out.1 == Some(Blocker::Hold)) <==> (out.0 < requested && hold <= fork),
+))]
+pub(super) fn collection_step(old: u64, requested: u64, hold: u64, fork: u64) -> (u64, Option<Blocker>) {
+    let floor = retained_floor_step(old, requested, if fork < hold { fork } else { hold });
+    let blocker = if floor >= requested { None }
+        else if fork < hold { Some(Blocker::ForkBirth) }
+        else { Some(Blocker::Hold) };
+    (floor, blocker)
+}
+
+/// Only a cursor standing at the floor can still need part of that commit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (started && after == Some(floor))))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.cursorAtFloor
+pub(super) fn cursor_at_floor(started: bool, after: Option<u64>, floor: u64) -> bool {
+    match after {
+        Some(at) => started && at == floor,
+        None => false,
+    }
 }
 
 /// Checks whether a sealed change-page request `(after, through]` lies within `[0, head]`.
@@ -465,8 +507,9 @@ pub fn event_list_ended(
 
 /// Checks whether the floor commit itself should stop being told before dropping erased keys.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (names_keys_at_floor && tells_no_more),
+    ensures out == (names_keys_at_floor && tells_no_more),
 ))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.endFloorCommit
 pub fn should_end_floor_commit(names_keys_at_floor: bool, tells_no_more: bool) -> bool {
     names_keys_at_floor && tells_no_more
 }

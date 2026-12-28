@@ -38542,7 +38542,7 @@ rust/crates/typed-memory/src/memory/retention.rs	resolve_pin_feed_basis	shell	th
 rust/crates/typed-memory/src/memory/retention.rs	resolve_sealed_bounds	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	resolve_sealed_through	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	restores_pin	shell	projects both ends of a stored pin; snapshot_pin_in_bounds and pin_restores decide
-rust/crates/typed-memory/src/memory/retention.rs	retained_floor	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
+rust/crates/typed-memory/src/memory/retention.rs	retained_floor	shell	Passes the earliest hold and fork to collection_step and maps its blocker to the public clamp at the returned floor.
 rust/crates/typed-memory/src/memory/retention.rs	retained_positions	shell	passes floor and head to positions of the birth line
 rust/crates/typed-memory/src/memory/retention.rs	retention_target	shell	walks the retained cuts above the floor; above_floor, window_elapsed and walk_cut decide
 rust/crates/typed-memory/src/memory/retention.rs	same_register	shell	Projects allocation identities into shared_pin_maps before comparing the closed pin map by value.
@@ -38554,7 +38554,7 @@ rust/crates/typed-memory/src/memory/retention.rs	settle_refused	shell	thin reten
 rust/crates/typed-memory/src/memory/retention.rs	settle_request	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	settling_request	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	stand	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
-rust/crates/typed-memory/src/memory/retention.rs	tells_no_more	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
+rust/crates/typed-memory/src/memory/retention.rs	tells_no_more	shell	Requires a completion marker for every pin selected by cursor_at_floor in the live or frozen register.
 rust/crates/typed-memory/src/memory/retention.rs	terminal_time	shell	gives each clock its time: the external bound or that of the directory
 rust/crates/typed-memory/src/memory/retention.rs	trim_sealed_partial_page	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	try_replay_cursor_pin	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step

@@ -361,6 +361,39 @@ theorem payload_chain {a b : Nat} {first middle last : Option Int}
     registerPayload (a + b) first last :=
   ⟨by rw [left.1, right.1], left.2.trans right.2⟩
 
+/-- The smaller of the earliest hold and fork bounds the requested floor.
+Neither can reopen a collected cut. -/
+def collectionFloor (prior requested blocker : Nat) : Nat :=
+  max prior (min requested blocker)
+
+def forkClamps (floor requested hold fork : Nat) : Prop :=
+  floor < requested ∧ fork < hold
+
+theorem fork_is_binding (prior requested hold fork : Nat) :
+    forkClamps (collectionFloor prior requested (min hold fork)) requested hold fork ↔
+      prior < requested ∧ fork < requested ∧ fork < hold := by
+  unfold forkClamps collectionFloor
+  omega
+
+def cursorAtFloor (started : Bool) (position : Option Nat) (floor : Nat) : Prop :=
+  started = true ∧ position = some floor
+
+def endFloorCommit (namesKeys allDone : Bool) : Prop :=
+  namesKeys = true ∧ allDone = true
+
+/-- Every cursor still inside the floor commit keeps its erased addresses readable. -/
+theorem unfinished_cursor_keeps_floor {started done namesKeys allDone : Bool}
+    {position : Option Nat} {floor : Nat}
+    (completion : allDone = true → cursorAtFloor started position floor → done = true)
+    (standing : cursorAtFloor started position floor) (unfinished : done = false) :
+    ¬ endFloorCommit namesKeys allDone := by
+  intro ended
+  have finished := completion ended.2 standing
+  simp [unfinished] at finished
+
+#print axioms fork_is_binding
+#print axioms unfinished_cursor_keeps_floor
+
 def needsCollection (held recorded : Nat) : Prop := held < recorded
 
 def restoredFloor (observed recorded : Nat) : Prop := observed = recorded
