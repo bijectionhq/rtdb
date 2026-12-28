@@ -114,7 +114,9 @@ impl HotWriter {
     pub fn version(&self) -> u64 { self.version }
 
     /// Only a fence for this installation can justify recovering the named writer.
-    pub fn covers_installation(&self, installation: u128) -> bool { self.installation == installation }
+    pub fn covers_installation(&self, installation: u128) -> bool {
+        absence_step::fence_matches(self.installation, installation)
+    }
 
     pub fn writer(&self) -> Digest { self.writer }
 

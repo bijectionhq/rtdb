@@ -163,6 +163,10 @@ theorem link_covers (subject version : Nat) (same_writer : Bool) :
     covers subject version same_writer <-> SeatOwnership.covers subject version same_writer = true := by
   cases same_writer <;> simp [covers, SeatOwnership.covers]
 
+theorem link_fence_matches (installation fenced : Nat) :
+    fence_matches installation fenced ↔ SeatOwnership.fenceMatches installation fenced = true := by
+  simp [fence_matches, SeatOwnership.fenceMatches]
+
 /-! `cell/src/lifecycle/succession.rs`. The emitted enums map one to one. -/
 
 def stageOf : Succession.Stage -> Stage
@@ -350,6 +354,7 @@ theorem link_move_refusal (ended retired quarantined : Bool) (selected : Option 
 #print axioms link_binds_spec
 #print axioms link_names_spec
 #print axioms link_covers
+#print axioms link_fence_matches
 #print axioms link_stand
 #print axioms link_end_route
 #print axioms link_ends_unplaced

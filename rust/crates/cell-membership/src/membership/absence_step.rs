@@ -1,4 +1,4 @@
-//! The verdict on a named writer from one exact read of its own advertisement, and the predecessor that verdict covers.
+//! The predecessor covered by an exact advertisement read or a certified segment fence.
 //!
 //! `verification/verus/seat_ownership` mounts this file. An absence only nominates a fence: the keepers still refuse one
 //! while they hear the writer.
@@ -67,6 +67,23 @@ pub fn exact_negative(read: Advertised, read_start: i64) -> Option<ExactNegative
 // lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.covers
 pub fn covers(subject: u64, version: u64, same_writer: bool) -> bool {
     subject == version && same_writer
+}
+
+/// A quorum fence covers only the installation named by the checked head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (installation == fenced),
+))]
+// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.fenceMatches
+pub fn fence_matches(installation: u128, fenced: u128) -> bool {
+    installation == fenced
+}
+
+#[test]
+fn a_fence_must_match_all_bits_of_the_installation() {
+    let installation = (1_u128 << 127) | 9;
+    assert!(fence_matches(installation, installation));
+    assert!(!fence_matches(installation, 9));
+    assert!(!fence_matches(installation, installation + 1));
 }
 
 #[test]

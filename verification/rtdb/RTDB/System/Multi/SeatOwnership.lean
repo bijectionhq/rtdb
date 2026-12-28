@@ -83,6 +83,8 @@ def names {S : Type} [DecidableEq S] (inPool scoped_ : Bool) (recorded epoch : N
 
 def covers (subject version : Nat) (sameWriter : Bool) : Bool := decide (subject = version) && sameWriter
 
+def fenceMatches (installation fenced : Nat) : Bool := decide (installation = fenced)
+
 /-- `SealedTenure::select` then `SealedTenure::confirm`. -/
 def install (sealedAt lowest opened observed : Nat) (pinned serving : Bool) : Option Nat :=
   if admits sealedAt lowest pinned = true ∧ opened = sealedAt ∧ observed = sealedAt ∧ serving = true then
@@ -148,6 +150,14 @@ structure Reads {S : Type} {s : Sys Nat W R X} (wf : WriterFaithfulTenure s) (ke
     (recorded : Nat) (hot : Option (HotHead S)) : Prop where
   pool : inPool = true → s.group = pool
   head : ∀ h, hot = some h → s.head = .hot h.segment ∧ wf.ownerOf h.segment = key h.writer ∧ wf.epochOf h.segment = recorded
+
+/-- Given a certified fence, the membership check accepts exactly the segment of the observed hot head. -/
+theorem fence_matches_observed_head {S : Type} {s : Sys Nat W R X} {wf : WriterFaithfulTenure s} {key : S → Nat}
+    {pool recorded : Nat} {inPool : Bool} {h : HotHead S}
+    (read : Reads wf key pool inPool recorded (some h)) (fenced : Nat) :
+    fenceMatches h.segment fenced = true ↔ s.head = .hot fenced := by
+  rw [(read.head h rfl).1]
+  simp [fenceMatches]
 
 /-- A head that names a seat gives that seat's grant: its pool, its segment or its writer, and the recorded epoch, which
 is the seat's own where the register records epochs. -/
@@ -238,6 +248,7 @@ theorem replaced_owner_is_refused (inj : ChainInjective H) (reach : Reachable H 
 
 #print axioms install_spec
 #print axioms reseat_spec
+#print axioms fence_matches_observed_head
 #print axioms named_seat_matches
 #print axioms installed_of_read
 #print axioms one_owner_can_append
