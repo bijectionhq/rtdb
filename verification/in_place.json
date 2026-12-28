@@ -92881,8 +92881,8 @@
         "collection_omits_ordered_geometry": {
           "function": "rtdb_query_operators::aggregate::aggregate_step::collection_step",
           "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
-          "find": "matches!(id, rtdb_lang::AggregateId::ArrayAgg | rtdb_lang::AggregateId::StCollect)",
-          "replace": "matches!(id, rtdb_lang::AggregateId::ArrayAgg)",
+          "find": "matches!(id, rtdb_lang::AggregateId::ArrayAgg | rtdb_lang::AggregateId::StCollect | rtdb_lang::AggregateId::StMakeLine)",
+          "replace": "matches!(id, rtdb_lang::AggregateId::ArrayAgg | rtdb_lang::AggregateId::StMakeLine)",
           "defect": "ST_Collect loses its order columns."
         },
         "w13_c07_aggregate_borrow_winner": {
