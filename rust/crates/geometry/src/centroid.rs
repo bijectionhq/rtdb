@@ -109,7 +109,7 @@ fn direction(point: Pos, spherical: bool) -> [f64; 3] {
 fn boundary_mass(value: &Geometry, weighing: Weighing, work: &mut GeometryWork) -> Result<Mass, GeometryRefusal> {
     let origin = first_position(value);
     let mut mass = Mass::default();
-    let mut sectors = SectorMass::new(origin);
+    let mut sectors = SectorMass::new();
     let domain = if centroid_step::is_linear(weighing) {
         BoundaryDomain::Lines
     } else {
@@ -190,19 +190,21 @@ fn unit_delta(a: [f64; 3], anchor: [f64; 3]) -> [f64; 3] {
 fn sector_term(
     anchor: [f64; 3], a: [f64; 3], b: [f64; 3], side: f64,
 ) -> Result<[f64; 3], GeometryRefusal> {
-    let ab = vec_sub(b, a);
+    let ab = unit_delta(b, a);
     let chord = vec_norm(ab);
     if chord == 0.0 {
         return Ok([0.0; 3]);
     }
     let du = unit_delta(a, anchor);
-    let dv = unit_delta(b, anchor);
-    let du_x_dv = crate::vector::cross(du, dv);
-    let a_x_b = vec_add(du_x_dv, crate::vector::cross(anchor, vec_sub(dv, du)));
+    let du_x_dv = crate::vector::cross(du, ab);
+    let a_x_b = crate::vector::cross(a, ab);
     if a_x_b == [0.0; 3] {
-        return Err(crate::invalid(
-            "An edge joins antipodal vertices, which fix no unique arc",
-        ));
+        if crate::vector::dot(a, b) < 0.0 {
+            return Err(crate::invalid(
+                "An edge joins antipodal vertices, which fix no unique arc",
+            ));
+        }
+        return Ok([0.0; 3]);
     }
     let omega = 2.0 * libm::asin((chord / 2.0).min(1.0));
     let curved = if omega < 1e-2 {
@@ -226,38 +228,38 @@ struct SectorChain {
 }
 
 /// Accumulates spherical area moments with a local anchor per closed boundary
-/// loop, falling back via an exact shift to the global anchor if exposed edges
+/// loop, falling back via an exact shift to a lazy area anchor if exposed edges
 /// from overlapping polygons arrive out of loop order.
 struct SectorMass {
-    global_anchor: [f64; 3],
+    global_anchor: Option<[f64; 3]>,
     moment: [f64; 3],
     total: f64,
     chain: Option<SectorChain>,
-    fell_back: bool,
 }
 
 impl SectorMass {
-    fn new(origin: Pos) -> Self {
+    fn new() -> Self {
         Self {
-            global_anchor: crate::arcs::unit(crate::arcs::direction(origin)),
+            global_anchor: None,
             moment: [0.0; 3],
             total: 0.0,
             chain: None,
-            fell_back: false,
         }
     }
 
-    fn flush_to_global(&mut self, chain: SectorChain) {
+    fn flush_to_global(&mut self, chain: SectorChain) -> [f64; 3] {
+        let anchor = *self.global_anchor.get_or_insert(chain.start_vec);
         let shift = vec_scale(
             crate::vector::cross(
-                vec_sub(chain.start_vec, self.global_anchor),
-                vec_sub(chain.end_vec, chain.start_vec),
+                unit_delta(chain.start_vec, anchor),
+                unit_delta(chain.end_vec, chain.start_vec),
             ),
             0.5 * chain.side,
         );
         let shifted = vec_add(chain.moment, shift);
         self.moment = vec_add(self.moment, shifted);
         self.total += chain.total.max(vec_norm(shifted));
+        anchor
     }
 
     fn add_edge(
@@ -270,8 +272,8 @@ impl SectorMass {
         let end_key = crate::arcs::vertex_key(end_dir);
         let a = crate::arcs::unit(start_dir);
         let b = crate::arcs::unit(end_dir);
-        if self.fell_back {
-            let term = sector_term(self.global_anchor, a, b, side)?;
+        if let Some(anchor) = self.global_anchor {
+            let term = sector_term(anchor, a, b, side)?;
             self.moment = vec_add(self.moment, term);
             self.total += vec_norm(term);
             return Ok(());
@@ -308,9 +310,8 @@ impl SectorMass {
                 }
             },
             Some(chain) => {
-                self.flush_to_global(chain);
-                self.fell_back = true;
-                let term = sector_term(self.global_anchor, a, b, side)?;
+                let anchor = self.flush_to_global(chain);
+                let term = sector_term(anchor, a, b, side)?;
                 self.moment = vec_add(self.moment, term);
                 self.total += vec_norm(term);
             },
@@ -519,6 +520,30 @@ mod tests {
         }))?;
         let err = centroid(&band, &mut GeometryWork::default()).expect_err("symmetric band cancels");
         assert!(err.message.contains("cancels on the sphere"), "{err:?}");
+
+        // Tiny near-pole edge far from the loop anchor must not falsely refuse as antipodal.
+        let near_pole = admit(json!({
+            "type": "Polygon",
+            "coordinates": [[[45.0, 0.0], [46.0, 0.0], [0.1, 89.99999999999999], [0.0, 89.99999999999999], [45.0, 0.0]]]
+        }))?;
+        let cnp = point_of(&near_pole)?;
+        assert!(cnp[0] > 44.0 && cnp[0] < 47.0 && cnp[1] > 20.0 && cnp[1] < 60.0, "{cnp:?}");
+
+        // Overlapping cm-scale squares in a GeometryCollection with a distant lower-dimensional point
+        // anchor fallback on the overlapping area itself rather than the distant point.
+        let overlapping_with_distant_point = admit(json!({
+            "type": "GeometryCollection",
+            "geometries": [
+                {"type": "Point", "coordinates": [80.0, 80.0]},
+                {"type": "Polygon", "coordinates": [[[0.0, 0.0], [1e-7, 0.0], [1e-7, 1e-7], [0.0, 1e-7], [0.0, 0.0]]]},
+                {"type": "Polygon", "coordinates": [[[5e-8, 5e-8], [1.5e-7, 5e-8], [1.5e-7, 1.5e-7], [5e-8, 1.5e-7], [5e-8, 5e-8]]]}
+            ]
+        }))?;
+        let cov = point_of(&overlapping_with_distant_point)?;
+        assert!(
+            (cov[0] - 7.5e-8).abs() < 1e-10 && (cov[1] - 7.5e-8).abs() < 1e-10,
+            "expected centroid near (7.5e-8, 7.5e-8), got {cov:?}",
+        );
         Ok(())
     }
 }
