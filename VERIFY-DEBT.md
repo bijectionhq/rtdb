@@ -12509,3 +12509,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Regenerate schema, bindings, verification and crate inventories. Inspect row serialization, persisted ordering, projection, fingerprints and page cursor identity with binary prefixes and multiple key columns.
   - [ ] Compile and typecheck all affected typed-model, engine, memory, client, adapter, tx, FFI and host targets. Run targeted encoding, FFI removal, projection, ranking, replay, changes, cursor and conformance tests.
   - [ ] Run lint and vocabulary checks, shell controls and affected Verus and Lean proofs for row encoding, interest keys, ordered scans and replay.
+- [ ] refactor(host): opt into servers, oidc and tls at their consumers (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-host assemble`, `cargo test --locked -p rtdb-auth --features oidc oidc`, `cargo test --locked -p rtdb-pgwire startup`, `cargo test --locked -p rtdb-net --features tls contract`, `cargo test --locked -p rtdb-unit-store lineage` and `cargo test --locked -p rtdb-scratch scratch`. Check the CLI and deploy feature sets.

@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+oidc = ["rtdb-auth/oidc"]
+
 [dependencies]
 rtdb-tx-contract.workspace = true
 rtdb-schema-vocab.workspace = true

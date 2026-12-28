@@ -2021,6 +2021,7 @@ pub async fn read_beside_loss(store: &UnitStore, successor: Uuid) -> Result<bool
 }
 
 /// `parent`'s fork edges, for tests here and in the writer.
+#[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub async fn edges(store: &UnitStore, parent: Uuid) -> Result<ForkEdges> {
     Ok(lineage(store, parent).await?.edges)

@@ -30,7 +30,7 @@ verus = [
 rtdb-deploy-config.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true
-rtdb-host.workspace = true
+rtdb-host = { workspace = true, features = ["servers", "flight-sql", "pgwire", "native-api"] }
 rtdb-iam.workspace = true
 rtdb-deploy.workspace = true
 serde.workspace = true

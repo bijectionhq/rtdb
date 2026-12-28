@@ -8,14 +8,14 @@
 
 use std::{future::Future, io, pin::Pin, sync::Arc, sync::atomic::{AtomicU64, Ordering}, task::{Context, Poll}, time::Duration};
 
-use {bijection_effects::{Monotonic, Pause, Tick}, logkeeper_net::WireStream};
+use bijection_effects::{Monotonic, Pause, Tick};
 use {rtdb_value::error::Result, rtdb_domain::pause::next_pause};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::{Acceptance, BoundListener, NetAddress, NetStream};
+use crate::{Acceptance, BoundListener, NetAddress, NetStream, StreamIo};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod listen_step;
@@ -102,7 +102,7 @@ async fn next_stream(
 /// The bytes of an accepted connection, which ends when its peer sends no first byte or takes nothing of what it is offered.
 /// A write that waits is the peer's fault alone: its bytes are ready here.
 struct Patient {
-    inner: Box<dyn WireStream>,
+    inner: Box<dyn StreamIo>,
     monotonic: Arc<dyn Monotonic>,
     metrics: Arc<AcceptMetrics>,
     opened: Tick,
@@ -146,7 +146,7 @@ impl Wait {
 }
 
 impl Patient {
-    fn new(inner: Box<dyn WireStream>, config: &AcceptConfig, metrics: Arc<AcceptMetrics>, monotonic: Arc<dyn Monotonic>) -> Self {
+    fn new(inner: Box<dyn StreamIo>, config: &AcceptConfig, metrics: Arc<AcceptMetrics>, monotonic: Arc<dyn Monotonic>) -> Self {
         Self {
             inner, metrics, opened: monotonic.now(), monotonic,
             first: Wait::new(config.handshake_timeout, Some(0)), taken: Wait::new(config.unread, None),

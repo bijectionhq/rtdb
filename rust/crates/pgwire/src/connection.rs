@@ -83,6 +83,7 @@ impl ConnectionDriver {
                     &self.config,
                     &self.sessions,
                     &self.registry,
+                    #[cfg(feature = "oidc")]
                     &self.cancellation,
                 )),
             ))
@@ -244,7 +245,7 @@ async fn startup(
     config: &ServerConfig,
     sessions: &Arc<Semaphore>,
     registry: &CancellationRegistry,
-    cancellation: &CancellationToken,
+    #[cfg(feature = "oidc")] cancellation: &CancellationToken,
 ) -> Result<Option<(Session, Startup, i32)>> {
     let mut declined = false;
     loop {
@@ -277,7 +278,7 @@ async fn startup(
                 let remote = stream.peer_addr().as_tcp().map(|address| address.ip().to_string());
                 let listener = ListenerAuth::from_tls(encrypted);
                 let matched_method = listener.select(auth, user, remote.as_deref())?;
-                let mut device_auth_completed = false;
+                let device_auth_completed = matches!(matched_method, Some(Method::DeviceAuth));
                 let outcome = match matched_method {
                     None => MethodOutcome::NoRule,
                     Some(Method::Trust) => auth.name_trusted(user, remote.as_deref())?,
@@ -302,6 +303,11 @@ async fn startup(
                             auth.password_login(user.unwrap_or_default(), secret, remote.as_deref()).await?
                         }
                     }
+                    #[cfg(not(feature = "oidc"))]
+                    Some(Method::DeviceAuth) => return Err(Anomaly::from_code(
+                        rtdb_auth::errors::DEVICE_AUTH_UNSUPPORTED, "Device authorization requires OIDC",
+                    )),
+                    #[cfg(feature = "oidc")]
                     Some(Method::DeviceAuth) => {
                         let device = auth.start_device_auth(user.unwrap_or_default(), remote.as_deref()).await?;
                         let mut writer = Writer::new(&mut *stream, Arc::clone(host.memory()));
@@ -310,9 +316,7 @@ async fn startup(
                             .notice(&format!("\nHello! Please head over here to authenticate:\n\n{}\n", device.url()))
                             .await
                             .map_err(Failure::into_anomaly)?;
-                        let outcome = device.await_login(cancellation).await?;
-                        device_auth_completed = true;
-                        outcome
+                        device.await_login(cancellation).await?
                     }
                 };
                 let principal = if matches!(outcome, MethodOutcome::NoRule) && proof.is_keyed() {

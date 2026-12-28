@@ -31,7 +31,7 @@ async-trait.workspace = true
 aws-credential-types = { version = "=1.4.0", optional = true }
 aws-smithy-runtime-api = { version = "1", optional = true, features = ["client", "http-1x"] }
 rtdb-budget.workspace = true
-rtdb-net.workspace = true
+rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-effects = { workspace = true, optional = true, features = ["host"] }
 rcgen = { version = "=0.14.10", optional = true }
 base64.workspace = true

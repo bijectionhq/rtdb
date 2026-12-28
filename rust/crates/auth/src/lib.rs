@@ -10,6 +10,7 @@
 mod auth_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod login_step;
+#[cfg(feature = "oidc")]
 mod oidc;
 mod password;
 pub mod bearer;
@@ -38,6 +39,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
+#[cfg(feature = "oidc")]
 pub use oidc::{DeviceAuthorization, OidcConfig, OidcTransport};
 pub use password::{PasswordCost, PasswordHash};
 pub use rtdb_domain::tenant::AccountIncarnation;
@@ -236,6 +238,7 @@ pub enum AuthConfig {
     InsecureLocalRoot,
     /// A named user's exact database rule takes priority over its `*` default.
     UserList { users: BTreeMap<String, LocalAccount>, rules: Vec<MethodRule>, grants: Grants },
+    #[cfg(feature = "oidc")]
     OpenIdConnect(OidcConfig),
 }
 
@@ -262,6 +265,7 @@ impl AuthConfig {
             Self::SingleRootUser { .. } => auth_step::AuthModeKind::SingleRoot,
             Self::InsecureLocalRoot => auth_step::AuthModeKind::InsecureLocalRoot,
             Self::UserList { .. } => auth_step::AuthModeKind::UserList,
+            #[cfg(feature = "oidc")]
             Self::OpenIdConnect(_) => auth_step::AuthModeKind::OpenIdConnect,
         }
     }
@@ -284,6 +288,7 @@ impl AuthConfig {
         Ok(())
     }
 
+    #[cfg(feature = "oidc")]
     fn collect_oidc_policy_ids(config: &OidcConfig, ids: &mut Vec<[u8; 32]>) {
         use rtdb_domain::tenant::PrincipalIdentity;
 
@@ -312,6 +317,7 @@ impl AuthConfig {
             (auth_step::PolicyDigestRoute::UserList, Self::UserList { users, grants, .. }) => {
                 Self::collect_user_list_policy_ids(realm, users, grants, &mut ids)?;
             }
+            #[cfg(feature = "oidc")]
             (auth_step::PolicyDigestRoute::OpenIdConnect, Self::OpenIdConnect(config)) => {
                 Self::collect_oidc_policy_ids(config, &mut ids);
             }
@@ -343,6 +349,7 @@ enum Authentication {
         grants: Grants,
         passwords: password::PasswordAdmission,
     },
+    #[cfg(feature = "oidc")]
     OpenIdConnect(Arc<oidc::Provider>),
 }
 
@@ -360,7 +367,7 @@ impl Authenticator {
         config: AuthConfig,
         memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>,
-        oidc: Option<OidcTransport>,
+        #[cfg(feature = "oidc")] oidc: Option<OidcTransport>,
     ) -> Result<Arc<Self>> {
         Self::open_with(config, memory, monotonic, rtdb_effects::system::entropy().as_ref(), oidc, None).await
     }
@@ -373,12 +380,12 @@ impl Authenticator {
         memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>,
         entropy: &dyn bijection_effects::Entropy,
-        oidc: Option<OidcTransport>,
+        #[cfg(feature = "oidc")] oidc: Option<OidcTransport>,
         realm: rtdb_domain::names::CellName,
         roots: Arc<dyn PolicyLookup>,
     ) -> Result<Arc<Self>> {
         let digest = config.policy_digest(&realm)?;
-        Self::open_with(config, memory, monotonic, entropy, oidc, Some(Arc::new(CellPolicy::new(move || roots.require_policy(realm.as_str(), &digest))))).await
+        Self::open_with(config, memory, monotonic, entropy, #[cfg(feature = "oidc")] oidc, Some(Arc::new(CellPolicy::new(move || roots.require_policy(realm.as_str(), &digest))))).await
     }
 
     async fn open_with(
@@ -386,7 +393,7 @@ impl Authenticator {
         memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>,
         entropy: &dyn bijection_effects::Entropy,
-        oidc: Option<OidcTransport>,
+        #[cfg(feature = "oidc")] oidc: Option<OidcTransport>,
         cell: Option<Arc<CellPolicy>>,
     ) -> Result<Arc<Self>> {
         let authentication = match config {
@@ -397,6 +404,7 @@ impl Authenticator {
                 let passwords = password::PasswordAdmission::new(users.values().map(|account| &account.password), monotonic, entropy)?;
                 Authentication::UserList { users, rules, grants, passwords }
             }
+            #[cfg(feature = "oidc")]
             AuthConfig::OpenIdConnect(config) => {
                 Authentication::OpenIdConnect(oidc::Provider::open(config, Arc::clone(&memory), monotonic, oidc).await?)
             }
@@ -420,6 +428,7 @@ impl Authenticator {
                 every(Method::Trust, if near { Place::Inside } else { Place::Outside })
             }
             Authentication::UserList { rules, .. } => seen_from(rules, remote_address),
+            #[cfg(feature = "oidc")]
             Authentication::OpenIdConnect(provider) => seen_from(&provider.rules, remote_address),
         }
     }
@@ -466,7 +475,9 @@ impl Authenticator {
     #[cfg(any(test, feature = "test-support"))]
     fn configured_user_names(&self) -> impl Iterator<Item = &str> {
         let (root, users) = match &self.authentication {
-            Authentication::Disabled | Authentication::OpenIdConnect(_) => (None, None),
+            Authentication::Disabled => (None, None),
+            #[cfg(feature = "oidc")]
+            Authentication::OpenIdConnect(_) => (None, None),
             Authentication::UserList { users, .. } => (None, Some(users)),
             Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot => (Some(ROOT_USERNAME), None),
         };
@@ -480,7 +491,9 @@ impl Authenticator {
             Authentication::SingleRootUser { .. } => true,
             Authentication::UserList { users, rules, .. } =>
                 users.len() == 1 && rules.iter().all(|rule| rule.method != Method::Trust),
-            Authentication::Disabled | Authentication::InsecureLocalRoot | Authentication::OpenIdConnect(_) => false,
+            Authentication::Disabled | Authentication::InsecureLocalRoot => false,
+            #[cfg(feature = "oidc")]
+            Authentication::OpenIdConnect(_) => false,
         }
     }
 
@@ -534,6 +547,7 @@ impl Authenticator {
         Ok(MethodOutcome::Proved(Login::new(account, Method::Password, Some(user), remote_address)))
     }
 
+    #[cfg_attr(not(feature = "oidc"), allow(unused_variables))]
     pub async fn resolve_client_credentials(
         &self,
         id: &str,
@@ -541,6 +555,7 @@ impl Authenticator {
         remote_address: Option<&str>,
     ) -> Result<MethodOutcome> {
         match &self.authentication {
+            #[cfg(feature = "oidc")]
             Authentication::OpenIdConnect(provider) => {
                 let account = provider.authenticate_client_credentials(id, secret).await?;
                 Ok(MethodOutcome::Proved(Login::new(account, Method::ClientCredentials, Some(id), remote_address)))
@@ -593,6 +608,7 @@ impl Authenticator {
             (Authentication::UserList { grants, .. }, AccountIdentity::Local { name: user, .. }) => {
                 AccessPolicy::for_account(grants.get(user.as_str()))
             }
+            #[cfg(feature = "oidc")]
             (Authentication::OpenIdConnect(provider), account) => provider.configured_policy(account),
             _ => AccessPolicy::for_account(None),
         };
@@ -666,6 +682,7 @@ impl Authenticator {
             Authentication::SingleRootUser { .. } => auth_step::AuthModeKind::SingleRoot,
             Authentication::InsecureLocalRoot => auth_step::AuthModeKind::InsecureLocalRoot,
             Authentication::UserList { .. } => auth_step::AuthModeKind::UserList,
+            #[cfg(feature = "oidc")]
             Authentication::OpenIdConnect(_) => auth_step::AuthModeKind::OpenIdConnect,
         }
     }
@@ -704,6 +721,7 @@ impl Authenticator {
             (auth_step::PasswordAuthRoute::UserList, Authentication::UserList { users, passwords, .. }) => {
                 Self::prove_user_list_password(users, passwords, user, password).await
             }
+            #[cfg(feature = "oidc")]
             (auth_step::PasswordAuthRoute::OpenIdConnect, Authentication::OpenIdConnect(provider)) => {
                 provider.authenticate_password(user, password).await
             }
@@ -719,6 +737,7 @@ impl Authenticator {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn verify_client_credentials(&self, client_id: &str, client_secret: &str) -> Result<Arc<Principal>> {
         match &self.authentication {
+            #[cfg(feature = "oidc")]
             Authentication::OpenIdConnect(provider) =>
                 self.configured_proved(provider.authenticate_client_credentials(client_id, client_secret).await?),
             _ => Err(Anomaly::from_code(crate::errors::CLIENT_CREDENTIALS_UNSUPPORTED, "Authenticator does not support client credentials")),
@@ -727,8 +746,10 @@ impl Authenticator {
 
     /// Starts a device authorization for a caller that typed `user`. Whoever answers the provider can be somebody else, so the
     /// login that comes of it is judged by the name that is proved then.
+    #[cfg(feature = "oidc")]
     pub async fn start_device_auth(&self, user: &str, remote_address: Option<&str>) -> Result<DeviceAuthorization> {
         match &self.authentication {
+            #[cfg(feature = "oidc")]
             Authentication::OpenIdConnect(provider) => provider.device(user, remote_address).await,
             _ => Err(Anomaly::from_code(crate::errors::DEVICE_AUTH_UNSUPPORTED, "Authenticator does not support device authorization")),
         }

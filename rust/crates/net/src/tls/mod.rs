@@ -9,8 +9,7 @@ use rustls::{ClientConfig, ServerConfig, server::Acceptor};
 use rustls_pki_types::ServerName;
 use tokio_rustls::{LazyConfigAcceptor, TlsAcceptor, TlsConnector};
 
-use logkeeper_net::WireStream;
-use crate::{NetStream, TlsFacts, errors::{TLS_ACCEPT_FAILED, TLS_DIAL_FAILED}, timeout};
+use crate::{NetStream, StreamIo, TlsFacts, errors::{TLS_ACCEPT_FAILED, TLS_DIAL_FAILED}, timeout};
 
 pub enum Acceptance {
     Tls(Arc<ServerConfig>),
@@ -103,9 +102,9 @@ impl NetStream {
             .ok_or_else(|| Anomaly::from_code(TLS_ACCEPT_FAILED, "TLS accept timed out"))?
     }
 
-    async fn server_handshake<F>(self, handshake: impl FnOnce(Box<dyn WireStream>) -> F) -> Result<Self>
+    async fn server_handshake<F>(self, handshake: impl FnOnce(Box<dyn StreamIo>) -> F) -> Result<Self>
     where
-        F: Future<Output = Result<tokio_rustls::server::TlsStream<Box<dyn WireStream>>>>,
+        F: Future<Output = Result<tokio_rustls::server::TlsStream<Box<dyn StreamIo>>>>,
     {
         let Self { inner, peer, monotonic, permit, guards, tls: _, expiry } = self;
         let stream = handshake(inner).await?;

@@ -32,7 +32,7 @@ rtdb-budget.workspace = true
 rtdb-domain.workspace = true
 rtdb-store.workspace = true
 rtdb-crypto.workspace = true
-rtdb-net.workspace = true
+rtdb-net = { workspace = true, features = ["tls"] }
 logkeeper-contract.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true

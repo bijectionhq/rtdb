@@ -11,7 +11,7 @@ publish.workspace = true
 verify = true
 
 [features]
-default = ["servers", "flight-sql", "pgwire", "native-api"]
+default = []
 # Client-facing HTTP/gRPC server and adapter routes (`rtdb-adapter-services`, `rtdb-grpc`).
 # Disabled by lean simulation harnesses (`rtdb-sim`) that drive nodes directly through `rtdb-session`.
 servers = [
@@ -25,10 +25,9 @@ servers = [
     "dep:hyper-util",
     "dep:http-body-util",
 ]
-# Optional protocol fronts mounted beside the gRPC adapter server; enabled by default,
-# opt-out via `default-features = false, features = ["servers", ...]` for lean native-gRPC DST.
+# Optional protocol fronts mounted beside the gRPC adapter server.
 flight-sql = ["servers", "dep:rtdb-flight-sql"]
-pgwire = ["servers", "dep:rtdb-pgwire"]
+pgwire = ["servers", "dep:rtdb-pgwire", "rtdb-pgwire/oidc"]
 native-api = ["servers", "dep:rtdb-native-api"]
 # Deterministic sweeps only. Requires the active test-support simulation guard.
 dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto", "rtdb-buggify/buggify"]
@@ -140,7 +139,7 @@ rtdb-cell-registers.workspace = true
 rtdb-engine.workspace = true
 rtdb-store.workspace = true
 rtdb-log = { workspace = true, features = ["stream"] }
-rtdb-net.workspace = true
+rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
@@ -160,7 +159,7 @@ rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-typed-model = { workspace = true, optional = true }
-rtdb-auth.workspace = true
+rtdb-auth = { workspace = true, features = ["oidc"] }
 rtdb-session.workspace = true
 rtdb-grpc = { workspace = true, optional = true }
 rtdb-pgwire = { workspace = true, optional = true }
@@ -211,7 +210,7 @@ rtdb-token-issuer.workspace = true
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 bcrypt = "=0.19.3"
 rtdb-read-token.workspace = true
-rtdb-host = { path = ".", features = ["test-fixtures"] }
+rtdb-host = { path = ".", features = ["test-fixtures", "servers", "flight-sql", "pgwire", "native-api"] }
 rtdb-tx = { workspace = true, features = ["test-support"] }
 rtdb-text-epochs.workspace = true
 rtdb-pg-codec.workspace = true

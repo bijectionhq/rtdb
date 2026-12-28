@@ -28,7 +28,7 @@ verus = [
 bijection-effects.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
-rtdb-net.workspace = true
+rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-observe.workspace = true
 rtdb-outbound.workspace = true
 rtdb-value.workspace = true

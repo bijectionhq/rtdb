@@ -10,8 +10,9 @@ publish.workspace = true
 verify = true
 
 [features]
+oidc = ["dep:rtdb-outbound", "dep:jsonwebtoken", "dep:url"]
 # The cell-less authenticator, which only tests open: every serving node is placed in a cell.
-test-support = ["rtdb-trust/test-support"]
+test-support = ["rtdb-trust/test-support", "oidc"]
 verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-trust/verus", "rtdb-value/verus"]
 
 [dependencies]
@@ -19,8 +20,8 @@ bijection-effects.workspace = true
 rtdb-domain.workspace = true
 bytes.workspace = true
 base64.workspace = true
-jsonwebtoken = { version = "=11.1.0", default-features = false, features = ["aws_lc_rs"] }
-rtdb-outbound.workspace = true
+jsonwebtoken = { optional = true, version = "=11.1.0", default-features = false, features = ["aws_lc_rs"] }
+rtdb-outbound = { workspace = true, optional = true }
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
@@ -36,7 +37,7 @@ subtle.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
-url.workspace = true
+url = { workspace = true, optional = true }
 zeroize.workspace = true
 
 [dev-dependencies]
@@ -45,7 +46,7 @@ rtdb-auth = { path = ".", features = ["test-support"] }
 aws-lc-rs = { version = "=1.19.0", features = ["ring-io"] }
 tokio = { workspace = true, features = ["test-util"] }
 rcgen = "=0.14.10"
-rtdb-net.workspace = true
+rtdb-net = { workspace = true, features = ["tls"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std"] }
 
 [lints]
