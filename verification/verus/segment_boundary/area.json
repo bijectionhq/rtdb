@@ -274,7 +274,7 @@
       "expect": [
         {
           "file": "rust/crates/storage-encoding/src/position/key.rs",
-          "function": "tx_id",
+          "function": "from_version",
           "category": "postcondition not satisfied"
         }
       ]
@@ -291,7 +291,7 @@
       "expect": [
         {
           "file": "rust/crates/storage-encoding/src/position/key.rs",
-          "function": "tx_id",
+          "function": "from_version",
           "category": "postcondition not satisfied"
         }
       ]
@@ -308,7 +308,7 @@
       "expect": [
         {
           "file": "rust/crates/storage-encoding/src/position/key.rs",
-          "function": "transaction_key",
+          "function": "from_version",
           "category": "postcondition not satisfied"
         }
       ]
@@ -335,8 +335,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/position/key.rs",
-          "find": "Some(TransactionKey { tx_id: TxId(self.0 as i64), system_time })",
-          "replace": "Some(TransactionKey { tx_id: TxId(self.0 as i64), system_time: Timestamp(0) })"
+          "find": "Some(TransactionKey { tx_id: TxId(version.0 as i64), system_time })",
+          "replace": "Some(TransactionKey { tx_id: TxId(version.0 as i64), system_time: Timestamp(0) })"
         },
         {
           "file": "rust/crates/storage-encoding/src/position/key.rs",

@@ -320,8 +320,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
-          "find": "from_code(crate::errors::INVALID_DATE, \"Date is",
-          "replace": "from_code(crate::errors::INVALID_TIME, \"Date is"
+          "find": "from_code(rtdb_value::errors::INVALID_DATE, \"Date is",
+          "replace": "from_code(rtdb_value::errors::INVALID_TIME, \"Date is"
         }
       ],
       "expect": [
@@ -354,8 +354,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
-          "find": "from_code(crate::errors::TIME_OVERFLOW,",
-          "replace": "from_code(crate::errors::INVALID_DATE,"
+          "find": "from_code(rtdb_value::errors::TIME_OVERFLOW,",
+          "replace": "from_code(rtdb_value::errors::INVALID_DATE,"
         }
       ],
       "expect": [
@@ -405,8 +405,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/zone/fixed.rs",
-          "find": "from_code(crate::errors::INVALID_TIMEZONE,",
-          "replace": "from_code(crate::errors::INVALID_DATE,"
+          "find": "from_code(rtdb_value::errors::INVALID_TIMEZONE,",
+          "replace": "from_code(rtdb_value::errors::INVALID_DATE,"
         }
       ],
       "expect": [
@@ -439,8 +439,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/zone/fixed.rs",
-          "find": "from_code(crate::errors::ZONE_TIME_OVERFLOW,",
-          "replace": "from_code(crate::errors::TIME_OVERFLOW,"
+          "find": "from_code(rtdb_value::errors::ZONE_TIME_OVERFLOW,",
+          "replace": "from_code(rtdb_value::errors::TIME_OVERFLOW,"
         }
       ],
       "expect": [
@@ -592,8 +592,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
-          "find": "Anomaly::from_code(crate::errors::INVALID_TIMESTAMP,",
-          "replace": "Anomaly::from_code(crate::errors::INVALID_DATE,"
+          "find": "Anomaly::from_code(rtdb_value::errors::INVALID_TIMESTAMP,",
+          "replace": "Anomaly::from_code(rtdb_value::errors::INVALID_DATE,"
         }
       ],
       "expect": [

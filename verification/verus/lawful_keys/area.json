@@ -107,7 +107,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -124,7 +124,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -158,7 +158,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
+          "file": "rust/crates/value/src/database/order.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -192,7 +192,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -209,7 +209,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -226,7 +226,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
+          "file": "rust/crates/value/src/database/order.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -243,7 +243,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
+          "file": "rust/crates/value/src/database/order.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -294,7 +294,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -311,7 +311,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }

@@ -101754,8 +101754,8 @@
         "calendar_invalid_has_another_code": {
           "function": "rtdb_storage_encoding::calendar::checked::invalid",
           "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
-          "find": "from_code(crate::errors::INVALID_DATE, \"Date is",
-          "replace": "from_code(crate::errors::INVALID_TIME, \"Date is"
+          "find": "from_code(rtdb_value::errors::INVALID_DATE, \"Date is",
+          "replace": "from_code(rtdb_value::errors::INVALID_TIME, \"Date is"
         },
         "calendar_new_admits_the_end_of_the_day": {
           "function": "rtdb_storage_encoding::calendar::checked::CivilDateTime::new",
@@ -101766,8 +101766,8 @@
         "calendar_overflow_has_another_code": {
           "function": "rtdb_storage_encoding::calendar::checked::overflow",
           "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
-          "find": "from_code(crate::errors::TIME_OVERFLOW,",
-          "replace": "from_code(crate::errors::INVALID_DATE,"
+          "find": "from_code(rtdb_value::errors::TIME_OVERFLOW,",
+          "replace": "from_code(rtdb_value::errors::INVALID_DATE,"
         },
         "calendar_plus_days_confuses_its_refusals": {
           "function": "rtdb_storage_encoding::calendar::civil_date::CivilDate::plus_days",
@@ -101982,8 +101982,8 @@
         "sql_time_refuses_under_another_code": {
           "function": "rtdb_storage_encoding::sql_time::fields::invalid",
           "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
-          "find": "Anomaly::from_code(crate::errors::INVALID_TIMESTAMP,",
-          "replace": "Anomaly::from_code(crate::errors::INVALID_DATE,"
+          "find": "Anomaly::from_code(rtdb_value::errors::INVALID_TIMESTAMP,",
+          "replace": "Anomaly::from_code(rtdb_value::errors::INVALID_DATE,"
         },
         "sql_time_west_reads_as_east": {
           "function": "rtdb_storage_encoding::sql_time::fields::timestamp_offset",
@@ -104538,8 +104538,8 @@
         "zone_invalid_has_another_code": {
           "function": "rtdb_storage_encoding::zone::fixed::invalid",
           "file": "rust/crates/storage-encoding/src/zone/fixed.rs",
-          "find": "from_code(crate::errors::INVALID_TIMEZONE,",
-          "replace": "from_code(crate::errors::INVALID_DATE,"
+          "find": "from_code(rtdb_value::errors::INVALID_TIMEZONE,",
+          "replace": "from_code(rtdb_value::errors::INVALID_DATE,"
         },
         "zone_offset_admits_a_second_more": {
           "function": "rtdb_storage_encoding::zone::fixed::FixedOffset::from_seconds",
@@ -104550,8 +104550,8 @@
         "zone_overflow_has_another_code": {
           "function": "rtdb_storage_encoding::zone::fixed::overflow",
           "file": "rust/crates/storage-encoding/src/zone/fixed.rs",
-          "find": "from_code(crate::errors::ZONE_TIME_OVERFLOW,",
-          "replace": "from_code(crate::errors::TIME_OVERFLOW,"
+          "find": "from_code(rtdb_value::errors::ZONE_TIME_OVERFLOW,",
+          "replace": "from_code(rtdb_value::errors::TIME_OVERFLOW,"
         },
         "zone_seconds_forgets_the_offset": {
           "function": "rtdb_storage_encoding::zone::fixed::FixedOffset::seconds",

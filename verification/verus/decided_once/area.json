@@ -70,6 +70,7 @@
     "proof::quiet::moved": "rust/crates/tx/src/replay/quiet.rs",
     "proof::folds_a_record": "verification/verus/decided_once/proof.rs",
     "proof::decides_at_its_own_head": "verification/verus/decided_once/proof.rs",
+    "proof::database::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
     "proof::cut::TimedCut::follows": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::a_decision_does_not_go_back": "verification/verus/decided_once/proof.rs",
     "proof::appends_in_time": "verification/verus/decided_once/proof.rs",
@@ -805,7 +806,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "file": "rust/crates/value/src/database/identity.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }
