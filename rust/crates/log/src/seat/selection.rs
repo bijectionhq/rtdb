@@ -13,6 +13,15 @@ pub(super) open spec fn roll_visits(between: nat) -> nat {
 pub(super) type Base<T> = spec_fn(T) -> u64;
 pub(super) type Link<T> = spec_fn(T) -> Option<(u128, u128)>;
 
+pub(super) open spec fn bases<T, F: Fn(&T) -> u64>(base: F, project: Base<T>) -> bool {
+    forall |entry: &T, n: u64| #[trigger] base.ensures((entry,), n) ==> n == project(*entry)
+}
+
+pub(super) open spec fn links<T, F: Fn(&T) -> Option<(u128, u128)>>(link: F, project: Link<T>) -> bool {
+    forall |entry: &T, pair: Option<(u128, u128)>|
+        #[trigger] link.ensures((entry,), pair) ==> pair == project(*entry)
+}
+
 pub(super) open spec fn edge<T>(active: T, tail: Seq<T>, link: Link<T>, i: int) -> Option<(u128, u128)> {
     if i == tail.len() { link(active) } else { link(tail[i]) }
 }
@@ -47,31 +56,31 @@ pub(super) proof fn unique<T>(from: u128, active: T, tail: Seq<T>, link: Link<T>
 /// excluded, so a direct roll has an empty slice. The first intervening
 /// segment can still certify a predecessor that has left the read tail.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with visited: &mut Ghost<nat>, Ghost(project): Ghost<Link<T>>
     requires
         forall |entry: &T| #[trigger] link.requires((entry,)),
-        forall |entry: &T, pair: Option<(u128, u128)>|
-            #[trigger] link.ensures((entry,), pair) ==> pair == project(*entry),
+        exists |project: Link<T>| #[trigger] links(link, project),
     ensures
-        (out is Some) <==> (exists |i: int| #[trigger] path(from, *active, tail@, project, i)),
         1 <= final(visited)@ <= tail@.len() + 1,
         out matches Some(between) ==> final(visited)@ == roll_visits(between@.len()),
-        forall |i: int| #[trigger] path(from, *active, tail@, project, i) ==>
-            out is Some && out.unwrap()@ == tail@.subrange(i, tail@.len() as int),
-        out matches Some(between) ==> exists |i: int|
-            #[trigger] path(from, *active, tail@, project, i)
-                && between@ == tail@.subrange(i, tail@.len() as int),
+        forall |project: Link<T>| #[trigger] links(link, project) ==> {
+            &&& (out is Some) <==> (exists |i: int| #[trigger] path(from, *active, tail@, project, i))
+            &&& forall |i: int| #[trigger] path(from, *active, tail@, project, i) ==>
+                out is Some && out.unwrap()@ == tail@.subrange(i, tail@.len() as int)
+            &&& out matches Some(between) ==> exists |i: int|
+                #[trigger] path(from, *active, tail@, project, i)
+                    && between@ == tail@.subrange(i, tail@.len() as int)
+        },
 ))]
 pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
     from: u128, active: &T, tail: &'a [T], link: F,
+    #[cfg(verus_keep_ghost)] visited: &mut Ghost<nat>,
 ) -> Option<&'a [T]> {
     let first = link(active);
     #[cfg(verus_keep_ghost)]
-    proof! { *visited = Ghost(1nat); }
-    #[cfg(verus_keep_ghost)]
     proof! {
+        *visited = Ghost(1nat);
         assert(link.ensures((active,), first));
-        assert(first == project(*active));
+        assert forall |project: Link<T>| #[trigger] links(link, project) implies first == project(*active) by {}
     }
     let (_, mut wanted) = first?;
     let mut i = tail.len();
@@ -79,14 +88,14 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
         invariant
             i <= tail@.len(),
             visited@ + i == tail@.len() + 1,
-            project(*active) is Some,
-            edge(*active, tail@, project, i as int) is Some,
-            edge(*active, tail@, project, i as int).unwrap().1 == wanted,
-            forall |j: int| i <= j < tail@.len() ==>
-                #[trigger] connected(from, *active, tail@, project, j),
             forall |entry: &T| #[trigger] link.requires((entry,)),
-            forall |entry: &T, pair: Option<(u128, u128)>|
-                #[trigger] link.ensures((entry,), pair) ==> pair == project(*entry),
+            forall |project: Link<T>| #[trigger] links(link, project) ==> {
+                &&& project(*active) is Some
+                &&& edge(*active, tail@, project, i as int) is Some
+                &&& edge(*active, tail@, project, i as int).unwrap().1 == wanted
+                &&& forall |j: int| i <= j < tail@.len() ==>
+                    #[trigger] connected(from, *active, tail@, project, j)
+            },
         decreases i,
     ))]
     while wanted != from {
@@ -98,7 +107,7 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(link.ensures((entry,), value));
-                assert(value == project(*entry));
+                assert forall |project: Link<T>| #[trigger] links(link, project) implies value == project(*entry) by {}
             }
             value
         };
@@ -106,18 +115,24 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
             Some((id, parent)) if id == wanted => {
                 i -= 1;
                 #[cfg(verus_keep_ghost)]
-                proof! { assert(connected(from, *active, tail@, project, i as int)); }
+                proof! {
+                    assert forall |project: Link<T>| #[trigger] links(link, project) implies
+                        connected(from, *active, tail@, project, i as int) by {}
+                }
                 wanted = parent;
             }
             _ => {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert forall |k: int| !(#[trigger] path(from, *active, tail@, project, k)) by {
-                        if path(from, *active, tail@, project, k) {
-                            if k < i {
-                                assert(connected(from, *active, tail@, project, i - 1));
-                            } else if k > i {
-                                assert(connected(from, *active, tail@, project, k - 1));
+                    assert forall |project: Link<T>| #[trigger] links(link, project) implies
+                        !(exists |k: int| #[trigger] path(from, *active, tail@, project, k)) by {
+                        assert forall |k: int| !(#[trigger] path(from, *active, tail@, project, k)) by {
+                            if path(from, *active, tail@, project, k) {
+                                if k < i {
+                                    assert(connected(from, *active, tail@, project, i - 1));
+                                } else if k > i {
+                                    assert(connected(from, *active, tail@, project, k - 1));
+                                }
                             }
                         }
                     }
@@ -128,9 +143,14 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(path(from, *active, tail@, project, i as int));
-        assert forall |j: int| #[trigger] path(from, *active, tail@, project, j) implies i == j by {
-            unique(from, *active, tail@, project, i as int, j);
+        assert forall |project: Link<T>| #[trigger] links(link, project) implies {
+            &&& path(from, *active, tail@, project, i as int)
+            &&& forall |j: int| #[trigger] path(from, *active, tail@, project, j) ==> i == j
+        } by {
+            assert(path(from, *active, tail@, project, i as int));
+            assert forall |j: int| #[trigger] path(from, *active, tail@, project, j) implies i == j by {
+                unique(from, *active, tail@, project, i as int, j);
+            }
         }
     }
     Some(tail.split_at(i).1)
@@ -139,16 +159,15 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
 /// Search the fixed stand from newest to oldest. A fenced segment ends
 /// immediately before its own successor, even when a later segment is empty.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(project): Ghost<Base<T>>
     requires
         forall |entry: &T| #[trigger] base.requires((entry,)),
-        forall |entry: &T, n: u64| #[trigger] base.ensures((entry,), n) ==> n == project(*entry),
-    ensures
-        (out is None) <==> (
+        exists |project: Base<T>| #[trigger] bases(base, project),
+    ensures forall |project: Base<T>| #[trigger] bases(base, project) ==> {
+        &&& (out is None) <==> (
             at < project(*active) &&
             forall |i: int| 0 <= i < tail@.len() ==> at < project(#[trigger] tail@[i])
-        ),
-        out matches Some((chosen, end)) ==> (
+        )
+        &&& out matches Some((chosen, end)) ==> (
             project(*chosen) <= at &&
             match end {
                 None => *chosen == *active,
@@ -157,7 +176,8 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
                         last + 1 == (if i + 1 == tail@.len() { project(*active) } else { project(tail@[i + 1]) }) &&
                         forall |j: int| i < j < tail@.len() ==> at < project(#[trigger] tail@[j]),
             }
-        ),
+        )
+    },
 ))]
 pub(super) fn select<'a, T, F: Fn(&T) -> u64>(
     at: u64, active: &'a T, tail: &'a [T], base: F,
@@ -166,19 +186,20 @@ pub(super) fn select<'a, T, F: Fn(&T) -> u64>(
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(base.ensures((active,), next));
-        assert(next == project(*active));
+        assert forall |project: Base<T>| #[trigger] bases(base, project) implies next == project(*active) by {}
     }
     if next <= at { return Some((active, None)); }
     let mut i = tail.len();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= tail@.len(),
-            at < project(*active),
             at < next,
-            next == if i == tail@.len() { project(*active) } else { project(tail@[i as int]) },
-            forall |j: int| i <= j < tail@.len() ==> at < project(#[trigger] tail@[j]),
             forall |entry: &T| #[trigger] base.requires((entry,)),
-            forall |entry: &T, n: u64| #[trigger] base.ensures((entry,), n) ==> n == project(*entry),
+            forall |project: Base<T>| #[trigger] bases(base, project) ==> {
+                &&& at < project(*active)
+                &&& next == if i == tail@.len() { project(*active) } else { project(tail@[i as int]) }
+                &&& forall |j: int| i <= j < tail@.len() ==> at < project(#[trigger] tail@[j])
+            },
         decreases i,
     ))]
     while i != 0 {
@@ -188,7 +209,7 @@ pub(super) fn select<'a, T, F: Fn(&T) -> u64>(
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(base.ensures((candidate,), start));
-            assert(start == project(*candidate));
+            assert forall |project: Base<T>| #[trigger] bases(base, project) implies start == project(*candidate) by {}
         }
         if start <= at { return Some((candidate, Some(next - 1))); }
         next = start;
@@ -228,6 +249,19 @@ pub(super) fn prior_roll(fenced: bool, rolled: Option<u64>, owned: bool) -> Prio
         Some(end) => PriorRoll::Ended(end),
         None => if owned { PriorRoll::Unknown } else { PriorRoll::Fenced },
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn intervening_rolls_require_every_projected_link() {
+    let active = (4, 3);
+    let tail = [(2, 1), (3, 2)];
+    let owned = |pair: &(u128, u128)| Some(*pair);
+    assert_eq!(between(1, &active, &tail, owned), Some(&tail[..]));
+    assert_eq!(between(2, &active, &tail, owned), Some(&tail[1..]));
+    assert_eq!(between(3, &active, &tail, owned), Some(&tail[2..]));
+    assert_eq!(between(1, &active, &tail, |pair| (pair.0 != 2).then_some(*pair)), None);
+    assert_eq!(between(1, &active, &tail[..1], owned), None);
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

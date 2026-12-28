@@ -41,9 +41,9 @@ fn retained_rolls() {
     let tail = [None, Some((2u128, 1u128)), Some((3u128, 2u128))];
     let ghost project = |e: Option<(u128, u128)>| e;
     let link = |e: &Option<(u128, u128)>| -> (r: Option<(u128, u128)>) ensures r == *e, { *e };
+    assert(crate::selection::links(link, project));
     let mut visited = Ghost(0nat);
-    let all = #[verus_spec(with Ghost(project))]
-        crate::selection::between(1, &active, tail.as_slice(), link, &mut visited);
+    let all = crate::selection::between(1, &active, tail.as_slice(), link, &mut visited);
     assert(crate::selection::path(1, active, tail@, project, 1)) by {
         assert forall |j: int| 1 <= j < tail@.len() implies
             #[trigger] crate::selection::connected(1, active, tail@, project, j) by {
@@ -56,18 +56,15 @@ fn retained_rolls() {
     assert(visited@ == 3);
     assert(path@[0] == Some((2u128, 1u128)));
     assert(path@[1] == Some((3u128, 2u128)));
-    let direct = #[verus_spec(with Ghost(project))]
-        crate::selection::between(3, &active, tail.as_slice(), link, &mut visited);
+    let direct = crate::selection::between(3, &active, tail.as_slice(), link, &mut visited);
     assert(crate::selection::path(3, active, tail@, project, 3));
     assert(direct is Some && visited@ == 1);
     let gap = [Some((2u128, 1u128))];
-    let missing = #[verus_spec(with Ghost(project))]
-        crate::selection::between(1, &active, gap.as_slice(), link, &mut visited);
+    let missing = crate::selection::between(1, &active, gap.as_slice(), link, &mut visited);
     assert(!crate::selection::connected(1, active, gap@, project, 0));
     assert(missing is None);
     let foreign = [Some((2u128, 1u128)), None];
-    let unowned = #[verus_spec(with Ghost(project))]
-        crate::selection::between(1, &active, foreign.as_slice(), link, &mut visited);
+    let unowned = crate::selection::between(1, &active, foreign.as_slice(), link, &mut visited);
     assert(!crate::selection::connected(1, active, foreign@, project, 1));
     assert(unowned is None);
 }
@@ -84,8 +81,8 @@ fn selected_probe(
     let floor = if tail.is_empty() { active.0 } else { tail[0].0 };
     let ghost project = |segment: (u64, u64)| segment.0;
     let base = |segment: &(u64, u64)| -> (n: u64) ensures n == segment.0, { segment.0 };
-    let located = #[verus_spec(with Ghost(project))]
-        crate::selection::select(at, active, tail, base);
+    assert(crate::selection::bases(base, project));
+    let located = crate::selection::select(at, active, tail, base);
     let Some((held, end)) = located else {
         assert(at < floor);
         return;
@@ -119,8 +116,8 @@ fn repeated_segment_bases() {
     let tail = [(2u64, 1u64), (5, 2), (5, 3), (9, 4)];
     let ghost project = |segment: (u64, u64)| segment.0;
     let base = |segment: &(u64, u64)| -> (n: u64) ensures n == segment.0, { segment.0 };
-    let located = #[verus_spec(with Ghost(project))]
-        crate::selection::select(5, &active, tail.as_slice(), base);
+    assert(crate::selection::bases(base, project));
+    let located = crate::selection::select(5, &active, tail.as_slice(), base);
     assert(tail@[2].0 <= 5);
     assert(located is Some);
     let (held, end) = located.unwrap();
@@ -137,8 +134,8 @@ fn selected_boundary(
 ) {
     let ghost project = |segment: (u64, bool)| segment.0;
     let base = |segment: &(u64, bool)| -> (n: u64) ensures n == segment.0, { segment.0 };
-    let located = #[verus_spec(with Ghost(project))]
-        crate::selection::select(at.0, active, tail, base);
+    assert(crate::selection::bases(base, project));
+    let located = crate::selection::select(at.0, active, tail, base);
     let Some((segment, last)) = located else {
         assert(at.0 < active.0);
         assert(forall|i: int| 0 <= i < tail@.len() ==> at.0 < #[trigger] tail@[i].0);
@@ -168,8 +165,8 @@ fn empty_roll_changes_placement(writer: BatchClock, position: Version) {
     let tail = [(5u64, false), (5u64, true)];
     let ghost project = |segment: (u64, bool)| segment.0;
     let base = |segment: &(u64, bool)| -> (n: u64) ensures n == segment.0, { segment.0 };
-    let located = #[verus_spec(with Ghost(project))]
-        crate::selection::select(5, &active, tail.as_slice(), base);
+    assert(crate::selection::bases(base, project));
+    let located = crate::selection::select(5, &active, tail.as_slice(), base);
     assert(tail@[1].0 <= 5);
     let (selected, _) = located.unwrap();
     assert(*selected == (5u64, true));

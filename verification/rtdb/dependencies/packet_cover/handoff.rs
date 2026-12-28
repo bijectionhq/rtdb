@@ -109,8 +109,8 @@ fn receive<H, T, L: Fn(&T) -> Option<(u128, u128)>, P: Fn(&T) -> Opening,
     }
     if !owned { return false; }
     let ghost owner = projection(model@, owns@);
-    let path = #[verus_spec(with visited, Ghost(owner))]
-        selection::between(first.segment.0, sending, tail, project);
+    assert(selection::links(project, owner));
+    let path = selection::between(first.segment.0, sending, tail, project, visited);
     let Some(between) = path else { return false; };
     let ok = last.across(first, between, sending, read, name, seed, model, scanned);
     proof {

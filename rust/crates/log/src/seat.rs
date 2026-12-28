@@ -9,6 +9,9 @@ use std::{
     time::Duration,
 };
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::{Ghost, verus_exec_expr};
+
 use bijection_effects::Monotonic;
 use {logkeeper_proto::{
     AppendExpectation, AppendSettlement, BoxFuture, D_SEG, DurablePoint, EndCause, Head, HeadLease, LeaseStart, LiveSettlement,
@@ -454,12 +457,14 @@ impl Stand {
         if !self.owns_segment(from) || self.segment.id == from {
             return None;
         }
+        #[cfg(verus_keep_ghost)]
+        let mut visited = verus_exec_expr! { Ghost(0nat) };
         selection::between(from.0, &self.segment, &self.tail, |segment| {
             let logkeeper_proto::Predecessor::Segment { id, .. } = &segment.genesis.predecessor else {
                 return None;
             };
             self.owns_segment(segment.id).then_some((segment.id.0, id.0))
-        })
+        }, #[cfg(verus_keep_ghost)] &mut visited)
     }
 }
 
