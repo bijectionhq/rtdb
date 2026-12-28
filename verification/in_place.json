@@ -98148,7 +98148,11 @@
         "rtdb_storage_encoding::exact_sum::coefficient::limbs::write_word": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
         "rtdb_storage_encoding::exact_sum::coefficient::limbs::encode": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
         "rtdb_storage_encoding::exact_sum::coefficient::limbs::sign_bit": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
-        "rtdb_storage_encoding::exact_sum::coefficient::limbs::add_modulo": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs"
+        "rtdb_storage_encoding::exact_sum::coefficient::limbs::add_modulo": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+        "rtdb_storage_encoding::page_merge::Part::default": "rust/crates/storage-encoding/src/page_merge.rs",
+        "rtdb_storage_encoding::exact_sum::state::ExactSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
+        "rtdb_storage_encoding::exact_sum::state::LinearSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
+        "rtdb_storage_encoding::exact_sum::DecimalSum::default": "rust/crates/storage-encoding/src/exact_sum.rs"
       },
       "controls": {
         "sketch_shape_blames_rank": {
@@ -99719,6 +99723,30 @@
           "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
           "find": "add_limbs(&mut result, &right);",
           "replace": "add_limbs(&mut result, &left);"
+        },
+        "empty_part_claims_a_stop": {
+          "function": "rtdb_storage_encoding::page_merge::Part::default",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "ensures out.rows@.len() == 0, out.stop is None",
+          "replace": "ensures out.rows@.len() == 0, out.stop is Some"
+        },
+        "default_sum_contains_nan": {
+          "function": "rtdb_storage_encoding::exact_sum::state::ExactSum::default",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "fn default() -> Self { Self::zero() }",
+          "replace": "fn default() -> Self { let mut value = Self::zero(); value.nan = 1; value }"
+        },
+        "default_linear_has_contributor": {
+          "function": "rtdb_storage_encoding::exact_sum::state::LinearSum::default",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "fn default() -> Self { LinearSum::empty() }",
+          "replace": "fn default() -> Self { let mut value = LinearSum::empty(); value.contributors = 1; value }"
+        },
+        "default_decimal_has_contributor": {
+          "function": "rtdb_storage_encoding::exact_sum::DecimalSum::default",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "fn default() -> Self { DecimalSum::empty() }",
+          "replace": "fn default() -> Self { let mut value = DecimalSum::empty(); value.contributors = 1; value }"
         }
       }
     },

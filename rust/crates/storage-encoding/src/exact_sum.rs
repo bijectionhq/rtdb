@@ -73,12 +73,16 @@ const DEC_SCALE: u8 = 38;
 /// separator and sign. Also bounds [`DecimalSum::exact_text`] (at most 120 bytes).
 pub const EXACT_TEXT_BYTES: usize = 1 + LIMBS * 16 + 6;
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Default for ExactSum {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands(Tally::none())))]
     fn default() -> Self { Self::zero() }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Default for LinearSum {
-    fn default() -> Self { Self::empty() }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands(Tally::none()), !out.split()))]
+    fn default() -> Self { LinearSum::empty() }
 }
 
 impl ExactSum {
@@ -231,14 +235,17 @@ pub struct DecimalSum {
     total: CoefficientSum,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Default for DecimalSum {
-    fn default() -> Self { Self::empty() }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.count() == 0, out.represents_zero()))]
+    fn default() -> Self { DecimalSum::empty() }
 }
 
 #[cfg(verus_keep_ghost)]
 vstd::prelude::verus! {
 impl DecimalSum {
     pub closed spec fn count(self) -> int { self.contributors as int }
+    pub closed spec fn represents_zero(self) -> bool { self.total.stands(0) }
     pub closed spec fn residue(self) -> int {
         rtdb_value::limbs::low(self.total.limbs@, 6)
     }

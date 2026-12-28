@@ -26,6 +26,7 @@
     "proof::page_merge::first_stop": "rust/crates/storage-encoding/src/page_merge.rs",
     "proof::page_merge::is_behind": "rust/crates/storage-encoding/src/page_merge.rs",
     "proof::page_merge::full_before": "rust/crates/storage-encoding/src/page_merge.rs",
+    "proof::page_merge::Part::default": "rust/crates/storage-encoding/src/page_merge.rs",
     "proof::page_merge::Part::merge": "rust/crates/storage-encoding/src/page_merge.rs",
     "proof::page_merge::Part::moved_on": "rust/crates/storage-encoding/src/page_merge.rs",
     "proof::laws::all_pages_are_the_listing": "verification/verus/paging/laws.rs",

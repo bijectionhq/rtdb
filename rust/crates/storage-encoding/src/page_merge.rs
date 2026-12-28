@@ -35,9 +35,9 @@ pub enum Stands {
     Row,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<K, R> Default for Part<K, R> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.rows@.len() == 0, out.stop is None))]
     fn default() -> Self { Self { rows: Vec::new(), stop: None } }
 }
 
