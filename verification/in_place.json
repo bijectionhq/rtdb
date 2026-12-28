@@ -98113,6 +98113,8 @@
         "rtdb_storage_encoding::aligned::layout::AlignedFrameRef::is_empty": "rust/crates/storage-encoding/src/aligned/layout.rs",
         "rtdb_storage_encoding::hll::registers::Hll::as_bytes": "rust/crates/storage-encoding/src/hll/registers.rs",
         "rtdb_storage_encoding::hll::registers::Hll::into_bytes": "rust/crates/storage-encoding/src/hll/registers.rs",
+        "rtdb_storage_encoding::page_layout::layout_step::PageLayout::chunk_count": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+        "rtdb_storage_encoding::page_layout::layout_step::PageLayout::length": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
         "rtdb_storage_encoding::page_layout::layout_step::PageLayout::pages": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
         "rtdb_storage_encoding::page_layout::layout_step::PageLayout::page_count": "rust/crates/storage-encoding/src/page_layout/layout_step.rs"
       },
@@ -99751,6 +99753,18 @@
           "file": "rust/crates/storage-encoding/src/hll/registers.rs",
           "find": "Vec<u8> { self.bytes }",
           "replace": "Vec<u8> { Vec::new() }"
+        },
+        "layout_zero_chunk_count": {
+          "function": "rtdb_storage_encoding::page_layout::layout_step::PageLayout::chunk_count",
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+          "find": "        count\n    }",
+          "replace": "        0\n    }"
+        },
+        "layout_zero_length": {
+          "function": "rtdb_storage_encoding::page_layout::layout_step::PageLayout::length",
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+          "find": "        bytes\n    }",
+          "replace": "        0\n    }"
         },
         "layout_hides_pages": {
           "function": "rtdb_storage_encoding::page_layout::layout_step::PageLayout::pages",

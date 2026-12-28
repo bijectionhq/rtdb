@@ -38,11 +38,6 @@ impl PageLayout {
         }
         Ok(Self { pages })
     }
-
-    pub fn chunk_count(&self) -> usize { self.pages.iter().map(Vec::len).sum() }
-
-    /// The plaintext length the layout tiles.
-    pub fn length(&self) -> u64 { self.pages.iter().flatten().map(|chunk| u64::from(chunk.length)).sum() }
 }
 
 /// A seekable plaintext source from which a pager can read its framing.
@@ -73,6 +68,16 @@ impl Paging for Fixed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_counts_empty_chunks_and_sums_across_pages_beyond_u32() {
+        let layout = PageLayout::new(vec![
+            vec![Chunk { length: 0, of: ChunkOf::Page }, Chunk { length: u32::MAX, of: ChunkOf::Column(0) }],
+            vec![Chunk { length: 7, of: ChunkOf::Page }],
+        ]).unwrap();
+        assert_eq!(layout.chunk_count(), 3);
+        assert_eq!(layout.length(), u64::from(u32::MAX) + 7);
+    }
 
     #[test]
     fn fixed_paging_tiles_plaintext_and_gives_empty_plaintext_one_empty_page() {

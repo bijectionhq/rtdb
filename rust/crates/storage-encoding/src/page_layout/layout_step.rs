@@ -37,6 +37,27 @@ verus! {
     impl PageLayout {
         pub closed spec fn directory(&self) -> Seq<Vec<Chunk>> { self.pages@ }
     }
+
+    pub open spec fn chunks_from(pages: Seq<Vec<Chunk>>, at: nat) -> nat
+        decreases pages.len() - at,
+    {
+        if at >= pages.len() { 0 }
+        else { pages[at as int]@.len() + chunks_from(pages, at + 1) }
+    }
+
+    pub open spec fn bytes_from(page: Seq<Chunk>, at: nat) -> nat
+        decreases page.len() - at,
+    {
+        if at >= page.len() { 0 }
+        else { page[at as int].length as nat + bytes_from(page, at + 1) }
+    }
+
+    pub open spec fn page_bytes_from(pages: Seq<Vec<Chunk>>, at: nat) -> nat
+        decreases pages.len() - at,
+    {
+        if at >= pages.len() { 0 }
+        else { bytes_from(pages[at as int]@, 0) + page_bytes_from(pages, at + 1) }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -46,6 +67,66 @@ impl PageLayout {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.directory().len()))]
     pub fn page_count(&self) -> usize { self.pages.len() }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires chunks_from(self.directory(), 0) <= usize::MAX,
+        ensures out == chunks_from(self.directory(), 0),
+    ))]
+    #[allow(clippy::indexing_slicing, reason = "The loop guard bounds the page index.")]
+    pub fn chunk_count(&self) -> usize {
+        let mut count = 0usize;
+        let mut at = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= self.pages@.len(),
+                count + chunks_from(self.pages@, at as nat) == chunks_from(self.pages@, 0),
+                chunks_from(self.pages@, 0) <= usize::MAX,
+            decreases self.pages@.len() - at,
+        ))]
+        while at < self.pages.len() {
+            count += self.pages[at].len();
+            at += 1;
+        }
+        count
+    }
+
+    /// The plaintext length the layout tiles.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires page_bytes_from(self.directory(), 0) <= u64::MAX,
+        ensures out == page_bytes_from(self.directory(), 0),
+    ))]
+    #[allow(clippy::indexing_slicing, reason = "The loop guards bound the page and chunk indices.")]
+    pub fn length(&self) -> u64 {
+        let mut bytes = 0u64;
+        let mut at = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= self.pages@.len(),
+                bytes + page_bytes_from(self.pages@, at as nat) == page_bytes_from(self.pages@, 0),
+                page_bytes_from(self.pages@, 0) <= u64::MAX,
+            decreases self.pages@.len() - at,
+        ))]
+        while at < self.pages.len() {
+            let page = &self.pages[at];
+            let mut chunk = 0;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    at < self.pages@.len(),
+                    page@ == self.pages@[at as int]@,
+                    chunk <= page@.len(),
+                    bytes + bytes_from(page@, chunk as nat) + page_bytes_from(self.pages@, at as nat + 1)
+                        == page_bytes_from(self.pages@, 0),
+                    page_bytes_from(self.pages@, 0) <= u64::MAX,
+                decreases page@.len() - chunk,
+            ))]
+            while chunk < page.len() {
+                bytes += page[chunk].length as u64;
+                chunk += 1;
+            }
+            at += 1;
+        }
+        bytes
+    }
 }
 
 /// The page length of an object that is not a columnar file.

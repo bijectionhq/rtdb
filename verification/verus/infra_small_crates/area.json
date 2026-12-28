@@ -36,6 +36,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::layout_step::PageLayout::chunk_count": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+    "proof::layout_step::PageLayout::length": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
     "proof::layout_step::PageLayout::pages": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
     "proof::layout_step::PageLayout::page_count": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
     "proof::layout_step::next_fixed_page_len": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
@@ -122,6 +124,40 @@
     "proof::laws::outbound_reserved_and_secret_tls_fail_closed": "verification/verus/infra_small_crates/laws.rs"
   },
   "controls": {
+    "layout_zero_length": {
+      "defect": "Layout drops the bytes of every chunk.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+          "find": "        bytes\n    }",
+          "replace": "        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+          "function": "length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "layout_zero_chunk_count": {
+      "defect": "Layout reports zero chunks even for populated pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+          "find": "        count\n    }",
+          "replace": "        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+          "function": "chunk_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "layout_next_fixed_page_len_ignores_cap": {
       "defect": "Fixed page length ignores FIXED_PAGE_BYTES cap.",
       "mutate": [

@@ -31410,13 +31410,11 @@ rust/crates/storage-encoding/src/order.rs	iid	shell	Copies the optional row iden
 rust/crates/storage-encoding/src/order.rs	key	shell	Borrows the owned cursor key.
 rust/crates/storage-encoding/src/order.rs	new	shell	Stores the supplied key, optional row identity and direction together.
 rust/crates/storage-encoding/src/order.rs	precedes	shell	Passes the bound comparison to iid_order::strictly_before.
-rust/crates/storage-encoding/src/page_layout.rs	chunk_count	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/storage-encoding/src/page_layout.rs	fixed	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/storage-encoding/src/page_layout.rs	fixed	shell	Builds one chunk per next_fixed_page_len and appends the zero-length page selected by fixed_needs_empty_page.
 rust/crates/storage-encoding/src/page_layout.rs	invalid	shell	Wraps the supplied layout diagnostic in the PAGE_LAYOUT anomaly.
-rust/crates/storage-encoding/src/page_layout.rs	layout	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/storage-encoding/src/page_layout.rs	layout_bytes	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/storage-encoding/src/page_layout.rs	length	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/storage-encoding/src/page_layout.rs	new	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/storage-encoding/src/page_layout.rs	layout	shell	Forwards the requested length to PageLayout::fixed without reading the stream.
+rust/crates/storage-encoding/src/page_layout.rs	layout_bytes	shell	Lends a cursor over the supplied bytes and their length to the paging policy.
+rust/crates/storage-encoding/src/page_layout.rs	new	shell	Passes the page count and presence of empty pages to layout_pages_valid and formats its refusal.
 rust/crates/storage-encoding/src/position.rs	capped_at	shell	projects instants to ordered seconds and nanos and collects capped partition times
 rust/crates/storage-encoding/src/position.rs	fmt	shell	delegates position display to its underlying integer
 rust/crates/storage-encoding/src/position.rs	merge	shell	joins database maps with same_width checking each shared partition count and later_tx choosing each position
