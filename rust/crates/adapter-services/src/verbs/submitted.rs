@@ -43,17 +43,23 @@ pub(crate) fn submit_reply(database: Bytes, result: SubmitResult) -> Result<rtdb
                 verdict, recorded_at, (effect, appended_nothing), (reason, evidence),
             ).ok_or_else(inconsistent)?;
             refusal_evidence = evidence;
-            Outcome::Refusal(match source {
-                Refusal::Recorded(cut) => {
-                    data::recorded_refusal(&cut, &database)?;
-                    proto::Refusal::recorded(cut, reason)
-                }
-                Refusal::Unrecorded((effect, appended_nothing)) => unrecorded_refusal(reason, effect, appended_nothing),
-            })
+            refusal_outcome(source, reason, &database)?
         }
         _ => return Err(inconsistent()),
     };
     Ok(rtdb_adapter_api::v1::Receipt { database_id: database, outcome: Some(outcome), refusal_evidence, ..Default::default() })
+}
+
+fn refusal_outcome(
+    source: Refusal<proto::Cut, (crate::protocol::RefusalEffect, bool)>, reason: proto::Reason, database: &[u8],
+) -> Result<Outcome, Status> {
+    Ok(Outcome::Refusal(match source {
+        Refusal::Recorded(cut) => {
+            data::recorded_refusal(&cut, database)?;
+            proto::Refusal::recorded(cut, reason)
+        }
+        Refusal::Unrecorded((effect, appended_nothing)) => unrecorded_refusal(reason, effect, appended_nothing),
+    }))
 }
 
 #[cfg(test)]

@@ -1706,7 +1706,7 @@ rust/crates/adapter-services/src/admin/mod.rs	call_at	shell	compares the path wi
 rust/crates/adapter-services/src/admin/mod.rs	create_database	shell	admits the call, runs the lifecycle route until cancelled and maps its answer
 rust/crates/adapter-services/src/admin/mod.rs	database_status	shell	Decodes the reserved UUID, admits Status and runs the lifecycle read under the caller cancellation token.
 rust/crates/adapter-services/src/admin/mod.rs	delete_database	shell	admits the call, runs the lifecycle route until cancelled and maps its answer
-rust/crates/adapter-services/src/admin/mod.rs	dispatch	shell	refuses unknown features before the path is read, then hands the request to serve
+rust/crates/adapter-services/src/admin/mod.rs	dispatch	shell	Refuses unknown features, then passes the call selected by call_at to serve or reports an unknown method.
 rust/crates/adapter-services/src/admin/mod.rs	fork_database	shell	decodes and admits the call, runs the lifecycle route until cancelled and maps its answer
 rust/crates/adapter-services/src/admin/mod.rs	refusal	shell	picks the wire form of a refusal by whether the path names a write verb
 rust/crates/adapter-services/src/admin/mod.rs	restore_database	shell	decodes and admits the call, runs the lifecycle route until cancelled and maps its answer
@@ -2704,6 +2704,7 @@ rust/crates/adapter-services/src/protocol/seal_evidence.rs	frame_evidence	shell	
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	frame_fact_error	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	from	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	last_restore_evidence	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	parked_exact_fields	shell	Borrows the parked head and exact seal only after parked_cut_matches and parked_exact_shape_valid accept their wire fields.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	parked_fence	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	parked_fence_parts	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	parked_fields	shell	reads the two fields of the parked proof and refuses a missing or unopened one as malformed
@@ -2724,7 +2725,7 @@ rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_fork_floor	she
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_frame	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_frame_with_replication	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_genesis_floor	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
-rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_parked_exact	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_parked_exact	shell	Decodes the checked fields, verifies the batch and requires parked_exact_continuity_valid and proof_is_of for the same genesis.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_parked_fence	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_restorable_floor	shell	Checks the requested database, opens the floor through floor_proof and delegates each admitted variant to its seal verifier
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_restore_chain_page	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
@@ -2911,6 +2912,7 @@ rust/crates/adapter-services/src/verbs/lifecycle.rs	resumption_receipt	shell	ask
 rust/crates/adapter-services/src/verbs/lifecycle.rs	sealed_version	shell	asks receipt_step::proof_fits and opens the frame under its exact seal
 rust/crates/adapter-services/src/verbs/lifecycle.rs	suspension_receipt	shell	asks receipt_step::key_answers and fence_stands and proves the fence through sealed_version
 rust/crates/adapter-services/src/verbs/submitted.rs	answer	shell	Projects each writer variant to its Answer tag and passes the original cut field to refusal_answer.
+rust/crates/adapter-services/src/verbs/submitted.rs	refusal_outcome	shell	Checks the recorded cut against the database or passes the unrecorded exchange effect and append flag through to the refusal.
 rust/crates/adapter-services/src/verbs/submitted.rs	submit_reply	shell	Dispatches the told verdict to the corresponding evidence check and serializes the cut or exchange and details chosen by refusal_parts.
 rust/crates/auth/src/bearer.rs	admit	shell	Forwards the bearer token, trust root lookup and current time to Authenticator::admit_bearer.
 rust/crates/auth/src/bearer.rs	member_grant_roots	shell	Decodes the token and looks up the named cell’s roots with the default root versions.

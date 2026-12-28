@@ -66,8 +66,7 @@ pub(crate) fn parked_fields(parked: &proto::ParkedHead) -> Result<[&[u8]; 2], Se
     parked.proof.as_ref().and_then(proto::HistoryProof::parked_fields).ok_or(SealRefused::Malformed)
 }
 
-/// Verify the signed batch holding the cut of a parked heads answer.
-pub fn verify_parked_exact(head: &proto::HeadEvidence) -> Result<VerifiedSeal, SealRefused> {
+fn parked_exact_fields(head: &proto::HeadEvidence) -> Result<(&proto::ParkedHead, &proto::SealEvidence), SealRefused> {
     let Some(proto::head_evidence::Head::Parked(parked)) = &head.head else { return Err(SealRefused::Malformed) };
     let Some(proto::parked_head::Evidence::Exact(exact)) = &parked.evidence else { return Err(SealRefused::Malformed) };
     let cut = head.cut.as_ref().ok_or(SealRefused::Malformed)?;
@@ -82,6 +81,12 @@ pub fn verify_parked_exact(head: &proto::HeadEvidence) -> Result<VerifiedSeal, S
     ) {
         return Err(SealRefused::Malformed);
     }
+    Ok((parked, exact))
+}
+
+/// Verify the signed batch holding the cut of a parked heads answer.
+pub fn verify_parked_exact(head: &proto::HeadEvidence) -> Result<VerifiedSeal, SealRefused> {
+    let (parked, exact) = parked_exact_fields(head)?;
     let [chain, _] = parked_fields(parked)?;
     let (genesis, seal) = decode(exact)?;
     let seal = seal.ok_or(SealRefused::Malformed)?;

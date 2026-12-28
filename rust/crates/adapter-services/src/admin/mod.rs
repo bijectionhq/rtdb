@@ -222,33 +222,35 @@ impl AdminService {
         if let Err(status) = require_known_features(request.headers()) {
             return Box::pin(async move { Ok(status.into_http()) });
         }
-        self.serve(request)
-    }
-
-    /// Runs the handler of the call that the path names.
-    fn serve(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
-        let service = self.clone();
         match call_at(request.uri().path()) {
-            Some(admin_step::Call::AdvanceRetentionFloor) =>
-                unary_route!(service, request, advance_retention_floor, crate::protocol::proto::AdvanceRetentionFloorRequest, crate::protocol::proto::AdvanceRetentionFloorReply, checked_codec()),
-            Some(admin_step::Call::Status) =>
-                unary_route!(service, request, database_status, proto::DatabaseStatusRequest, proto::DatabaseStatus, checked_codec()),
-            Some(admin_step::Call::Create) =>
-                unary_route!(service, request, create_database, proto::CreateDatabaseRequest, proto::NamedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            Some(admin_step::Call::Delete) =>
-                unary_route!(service, request, delete_database, proto::DeleteDatabaseRequest, proto::ErasureProof, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            Some(admin_step::Call::Fork) =>
-                unary_route!(service, request, fork_database, proto::ForkDatabaseRequest, proto::NamedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            Some(admin_step::Call::Restore) =>
-                unary_route!(service, request, restore_database, proto::RestoreDatabaseRequest, proto::RestoredDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            Some(admin_step::Call::Suspend) =>
-                unary_route!(service, request, suspend_database, proto::SuspendDatabaseRequest, proto::Suspension, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            Some(admin_step::Call::Resume) =>
-                unary_route!(service, request, resume_database, proto::ResumeDatabaseRequest, proto::ResumedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            Some(call) => self.serve(call, request),
             None => {
                 let answer = unimplemented();
                 Box::pin(async move { Ok(answer) })
             }
+        }
+    }
+
+    /// Runs the handler of the call that the path names.
+    fn serve(&self, call: admin_step::Call, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
+        let service = self.clone();
+        match call {
+            admin_step::Call::AdvanceRetentionFloor =>
+                unary_route!(service, request, advance_retention_floor, crate::protocol::proto::AdvanceRetentionFloorRequest, crate::protocol::proto::AdvanceRetentionFloorReply, checked_codec()),
+            admin_step::Call::Status =>
+                unary_route!(service, request, database_status, proto::DatabaseStatusRequest, proto::DatabaseStatus, checked_codec()),
+            admin_step::Call::Create =>
+                unary_route!(service, request, create_database, proto::CreateDatabaseRequest, proto::NamedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            admin_step::Call::Delete =>
+                unary_route!(service, request, delete_database, proto::DeleteDatabaseRequest, proto::ErasureProof, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            admin_step::Call::Fork =>
+                unary_route!(service, request, fork_database, proto::ForkDatabaseRequest, proto::NamedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            admin_step::Call::Restore =>
+                unary_route!(service, request, restore_database, proto::RestoreDatabaseRequest, proto::RestoredDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            admin_step::Call::Suspend =>
+                unary_route!(service, request, suspend_database, proto::SuspendDatabaseRequest, proto::Suspension, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            admin_step::Call::Resume =>
+                unary_route!(service, request, resume_database, proto::ResumeDatabaseRequest, proto::ResumedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
         }
     }
 }
