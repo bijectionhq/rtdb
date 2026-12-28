@@ -228,14 +228,14 @@ The others take Foundation only, plus `logkeeper-contract` for the frames that `
 `rtdb-history` owns what the control plane and the serving layer agree on about an attached database: whom its birth admits (`TenantAccess`, `AttachmentAccess`), the tenure it is of (`AttachmentGeneration`), which head or cut a read asks for (`ReadSelector`, `ReadConsistency`, `ReplicaRead`), what the database owes and how a report of it is ordered (`DueSet`, `ReportPosition`), and its refusal once the node lost it.
 `rtdb-client-api` owns the shared [database interface](client.md) and the loop that applies a schema over it.
 It exposes declarative table reads and change selections.
-The crate graph also checks its Rust sources for references to the internal algebra, planning, seek, workspace, maintenance and replication modules of `rtdb-typed-model`.
+The crate graph also checks its Rust sources for references to the internal algebra, planning, seek, workspace, and maintenance modules of `rtdb-typed-model`.
 It owns no runtime, clock, transport, storage port or copy custody.
 `rtdb-typed-model` holds predicates, answer contracts and plan receipts.
 `rtdb-budget` accounts for operator workspace.
 The consumer of Read and Changes owns external-copy custody and publication.
-No engine crate holds derived-copy custody: `rtdb-typed-model` keeps the observation and bounded history contracts that a copy reads, and `rtdb-database` follows the physical log.
-Its `frame` module owns the frame of an archived decision, which begins with `RTDBFRM1`, the `Stamp` of a position and its digest, and the checksum of RTDB's local files.
-It depends on Foundation and on the observation contract of `rtdb-typed-model`.
+The history crate owns replication frontiers and the observation of a retained predecessor.
+A capture supplies pages of whole rows for one table and place, with an optional set of identifiers and its own cursor type.
+Hosted and embedded captures bind that selection in the feed adapter.
 The storage adapter implements its journal and closure ports without granting access to the rest of the database.
 `rtdb-typed-model` owns predicates, queries and their answers, submissions with their guards and replies, change pages and their cursors, erasure requests and evidence, interests, bounds and the escrowed bound ledger (`bound::ledger`), series axes and frames.
 It also owns the pure decisions over those values that a client, a catalog, an index fold and the engine must make alike, with their proofs.

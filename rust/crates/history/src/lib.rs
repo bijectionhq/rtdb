@@ -7,6 +7,7 @@
 
 pub mod admission;
 pub mod archive;
+pub mod replication;
 pub mod basis;
 pub mod change_positions;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

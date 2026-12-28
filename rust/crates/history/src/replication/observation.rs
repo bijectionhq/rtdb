@@ -2,12 +2,11 @@
 //! A capture and its erasure guard must remain live through release.
 use std::collections::{BTreeMap, BTreeSet};
 use bincode::Options;
-use rtdb_history::archive::{Digest, Refusal, RowKey, Relation, SourceTip};
-use {rtdb_storage_encoding::{coord::TimedCut, key_id::KeyId}, rtdb_domain::scope::{ScopeFilter}};
+use crate::archive::{Digest, Refusal, RowKey, Relation, SourceTip};
+use rtdb_storage_encoding::{coord::TimedCut, key_id::KeyId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use crate::{filter::{Column, Filter, Keyset, Predicate, ValidSelect}, query::{Projection, Query, Shape}};
-use rtdb_schema::model::{Row as TypedRow, TableDef, TableName, ValidMode, Value};
+use rtdb_schema::model::{Row as TypedRow, TableDef, TableName, ValidMode};
 use super::{Continuation, Frontier, replication_w33_step::{is_span, names_relations}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -27,9 +26,19 @@ fn codec() -> impl Options {
     bincode::DefaultOptions::new().with_fixint_encoding().with_limit(MAX_BYTES as u64).reject_trailing_bytes()
 }
 
+/// Whole rows at one place, across all valid times. The capture owns the cursor format.
+pub struct Population<'a, Cursor> {
+    pub table: &'a TableName,
+    pub place: &'a [u8],
+    pub ids: Option<&'a BTreeSet<Vec<u8>>>,
+    pub after: Option<&'a Cursor>,
+}
+
 /// Storage facts from exactly one admitted observation. Missing history may
 /// only be reported as absence when collected. Read errors must propagate.
 pub trait Capture: Sync {
+    type Cursor: Eq + Send + Sync;
+
     fn frontier(&self) -> Frontier;
     /// The complete lineage closure revision at this same admitted head.
     fn closure_revision(&self) -> Digest;
@@ -40,8 +49,9 @@ pub trait Capture: Sync {
     fn ancestry(&self, position: u64) -> impl Future<Output = Result<Option<Digest>, Refusal>> + Send;
     fn stamp(&self, position: u64) -> impl Future<Output = Result<TimedCut, Refusal>> + Send;
     fn describe(&self, table: &TableName, position: u64) -> impl Future<Output = Result<TableDef, Refusal>> + Send;
-    fn read(&self, position: u64, query: Query, scope: &ScopeFilter)
-        -> impl Future<Output = Result<(Vec<TypedRow>, Option<Keyset>), Refusal>> + Send;
+    /// Return one page under database scope at the requested history position.
+    fn rows(&self, position: u64, population: Population<'_, Self::Cursor>)
+        -> impl Future<Output = Result<(Vec<TypedRow>, Option<Self::Cursor>), Refusal>> + Send;
     fn changed_addresses(&self, _table: &TableName, _place: &[u8], _position: u64)
         -> Option<BTreeSet<Vec<u8>>> { None }
 }
@@ -146,21 +156,6 @@ async fn tip(
     Ok(SourceTip { writer, database, incarnation, ancestry, dependencies, relations: relations.to_vec(), position, timestamp_us, digest: hash.finalize().into() })
 }
 
-/// The rows of one place, or those of `ids` there.
-fn population(table: &TableName, place: &[u8], ids: Option<&BTreeSet<Vec<u8>>>) -> Predicate {
-    Predicate {
-        table: table.clone(), partition_in: BTreeSet::from([place.to_vec()]), partition_prefixes: BTreeSet::new(),
-        valid: ValidSelect::All,
-        filter: ids.map(|ids| Filter::In { column: Column::Id, values: ids.iter().cloned().map(Value::Id).collect() }),
-    }
-}
-
-/// The next page of whole rows after `after`.
-fn page_of(predicate: &Predicate, after: &Option<Keyset>) -> Query {
-    let shape = Shape::Rows { project: Projection::All, order: vec![], limit: 256, after: after.clone() };
-    Query { predicate: predicate.clone(), shape, staged: Default::default(), section_after: None }
-}
-
 /// Holds one row that was read under its address. A row that nobody asked for, or that comes twice, is no history.
 fn hold(
     rows: &mut Rows, relation: &Relation, table: &TableName, ids: Option<&BTreeSet<Vec<u8>>>, row: &TypedRow, remaining: &mut usize,
@@ -179,12 +174,11 @@ async fn selected(
     db: &impl Capture, relation: &Relation, position: u64, ids: Option<&BTreeSet<Vec<u8>>>, remaining: &mut usize,
 ) -> Result<Rows, Refusal> {
     let table = name(relation)?;
-    let predicate = population(&table, &relation.place, ids);
-    let scope = ScopeFilter::Database;
     let mut rows = Rows::new();
-    let mut after: Option<Keyset> = None;
+    let mut after = None;
     loop {
-        let (page, resume) = db.read(position, page_of(&predicate, &after), &scope).await?;
+        let population = Population { table: &table, place: &relation.place, ids, after: after.as_ref() };
+        let (page, resume) = db.rows(position, population).await?;
         if !step::page_advances(resume.is_some(), page.is_empty(), resume == after) { return Err(Refusal::InvalidHistory); }
         for row in &page { hold(&mut rows, relation, &table, ids, row, remaining)?; }
         if resume.is_none() { break; }
@@ -208,7 +202,7 @@ pub fn continues(prior: &SourceTip, next: &SourceTip, minimum: u64) -> bool {
 /// Its digest still commits to the complete selection. Only a signed
 /// destination index may choose which dependency page to look up.
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
-pub struct ClosureBasis(SourceTip, rtdb_history::archive::ClosureScope);
+pub struct ClosureBasis(SourceTip, crate::archive::ClosureScope);
 
 impl ClosureBasis {
     pub fn new(tip: &SourceTip) -> Self {
@@ -216,12 +210,12 @@ impl ClosureBasis {
             writer: tip.writer, database: tip.database, incarnation: tip.incarnation,
             position: tip.position, timestamp_us: tip.timestamp_us, ancestry: tip.ancestry,
             relations: tip.relations.clone(), digest: tip.digest, dependencies: BTreeSet::new(),
-        }, rtdb_history::archive::ClosureScope::new(&tip.dependencies))
+        }, crate::archive::ClosureScope::new(&tip.dependencies))
     }
 
     /// Only for ancestry admission. This projection has no dependency authority.
     pub fn predecessor(&self) -> &SourceTip { &self.0 }
-    pub fn scope(&self) -> &rtdb_history::archive::ClosureScope { &self.1 }
+    pub fn scope(&self) -> &crate::archive::ClosureScope { &self.1 }
     pub fn database(&self) -> [u8; 16] { self.0.database }
     pub fn incarnation(&self) -> Option<[u8; 16]> { self.0.incarnation }
     pub fn writer(&self) -> Digest { self.0.writer }

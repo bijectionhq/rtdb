@@ -8,7 +8,7 @@
     "rust/crates/client-api/src/feed.rs",
     "rust/crates/client-api/src/lease.rs",
     "rust/crates/log/src/database_scope/pool_clocks.rs",
-    "rust/crates/typed-model/src/replication/observation.rs"
+    "rust/crates/history/src/replication/observation.rs"
   ],
   "flags": [
     "--edition",

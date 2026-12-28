@@ -5671,9 +5671,9 @@ rust/crates/typed-model/src/read/series/step.rs	rust/crates/typed-model	kernel+t
 rust/crates/typed-model/src/read/series/verdict.rs	rust/crates/typed-model	kernel+test	9	6	0	0	0	0	0	0	2	1	6	0	series_page
 rust/crates/typed-model/src/read/series/window.rs	rust/crates/typed-model	kernel+test	8	5	0	0	0	0	0	0	3	0	5	0	series_window
 rust/crates/typed-model/src/read/series_step.rs	rust/crates/typed-model	kernel+test	12	6	5	0	0	0	0	0	1	0	11	0	w19_c13_steps
-rust/crates/typed-model/src/replication/observation/observation_step.rs	rust/crates/typed-model	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w34_c03_steps
-rust/crates/typed-model/src/replication/observation/observation_w40_step.rs	rust/crates/typed-model	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	w40_c05_steps
-rust/crates/typed-model/src/replication/replication_w33_step.rs	rust/crates/typed-model	kernel	13	9	0	0	0	0	0	0	0	4	9	0	w33_c09_steps
+rust/crates/history/src/replication/observation/observation_step.rs	rust/crates/typed-model	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w34_c03_steps
+rust/crates/history/src/replication/observation/observation_w40_step.rs	rust/crates/typed-model	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	w40_c05_steps
+rust/crates/history/src/replication/replication_w33_step.rs	rust/crates/typed-model	kernel	13	9	0	0	0	0	0	0	0	4	9	0	w33_c09_steps
 rust/crates/typed-model/src/request_limit.rs	rust/crates/typed-model	kernel+test	8	4	0	0	0	0	0	0	4	0	4	0	request_limit
 rust/crates/typed-model/src/reservation.rs	rust/crates/typed-model	kernel+test	34	0	0	3	0	1	0	14	14	2	0	0	-
 rust/crates/typed-model/src/reservation/book.rs	rust/crates/typed-model	kernel	37	34	0	1	0	0	0	0	0	2	34	0	reservation_book

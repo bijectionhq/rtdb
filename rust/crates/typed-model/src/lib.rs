@@ -31,7 +31,6 @@ mod ordered_merge;
 pub mod owner_counter;
 pub mod planning;
 pub mod query;
-pub mod replication;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod seek;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -5281,6 +5281,7 @@ dependencies = [
 name = "rtdb-history"
 version = "0.1.0"
 dependencies = [
+ "bincode",
  "imbl",
  "prost",
  "prost-build",
@@ -5289,6 +5290,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-history",
  "rtdb-scalar",
+ "rtdb-schema",
  "rtdb-storage-encoding",
  "rtdb-value",
  "serde",

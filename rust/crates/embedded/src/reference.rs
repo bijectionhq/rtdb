@@ -12,9 +12,13 @@ use rtdb_fold_persisted::{HeadState, history::restore::Restore};
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_typed_model::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use rtdb_typed_model::{
-    changes::{ChangeCursor, ChangeLimits, Changes}, interest::Selection, query::Query,
-    query_witness::QueryWitness, replication::observation, submit::{Evidence, Refusal, Submit},
+    changes::{ChangeCursor, ChangeLimits, Changes},
+    interest::Selection,
+    query::Query,
+    query_witness::QueryWitness,
+    submit::{Evidence, Refusal, Submit},
 };
+use rtdb_history::replication::observation;
 use rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 
@@ -123,9 +127,11 @@ impl Model {
 }
 
 impl observation::Capture for Engine {
-    fn frontier(&self) -> rtdb_typed_model::replication::Frontier {
+    type Cursor = rtdb_typed_model::filter::Keyset;
+
+    fn frontier(&self) -> rtdb_history::replication::Frontier {
         let database = self.id().0;
-        rtdb_typed_model::replication::Frontier {
+        rtdb_history::replication::Frontier {
             database, writer: rtdb_crypto::local::LocalKey::derive(&self.key, &database).public(),
             incarnation: None, head: self.cut().basis.position(), floor: self.retained_floor().0,
         }
@@ -158,11 +164,12 @@ impl observation::Capture for Engine {
             .ok_or(archive::Refusal::InvalidHistory)
     }
 
-    async fn read(
-        &self, position: u64, query: Query, scope: &ScopeFilter,
+    async fn rows(
+        &self, position: u64, population: observation::Population<'_, Self::Cursor>,
     ) -> Result<(Vec<rtdb_schema::model::Row>, Option<rtdb_typed_model::filter::Keyset>), archive::Refusal> {
         let cut = self.stamp(Version(position)).await.map_err(|_| archive::Refusal::OutsideArchive)?;
-        let page = self.read(&[query], Some(position), scope, 64 << 20, cut.system_time, None).await
+        let query = rtdb_adapter_feeds::read::population_page(population);
+        let page = self.read(&[query], Some(position), &ScopeFilter::Database, 64 << 20, cut.system_time, None).await
             .map_err(|_| archive::Refusal::InvalidHistory)?;
         match page.result.answers.into_iter().next().map(|answer| answer.answer) {
             Some(rtdb_typed_model::query::Answer::Rows { rows, resume }) if page.cut == cut =>

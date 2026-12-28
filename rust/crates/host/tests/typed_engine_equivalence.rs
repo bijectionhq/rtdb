@@ -20,8 +20,8 @@ impl Reference for Embedded {
 
     fn cut(&self) -> TimedCut { self.0.cut() }
 
-    async fn observe(&self, request: rtdb_typed_model::replication::observation::Request)
-        -> rtdb_typed_model::replication::observation::Observation {
+    async fn observe(&self, request: rtdb_history::replication::observation::Request)
+        -> rtdb_history::replication::observation::Observation {
         self.0.observe(request).await.unwrap()
     }
 

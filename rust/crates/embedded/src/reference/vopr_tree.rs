@@ -2057,7 +2057,7 @@ impl Universe {
 
         let issuer = &self.branches[branch].db.0;
         assert!(issuer.erase_pending(&erase_id).unwrap());
-        let closed = rtdb_typed_model::replication::observation::unit_id(UNITS[unit as usize]);
+        let closed = rtdb_history::replication::observation::unit_id(UNITS[unit as usize]);
         assert!(masks.closes_in_memory(&closed));
         for &child in &live_descendants {
             assert!(self.branches[child].db.0.head().snapshot().lineage_erasures().closes_in_memory(&closed));

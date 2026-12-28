@@ -13054,3 +13054,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Run schema admission, definition evolution, row charge, primary-order, expiry predicate and instant-series regression tests.
   Qualify the crate graph, proof inventory and Verus in-place controls for schema and storage-encoding, plus the affected area harnesses including contributor_page, named_keys and w14_c01_steps.
   Check the Lean links and proof census for the moved functions.
+
+- refactor(history): give replication a capture port over whole rows (unverified)
+  Check locked resolution and the new history dependencies.
+  Run the population page regression, history replication unit cases and hosted versus embedded capture equivalence including resume, closure and invalidation cases.
+  Recheck the read and history proofs, the Verus inventory and in-place controls for w33_c09_steps, w34_c03_steps, w37_c09_steps and w40_c05_steps.

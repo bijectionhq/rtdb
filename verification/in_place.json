@@ -57931,7 +57931,32 @@
         "rtdb_history::succession::timers": "rust/crates/history/src/succession.rs",
         "rtdb_history::merkle_bounds::range_proof_end": "rust/crates/history/src/merkle_bounds.rs",
         "rtdb_history::merkle_bounds::tree_root_valid": "rust/crates/history/src/merkle_bounds.rs",
-        "rtdb_history::merkle_bounds::merkle_run_end": "rust/crates/history/src/merkle_bounds.rs"
+        "rtdb_history::merkle_bounds::merkle_run_end": "rust/crates/history/src/merkle_bounds.rs",
+        "rtdb_history::replication::observation::observation_step::follows": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::is_asked": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::is_at": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::is_collected": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::is_next_turn": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::is_retained": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::is_short_of": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::left": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::may_resume": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::names_rows": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::page_advances": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::reaches": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::streams_edits": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_step::within": "rust/crates/history/src/replication/observation/observation_step.rs",
+        "rtdb_history::replication::observation::observation_w40_step::is_of_birth": "rust/crates/history/src/replication/observation/observation_w40_step.rs",
+        "rtdb_history::replication::observation::observation_w40_step::is_of_scope": "rust/crates/history/src/replication/observation/observation_w40_step.rs",
+        "rtdb_history::replication::observation::observation_w40_step::is_page": "rust/crates/history/src/replication/observation/observation_w40_step.rs",
+        "rtdb_history::replication::observation::observation_w40_step::is_reached": "rust/crates/history/src/replication/observation/observation_w40_step.rs",
+        "rtdb_history::replication::replication_w33_step::advance": "rust/crates/history/src/replication/replication_w33_step.rs",
+        "rtdb_history::replication::replication_w33_step::custody": "rust/crates/history/src/replication/replication_w33_step.rs",
+        "rtdb_history::replication::replication_w33_step::is_request": "rust/crates/history/src/replication/replication_w33_step.rs",
+        "rtdb_history::replication::replication_w33_step::is_span": "rust/crates/history/src/replication/replication_w33_step.rs",
+        "rtdb_history::replication::replication_w33_step::names_relations": "rust/crates/history/src/replication/replication_w33_step.rs",
+        "rtdb_history::replication::replication_w33_step::owns": "rust/crates/history/src/replication/replication_w33_step.rs",
+        "rtdb_history::replication::replication_w33_step::stand": "rust/crates/history/src/replication/replication_w33_step.rs"
       },
       "areas_only": [
         "rust/crates/history/src/identity/audience/layout.rs",
@@ -59446,6 +59471,167 @@
           "file": "rust/crates/history/src/merkle_bounds.rs",
           "find": "first.checked_add(n as u64)",
           "replace": "first.checked_add(1)"
+        },
+        "w33_c09_replication_advance": {
+          "function": "rtdb_history::replication::replication_w33_step::advance",
+          "file": "rust/crates/history/src/replication/replication_w33_step.rs",
+          "find": "return if through == head { Advance::Current } else { Advance::Invalid };",
+          "replace": "return Advance::Current;",
+          "defect": "Calls a reader below the head current."
+        },
+        "w33_c09_replication_custody": {
+          "function": "rtdb_history::replication::replication_w33_step::custody",
+          "file": "rust/crates/history/src/replication/replication_w33_step.rs",
+          "find": "pub(super) fn custody(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {\n    match proved {\n        Some(true) => Custody::Kept,\n        Some(false) => Custody::Forked,\n        None => if durable && position < floor {",
+          "replace": "pub(super) fn custody(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {\n    match proved {\n        Some(true) => Custody::Kept,\n        Some(false) => Custody::Forked,\n        None => if durable {",
+          "defect": "Keeps custody without an ancestry that the retained history should have."
+        },
+        "w33_c09_replication_is_request": {
+          "function": "rtdb_history::replication::replication_w33_step::is_request",
+          "file": "rust/crates/history/src/replication/replication_w33_step.rs",
+          "find": "position <= through && through <= head\n",
+          "replace": "position <= through\n",
+          "defect": "Takes a target above the head."
+        },
+        "w33_c09_replication_is_span": {
+          "function": "rtdb_history::replication::replication_w33_step::is_span",
+          "file": "rust/crates/history/src/replication/replication_w33_step.rs",
+          "find": "    floor <= head\n",
+          "replace": "    floor < head\n",
+          "defect": "Refuses a history that retains its head alone."
+        },
+        "w33_c09_replication_names_relations": {
+          "function": "rtdb_history::replication::replication_w33_step::names_relations",
+          "file": "rust/crates/history/src/replication/replication_w33_step.rs",
+          "find": "    1 <= count && count <= 256 && ordered\n",
+          "replace": "    count <= 256 && ordered\n",
+          "defect": "Takes a predecessor without a relation."
+        },
+        "w33_c09_replication_owns": {
+          "function": "rtdb_history::replication::replication_w33_step::owns",
+          "file": "rust/crates/history/src/replication/replication_w33_step.rs",
+          "find": "    database && writer && birth && position <= head\n",
+          "replace": "    database && writer && position <= head\n",
+          "defect": "Takes a predecessor of another birth."
+        },
+        "w33_c09_replication_stand": {
+          "function": "rtdb_history::replication::replication_w33_step::stand",
+          "file": "rust/crates/history/src/replication/replication_w33_step.rs",
+          "find": "pub(super) fn stand(owned: bool, admitted: bool, position: u64, floor: u64) -> Stand {\n    if !owned {\n        Stand::Replaced\n    } else if !admitted {\n        Stand::Invalid\n    } else if position < floor {",
+          "replace": "pub(super) fn stand(owned: bool, admitted: bool, position: u64, floor: u64) -> Stand {\n    if !owned {\n        Stand::Replaced\n    } else if !admitted {\n        Stand::Invalid\n    } else if position <= floor {",
+          "defect": "Tells a reader at the floor that his prefix was collected."
+        },
+        "w34_c03_observation_follows": {
+          "function": "rtdb_history::replication::observation::observation_step::follows",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "    next != position || (same_ancestry && next_time == time)\n",
+          "replace": "    next != position || next_time == time\n"
+        },
+        "w34_c03_observation_is_asked": {
+          "function": "rtdb_history::replication::observation::observation_step::is_asked",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "        Some(named) => same_place && named,\n",
+          "replace": "        Some(_) => same_place,\n"
+        },
+        "w34_c03_observation_is_at": {
+          "function": "rtdb_history::replication::observation::observation_step::is_at",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "    time == head_time && position == head\n",
+          "replace": "    position == head\n"
+        },
+        "w34_c03_observation_is_collected": {
+          "function": "rtdb_history::replication::observation::observation_step::is_collected",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "    floor > position && floor <= head\n",
+          "replace": "    floor >= position && floor <= head\n"
+        },
+        "w34_c03_observation_is_next_turn": {
+          "function": "rtdb_history::replication::observation::observation_step::is_next_turn",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "    last < u64::MAX && position == last + 1 && last_time <= time\n",
+          "replace": "    last < u64::MAX && position == last + 1\n"
+        },
+        "w34_c03_observation_is_retained": {
+          "function": "rtdb_history::replication::observation::observation_step::is_retained",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "    owned && position >= floor\n",
+          "replace": "    owned\n"
+        },
+        "w34_c03_observation_is_short_of": {
+          "function": "rtdb_history::replication::observation::observation_step::is_short_of",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "    through >= position && through < target\n",
+          "replace": "    through >= position && through <= target\n"
+        },
+        "w34_c03_observation_left": {
+          "function": "rtdb_history::replication::observation::observation_step::left",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "if amount <= remaining { Some(remaining - amount) }",
+          "replace": "if amount < remaining { Some(remaining - amount) }"
+        },
+        "w34_c03_observation_may_resume": {
+          "function": "rtdb_history::replication::observation::observation_step::may_resume",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "same_database && position <= target && target <= head && time <= head_time",
+          "replace": "same_database && position <= target && time <= head_time"
+        },
+        "w34_c03_observation_names_rows": {
+          "function": "rtdb_history::replication::observation::observation_step::names_rows",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "    place > 0 && application\n",
+          "replace": "    application\n"
+        },
+        "w34_c03_observation_page_advances": {
+          "function": "rtdb_history::replication::observation::observation_step::page_advances",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "    !more || (!empty && !unmoved)\n",
+          "replace": "    !more || !empty\n"
+        },
+        "w34_c03_observation_reaches": {
+          "function": "rtdb_history::replication::observation::observation_step::reaches",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "    position == target && if target == head",
+          "replace": "    position <= target && if target == head"
+        },
+        "w34_c03_observation_streams_edits": {
+          "function": "rtdb_history::replication::observation::observation_step::streams_edits",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "    !instant && !expires\n",
+          "replace": "    !instant\n"
+        },
+        "w34_c03_observation_within": {
+          "function": "rtdb_history::replication::observation::observation_step::within",
+          "file": "rust/crates/history/src/replication/observation/observation_step.rs",
+          "find": "    count <= limit\n",
+          "replace": "    count < limit\n"
+        },
+        "w40-c05-observation-is-of-birth": {
+          "function": "rtdb_history::replication::observation::observation_w40_step::is_of_birth",
+          "file": "rust/crates/history/src/replication/observation/observation_w40_step.rs",
+          "find": "    same_writer && same_incarnation\n",
+          "replace": "    same_writer\n",
+          "defect": "Takes a predecessor of another incarnation."
+        },
+        "w40-c05-observation-is-of-scope": {
+          "function": "rtdb_history::replication::observation::observation_w40_step::is_of_scope",
+          "file": "rust/crates/history/src/replication/observation/observation_w40_step.rs",
+          "find": "    !listed_apart && in_scope\n",
+          "replace": "    in_scope\n",
+          "defect": "Takes a basis that lists units beside its scope."
+        },
+        "w40-c05-observation-is-page": {
+          "function": "rtdb_history::replication::observation::observation_w40_step::is_page",
+          "file": "rust/crates/history/src/replication/observation/observation_w40_step.rs",
+          "find": "(terminal || units == full) && (units != 0 || ordinal == 0)\n",
+          "replace": "(terminal || units == full)\n",
+          "defect": "Takes an empty page after the first."
+        },
+        "w40-c05-observation-is-reached": {
+          "function": "rtdb_history::replication::observation::observation_w40_step::is_reached",
+          "file": "rust/crates/history/src/replication/observation/observation_w40_step.rs",
+          "find": "    same_database && position <= head\n",
+          "replace": "    same_database\n",
+          "defect": "Answers from a basis past the head."
         }
       }
     },
@@ -133588,31 +133774,6 @@
         "rtdb_typed_model::query_witness::query_witness_step::same_count_selection_check": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
         "rtdb_typed_model::query_witness::query_witness_step::should_update_live_at": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
         "rtdb_typed_model::query_witness::query_witness_step::spatial_replay_row_admitted": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::follows": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::is_asked": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::is_at": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::is_collected": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::is_next_turn": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::is_retained": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::is_short_of": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::left": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::may_resume": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::names_rows": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::page_advances": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::reaches": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::streams_edits": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_step::within": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-        "rtdb_typed_model::replication::observation::observation_w40_step::is_of_birth": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
-        "rtdb_typed_model::replication::observation::observation_w40_step::is_of_scope": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
-        "rtdb_typed_model::replication::observation::observation_w40_step::is_page": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
-        "rtdb_typed_model::replication::observation::observation_w40_step::is_reached": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
-        "rtdb_typed_model::replication::replication_w33_step::advance": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-        "rtdb_typed_model::replication::replication_w33_step::custody": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-        "rtdb_typed_model::replication::replication_w33_step::is_request": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-        "rtdb_typed_model::replication::replication_w33_step::is_span": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-        "rtdb_typed_model::replication::replication_w33_step::names_relations": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-        "rtdb_typed_model::replication::replication_w33_step::owns": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-        "rtdb_typed_model::replication::replication_w33_step::stand": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
         "rtdb_typed_model::request_limit::admitted_limit": "rust/crates/typed-model/src/request_limit.rs",
         "rtdb_typed_model::request_limit::is_whole_list": "rust/crates/typed-model/src/request_limit.rs",
         "rtdb_typed_model::request_limit::ranked_window": "rust/crates/typed-model/src/request_limit.rs",
@@ -137354,139 +137515,6 @@
           "find": "    if durable { settled } else { published }\n}",
           "replace": "    published\n}"
         },
-        "w33_c09_replication_advance": {
-          "function": "rtdb_typed_model::replication::replication_w33_step::advance",
-          "file": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-          "find": "return if through == head { Advance::Current } else { Advance::Invalid };",
-          "replace": "return Advance::Current;",
-          "defect": "Calls a reader below the head current."
-        },
-        "w33_c09_replication_custody": {
-          "function": "rtdb_typed_model::replication::replication_w33_step::custody",
-          "file": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-          "find": "pub(super) fn custody(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {\n    match proved {\n        Some(true) => Custody::Kept,\n        Some(false) => Custody::Forked,\n        None => if durable && position < floor {",
-          "replace": "pub(super) fn custody(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {\n    match proved {\n        Some(true) => Custody::Kept,\n        Some(false) => Custody::Forked,\n        None => if durable {",
-          "defect": "Keeps custody without an ancestry that the retained history should have."
-        },
-        "w33_c09_replication_is_request": {
-          "function": "rtdb_typed_model::replication::replication_w33_step::is_request",
-          "file": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-          "find": "position <= through && through <= head\n",
-          "replace": "position <= through\n",
-          "defect": "Takes a target above the head."
-        },
-        "w33_c09_replication_is_span": {
-          "function": "rtdb_typed_model::replication::replication_w33_step::is_span",
-          "file": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-          "find": "    floor <= head\n",
-          "replace": "    floor < head\n",
-          "defect": "Refuses a history that retains its head alone."
-        },
-        "w33_c09_replication_names_relations": {
-          "function": "rtdb_typed_model::replication::replication_w33_step::names_relations",
-          "file": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-          "find": "    1 <= count && count <= 256 && ordered\n",
-          "replace": "    count <= 256 && ordered\n",
-          "defect": "Takes a predecessor without a relation."
-        },
-        "w33_c09_replication_owns": {
-          "function": "rtdb_typed_model::replication::replication_w33_step::owns",
-          "file": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-          "find": "    database && writer && birth && position <= head\n",
-          "replace": "    database && writer && position <= head\n",
-          "defect": "Takes a predecessor of another birth."
-        },
-        "w33_c09_replication_stand": {
-          "function": "rtdb_typed_model::replication::replication_w33_step::stand",
-          "file": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
-          "find": "pub(super) fn stand(owned: bool, admitted: bool, position: u64, floor: u64) -> Stand {\n    if !owned {\n        Stand::Replaced\n    } else if !admitted {\n        Stand::Invalid\n    } else if position < floor {",
-          "replace": "pub(super) fn stand(owned: bool, admitted: bool, position: u64, floor: u64) -> Stand {\n    if !owned {\n        Stand::Replaced\n    } else if !admitted {\n        Stand::Invalid\n    } else if position <= floor {",
-          "defect": "Tells a reader at the floor that his prefix was collected."
-        },
-        "w34_c03_observation_follows": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::follows",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "    next != position || (same_ancestry && next_time == time)\n",
-          "replace": "    next != position || next_time == time\n"
-        },
-        "w34_c03_observation_is_asked": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::is_asked",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "        Some(named) => same_place && named,\n",
-          "replace": "        Some(_) => same_place,\n"
-        },
-        "w34_c03_observation_is_at": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::is_at",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "    time == head_time && position == head\n",
-          "replace": "    position == head\n"
-        },
-        "w34_c03_observation_is_collected": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::is_collected",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "    floor > position && floor <= head\n",
-          "replace": "    floor >= position && floor <= head\n"
-        },
-        "w34_c03_observation_is_next_turn": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::is_next_turn",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "    last < u64::MAX && position == last + 1 && last_time <= time\n",
-          "replace": "    last < u64::MAX && position == last + 1\n"
-        },
-        "w34_c03_observation_is_retained": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::is_retained",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "    owned && position >= floor\n",
-          "replace": "    owned\n"
-        },
-        "w34_c03_observation_is_short_of": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::is_short_of",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "    through >= position && through < target\n",
-          "replace": "    through >= position && through <= target\n"
-        },
-        "w34_c03_observation_left": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::left",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "if amount <= remaining { Some(remaining - amount) }",
-          "replace": "if amount < remaining { Some(remaining - amount) }"
-        },
-        "w34_c03_observation_may_resume": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::may_resume",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "same_database && position <= target && target <= head && time <= head_time",
-          "replace": "same_database && position <= target && time <= head_time"
-        },
-        "w34_c03_observation_names_rows": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::names_rows",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "    place > 0 && application\n",
-          "replace": "    application\n"
-        },
-        "w34_c03_observation_page_advances": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::page_advances",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "    !more || (!empty && !unmoved)\n",
-          "replace": "    !more || !empty\n"
-        },
-        "w34_c03_observation_reaches": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::reaches",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "    position == target && if target == head",
-          "replace": "    position <= target && if target == head"
-        },
-        "w34_c03_observation_streams_edits": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::streams_edits",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "    !instant && !expires\n",
-          "replace": "    !instant\n"
-        },
-        "w34_c03_observation_within": {
-          "function": "rtdb_typed_model::replication::observation::observation_step::within",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
-          "find": "    count <= limit\n",
-          "replace": "    count < limit\n"
-        },
         "w35_c06_query_distinct_charge": {
           "function": "rtdb_typed_model::query::query_w35_step::distinct_charge",
           "file": "rust/crates/typed-model/src/query/query_w35_step.rs",
@@ -137653,34 +137681,6 @@
           "file": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
           "find": "    if frames && lo < from { Some(from - 1) } else { None }\n",
           "replace": "    if lo < from { Some(from - 1) } else { None }\n"
-        },
-        "w40-c05-observation-is-of-birth": {
-          "function": "rtdb_typed_model::replication::observation::observation_w40_step::is_of_birth",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
-          "find": "    same_writer && same_incarnation\n",
-          "replace": "    same_writer\n",
-          "defect": "Takes a predecessor of another incarnation."
-        },
-        "w40-c05-observation-is-of-scope": {
-          "function": "rtdb_typed_model::replication::observation::observation_w40_step::is_of_scope",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
-          "find": "    !listed_apart && in_scope\n",
-          "replace": "    in_scope\n",
-          "defect": "Takes a basis that lists units beside its scope."
-        },
-        "w40-c05-observation-is-page": {
-          "function": "rtdb_typed_model::replication::observation::observation_w40_step::is_page",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
-          "find": "(terminal || units == full) && (units != 0 || ordinal == 0)\n",
-          "replace": "(terminal || units == full)\n",
-          "defect": "Takes an empty page after the first."
-        },
-        "w40-c05-observation-is-reached": {
-          "function": "rtdb_typed_model::replication::observation::observation_w40_step::is_reached",
-          "file": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
-          "find": "    same_database && position <= head\n",
-          "replace": "    same_database\n",
-          "defect": "Answers from a basis past the head."
         },
         "w40-c06-numeric-column-charge": {
           "function": "rtdb_typed_model::series_query::numeric::numeric_w40_step::column_charge",

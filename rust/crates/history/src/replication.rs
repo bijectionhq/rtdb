@@ -2,7 +2,7 @@ pub mod observation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replication_w33_step;
 
-use rtdb_history::archive::{Digest, Refusal as ArchiveRefusal, SourceTip};
+use crate::archive::{Digest, Refusal as ArchiveRefusal, SourceTip};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -122,7 +122,7 @@ mod tests {
         let tip = SourceTip {
             database: [1; 16], writer: [2; 32], incarnation: Some([3; 16]), ancestry: [4; 32],
             position: 5, timestamp_us: 6, digest: [7; 32], dependencies: [[8; 32]].into(),
-            relations: vec![rtdb_history::archive::Relation { table: "app.items".into(), place: vec![1] }],
+            relations: vec![crate::archive::Relation { table: "app.items".into(), place: vec![1] }],
         };
         let at = Frontier { database: tip.database, writer: tip.writer, incarnation: tip.incarnation, head: 9, floor: 5 };
         let plan = |source: Frontier, through, closed| source.plan(

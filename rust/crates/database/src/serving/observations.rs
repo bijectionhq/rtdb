@@ -7,12 +7,8 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use tokio_util::sync::CancellationToken;
 use rtdb_history::archive::{Digest, Refusal};
-use rtdb_typed_model::{
-    filter::Keyset,
-    query::{Answer, Query},
-    read::{Read, TypedAnswer},
-    replication::{observation::{Capture, Captured, ClosureBasis, HostedCapture, Request}, Frontier},
-};
+use rtdb_typed_model::{filter::Keyset, query::{Answer, Query}, read::{Read, TypedAnswer}};
+use rtdb_history::replication::{observation::{Capture, Captured, ClosureBasis, HostedCapture, Population, Request}, Frontier};
 use rtdb_schema::model::{KEY_PREFIX, Row, TableDef, TableName};
 use rtdb_query::sections::read::ReadReport;
 use {rtdb_storage_encoding::coord::TimedCut as Cut, rtdb_value::error::{Anomaly, BusyKind, ForbiddenKind, IncorrectKind, Kind, Result}, rtdb_domain::scope::ScopeFilter};
@@ -52,6 +48,8 @@ impl ObservationCapture<'_> {
 }
 
 impl Capture for ObservationCapture<'_> {
+    type Cursor = Keyset;
+
     fn frontier(&self) -> Frontier { self.frontier }
 
     fn closure_revision(&self) -> Digest {
@@ -112,9 +110,10 @@ impl Capture for ObservationCapture<'_> {
         Ok((*answer.def).clone())
     }
 
-    async fn read(&self, position: u64, query: Query, scope: &ScopeFilter)
+    async fn rows(&self, position: u64, population: Population<'_, Keyset>)
         -> Observed<(Vec<Row>, Option<Keyset>)> {
-        let answer = self.page(position, query, scope).await?;
+        let query = rtdb_adapter_feeds::read::population_page(population);
+        let answer = self.page(position, query, &ScopeFilter::Database).await?;
         let Answer::Rows { rows, resume } = answer.answer else { return Err(Refusal::InvalidHistory) };
         Ok((rows.into_iter().map(|(row, _)| row).collect(), resume))
     }

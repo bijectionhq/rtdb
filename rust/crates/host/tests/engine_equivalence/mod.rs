@@ -84,8 +84,8 @@ pub trait Reference {
 
     fn create(id: [u8; 16]) -> Self;
     fn cut(&self) -> TimedCut;
-    fn observe(&self, request: rtdb_typed_model::replication::observation::Request)
-        -> impl Future<Output = rtdb_typed_model::replication::observation::Observation>;
+    fn observe(&self, request: rtdb_history::replication::observation::Request)
+        -> impl Future<Output = rtdb_history::replication::observation::Observation>;
     fn control(&mut self, cut: TimedCut);
     fn submit(&mut self, request: &Submit, visibility: &DecisionScope, time: Timestamp) -> Evidence;
     fn versions(&self, at: Option<Version>, expected: &VersionExpectation) -> std::result::Result<ObservedVersions, VersionRefusal>;
@@ -786,7 +786,7 @@ fn point(id: u32) -> Query {
 }
 
 pub fn transition_observations<R: Reference>() {
-    use rtdb_typed_model::replication::{Continuation, observation::{self, Observation, Request}};
+    use rtdb_history::replication::{Continuation, observation::{self, Observation, Request}};
     use rtdb_typed_model::submit::EraseScope;
 
     async fn hosted(db: &HostedDatabase, request: Request) -> Observation {

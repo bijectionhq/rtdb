@@ -69,3 +69,51 @@ pub fn require_floor(floor: u64, position: u64) -> Result<()> {
     Ok(())
 }
 
+/// Bind an archive population to the same whole-row page for hosted and embedded captures.
+pub fn population_page(
+    population: rtdb_history::replication::observation::Population<'_, rtdb_typed_model::filter::Keyset>,
+) -> rtdb_typed_model::query::Query {
+    use rtdb_schema::model::Value;
+    use rtdb_typed_model::{
+        filter::{Column, Filter, Predicate, ValidSelect},
+        query::{Projection, Query, Shape},
+    };
+
+    let predicate = Predicate {
+        table: population.table.clone(),
+        partition_in: [population.place.to_vec()].into(),
+        partition_prefixes: Default::default(),
+        valid: ValidSelect::All,
+        filter: population.ids.map(|ids| Filter::In {
+            column: Column::Id,
+            values: ids.iter().cloned().map(Value::Id).collect(),
+        }),
+    };
+    let shape = Shape::Rows { project: Projection::All, order: vec![], limit: 256, after: population.after.cloned() };
+    Query { predicate, shape, staged: Default::default(), section_after: None }
+}
+
+#[test]
+fn archive_population_binds_ids_place_and_resume_across_all_valid_times() {
+    use rtdb_history::replication::observation::Population;
+    use rtdb_schema::model::{TableName, Value};
+    use rtdb_typed_model::{
+        filter::{Column, Filter, Keyset, ValidSelect},
+        query::{Projection, Shape},
+    };
+
+    let table = TableName::new("app", "events").unwrap();
+    let ids = [vec![2], vec![1]].into();
+    let after = Keyset(vec![Value::Id(vec![1])]);
+    let query = population_page(Population { table: &table, place: b"one", ids: Some(&ids), after: Some(&after) });
+    assert_eq!(query.predicate.table, table);
+    assert_eq!(query.predicate.partition_in, std::collections::BTreeSet::from([b"one".to_vec()]));
+    assert!(query.predicate.partition_prefixes.is_empty());
+    assert_eq!(query.predicate.valid, ValidSelect::All);
+    assert_eq!(query.predicate.filter, Some(Filter::In {
+        column: Column::Id, values: vec![Value::Id(vec![1]), Value::Id(vec![2])],
+    }));
+    assert_eq!(query.shape, Shape::Rows { project: Projection::All, order: vec![], limit: 256, after: Some(after) });
+    let all = population_page(Population { table: &table, place: b"one", ids: None, after: None });
+    assert_eq!(all.predicate.filter, None);
+}

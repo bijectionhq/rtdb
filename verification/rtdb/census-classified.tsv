@@ -37124,58 +37124,58 @@ rust/crates/typed-model/src/query_witness.rs	open	shell	thin recorded-answer she
 rust/crates/typed-model/src/query_witness.rs	reads	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-model/src/query_witness.rs	recordable_page	shell	forwards query membership and aggregate pagination to holds
 rust/crates/typed-model/src/query_witness.rs	recorded_erasure	shell	Returns the cut and erasure evidence from the same decoded answer, propagating decoding errors.
-rust/crates/typed-model/src/replication.rs	admit_custody	shell	obtains ancestry for an owned span and maps the custody verdict to the archive refusal
-rust/crates/typed-model/src/replication.rs	advanced	shell	maps the answer of replication_w33_step::advance
-rust/crates/typed-model/src/replication.rs	affected	shell	intersects the closed units with those of the predecessor
-rust/crates/typed-model/src/replication.rs	owns	shell	compares the names; replication_w33_step::owns decides
-rust/crates/typed-model/src/replication.rs	plan	shell	opens the predecessor between the decisions of stand, the ancestry, the closures and advance
-rust/crates/typed-model/src/replication.rs	reconcile	shell	asks for the ancestry; owns, is_span and custody decide
-rust/crates/typed-model/src/replication.rs	stand	shell	compares neighbouring relations; is_request, names_relations and stand decide
-rust/crates/typed-model/src/replication/observation.rs	admit	shell	sorts the relations; within and names_relations decide
-rust/crates/typed-model/src/replication/observation.rs	admit_closures	shell	is_retained decides whether the ancestry is read; Frontier::admit_custody decides over it
-rust/crates/typed-model/src/replication/observation.rs	answers	shell	hands each plan to is_at, is_collected, is_short_of or changes
-rust/crates/typed-model/src/replication/observation.rs	answers_page	shell	is_reached decides over the basis; compares the commitment and the units
-rust/crates/typed-model/src/replication/observation.rs	baseline_tracking	shell	reads the catalog and each relation at the head, and refuses a unit that is closed
-rust/crates/typed-model/src/replication/observation.rs	catalog	shell	describes each table once; streams_edits decides which tables are read, and charge holds the budget
-rust/crates/typed-model/src/replication/observation.rs	changed_addresses	shell	names no address, so a source without postings is read whole
-rust/crates/typed-model/src/replication/observation.rs	changes	shell	reaches and follows decide over the tip and is_next_turn over its turns; compares the units
-rust/crates/typed-model/src/replication/observation.rs	charge	shell	refuses what left does not cover
-rust/crates/typed-model/src/replication/observation.rs	check	shell	pairs each request with its answer and hands both to the captured head
-rust/crates/typed-model/src/replication/observation.rs	closure_coverage	shell	the full stamp of a source without a finer one
-rust/crates/typed-model/src/replication/observation.rs	codec	shell	sets the encoding and its byte limit
-rust/crates/typed-model/src/replication/observation.rs	commitment	shell	validates the page and hashes its encoding
-rust/crates/typed-model/src/replication/observation.rs	continues	shell	compares the source of two tips; follows decides over their cuts
-rust/crates/typed-model/src/replication/observation.rs	decode	shell	takes the row of decode_record
-rust/crates/typed-model/src/replication/observation.rs	decode_record	shell	decodes a record and refuses other bytes as corrupt
-rust/crates/typed-model/src/replication/observation.rs	difference	shell	pairs two images of the rows by address and keeps those that differ
-rust/crates/typed-model/src/replication/observation.rs	edits	shell	reads both images of each relation that changed; within decides whether its ids are named
-rust/crates/typed-model/src/replication/observation.rs	encode	shell	writes JSON into a buffer of the wire bound
-rust/crates/typed-model/src/replication/observation.rs	encoded_size	shell	asks the codec for a size
-rust/crates/typed-model/src/replication/observation.rs	execute	shell	routes each request; is_span decides over the frontier
-rust/crates/typed-model/src/replication/observation.rs	founds	shell	is_at decides over the cut; compares the relations and the units
-rust/crates/typed-model/src/replication/observation.rs	from_wire	shell	within decides over the length, then decodes
-rust/crates/typed-model/src/replication/observation.rs	hold	shell	is_asked admits the row; charges its bytes and refuses an address that comes twice
-rust/crates/typed-model/src/replication/observation.rs	images	shell	gives the images that each edit holds
-rust/crates/typed-model/src/replication/observation.rs	is	shell	compares the database; is_at decides over the cut
-rust/crates/typed-model/src/replication/observation.rs	leads	shell	walks the turns; is_next_turn decides over each
-rust/crates/typed-model/src/replication/observation.rs	name	shell	parses the table name; names_rows decides
-rust/crates/typed-model/src/replication/observation.rs	new	shell	projects a tip without its units, and their scope beside it
-rust/crates/typed-model/src/replication/observation.rs	observe	shell	adds the units of each record; within bounds them
-rust/crates/typed-model/src/replication/observation.rs	opened	shell	names_relations decides whether the predecessor is opened; compares its tip with the one made again
-rust/crates/typed-model/src/replication/observation.rs	reconciled	shell	is_retained decides whether the ancestry is read; Frontier::reconcile decides over custody
-rust/crates/typed-model/src/replication/observation.rs	reconciled_page	shell	admits the basis, then reads which units of the page are closed
-rust/crates/typed-model/src/replication/observation.rs	reconciles	shell	compares the answer with the captured head and the units of the predecessor
-rust/crates/typed-model/src/replication/observation.rs	replay	shell	reads the turns in order and stops at the first that the budget does not cover
-rust/crates/typed-model/src/replication/observation.rs	resume	shell	opens the predecessor and hands it to Frontier::plan, which decides
-rust/crates/typed-model/src/replication/observation.rs	resumes	shell	may_resume decides unless the predecessor was replaced, then answers
-rust/crates/typed-model/src/replication/observation.rs	selected	shell	reads page after page; page_advances decides whether a page got further
-rust/crates/typed-model/src/replication/observation.rs	standing	shell	is_retained decides whether the ancestry is read
-rust/crates/typed-model/src/replication/observation.rs	tip	shell	reads the time and ancestry of a cut and hashes them with its source
-rust/crates/typed-model/src/replication/observation.rs	turn	shell	reads the time, the catalog and the edits of one position under the budget
-rust/crates/typed-model/src/replication/observation.rs	unit_id	shell	hands the unit to KeyId::of
-rust/crates/typed-model/src/replication/observation.rs	validate	shell	is_page decides over the size and is_of_scope over the units
-rust/crates/typed-model/src/replication/observation.rs	with_observation	shell	hands the observation of with_capture on
-rust/crates/typed-model/src/replication/observation.rs	within_budget	shell	turns the one refusal of a budget into None
+rust/crates/history/src/replication.rs	admit_custody	shell	obtains ancestry for an owned span and maps the custody verdict to the archive refusal
+rust/crates/history/src/replication.rs	advanced	shell	maps the answer of replication_w33_step::advance
+rust/crates/history/src/replication.rs	affected	shell	intersects the closed units with those of the predecessor
+rust/crates/history/src/replication.rs	owns	shell	compares the names; replication_w33_step::owns decides
+rust/crates/history/src/replication.rs	plan	shell	opens the predecessor between the decisions of stand, the ancestry, the closures and advance
+rust/crates/history/src/replication.rs	reconcile	shell	asks for the ancestry; owns, is_span and custody decide
+rust/crates/history/src/replication.rs	stand	shell	compares neighbouring relations; is_request, names_relations and stand decide
+rust/crates/history/src/replication/observation.rs	admit	shell	sorts the relations; within and names_relations decide
+rust/crates/history/src/replication/observation.rs	admit_closures	shell	is_retained decides whether the ancestry is read; Frontier::admit_custody decides over it
+rust/crates/history/src/replication/observation.rs	answers	shell	hands each plan to is_at, is_collected, is_short_of or changes
+rust/crates/history/src/replication/observation.rs	answers_page	shell	is_reached decides over the basis; compares the commitment and the units
+rust/crates/history/src/replication/observation.rs	baseline_tracking	shell	reads the catalog and each relation at the head, and refuses a unit that is closed
+rust/crates/history/src/replication/observation.rs	catalog	shell	describes each table once; streams_edits decides which tables are read, and charge holds the budget
+rust/crates/history/src/replication/observation.rs	changed_addresses	shell	names no address, so a source without postings is read whole
+rust/crates/history/src/replication/observation.rs	changes	shell	reaches and follows decide over the tip and is_next_turn over its turns; compares the units
+rust/crates/history/src/replication/observation.rs	charge	shell	refuses what left does not cover
+rust/crates/history/src/replication/observation.rs	check	shell	pairs each request with its answer and hands both to the captured head
+rust/crates/history/src/replication/observation.rs	closure_coverage	shell	the full stamp of a source without a finer one
+rust/crates/history/src/replication/observation.rs	codec	shell	sets the encoding and its byte limit
+rust/crates/history/src/replication/observation.rs	commitment	shell	validates the page and hashes its encoding
+rust/crates/history/src/replication/observation.rs	continues	shell	compares the source of two tips; follows decides over their cuts
+rust/crates/history/src/replication/observation.rs	decode	shell	takes the row of decode_record
+rust/crates/history/src/replication/observation.rs	decode_record	shell	decodes a record and refuses other bytes as corrupt
+rust/crates/history/src/replication/observation.rs	difference	shell	pairs two images of the rows by address and keeps those that differ
+rust/crates/history/src/replication/observation.rs	edits	shell	reads both images of each relation that changed; within decides whether its ids are named
+rust/crates/history/src/replication/observation.rs	encode	shell	writes JSON into a buffer of the wire bound
+rust/crates/history/src/replication/observation.rs	encoded_size	shell	asks the codec for a size
+rust/crates/history/src/replication/observation.rs	execute	shell	routes each request; is_span decides over the frontier
+rust/crates/history/src/replication/observation.rs	founds	shell	is_at decides over the cut; compares the relations and the units
+rust/crates/history/src/replication/observation.rs	from_wire	shell	within decides over the length, then decodes
+rust/crates/history/src/replication/observation.rs	hold	shell	is_asked admits the row; charges its bytes and refuses an address that comes twice
+rust/crates/history/src/replication/observation.rs	images	shell	gives the images that each edit holds
+rust/crates/history/src/replication/observation.rs	is	shell	compares the database; is_at decides over the cut
+rust/crates/history/src/replication/observation.rs	leads	shell	walks the turns; is_next_turn decides over each
+rust/crates/history/src/replication/observation.rs	name	shell	parses the table name; names_rows decides
+rust/crates/history/src/replication/observation.rs	new	shell	projects a tip without its units, and their scope beside it
+rust/crates/history/src/replication/observation.rs	observe	shell	adds the units of each record; within bounds them
+rust/crates/history/src/replication/observation.rs	opened	shell	names_relations decides whether the predecessor is opened; compares its tip with the one made again
+rust/crates/history/src/replication/observation.rs	reconciled	shell	is_retained decides whether the ancestry is read; Frontier::reconcile decides over custody
+rust/crates/history/src/replication/observation.rs	reconciled_page	shell	admits the basis, then reads which units of the page are closed
+rust/crates/history/src/replication/observation.rs	reconciles	shell	compares the answer with the captured head and the units of the predecessor
+rust/crates/history/src/replication/observation.rs	replay	shell	reads the turns in order and stops at the first that the budget does not cover
+rust/crates/history/src/replication/observation.rs	resume	shell	opens the predecessor and hands it to Frontier::plan, which decides
+rust/crates/history/src/replication/observation.rs	resumes	shell	may_resume decides unless the predecessor was replaced, then answers
+rust/crates/history/src/replication/observation.rs	selected	shell	reads page after page; page_advances decides whether a page got further
+rust/crates/history/src/replication/observation.rs	standing	shell	is_retained decides whether the ancestry is read
+rust/crates/history/src/replication/observation.rs	tip	shell	reads the time and ancestry of a cut and hashes them with its source
+rust/crates/history/src/replication/observation.rs	turn	shell	reads the time, the catalog and the edits of one position under the budget
+rust/crates/history/src/replication/observation.rs	unit_id	shell	hands the unit to KeyId::of
+rust/crates/history/src/replication/observation.rs	validate	shell	is_page decides over the size and is_of_scope over the units
+rust/crates/history/src/replication/observation.rs	with_observation	shell	hands the observation of with_capture on
+rust/crates/history/src/replication/observation.rs	within_budget	shell	turns the one refusal of a budget into None
 rust/crates/typed-model/src/reservation.rs	changed	shell	checks replacements, applies row_conflict and supplies posting_read to the signed dependency matcher
 rust/crates/typed-model/src/reservation.rs	codec	shell	applies the bounded fixed-width footprint codec and maps its refusals
 rust/crates/typed-model/src/reservation.rs	decode	shell	adapts the authenticated header codec to the guard and payload checks in reservation_step

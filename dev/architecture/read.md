@@ -53,7 +53,7 @@ An independent destination also needs an [enrolled publication hold](history.md#
 A retired-unit cache miss schedules the missing lookups and returns `ErasureBehind` on the wire.
 The custodian sees `ClosurePending` and retries without advancing or collecting the predecessor.
 
-The [typed observation engine](../../rust/crates/typed-model/src/replication/observation.rs) owns baseline, continuation and erasure reconciliation.
+The [typed observation engine](../../rust/crates/history/src/replication/observation.rs) owns baseline, continuation and erasure reconciliation.
 A custody owner names one to 256 distinct application table and place pairs.
 The engine sorts them and uses a separate place grant for every row query.
 Each source tip binds the database, writer, birth when known, exact ancestry, selection, catalog, position, time and the units of retained images.
@@ -73,7 +73,7 @@ The [hosted writer](../../rust/crates/database/src/serving/observations.rs) comp
 The writer reports resource exhaustion for an oversized capture.
 An invalid selection and missing evidence keep their own refusals.
 No call serves the hosted capture: only the equivalence scenario below reads it.
-The [capture](../../rust/crates/typed-model/src/replication/observation.rs) includes the observed timed head even for a shorter prefix.
+The [capture](../../rust/crates/history/src/replication/observation.rs) includes the observed timed head even for a shorter prefix.
 The receiver checks continuity, dependency retention, each turn and the exact target against this request.
 A publication source holds release authority through a synchronous callback.
 The local implementation uses the admitted owner guard.
@@ -1059,7 +1059,7 @@ A system selector that names only instants below the floor is refused `rtdb/hist
 Only the target of a SQL `ERASE` includes expired rows and versions still stored below the floor (`Scan::includes_expired`).
 A `rtdb.v1` change page closes a row that expired before the batch, without an image of it.
 The typed change feed (`rtdb.v1.Rtdb/Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
-After reassembly, [`ObservationWindow`](../../rust/crates/typed-model/src/replication.rs) admits a whole page against its database and requested window.
+After reassembly, [`ObservationWindow`](../../rust/crates/history/src/replication.rs) admits a whole page against its database and requested window.
 A quiet advance carries coverage. Only a disclosed retirement strictly ahead of the cursor speaks for a collected prefix.
 A restore must cover the cursor or meet it at its cap, even when the marker is beyond the requested ceiling.
 For a consumer with an independent source commitment, `Frontier::plan` takes the writer, birth, head and floor from one held observation.

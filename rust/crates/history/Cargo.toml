@@ -12,9 +12,11 @@ verify = true
 [features]
 # Generate the reference messages only for wire parity tests.
 proto-tests = []
-verus = ["rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["rtdb-schema/verus", "rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
+bincode.workspace = true
+rtdb-schema.workspace = true
 rtdb-scalar.workspace = true
 rtdb-domain.workspace = true
 imbl.workspace = true

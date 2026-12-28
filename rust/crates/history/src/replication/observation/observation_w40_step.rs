@@ -1,6 +1,6 @@
 //! Which page of a predecessor's units a custodian may answer, and whose birth a signed cut is of.
 //!
-//! `verification/verus/w40_c05_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w40_c05_steps` mounts this file and `rust/crates/history` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
