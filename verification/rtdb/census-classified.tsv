@@ -10886,11 +10886,8 @@ rust/crates/domain/src/tenant.rs	try_from	shell	audience_stands, take_right and 
 rust/crates/domain/src/tenant.rs	valid	shell	subject_stands and issuer_stands decide over the fields of the selector
 rust/crates/domain/src/tenant.rs	within	shell	keeps the ceilings whose identity the audience holds
 rust/crates/domain/src/typed_tables.rs	engine_table	shell	is_engine_only decides; reads what the schema and the first part of the name say
-rust/crates/domain/src/typed_tables.rs	is_parent_table	shell	compares both names
 rust/crates/domain/src/typed_tables.rs	is_typed_schema	shell	is_typed decides
 rust/crates/domain/src/typed_tables.rs	is_units	shell	compares the suffix of the name
-rust/crates/domain/src/typed_tables.rs	new	shell	typed_table decides; copies both names
-rust/crates/domain/src/typed_tables.rs	table_ref	shell	copies both names
 rust/crates/domain/src/typed_tables.rs	try_from	shell	splits a qualified name at its dot; TableName::new decides
 rust/crates/domain/src/typed_tables.rs	unit_columns	shell	Returns the fixed UNITS column for every table.
 rust/crates/domain/src/typed_tables.rs	untyped_may_write	shell	joins engine_table and is_typed_schema, in a text that held-image-erasure locks

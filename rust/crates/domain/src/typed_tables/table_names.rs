@@ -38,6 +38,10 @@ pub open spec fn application_schema(schema: Seq<char>) -> bool {
     schema != OWN@ && !untyped_schema(schema) && declared(encode_utf8(schema), MAX_NAME_BYTES)
 }
 
+pub open spec fn admits_table(schema: Seq<char>, name: Seq<char>) -> bool {
+    (application_schema(schema) || (schema == OWN@ && own_table(name))) && declared(encode_utf8(name), MAX_NAME_BYTES)
+}
+
 }
 
 /// Whether the typed tables of an application may be in `schema`.
@@ -56,9 +60,7 @@ pub fn is_own_table(name: &str) -> bool {
 }
 
 /// Whether `schema.name` names a typed table. No other table passes for one, so none is read or written as one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == ((application_schema(schema@) || (schema@ == OWN@ && own_table(name@))) && declared(encode_utf8(name@), MAX_NAME_BYTES)),
-))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admits_table(schema@, name@)))]
 pub fn typed_table(schema: &str, name: &str) -> bool {
     (is_application_schema(schema) || (schema == OWN && is_own_table(name))) && is_declared(name.as_bytes(), MAX_NAME_BYTES)
 }

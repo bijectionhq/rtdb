@@ -26546,6 +26546,9 @@
         "rtdb_domain::tenant::tenant_step::take_right": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::typed_tables::declared_name::is_declared": "rust/crates/domain/src/typed_tables/declared_name.rs",
         "rtdb_domain::typed_tables::table_name::TableName::cmp": "rust/crates/domain/src/typed_tables/table_name.rs",
+        "rtdb_domain::typed_tables::table_name::TableName::new": "rust/crates/domain/src/typed_tables/table_name.rs",
+        "rtdb_domain::typed_tables::table_name::TableName::table_ref": "rust/crates/domain/src/typed_tables/table_name.rs",
+        "rtdb_domain::typed_tables::table_name::is_parent_table": "rust/crates/domain/src/typed_tables/table_name.rs",
         "rtdb_domain::typed_tables::table_name::TableName::eq": "rust/crates/domain/src/typed_tables/table_name.rs",
         "rtdb_domain::typed_tables::table_name::TableName::partial_cmp": "rust/crates/domain/src/typed_tables/table_name.rs",
         "rtdb_domain::typed_tables::table_name::names_are_ordered": "rust/crates/domain/src/typed_tables/table_name.rs",
@@ -28189,6 +28192,34 @@
           "file": "rust/crates/domain/src/placement/placement_step.rs",
           "find": "fn is_one_database(one: u128, other: u128, cell: bool, domain: bool) -> bool {\n    one == other && cell && domain\n}\n",
           "replace": "fn is_one_database(one: u128, other: u128, cell: bool, domain: bool) -> bool {\n    one == other && cell\n}\n"
+        },
+        "typed_name_admission": {
+          "function": "rtdb_domain::typed_tables::table_name::TableName::new",
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "if table_names::typed_table(schema, name) {",
+          "replace": "if schema == table_names::OWN || table_names::typed_table(schema, name) {",
+          "defect": "Admits a reserved table in the engine schema."
+        },
+        "typed_name_preservation": {
+          "function": "rtdb_domain::typed_tables::table_name::TableName::new",
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "name: name.to_owned()",
+          "replace": "name: schema.to_owned()",
+          "defect": "Stores the schema in place of the declared table name."
+        },
+        "typed_name_reference": {
+          "function": "rtdb_domain::typed_tables::table_name::TableName::table_ref",
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "schema: self.schema.clone(), table: self.name.clone()",
+          "replace": "schema: self.name.clone(), table: self.schema.clone()",
+          "defect": "Transposes the schema and table in the storage reference."
+        },
+        "typed_name_parent": {
+          "function": "rtdb_domain::typed_tables::table_name::is_parent_table",
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "table.schema.as_str() == table_names::OWN && table.table.as_str() == BOUND_PARENTS",
+          "replace": "table.table.as_str() == BOUND_PARENTS",
+          "defect": "Treats an application table called bounds as the intrinsic parent table."
         },
         "w40-c02-typed-tables-is-engine-only": {
           "function": "rtdb_domain::typed_tables::typed_tables_w40_step::is_engine_only",

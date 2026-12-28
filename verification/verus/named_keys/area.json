@@ -12,6 +12,9 @@
   "required_functions": {
     "proof::table_name::two_names": "rust/crates/domain/src/typed_tables/table_name.rs",
     "proof::table_name::names_are_ordered": "rust/crates/domain/src/typed_tables/table_name.rs",
+    "proof::table_name::TableName::new": "rust/crates/domain/src/typed_tables/table_name.rs",
+    "proof::table_name::TableName::table_ref": "rust/crates/domain/src/typed_tables/table_name.rs",
+    "proof::table_name::is_parent_table": "rust/crates/domain/src/typed_tables/table_name.rs",
     "proof::table_name::TableName::eq": "rust/crates/domain/src/typed_tables/table_name.rs",
     "proof::table_name::TableName::partial_cmp": "rust/crates/domain/src/typed_tables/table_name.rs",
     "proof::table_name::TableName::cmp": "rust/crates/domain/src/typed_tables/table_name.rs",
@@ -40,6 +43,74 @@
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
   },
   "controls": {
+    "typed_name_admission": {
+      "defect": "Admits a reserved table in the engine schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "if table_names::typed_table(schema, name) {",
+          "replace": "if schema == table_names::OWN || table_names::typed_table(schema, name) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_name_preservation": {
+      "defect": "Stores the schema in place of the declared table name.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "name: name.to_owned()",
+          "replace": "name: schema.to_owned()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_name_reference": {
+      "defect": "Transposes the schema and table in the storage reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "schema: self.schema.clone(), table: self.name.clone()",
+          "replace": "schema: self.name.clone(), table: self.schema.clone()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "function": "table_ref",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_name_parent": {
+      "defect": "Treats an application table called bounds as the intrinsic parent table.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "table.schema.as_str() == table_names::OWN && table.table.as_str() == BOUND_PARENTS",
+          "replace": "table.table.as_str() == BOUND_PARENTS"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "function": "is_parent_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tables_of_one_schema_are_one": {
       "defect": "Two tables of one schema compare as equal.",
       "mutate": [

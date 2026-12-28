@@ -8,6 +8,8 @@
 
 use std::cmp::Ordering;
 
+use super::table_names;
+use rtdb_value::id::TableRef;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
@@ -26,6 +28,39 @@ use vstd::{
 pub struct TableName {
     pub schema: String,
     pub name: String,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl TableName {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> table_names::admits_table(schema@, name@),
+        out matches Some(table) ==> table.schema@ == schema@ && table.name@ == name@,
+    ))]
+    pub fn new(schema: &str, name: &str) -> Option<Self> {
+        if table_names::typed_table(schema, name) {
+            Some(Self { schema: schema.to_owned(), name: name.to_owned() })
+        } else {
+            None
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.schema@ == self.schema@, out.table@ == self.name@,
+    ))]
+    pub fn table_ref(&self) -> TableRef {
+        TableRef { schema: self.schema.clone(), table: self.name.clone() }
+    }
+}
+
+/// The table of [`super::OWN`] that holds the parent of every bound.
+pub const BOUND_PARENTS: &str = "bounds";
+
+/// Whether this reference names the intrinsic parent table of the bounds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> table.schema@ == "rtdb"@ && table.table@ == "bounds"@,
+))]
+pub fn is_parent_table(table: &TableRef) -> bool {
+    table.schema.as_str() == table_names::OWN && table.table.as_str() == BOUND_PARENTS
 }
 
 #[cfg(verus_keep_ghost)]
@@ -129,7 +164,20 @@ impl Ord for TableName {
 
 #[cfg(test)]
 mod tests {
-    use super::TableName;
+    use super::{TableName, is_parent_table};
+
+    #[test]
+    fn only_the_engine_bounds_table_is_the_parent_table() {
+        for (schema, name, parent) in [("rtdb", "bounds", true), ("rtdb", "bound_ends", false), ("app", "bounds", false)] {
+            let table = TableName::new(schema, name).unwrap().table_ref();
+            assert_eq!(table.schema, schema);
+            assert_eq!(table.table, name);
+            assert_eq!(is_parent_table(&table), parent);
+        }
+        assert!(TableName::new("app", "_private").is_none());
+        assert!(TableName::new("rtdb", "receipts").is_none());
+        assert!(TableName::new("public", "bounds").is_none());
+    }
 
     #[test]
     fn a_table_compares_by_schema_and_then_by_name() {

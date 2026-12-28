@@ -1,6 +1,6 @@
 // What a table that passes for a typed one has.
 //
-// Left open: `TableName::new` builds a name only where `typed_table` says so.
+// The named_keys area mounts TableName::new against the same admits_table predicate.
 
 use crate::table_names::typed_table;
 use vstd::{prelude::*, utf8::encode_utf8};

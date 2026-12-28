@@ -13,14 +13,11 @@ mod table_names;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod typed_tables_w40_step;
 
-pub use table_name::TableName;
+pub use table_name::{BOUND_PARENTS, TableName, is_parent_table};
 pub use table_names::{MAX_NAME_BYTES, OWN, is_application_schema, is_own_table, typed_table};
 
 /// The system cell of a typed row that holds its entity id.
 pub const ID: &str = "_id";
-
-/// The table of [`OWN`] that holds the parent of every bound.
-pub const BOUND_PARENTS: &str = "bounds";
 
 /// The suffix of the index table that holds the `units` entries of a typed table.
 pub const UNITS_SUFFIX: &str = "units";
@@ -41,14 +38,6 @@ impl TryFrom<String> for TableName {
 
 impl From<TableName> for String {
     fn from(table: TableName) -> Self { table.to_string() }
-}
-
-impl TableName {
-    pub fn new(schema: &str, name: &str) -> Option<Self> {
-        rtdb_value::walks::run_where(typed_table(schema, name), || Self { schema: schema.to_owned(), name: name.to_owned() })
-    }
-
-    pub fn table_ref(&self) -> TableRef { TableRef::new(&self.schema, &self.name) }
 }
 
 impl std::fmt::Display for TableName {
@@ -76,9 +65,6 @@ pub fn engine_table(schema: &str, name: &str) -> bool {
 pub fn untyped_may_write(table: &TableRef) -> bool {
     !engine_table(&table.schema, &table.table) && !is_typed_schema(&table.schema)
 }
-
-/// Whether this reference names the intrinsic parent table of the bounds.
-pub fn is_parent_table(table: &TableRef) -> bool { table.schema == OWN && table.table == BOUND_PARENTS }
 
 /// Whether `table` holds the `units` entries of a typed table.
 pub fn is_units(table: &TableRef) -> bool {

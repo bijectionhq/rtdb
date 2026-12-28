@@ -2426,8 +2426,10 @@ rust/crates/domain/src/typed_tables.rs	table_names	verus	keep	r-w1-core	A table 
 rust/crates/domain/src/typed_tables.rs	w29_c19_steps	verus	keep	r-w1-core	W29-C19: Pure decisions for the turns of the local writer, installed submissions, stated settings and the unit columns of stored puts. [rtdb-domain]	inferred	active
 rust/crates/domain/src/typed_tables.rs	w40_c02_steps	verus	keep	r-w1-core	W40-C02: Pure decisions for the reads of a hosted database, the readings, ranges and pages of a series, the writers of a table and the admission of a reply. (w40_c02_steps)	inferred	active
 rust/crates/domain/src/typed_tables/declared_name.rs	declared_name	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	design	active
+rust/crates/domain/src/typed_tables/declared_name.rs	named_keys	verus	keep	r-w1-core	The typed table constructor admits exactly the declared names of application tables and the engine ledgers.	design	active
 rust/crates/domain/src/typed_tables/declared_name.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
 rust/crates/domain/src/typed_tables/table_name.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/domain/src/typed_tables/table_names.rs	named_keys	verus	keep	r-w1-core	The typed table constructor admits exactly the declared names of application tables and the engine ledgers.	design	active
 rust/crates/domain/src/typed_tables/table_names.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
 rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs	w40_c02_steps	verus	keep	r-w1-core	W40-C02: Pure decisions for the reads of a hosted database, the readings, ranges and pages of a series, the writers of a table and the admission of a reply. (w40_c02_steps)	design	active
 rust/crates/dr-export/src/image_export.rs	codec	verus	keep	r-w2-fold	Caller reads decoded bodies without the quota projection	design	active

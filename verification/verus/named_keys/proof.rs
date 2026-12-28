@@ -33,6 +33,10 @@ pub mod snapshot_step;
 pub mod comparison;
 #[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
+#[path = "../../../rust/crates/domain/src/typed_tables/declared_name.rs"]
+mod declared_name;
+#[path = "../../../rust/crates/domain/src/typed_tables/table_names.rs"]
+mod table_names;
 #[path = "../../../rust/crates/domain/src/typed_tables/table_name.rs"]
 pub mod table_name;
 pub mod model { pub use crate::table_name::{self, TableName}; }
