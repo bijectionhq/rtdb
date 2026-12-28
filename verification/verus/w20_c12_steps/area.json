@@ -1,10 +1,9 @@
 {
-  "summary": "Definition cuts, tally changes, system column policies, ranked framing, geometry normalization and job renewal.",
+  "summary": "Definition cuts, tally changes, system column policies, geometry normalization and job renewal.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/typed_columns.rs",
     "rust/crates/tx/src/transact/candidate/tally.rs",
     "rust/crates/schema-vocab/src/system_column.rs",
-    "rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout.rs",
     "rust/crates/geometry/src/standardize.rs",
     "rust/crates/maintenance/src/jobs/renewal.rs"
   ],
@@ -80,24 +79,12 @@
     "proof::tally_step::indexes_unchanged": "rust/crates/tx/src/transact/candidate/tally_step.rs",
     "proof::tally_step::has_future": "rust/crates/tx/src/transact/candidate/tally_step.rs",
     "proof::tally_step::earliest": "rust/crates/tx/src/transact/candidate/tally_step.rs",
-    "proof::layout_step::bool_tag": "rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::ordinal_word": "rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::high_word": "rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::low_word": "rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::option_tag": "rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::origin_tag": "rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::mode_tag": "rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::snapshot_tag": "rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::has_item": "rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::after_item": "rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs",
     "proof::laws::lower_cuts_reuse_the_same_history": "verification/verus/w20_c12_steps/laws.rs",
     "proof::laws::no_later_cap_hides_a_definition": "verification/verus/w20_c12_steps/laws.rs",
     "proof::laws::one_current_epoch_per_constraint": "verification/verus/w20_c12_steps/laws.rs",
     "proof::laws::reintroduced_tables_recount": "verification/verus/w20_c12_steps/laws.rs",
     "proof::laws::bounds_belong_to_their_period": "verification/verus/w20_c12_steps/laws.rs",
     "proof::laws::writable_columns_are_addressable": "verification/verus/w20_c12_steps/laws.rs",
-    "proof::laws::ranked_and_distance_tags_are_disjoint": "verification/verus/w20_c12_steps/laws.rs",
-    "proof::laws::origin_is_one_based": "verification/verus/w20_c12_steps/laws.rs",
     "proof::laws::orientation_is_stable": "verification/verus/w20_c12_steps/laws.rs",
     "proof::laws::incremental_charges_saturate_once": "verification/verus/w20_c12_steps/laws.rs",
     "proof::laws::a_retry_fits_inside_the_publication_window": "verification/verus/w20_c12_steps/laws.rs",
@@ -158,16 +145,6 @@
       "defect": "A fixed constraint is treated as a future sweep with no remaining time.",
       "mutate": [{"file":"verification/verus/w20_c12_steps/laws.rs","find":"tally::counting(Some(at), last, last)","replace":"tally::counting(None, last, last)"}],
       "expect": [{"file":"verification/verus/w20_c12_steps/laws.rs","function":"fixed_counts_survive_the_last_instant","category":"assertion failed"}]
-    },
-    "fused_reuses_vector_tag": {
-      "defect": "A fused answer uses a distance tag.",
-      "mutate": [{"file": "verification/verus/w20_c12_steps/laws.rs", "find": "if fused { Shape::Fused } else { Shape::Text }", "replace": "if fused { Shape::Vector } else { Shape::Text }"}],
-      "expect": [{"file": "verification/verus/w20_c12_steps/laws.rs", "function": "ranked_and_distance_tags_are_disjoint", "category": "postcondition not satisfied"}]
-    },
-    "staged_uses_committed_origin": {
-      "defect": "A staged entry is framed with committed provenance.",
-      "mutate": [{"file": "verification/verus/w20_c12_steps/laws.rs", "find": "layout_step::origin_tag(!staged)", "replace": "layout_step::origin_tag(true)"}],
-      "expect": [{"file": "verification/verus/w20_c12_steps/laws.rs", "function": "origin_is_one_based", "category": "postcondition not satisfied"}]
     },
     "registry_alone_is_sufficient": {
       "defect": "Let an invalid name define a table just because the registry is present.",

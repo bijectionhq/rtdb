@@ -2,7 +2,7 @@
 
 use crate::admission_step::{lower_hex, map_name_char};
 use crate::operations_step::{kernel_dimension, PureKernel};
-use crate::{constants_step, segment_bitmap_step, vector_top_k_step};
+use crate::{constants_step, segment_bitmap_step};
 use crate::date_shift::{series_unit, tick};
 use crate::logical::TimeUnit;
 use crate::series_args_step::scratch_total;
@@ -40,14 +40,6 @@ proof fn full_and_single_headers_are_distinct(words: u64, bit: u64)
     ensures segment_bitmap_step::header(words, 2) != segment_bitmap_step::header(bit, 0),
 {
     assert(((words << 2) | 2u64) != ((bit << 2) | 0u64)) by (bit_vector);
-}
-
-proof fn a_complete_buffer_accounts_for_every_examined_row(examined: u64, beyond: u64, buffered: u64)
-    requires
-        vector_top_k_step::inside(true, examined, beyond) is Some,
-        vector_top_k_step::fits(vector_top_k_step::inside(true, examined, beyond)->Some_0, buffered, true),
-    ensures buffered + beyond == examined,
-{
 }
 
 

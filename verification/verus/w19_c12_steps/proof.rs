@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs"]
-mod layout_step;
 
 #[path = "../../../rust/crates/ipc/src/decoded_schema_step.rs"]
 mod decoded_schema_step;

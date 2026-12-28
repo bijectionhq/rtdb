@@ -1,6 +1,6 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
-use crate::{attach_end_step, part_step, pass_step, period_step, ranked_change_step};
+use crate::{attach_end_step, part_step, pass_step, period_step};
 use vstd::prelude::*;
 
 verus! {
@@ -76,21 +76,6 @@ proof fn no_instant_is_open_on_both_sides(at: i64)
 proof fn a_shown_bound_names_the_stored_one(one: i64, other: i64, open: i64)
     requires period_step::bounded(one, open) == period_step::bounded(other, open),
     ensures one == other,
-{
-}
-
-/// An identity that fits under one limit fits under each larger one, and the empty one fits under none.
-proof fn a_larger_limit_keeps_each_identity(len: usize, most: usize, more: usize)
-    requires most <= more,
-    ensures
-        ranked_change_step::sized(len, most) ==> ranked_change_step::sized(len, more),
-        !ranked_change_step::sized(0, more),
-{
-}
-
-/// A place and a field name no row, so no limit of an identity holds for their keys.
-proof fn only_identities_name_rows(domain: ranked_change_step::Domain)
-    ensures ranked_change_step::names_row(domain) <==> !(domain is Place || domain is Field),
 {
 }
 

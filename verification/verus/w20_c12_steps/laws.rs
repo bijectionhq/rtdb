@@ -1,7 +1,7 @@
 //! Consequences of composing the production steps.
 
 use crate::{
-    layout_step::{self, Shape}, renewal_step as renewal, standardize_step as geometry,
+    renewal_step as renewal, standardize_step as geometry,
     system_column_step as column, tally_step as tally, typed_columns_step as history,
 };
 use vstd::prelude::*;
@@ -101,26 +101,6 @@ proof fn writable_columns_are_addressable(c: column::SystemColumn)
     requires column::writable(column::classified(c)) != column::DmlAdmissibility::Forbidden,
     ensures column::access(column::classified(c)) != column::Addressability::Internal,
 {
-}
-
-fn ranked_and_distance_tags_are_disjoint(vector: bool, fused: bool) -> (tags: (u8, u8, u8, u8))
-    ensures
-        tags.0 < tags.1 < tags.2 < tags.3,
-        tags.0 == (if vector { 2u8 } else { 1u8 }),
-        tags.1 == (if fused { 4u8 } else { 3u8 }),
-        tags.2 == 5 && tags.3 == 6,
-{
-    let distance = layout_step::snapshot_tag(if vector { Shape::Vector } else { Shape::Spatial });
-    let ranking = layout_step::snapshot_tag(if fused { Shape::Fused } else { Shape::Text });
-    let left = layout_step::snapshot_tag(Shape::JoinedLeft);
-    let joined = layout_step::snapshot_tag(Shape::Joined);
-    (distance, ranking, left, joined)
-}
-
-fn origin_is_one_based(staged: bool) -> (tags: (u8, u8))
-    ensures tags.0 == tags.1 + 1, tags.1 == (if staged { 1u8 } else { 0u8 }),
-{
-    (layout_step::origin_tag(!staged), layout_step::bool_tag(staged))
 }
 
 proof fn orientation_is_stable(index: usize, ccw: bool)

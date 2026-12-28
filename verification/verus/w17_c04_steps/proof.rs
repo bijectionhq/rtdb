@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-engine/src/operators/maintained/top_k/top_k_step.rs"]
-mod top_k_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/restore/restore_step.rs"]
 mod restore_step;
 #[path = "../../../rust/crates/sql-indexes/src/search/search_step.rs"]

@@ -1,6 +1,6 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
-use crate::{facts_step, overlay_step, page_step, revocation_step::news, text_step};
+use crate::{facts_step, overlay_step, page_step, revocation_step::news};
 use vstd::prelude::*;
 
 verus! {
@@ -27,20 +27,6 @@ fn repeating_a_revocation_cannot_add_a_second_receipt(known: Option<bool>) {
     assert(again is Known <==> !(first is Conflicting));
     assert(again is Conflicting <==> first is Conflicting);
     assert(!(again is New));
-}
-
-/// A document that leaves the corpus and comes back with the same length leaves the count of tokens as it was.
-proof fn a_document_that_comes_back_changes_no_length(total: i128, length: u32, without: i128)
-    requires text_step::counted(total - length) == Some(without),
-    ensures text_step::counted(without + length) == Some(total),
-{
-}
-
-/// A term that one document less holds, in a corpus of one document less, still stands in no more documents than there are.
-proof fn a_document_that_leaves_keeps_the_counts(count: i128, documents: i128)
-    requires text_step::stands_in(count, documents), 0 < count,
-    ensures text_step::stands_in((count - 1) as i128, (documents - 1) as i128),
-{
 }
 
 /// An intersection does not depend on the order of its operands.

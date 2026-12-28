@@ -21,8 +21,6 @@ mod line;
 mod tally_step;
 #[path = "../../../rust/crates/schema-vocab/src/system_column_step.rs"]
 mod system_column_step;
-#[path = "../../../rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs"]
-mod layout_step;
 #[path = "../../../rust/crates/geometry/src/standardize_step.rs"]
 mod standardize_step;
 #[path = "../../../rust/crates/maintenance/src/jobs/renewal_step.rs"]

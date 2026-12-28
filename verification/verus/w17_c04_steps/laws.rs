@@ -1,11 +1,11 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
 use crate::{
     page_limit,
     page_metadata_step::{self, Times},
     receipt_reclamation_step, restore_step::{self, StagingEdit},
     roots_step::{self, Imported},
-    search_step, top_k_step,
+    search_step,
 };
 use vstd::prelude::*;
 
@@ -22,25 +22,10 @@ proof fn an_admitted_page_has_room_for_sealing(pages: Seq<usize>, whole: usize, 
     assert(pages[i] <= (whole as int / 16) * 15);
 }
 
-/// A row that is counted and then taken off leaves the count as it was.
-proof fn a_row_that_comes_and_goes_leaves_the_count(count: u64, counts: bool)
-    requires top_k_step::raised(count, counts) is Some,
-    ensures top_k_step::lowered(top_k_step::raised(count, counts)->0, counts) == Some(count),
-{
-}
-
-/// Bytes that can be counted can still be counted once there are fewer.
-proof fn fewer_bytes_are_still_counted(less: int, more: int)
-    requires 0 <= less <= more, top_k_step::held(more) is Some,
-    ensures top_k_step::held(less) is Some,
-{
-}
-
-/// The charge of a version is always a number of bytes that a list can count, and it covers the place of the version.
+/// A version charge covers at least the storage for its position.
 proof fn the_charge_of_a_version_is_counted(state: int)
     requires 0 <= state <= u64::MAX,
     ensures
-        top_k_step::held(search_step::charge(state)) == Some(search_step::charge(state) as u64),
         search_step::charge(state) >= 96,
 {
 }
