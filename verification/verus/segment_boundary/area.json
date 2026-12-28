@@ -114,6 +114,7 @@
     "proof::cut::FrameSegment::sealed": "rust/crates/tx/src/replay/cut.rs",
     "proof::laws::emitted_own": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::own_evidence": "verification/verus/segment_boundary/laws.rs",
+    "proof::cursor::holds": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::serves": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::laws::succession": "verification/verus/segment_boundary/laws.rs",

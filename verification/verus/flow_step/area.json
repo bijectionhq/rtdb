@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::flow_step::phase_effects": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
     "proof::flow_step::sampled": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
     "proof::flow_step::free_room": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
     "proof::flow_step::group_window": "rust/crates/writer/src/pipeline/flow/flow_step.rs",

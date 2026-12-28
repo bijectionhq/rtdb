@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::send_step::send_timing": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+    "proof::send_step::ticket_action": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::send_step::timely": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::send_step::claim_holds": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::laws::a_replay_still_knows_each_key": "verification/verus/append_send/laws.rs",

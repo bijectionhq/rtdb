@@ -9,6 +9,7 @@
   "required_functions": {
     "proof::machine::SeatRecoveryStep::first": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
     "proof::machine::SeatRecoveryStep::after": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+    "proof::failure::AttemptFailureKind::cause_after_resume": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::resets_locally": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::recovery_cause": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::laws::a_recovery_ends_and_goes_on_from_a_settled_head": "verification/verus/seat_recovery/laws.rs",

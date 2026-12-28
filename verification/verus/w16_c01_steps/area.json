@@ -34,6 +34,8 @@
     "proof::cut_rule_step::stands_at": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
     "proof::cut_rule_step::next_separator": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
     "proof::cut_rule_step::holds_family": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
+    "proof::submit_step::frame_expected": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+    "proof::submit_step::check_seal": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
     "proof::submit_step::generation_ended": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
     "proof::submit_step::bound_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
     "proof::submit_step::other_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
