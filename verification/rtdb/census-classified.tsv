@@ -37279,6 +37279,7 @@ rust/crates/submit/src/submit.rs	decision_records	shell	sums scheduling records 
 rust/crates/submit/src/submit.rs	defined	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/submit/src/submit.rs	definition	shell	borrows the definition from the four schema-carrying mutation variants
 rust/crates/submit/src/submit.rs	definitions	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	deserialize	shell	reads the byte vector and hands it to serde_json, whose refusal becomes a Serde error
 rust/crates/submit/src/submit.rs	ends	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/submit/src/submit.rs	erased_units	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/submit/src/submit.rs	erases	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -37320,6 +37321,7 @@ rust/crates/submit/src/submit.rs	rests_on	shell	thin variant projection or dispa
 rust/crates/submit/src/submit.rs	row_addresses	shell	collects the rows that each operation names
 rust/crates/submit/src/submit.rs	row_key	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/submit/src/submit.rs	rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	serialize	shell	hands the value to serde_json and passes the bytes to the serializer
 rust/crates/submit/src/submit.rs	sets_global	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/submit/src/submit.rs	sort	shell	Projects the operation kind for sorts::answers and delegates ordinary and maintenance pages to writer_sort.
 rust/crates/submit/src/submit.rs	supplied_units	shell	thin variant projection or dispatch shell over typed enum variants
@@ -37331,57 +37333,28 @@ rust/crates/submit/src/submit.rs	untold	shell	thin variant projection or dispatc
 rust/crates/submit/src/submit.rs	upkeep	shell	Projects the writer maintenance page tag, if present, without carrying row or stage payloads.
 rust/crates/submit/src/submit.rs	valid	shell	delegates bound seed page bounds check to submit_step::valid_seed_page and page::lies_between
 rust/crates/submit/src/submit.rs	with_contributors	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/submit/src/submit/columnar.rs	arrow_value_at	shell	columnar_step::present decides; hands each type to its own decoder
 rust/crates/submit/src/submit/columnar.rs	arrow_value_charged_bytes	shell	hands each type to its own charge
-rust/crates/submit/src/submit/columnar.rs	binary_at	shell	gives the bytes to their type
-rust/crates/submit/src/submit/columnar.rs	binary_type	shell	gives each mark its type
 rust/crates/submit/src/submit/columnar.rs	bytes_at	shell	columnar_step::next_row gives the range
-rust/crates/submit/src/submit/columnar.rs	cell	shell	reads the row of a page
 rust/crates/submit/src/submit/columnar.rs	charged_columns	shell	charge::named decides
 rust/crates/submit/src/submit/columnar.rs	charged_items	shell	charge::plus adds
 rust/crates/submit/src/submit/columnar.rs	charged_members	shell	charge::named adds
 rust/crates/submit/src/submit/columnar.rs	charged_text	shell	the length of the bytes
-rust/crates/submit/src/submit/columnar.rs	column_type_from_field	shell	ColumnType::valid decides
-rust/crates/submit/src/submit/columnar.rs	decimal_at	shell	ColumnType::admits decides
-rust/crates/submit/src/submit/columnar.rs	decimal_type	shell	columnar_step::decimal_scale and ColumnType::decimal decide
-rust/crates/submit/src/submit/columnar.rs	decimals	shell	compares the declared precision and scale
 rust/crates/submit/src/submit/columnar.rs	fixed_charge	shell	the charge of each type of one size
 rust/crates/submit/src/submit/columnar.rs	from_batches	shell	columnar_step::rows_after counts; judges the batches in turn
 rust/crates/submit/src/submit/columnar.rs	infer_layout	shell	refuses a repeated name, and gives every other column its type
-rust/crates/submit/src/submit/columnar.rs	infer_type	shell	hands each Arrow type to its own reading
 rust/crates/submit/src/submit/columnar.rs	is_empty	shell	compares the length with zero
-rust/crates/submit/src/submit/columnar.rs	is_point	shell	compares the two coordinates with those of a point
 rust/crates/submit/src/submit/columnar.rs	items_of	shell	every_item decides
-rust/crates/submit/src/submit/columnar.rs	list_at	shell	decodes the items in turn
 rust/crates/submit/src/submit/columnar.rs	list_items	shell	columnar_step::present decides; page::row_span gives the range
 rust/crates/submit/src/submit/columnar.rs	locate	shell	placed decides
-rust/crates/submit/src/submit/columnar.rs	member_type	shell	puts each value in the field that names it
-rust/crates/submit/src/submit/columnar.rs	plain_type	shell	gives each Arrow type its declared one
-rust/crates/submit/src/submit/columnar.rs	point_at	shell	reads the two coordinates
 rust/crates/submit/src/submit/columnar.rs	put_columns	shell	reads each declared column that the row has
 rust/crates/submit/src/submit/columnar.rs	put_row	shell	reads each system column of the row
 rust/crates/submit/src/submit/columnar.rs	resolve_system_indices	shell	columnar_step::needed_column decides
 rust/crates/submit/src/submit/columnar.rs	row_charged_bytes	shell	charge::row and charge::distinct decide
 rust/crates/submit/src/submit/columnar.rs	row_units	shell	collects the units of a row
-rust/crates/submit/src/submit/columnar.rs	scalar_at	shell	reads the row as its type
-rust/crates/submit/src/submit/columnar.rs	struct_at	shell	columnar_step::member_admitted decides
-rust/crates/submit/src/submit/columnar.rs	struct_type	shell	tells a point from a struct, and refuses a repeated field
 rust/crates/submit/src/submit/columnar.rs	timestamp_at	shell	reads the time of a row, from a column with a zone
-rust/crates/submit/src/submit/columnar.rs	typed	shell	one downcast
 rust/crates/submit/src/submit/columnar.rs	unit_items	shell	takes the items as bytes
 rust/crates/submit/src/submit/columnar.rs	validate_batch	shell	columnar_step::states_valid_time decides; judges the rows and the columns in turn
-rust/crates/submit/src/submit/columnar.rs	validate_column_array	shell	columnar_step::all_null decides; hands each type to its own check
-rust/crates/submit/src/submit/columnar.rs	validate_decimals	shell	ColumnType::admits decides for each row
-rust/crates/submit/src/submit/columnar.rs	validate_element_at	shell	hands each type to its own check
-rust/crates/submit/src/submit/columnar.rs	validate_geometries	shell	canonical_geometry decides for each row
-rust/crates/submit/src/submit/columnar.rs	validate_geometry_at	shell	canonical_geometry decides
 rust/crates/submit/src/submit/columnar.rs	validate_keys	shell	columnar_step::keys_whole decides
-rust/crates/submit/src/submit/columnar.rs	validate_lists	shell	judges the items of each list that is there
-rust/crates/submit/src/submit/columnar.rs	validate_member_at	shell	columnar_step::member_admitted decides
-rust/crates/submit/src/submit/columnar.rs	validate_members	shell	columnar_step::member_admitted decides
-rust/crates/submit/src/submit/columnar.rs	validate_plain	shell	one downcast for each type
-rust/crates/submit/src/submit/columnar.rs	vector_items	shell	columnar_step::width_agrees, page::fixed_span and all_live decide
-rust/crates/submit/src/submit/columnar.rs	vector_type	shell	columnar_step::vector_dims decides
 rust/crates/submit/src/submit/decision.rs	of	shell	names the class of each refusal, and of_cause that of the rest
 rust/crates/submit/src/submit/envelope.rs	charged_erases	shell	take_edit of the verified envelope_step decides for each edit
 rust/crates/submit/src/submit/envelope.rs	charged_recipes	shell	take_guard of the verified envelope_step decides for each guard
