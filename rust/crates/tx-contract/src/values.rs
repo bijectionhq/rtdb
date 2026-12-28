@@ -471,7 +471,6 @@ pub struct SqlBinding {
 
 impl SqlBinding {
     /// The binding of a statement that no session sent.
-    #[cfg(any(test, feature = "test-support"))]
     pub fn in_public() -> Self { Self { search_path: vec!["public".into()], timezone: "UTC".into(), tables: Vec::new() } }
 
     fn retained_bytes(&self) -> Option<usize> {

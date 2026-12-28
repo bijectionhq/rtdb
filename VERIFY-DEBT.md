@@ -12941,3 +12941,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Deployment remains blocked by the Wave 38 cell interface against the workspace's format 37 module.
   Reconcile PKI without delegating the RTDB CA, key_buckets and client grants, security group sets, AZ names, prebaked packages, leave limits, metrics, alarms and endpoint discovery.
   Qualify Terraform init, validation, cell and pool tests, IAM parity, image compatibility and monitoring against the same revision before deploying.
+
+- fix(tests): expose public SQL bindings and shard routing to downstream tests (unverified)
+  Compile the default libraries of rtdb-tx-contract and rtdb-cell-ingress and run the rtdb-resolve transaction SQL and returning tests and rtdb-host budgets_and_shards_cover_each_worker.
+  The source scan found no remaining test-support gates without a matching crate feature.
