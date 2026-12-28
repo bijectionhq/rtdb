@@ -4,7 +4,7 @@
       "paths": ["rust/crates/native-api/src/grpc/query.rs"],
       "require": {
         "a tracked query's claim carries the clock its statement read valid time at, and leaves lifetimes to its cut": "let evidence = ClaimEvidence \\{\\s*basis: page\\.basis,\\s*footprint,\\s*binding: rtdb_domain::claim::evidence::ClaimBinding::Unbound,\\s*(?://[^\\n]*\\s*)?live_at: None,\\s*valid_at: Some\\(clock\\),\\s*\\};",
-        "a label-scoped query's claim carries the clock its statement runs at": "let scoped_clock = continuation\\.map_or\\(now, \\|page\\| page\\.clock\\);[\\s\\S]*?self\\.admit_query\\(admitted, at, request, now, scoped_clock\\)\\.await\\?;[\\s\\S]*?self\\.node\\(\\)\\.admit_cell_statement\\(\\s*&call\\.database,\\s*database\\.storage\\(\\),\\s*read,\\s*Arc::clone\\(call\\.memory\\(\\)\\),\\s*scoped_clock,"
+        "a catalog query's claim carries the clock its statement runs at": "let claim = catalog_claim\\(source, page, footprint, issuer\\.as_ref\\(\\)\\)\\.await\\?;[\\s\\S]*?let clock = Timestamp\\(query_step::statement_clock\\(exact, cut\\.0, clock\\.0\\)\\);\\s*let shared_plans = [^;]+;\\s*let context = self\\.main_statement\\(call, database, read, clock\\)\\.await\\?;\\s*let page = PageToken \\{\\s*basis: view_cut\\.basis,\\s*clock,[\\s\\S]*?wire_query_at_read\\(\\s*&call\\.database,\\s*call\\.caller\\.principal\\.as_ref\\(\\),\\s*read,\\s*clock\\.into\\(\\),[\\s\\S]*?async fn catalog_claim\\([\\s\\S]*?let clock = page\\.clock;[\\s\\S]*?valid_at: Some\\(clock\\),"
       }
     },
     {

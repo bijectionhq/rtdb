@@ -1131,7 +1131,7 @@ class TrustShellTests(ShellCase):
             ('a transport judges its page before it takes the evidence for one delivery',
              'let region = self.check_erased_since(basis, cancellation).await?;', 'let region = self.handle.require_region()?;'),
             ('an rtdb.v1 page is judged beside its release on both of its targets',
-             'let closure = replica.read.clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;', 'let closure = Cleared::fixture(());'),
+             'let _closure = replica.read.clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;', ''),
             ('a batch of frames enters a stream only as a cleared value',
              'frames: Cleared<Vec<T>>', 'frames: Vec<T>'),
         ):

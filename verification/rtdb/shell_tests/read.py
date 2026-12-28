@@ -1292,13 +1292,18 @@ class ReadShellTests(ShellCase):
     def test_rtdb_v1_query_cannot_open_its_view_inside_the_response_stream(self):
         self.check_rejected_replacements(
             "view-cache", "an rtdb.v1 query finishes opening its first batch before constructing the response stream",
-            "let (opened, first) = self.open_first_batch(&call, request).await.map_err(|error| status::page_status(continues, error))?;",
-            ("let (opened, first) = (todo!(), todo!());",),
+            "let (mut opened, first) = self.open_first_batch(&call, request).await",
+            ("let (mut opened, first) = self.open_v1_query(&call, request).await.map(|opened| (opened, None))",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "each query data frame checks its issuer, cursor and target immediately before delivery",
+            "service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;\n                    yield item;",
+            ("yield item;",),
         )
         self.check_forbidden_replacements(
             "view-cache", "an rtdb.v1 query reopens the view inside the response stream",
-            "let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {\n",
-            ("let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {\n            let _reopened = service.open_first_batch(&call, proto::QueryRequest::default()).await?;\n",),
+            "let stream: Output<rtdb_adapter_api::v1::QueryFrame> = Box::pin(async_stream::try_stream! {\n",
+            ("let stream: Output<rtdb_adapter_api::v1::QueryFrame> = Box::pin(async_stream::try_stream! {\n            let _reopened = service.open_first_batch(&call, proto::QueryRequest::default()).await?;\n",),
         )
 
     def test_writable_attachment_cannot_omit_its_writer_role(self):

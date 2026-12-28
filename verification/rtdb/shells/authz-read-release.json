@@ -617,7 +617,7 @@
         "rust/crates/native-api/src/grpc/query.rs"
       ],
       "require": {
-        "an rtdb.v1 page is judged beside its release on both of its targets": "let closure = database\\.serving\\(\\)\\.placed\\(\\)\\.clear_erased_since\\(inflight, &call\\.cancellation\\)\\.await[\\s\\S]*?let closure = replica\\.read\\.clear_erased_since\\(inflight, &call\\.cancellation\\)\\.await"
+        "an rtdb.v1 page is judged beside its release on both of its targets": "let _closure = database\\.serving\\(\\)\\.placed\\(\\)\\.clear_erased_since\\(inflight, &call\\.cancellation\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*self\\.renew_caller\\(call\\)\\.await\\?;\\s*self\\.check_query_delivery\\(call, database\\)[\\s\\S]*?let _closure = replica\\.read\\.clear_erased_since\\(inflight, &call\\.cancellation\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*self\\.renew_caller\\(call\\)\\.await\\?;\\s*self\\.check_target_attachment\\(call, target\\)\\?;\\s*self\\.admit_exact_replica\\(call, replica\\)\\?\\.check_page\\(\\)\\.map_err\\(rtdb_wire::grpc::anomaly\\)"
       }
     },
     {
