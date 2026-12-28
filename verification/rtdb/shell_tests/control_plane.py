@@ -3187,7 +3187,7 @@ class ControlPlaneShellTests(ShellCase):
             ("disposal records the end of a database before its birth record goes",
              "records.record_end(cell, db, &rtdb_cell_registers::records::EndedDatabase::of(db, birth, end, at, access)).await?;", ""),
             ("disposal records an unborn end for its caller before the birth record goes",
-             "Some(_) => Some(UnbornBirth::retired_fork(db)),", "Some(_) => None,"),
+             "self.record_disposed_end(cell, pool, db, &birth, end, admitted).await?;", ""),
             ("disposal records an unborn end for its caller before the birth record goes",
              "UnbornBirth::of(db, reserved)", "None"),
             ("disposal records an unborn end for its caller before the birth record goes",
