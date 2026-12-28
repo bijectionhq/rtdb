@@ -1,5 +1,5 @@
 {
-  "summary": "What the row of a log retirement lets a reader conclude. A record is unreadable only where its key is retired and no copy that is still owed reaches down to it, a later pass takes nothing back, and an ended log is gone only with its last copy. Only a first end installs copies, and only the same end may replay. Its key deadline is usable when no recovery copy remains, even if disposal is still owed. An edited trim is confirmed only by a complete receipt and a successful tagged write. Premises: the deadlines were compared with a witnessed time before they are used here, the row is replaced by its tag, and Logkeeper's receipts say truly which keys are retired.",
+  "summary": "What the row of a log retirement lets a reader conclude. A record is unreadable only where its key is retired and no copy that is still owed reaches down to it, a later pass takes nothing back, and an ended log is gone only with its last copy. Until the whole-log deadline passes, only expired trim leases can free a prefix. An ending gives up even the untrimmed suffix. Only a first end installs copies, and only the same end may replay. Its key deadline is usable when no recovery copy remains, even if disposal is still owed. An edited trim is confirmed only by a complete receipt and a successful tagged write. Premises: the deadlines were compared with a witnessed time before they are used here, the row is replaced by its tag, and Logkeeper's receipts say truly which keys are retired.",
   "flags": [
     "--edition",
     "2024",
@@ -13,6 +13,7 @@
   ],
   "required_functions": {
     "proof::log_retirement_step::given_up_through": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::expired_end": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::frontier": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::key_is_gone": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::is_unreadable": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
@@ -97,6 +98,74 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
           "function": "is_unreadable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "running_deadline_frees_the_whole_log": {
+      "defect": "A running lease releases the whole log before its deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some((end, Some(over))) if over => Some(end),",
+          "replace": "Some((end, Some(_))) => Some(end),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "expired_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiry_changes_the_log_end": {
+      "defect": "An expired whole-log lease loses its recorded end.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some((end, Some(over))) if over => Some(end),",
+          "replace": "Some((_, Some(over))) if over => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "expired_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ending_keeps_the_untrimmed_suffix": {
+      "defect": "The untrimmed suffix of an ended log is classified as kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "let given_up = ended || at <= through;",
+          "replace": "let given_up = at <= through;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trim_leaves_its_last_position_kept": {
+      "defect": "The last position of the given-up prefix is classified as kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "let given_up = ended || at <= through;",
+          "replace": "let given_up = ended || at < through;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "held",
           "category": "postcondition not satisfied"
         }
       ]

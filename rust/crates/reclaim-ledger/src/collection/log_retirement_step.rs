@@ -123,6 +123,18 @@ pub(super) fn given_up_through(recorded: u64, newest_end: Option<u64>) -> u64 {
     }
 }
 
+/// Only a witnessed expiry of the whole-log lease supersedes the earlier trim leases.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (ended matches Some((_, Some(true)))),
+    out matches Some(end) ==> ended == Some((end, Some(true))),
+))]
+pub(super) fn expired_end(ended: Option<(u64, Option<bool>)>) -> Option<u64> {
+    match ended {
+        Some((end, Some(over))) if over => Some(end),
+        Some(_) | None => None,
+    }
+}
+
 /// The last position below which every key and every copy is gone. `keys` is where the newest key lease that has passed
 /// reaches, and `copy` the first position of the oldest copy that is still owed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -160,14 +172,16 @@ pub enum Held {
     Leased,
 }
 
-/// What holds a record that can still be read. `lease_over` says of a key that is gone whether its lease has passed. With
-/// the lease over, a copy is what is left.
+/// A live log gives up only its prefix. An ending gives up every position, even beyond the last trim.
+/// A record still readable after its key lease expires waits for a copy.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Kept <==> !given_up,
-        out is Leased <==> given_up && lease_over == Some(false),
+        out is Kept <==> !ended && through < at,
+        out is Leased <==> (ended || at <= through) && lease_over == Some(false),
+        out is Retiring <==> (ended || at <= through) && lease_over != Some(false),
 ))]
-pub(super) fn held(given_up: bool, lease_over: Option<bool>) -> Held {
+pub(super) fn held(at: u64, through: u64, ended: bool, lease_over: Option<bool>) -> Held {
+    let given_up = ended || at <= through;
     match (given_up, lease_over) {
         (false, _) => Held::Kept,
         (true, Some(false)) => Held::Leased,

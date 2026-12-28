@@ -87,9 +87,10 @@ impl LogRetirement {
     pub fn unreadable_through(&self, now: Witnessed) -> Lsn { self.unreadable_where(is_past(now)) }
 
     fn unreadable_where(&self, past: impl Fn(WitnessedDeadline) -> bool) -> Lsn {
-        let keys = match &self.ended {
-            Some(EndedLog { end, keys_until: Some(until), .. }) if past(*until) => *end,
-            _ => self.keys.iter().rev().find(|gone| past(gone.until)).map_or(0, |gone| gone.through),
+        let ended = self.ended.map(|ended| (ended.end, ended.keys_until.map(&past)));
+        let keys = match step::expired_end(ended) {
+            Some(end) => end,
+            None => self.keys.iter().rev().find(|gone| past(gone.until)).map_or(0, |gone| gone.through),
         };
         Lsn(step::frontier(keys, self.copies.iter().map(|copy| copy.base).min()))
     }
@@ -112,7 +113,7 @@ impl LogRetirement {
             Some(ended) => ended.keys_until,
             None => self.keys.iter().find(|gone| gone.through >= at.0).map(|gone| gone.until),
         };
-        Some(step::held(self.ended.is_some() || at.0 <= self.through, until.map(past)))
+        Some(step::held(at.0, self.through, self.ended.is_some(), until.map(past)))
     }
 
     /// From when nobody reads a record of the log, which ended at `end`. `None` while a key or a copy is left.
@@ -412,6 +413,22 @@ mod tests {
         row.end_at(12, &[]).unwrap();
         assert_eq!(row.held_where(Lsn(12), now(9)), Some(Held::Retiring), "an end gives up every record");
         assert_eq!(row.held_where(Lsn(4), now(9)), None, "the keys that an earlier trim retired stay retired");
+    }
+
+    #[test]
+    fn a_running_whole_log_lease_preserves_the_expired_prefix() {
+        let mut row = LogRetirement::default();
+        row.give_up(&[span(1, 1, 4)], false);
+        row.record_keys_gone(4, until(5), now(0));
+        row.end_at(12, &[]).unwrap();
+        assert_eq!(row.unreadable_where(now(5)), Lsn(4));
+        assert_eq!(row.held_where(Lsn(5), now(5)), Some(Held::Retiring));
+        row.ended.as_mut().unwrap().keys_until = Some(until(9));
+        assert_eq!(row.unreadable_where(now(8)), Lsn(4));
+        assert_eq!(row.held_where(Lsn(4), now(8)), None);
+        assert_eq!(row.held_where(Lsn(5), now(8)), Some(Held::Leased));
+        assert_eq!(row.unreadable_where(now(9)), Lsn(12));
+        assert_eq!(row.held_where(Lsn(12), now(9)), None);
     }
 
     #[test]

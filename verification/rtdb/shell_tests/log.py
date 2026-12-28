@@ -1429,7 +1429,7 @@ class LogShellTests(ShellCase):
             ("a copy in the recovery history goes only after the key of its segment and leaves the row only once it is gone",
              "if log.retire_shipped(copy).await? { break; }", "log.retire_shipped(copy).await.ok(); break;"),
             ("a record counts as unreadable only once the lease of its key has passed and no copy of it is left",
-             "keys_until: Some(until), .. }) if past(*until) => *end,", "keys_until: Some(_), .. }) => *end,"),
+             "ended.keys_until.map(&past)", "ended.keys_until.map(|_| true)"),
             ("a record counts as unreadable only once the lease of its key has passed and no copy of it is left",
              ".rev().find(|gone| past(gone.until))", ".next_back()"),
             ("a record counts as unreadable only once the lease of its key has passed and no copy of it is left",
