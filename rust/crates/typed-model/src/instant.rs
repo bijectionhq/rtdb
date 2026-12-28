@@ -24,7 +24,7 @@ use rtdb_schema::model::{MAX_KEY_BYTES, TableName, admitted_row_units};
 /// Default admission budget for a database's series index, retained feed and value directory.
 pub const MAX_INSTANT_SERIES_BYTES: usize = 256 << 20;
 
-use rtdb_schema::instant::Sample;
+pub use rtdb_schema::instant::Sample;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Op {
