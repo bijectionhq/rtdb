@@ -284,7 +284,7 @@ fn a_change_page_advances_only_its_cursor_with_ordered_nonempty_groups() {
         filter: None, projection: interest::ChangeProjection::Ids,
     };
     let follow = Follow { selection, after: Version(2), limit_commits: 0 };
-    let through = Cut { basis: rtdb_value::coord::Cut::new(ID.0, 7), timestamp: Timestamp(9) };
+    let through = Cut { basis: rtdb_storage_encoding::coord::Cut::new(ID.0, 7), timestamp: Timestamp(9) };
     let mut page = ChangePage { after: follow.after, through, commits: vec![] };
     assert!(page.follows(ID, &follow));
     assert!(!page.follows(DatabaseId([8; 16]), &follow));

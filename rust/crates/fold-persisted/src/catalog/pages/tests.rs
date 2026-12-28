@@ -2924,7 +2924,7 @@ fn log_and_transaction_series_folds_share_times_and_radix_root() -> Result<()> {
 async fn cold_series_open_keeps_one_catalog_charge_across_inline_and_overflow_records() -> Result<()> {
     use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
     use rtdb_typed_model::{instant::{Edit, Op}, model::TableName};
-    use rtdb_value::coord::{Cut, TimedCut};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
     let store = rtdb_unit_store::memory::writer();
     let inventory = crate::catalog::roots::base_inventory();

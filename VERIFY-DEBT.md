@@ -12254,6 +12254,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Source inspection only.
 
 - `refactor(value): split internal storage encoding from wire values (unverified)` (Wave 30, cut 89).
+  - [ ] For the concurrent test imports corrected after landing, run `cargo test --locked -p rtdb-client-api a_change_page_advances_only_its_cursor` and `cargo test --locked -p rtdb-fold-persisted cold_series_open_keeps_one_catalog_charge`.
   - [ ] Reconcile the hand-edited workspace lock and downstream locks, then run `cargo metadata --locked --format-version 1` and `cargo check --locked --all-targets -p rtdb-storage-encoding -p rtdb-value -p rtdb-client-api -p rtdb-typed-model -p rtdb-embedded`.
     Rebuild the generated schema constants with `cargo build --locked -p rtdb-history -p rtdb-fold-persisted` and compare persisted identities and generated clients with the current contracts.
   - [ ] Run `cargo test --locked -p rtdb-value`, `cargo test --locked -p rtdb-value --features arrow`, `cargo test --locked -p rtdb-storage-encoding`, `cargo test --locked -p rtdb-storage-encoding --features arrow`, `cargo test --locked -p rtdb-typed-model primary_key`, `cargo test --locked -p rtdb-typed-engine seek` and `cargo test --locked -p rtdb-host engine_equivalence`.
