@@ -29,7 +29,7 @@
       "require": {
         "standalone identifiers use the exact physical key byte reader": "pub fn parse_simple_uuid\\(text: &str\\) -> Option<uuid::Uuid> \\{\\s*Some\\(uuid::Uuid::from_bytes\\(fixed::decode_id\\(text\\.as_bytes\\(\\)\\)\\?\\)\\)\\s*\\}",
         "the standalone reader hands over every byte and only maps absence to a refusal": "pub fn parse_lex_hex\\(value: &str\\) -> Result<u64> \\{\\s*shortest::read_either_case\\(value\\.as_bytes\\(\\)\\)\\.ok_or_else\\(\\|\\| invalid_storage_key\\(value\\)\\)\\s*\\}",
-        "invalid components keep their complete text and typed refusal": "pub fn invalid_storage_key\\(value: &str\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::INVALID_KEY, format!\\(\"Invalid storage key: \\{value\\}\"\\)\\)\\s*\\}"
+        "invalid components keep their complete text and typed refusal": "pub fn invalid_storage_key\\(value: &str\\) -> Anomaly \\{\\s*Anomaly::from_code\\(rtdb_value::errors::INVALID_KEY, format!\\(\"Invalid storage key: \\{value\\}\"\\)\\)\\s*\\}"
       }
     }
   ]

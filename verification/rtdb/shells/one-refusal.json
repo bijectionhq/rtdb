@@ -53,7 +53,7 @@
       ],
       "require": {
         "a cast of a value narrows by the one judge": "narrowed\\(value,\\ Width::W64\\)\\?",
-        "an overflow of a number has one code": "fn\\ overflow\\(\\)\\ \\->\\ Anomaly\\ \\{\\ Anomaly::from_code\\(crate::errors::OVERFLOW_ERROR,"
+        "an overflow of a number has one code": "fn\\ overflow\\(\\)\\ \\->\\ Anomaly\\ \\{\\ Anomaly::from_code\\(rtdb_value::errors::OVERFLOW_ERROR,"
       }
     },
     {
