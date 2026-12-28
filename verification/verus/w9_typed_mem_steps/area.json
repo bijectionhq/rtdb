@@ -53,6 +53,7 @@
     "proof::planning_step::retain_budget_fits": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::join_probe_empty": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::probe_overhead_by_shape": "rust/crates/typed-model/src/planning/planning_step.rs",
+    "proof::recorded_answer_step::overlay_step": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::admits_series_replay_distance": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::can_reuse_count_erasure": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::ranked_capture_refused": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
@@ -121,6 +122,23 @@
     "proof::recorded_answer_step::needs_table_erasure": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs"
   },
   "controls": {
+    "fused_staged_overlay": {
+      "defect": "Check dependencies against the local overlay instead of the shared fusion overlay.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "find": "        Some(shared) => shared,",
+          "replace": "        Some(shared) => local,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "overlay_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "receipt_precedes_publication": {
       "defect": "A durable erase can be reported before the local files were replaced.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/purge_step.rs", "find": "published || !durable", "replace": "published || durable"}],

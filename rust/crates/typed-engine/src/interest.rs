@@ -118,8 +118,9 @@ pub async fn indexed_change_window(
     }
     let mut through_cut = opening.pin.cut;
     let mut changed = None;
-    let base = history.comparison_base(after).min(through);
-    if base < after { return Err(DerivedReadToken::invalid()); }
+    let (base, comparison_birth) = interest_step::comparison_step(
+        after, through, history.comparison_base(after), opening.pin.cut,
+    ).ok_or_else(DerivedReadToken::invalid)?;
     let mut compared = base;
     while let Some(position) = scan::next(base, compared, through, INDEXED_CHANGE_WINDOW) {
         let snapshot = history.capture(position).await?;
@@ -134,7 +135,6 @@ pub async fn indexed_change_window(
         through_cut = snapshot.pin.cut;
         compared = position;
     }
-    let comparison_birth = (base > after).then_some(opening.pin.cut);
     Ok(IndexedChangeWindow { opening, comparison_birth, through: through_cut, changed })
 }
 

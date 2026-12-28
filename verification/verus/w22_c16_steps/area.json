@@ -51,6 +51,7 @@
     "proof::set_step::parameter_status": "rust/crates/session/src/connection/control/set_step.rs",
     "proof::set_step::require_zone": "rust/crates/session/src/connection/control/set_step.rs",
     "proof::set_step::inspection_target": "rust/crates/session/src/connection/control/set_step.rs",
+    "proof::client_write_step::maintenance_step": "rust/crates/typed-engine/src/client_write_step.rs",
     "proof::client_write_step::definition": "rust/crates/typed-engine/src/client_write_step.rs",
     "proof::client_write_step::drop_table": "rust/crates/typed-engine/src/client_write_step.rs",
     "proof::client_write_step::removal": "rust/crates/typed-engine/src/client_write_step.rs",
@@ -67,6 +68,23 @@
     "proof::laws::the_latest_run_is_covered_exactly_when_both_are": "verification/verus/w22_c16_steps/laws.rs"
   },
   "controls": {
+    "maintenance_activation": {
+      "defect": "Deny the writer a canonical index activation page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
+          "find": "    sweep || reclaim || seed || activation\n}",
+          "replace": "    sweep || reclaim || seed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
+          "function": "maintenance_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w22_c16_domain_media_rebind": {
       "defect": "A pool takes a different storage domain.",
       "mutate": [

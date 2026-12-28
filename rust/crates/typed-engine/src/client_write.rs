@@ -65,8 +65,10 @@ fn admits(op: &Mutation) -> bool {
 
 /// Admits all operations of the principal's submission. A maintenance page must stand alone and belong to the writer.
 pub fn admit(principal: Digest, submit: &Submit) -> Result<Admitted<'_>, Refusal> {
-    let page = submit.sweep_entries().is_some() || submit.bound_reclaim().is_some() || submit.bound_seed().is_some()
-        || submit.index_activation().is_some();
+    let page = step::maintenance_step(
+        submit.sweep_entries().is_some(), submit.bound_reclaim().is_some(),
+        submit.bound_seed().is_some(), submit.index_activation().is_some(),
+    );
     if !may_maintain(principal == SWEEP_PRINCIPAL, page)
         && let Some(mutation) = submit.all_ops().position(|op| matches!(reach(op), Reach::Maintenance))
     {

@@ -66,6 +66,13 @@ pub(super) fn put<T>(table: T) -> Reach<T> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (sweep || reclaim || seed || activation),
+))]
+pub(super) fn maintenance_step(sweep: bool, reclaim: bool, seed: bool, activation: bool) -> bool {
+    sweep || reclaim || seed || activation
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> permitted(owner, act),
 ))]
 pub(super) fn typed_permission(owner: Owner, act: Act) -> bool {

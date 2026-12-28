@@ -50,6 +50,19 @@ pub fn opening_stands(at: u64, after: u64, through: u64, same: Option<bool>) -> 
     }
 }
 
+/// Clamp the comparison base to the window and carry the opening cut only across a skipped prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (after <= proposed && after <= through),
+        out matches Some(pair) ==> pair.0 == (if proposed < through { proposed } else { through })
+            && pair.1 == (if pair.0 > after { Some(opening) } else { None }),
+))]
+pub fn comparison_step<T>(after: u64, through: u64, proposed: u64, opening: T) -> Option<(u64, Option<T>)> {
+    let base = if proposed < through { proposed } else { through };
+    if base < after { return None; }
+    Some((base, if base > after { Some(opening) } else { None }))
+}
+
 /// Whether a later snapshot stands at the position that was asked for, in the database of the opening one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (same_database && at == asked),

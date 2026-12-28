@@ -534,10 +534,11 @@ impl RecordedAnswer {
         &'a self, access: RowAccess<'scope>, visibility: Option<&'scope str>,
     ) -> impl Iterator<Item = &'a Row> + use<'a, 'scope> {
         let predicate = &self.query.predicate;
-        let staged = match &self.query.shape {
+        let first = match &self.query.shape {
             Shape::Fuse { components, .. } => components.first().map(|component| &component.staged),
             _ => None,
-        }.unwrap_or(&self.query.staged);
+        };
+        let staged = recorded_answer_step::overlay_step(first, &self.query.staged);
         let tests = rtdb_typed_model::filter::SpatialTests::new(predicate);
         admitted_staged_rows(staged, self.witness.cut().system_time, access, visibility)
             .filter(move |row| match self.query.shape {

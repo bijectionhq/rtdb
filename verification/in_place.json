@@ -128208,6 +128208,7 @@
         "rtdb_typed_model::instant::masks::judge": "rust/crates/typed-model/src/instant/masks.rs",
         "rtdb_typed_model::instant::masks::masked": "rust/crates/typed-model/src/instant/masks.rs",
         "rtdb_typed_model::instant::masks::taken_in": "rust/crates/typed-model/src/instant/masks.rs",
+        "rtdb_typed_model::interest::interest_step::comparison_step": "rust/crates/typed-model/src/interest/interest_step.rs",
         "rtdb_typed_model::interest::interest_step::adds": "rust/crates/typed-model/src/interest/interest_step.rs",
         "rtdb_typed_model::interest::interest_step::captured_bytes": "rust/crates/typed-model/src/interest/interest_step.rs",
         "rtdb_typed_model::interest::interest_step::is_next": "rust/crates/typed-model/src/interest/interest_step.rs",
@@ -128822,6 +128823,7 @@
         "rtdb_typed_model::read::series::window::probes": "rust/crates/typed-model/src/read/series/window.rs",
         "rtdb_typed_model::read::series::window::touches": "rust/crates/typed-model/src/read/series/window.rs",
         "rtdb_typed_model::recorded_answer::recordable::recordable": "rust/crates/typed-model/src/recorded_answer/recordable.rs",
+        "rtdb_typed_model::recorded_answer::recorded_answer_step::overlay_step": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
         "rtdb_typed_model::recorded_answer::recorded_answer_step::admits_place_set_dependency": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
         "rtdb_typed_model::recorded_answer::recorded_answer_step::admits_series_replay_distance": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
         "rtdb_typed_model::recorded_answer::recorded_answer_step::agrees_row_visible": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
@@ -129638,6 +129640,20 @@
         "rust/crates/typed-model/src/operators/seek/window.rs"
       ],
       "controls": {
+        "fused_staged_overlay": {
+          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::overlay_step",
+          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "find": "        Some(shared) => shared,",
+          "replace": "        Some(shared) => local,",
+          "defect": "Check dependencies against the local overlay instead of the shared fusion overlay."
+        },
+        "comparison_empty_prefix": {
+          "function": "rtdb_typed_model::interest::interest_step::comparison_step",
+          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "find": "if base > after { Some(opening) }",
+          "replace": "if base >= after { Some(opening) }",
+          "defect": "Report a skipped prefix when comparison starts at the opening."
+        },
         "a_batch_drops_the_named_database": {
           "function": "rtdb_typed_model::read::batch_cut::joined",
           "file": "rust/crates/typed-model/src/read/batch_cut.rs",
@@ -136794,6 +136810,7 @@
         "rtdb_typed_engine::changes::past_restore::PastRestore::cap": "rust/crates/typed-engine/src/changes/past_restore.rs",
         "rtdb_typed_engine::changes::past_restore::PastRestore::inside": "rust/crates/typed-engine/src/changes/past_restore.rs",
         "rtdb_typed_engine::changes::past_restore::PastRestore::new": "rust/crates/typed-engine/src/changes/past_restore.rs",
+        "rtdb_typed_engine::client_write::client_write_step::maintenance_step": "rust/crates/typed-engine/src/client_write_step.rs",
         "rtdb_typed_engine::client_write::client_write_step::clear": "rust/crates/typed-engine/src/client_write_step.rs",
         "rtdb_typed_engine::client_write::client_write_step::counter": "rust/crates/typed-engine/src/client_write_step.rs",
         "rtdb_typed_engine::client_write::client_write_step::definition": "rust/crates/typed-engine/src/client_write_step.rs",
@@ -137259,6 +137276,13 @@
         "rust/crates/typed-engine/src/submit/erase_only.rs"
       ],
       "controls": {
+        "maintenance_activation": {
+          "function": "rtdb_typed_engine::client_write::client_write_step::maintenance_step",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
+          "find": "    sweep || reclaim || seed || activation\n}",
+          "replace": "    sweep || reclaim || seed\n}",
+          "defect": "Deny the writer a canonical index activation page."
+        },
         "spatial_posting_labels": {
           "function": "rtdb_typed_engine::read::answer_step::posting_access_step",
           "file": "rust/crates/typed-engine/src/read/answer_step.rs",

@@ -36,6 +36,7 @@
     "proof::ipc_step::text_bound": "rust/crates/columnar/src/ipc/ipc_step.rs",
     "proof::ipc_step::entry_bound": "rust/crates/columnar/src/ipc/ipc_step.rs",
     "proof::ipc_step::together": "rust/crates/columnar/src/ipc/ipc_step.rs",
+    "proof::interest_step::comparison_step": "rust/crates/typed-model/src/interest/interest_step.rs",
     "proof::interest_step::opening_stands": "rust/crates/typed-model/src/interest/interest_step.rs",
     "proof::interest_step::is_next": "rust/crates/typed-model/src/interest/interest_step.rs",
     "proof::interest_step::tells_change": "rust/crates/typed-model/src/interest/interest_step.rs",
@@ -81,6 +82,23 @@
     "proof::laws::a_flat_position_is_measured_in_each_frame": "verification/verus/w17_c10_steps/laws.rs"
   },
   "controls": {
+    "comparison_empty_prefix": {
+      "defect": "Report a skipped prefix when comparison starts at the opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "find": "if base > after { Some(opening) }",
+          "replace": "if base >= after { Some(opening) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "function": "comparison_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w17_c10_paid_is_full": {
       "defect": "A set with more entries than paid places counts as just full.",
       "mutate": [

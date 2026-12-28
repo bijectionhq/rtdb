@@ -35,7 +35,7 @@
         "rust/crates/typed-model/src/client_write.rs", "rust/crates/typed-engine/src/client_write.rs"
       ],
       "require": {
-        "only the writer submits a canonical sweep on its own": "let page = submit\\.sweep_entries\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_reclaim\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_seed\\(\\)\\.is_some\\(\\)\\s*\\|\\| submit\\.index_stage_expiry\\(\\)\\.is_some\\(\\);\\s*if !may_maintain\\(principal == SWEEP_PRINCIPAL, page\\)\\s*&& let Some\\(mutation\\) = submit\\.all_ops\\(\\)\\.position\\(\\|op\\| matches!\\(reach\\(op\\), Reach::Maintenance\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);"
+        "only the writer submits a canonical sweep on its own": "let\\s+page\\s+=\\s+step::maintenance_step\\(\\s+submit\\.sweep_entries\\(\\)\\.is_some\\(\\),\\s+submit\\.bound_reclaim\\(\\)\\.is_some\\(\\),\\s+submit\\.bound_seed\\(\\)\\.is_some\\(\\),\\s+submit\\.index_activation\\(\\)\\.is_some\\(\\),\\s+\\);\\s*if !may_maintain\\(principal == SWEEP_PRINCIPAL, page\\)\\s*&& let Some\\(mutation\\) = submit\\.all_ops\\(\\)\\.position\\(\\|op\\| matches!\\(reach\\(op\\), Reach::Maintenance\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);"
       }
     }
   ]

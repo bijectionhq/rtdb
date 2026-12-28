@@ -13,6 +13,17 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Fused components share their first overlay. Empty and non-fused requests use their own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match first { Some(shared) => shared, None => local },
+))]
+pub fn overlay_step<T>(first: Option<T>, local: T) -> T {
+    match first {
+        Some(shared) => shared,
+        None => local,
+    }
+}
+
 /// Tag selecting the outer body envelope written by `RecordedAnswer::record_parts`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
