@@ -35,7 +35,7 @@
     "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
     "proof::transition_step::holds_head": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::laws::attach_wins_discard": "verification/verus/w24_c01_steps/laws.rs",
+    "proof::laws::rewind_visibility": "verification/verus/w24_c01_steps/laws.rs",
     "proof::transition_step::after_control": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::restore_marker": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::named_or": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
@@ -67,10 +67,10 @@
     "proof::laws::an_archived_page_stays_archived": "verification/verus/w24_c01_steps/laws.rs"
   },
   "controls": {
-    "attach_read_as_parked": {
-      "defect": "The caller treats a child already selected by Attach as a parked reservation.",
-      "mutate": [{"file":"verification/verus/w24_c01_steps/laws.rs","find":"let attached = transition_step::born_discard(id, child, root, Some(true));","replace":"let attached = transition_step::born_discard(id, child, root, Some(false));"}],
-      "expect": [{"file":"verification/verus/w24_c01_steps/laws.rs","function":"attach_wins_discard","category":"assertion failed"}]
+    "visible_at_prior_head": {
+      "defect": "Shows the marker at the position before the rewind.",
+      "mutate": [{"file": "verification/verus/w24_c01_steps/laws.rs", "find": "transition_step::marked_by(next, observed)", "replace": "transition_step::marked_by(head, observed)"}],
+      "expect": [{"file": "verification/verus/w24_c01_steps/laws.rs", "function": "rewind_visibility", "category": "assertion failed"}]
     },
     "skip_two_member_ledger": {
       "defect": "A lone child is never asked to settle.",

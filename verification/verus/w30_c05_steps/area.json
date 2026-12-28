@@ -17,12 +17,27 @@
     "proof::family_w30_step::copies_roster": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
     "proof::family_w30_step::bore": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
     "proof::family_w30_step::known_ancestor": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-    "proof::laws::a_member_is_hidden_only_until_its_attach": "verification/verus/w30_c05_steps/laws.rs",
+    "proof::laws::an_indirect_listing_requires_an_orphan": "verification/verus/w30_c05_steps/laws.rs",
     "proof::laws::a_position_settles_whether_its_cut_is_timed": "verification/verus/w30_c05_steps/laws.rs",
-    "proof::laws::a_stampable_start_holds_a_microsecond": "verification/verus/w30_c05_steps/laws.rs",
+    "proof::laws::a_copy_names_one_roster": "verification/verus/w30_c05_steps/laws.rs",
     "proof::laws::a_parent_that_bore_is_a_known_ancestor": "verification/verus/w30_c05_steps/laws.rs"
   },
   "controls": {
+    "live_ancestor_only": {
+      "defect": "Forgets a retired parent with a shared root.",
+      "mutate": [{"file": "verification/verus/w30_c05_steps/laws.rs", "find": "known_ancestor(live, same_root)", "replace": "known_ancestor(live, false)"}],
+      "expect": [{"file": "verification/verus/w30_c05_steps/laws.rs", "function": "a_parent_that_bore_is_a_known_ancestor", "category": "assertion failed"}]
+    },
+    "missing_roster_is_empty": {
+      "defect": "Treats the missing roster as an empty one.",
+      "mutate": [{"file": "verification/verus/w30_c05_steps/laws.rs", "find": "copies_roster(copied, None)", "replace": "copies_roster(copied, Some(0))"}],
+      "expect": [{"file": "verification/verus/w30_c05_steps/laws.rs", "function": "a_copy_names_one_roster", "category": "assertion failed"}]
+    },
+    "list_indirect_as_direct": {
+      "defect": "Lists a grandchild while its own parent is present.",
+      "mutate": [{"file": "verification/verus/w30_c05_steps/laws.rs", "find": "let indirect = family_w30_step::listed(false, orphaned, descends);", "replace": "let indirect = family_w30_step::listed(true, orphaned, descends);"}],
+      "expect": [{"file": "verification/verus/w30_c05_steps/laws.rs", "function": "an_indirect_listing_requires_an_orphan", "category": "assertion failed"}]
+    },
     "w30_c05_family_cut_is_whole": {
       "defect": "Accepts a time on the cut before any commit.",
       "mutate": [

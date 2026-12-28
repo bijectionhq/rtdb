@@ -66,6 +66,11 @@
     "proof::read_step::witnesses_rank": "rust/crates/sql-indexes/src/vector/read/read_step.rs"
   },
   "controls": {
+    "rewind_marks_old_head": {
+      "defect": "Publishes the prior head as the rewind marker.",
+      "mutate": [{"file": "verification/verus/w23_c02_steps/laws.rs", "find": "transition_step::restore_marker(true, next)", "replace": "transition_step::restore_marker(true, head)"}],
+      "expect": [{"file": "verification/verus/w23_c02_steps/laws.rs", "function": "only_a_rewind_marks", "category": "assertion failed"}]
+    },
     "missing_member_holds_genesis": {
       "defect": "A missing member passes the head check at genesis.",
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"Some(held) => held == head, None => false","replace":"Some(held) => held == head, None => head == 0"}],

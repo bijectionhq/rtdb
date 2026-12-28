@@ -5,16 +5,14 @@ use vstd::prelude::*;
 
 verus! {
 
-fn attach_wins_discard(id: u128, child: u128, root: Option<u128>) {
-    let bound = transition_step::reserved_child(id, child, root);
-    let parked = transition_step::born_discard(id, child, root, Some(false));
-    let attached = transition_step::born_discard(id, child, root, Some(true));
-    let direct = transition_step::born_discard(id, child, root, None);
-    assert((parked is End) == bound);
-    assert((attached is KeepAttached) == bound);
-    assert((direct is NoReservation) == bound);
-    assert(!(attached is End) && !(direct is End));
-    assert(!bound ==> parked is WrongChild && attached is WrongChild && direct is WrongChild);
+/// A marker is absent at its parent head and visible from its own position onward.
+fn rewind_visibility(cap: u64, head: u64, observed: u64) {
+    let target = crate::family_step::restore_target(true, cap, head, 0, false, true);
+    if let crate::family_step::RestoreTarget::Rewind(next) = target {
+        let prior = transition_step::marked_by(next, head);
+        let visible = transition_step::marked_by(next, observed);
+        assert(!prior && (visible == (head < observed)));
+    }
 }
 
 /// Two headers that state one length are one header, so a protocol name has one encoding.

@@ -5,12 +5,22 @@ use vstd::prelude::*;
 
 verus! {
 
-/// A copy of the head takes a directory turn, but only a rewind publishes a marker.
-fn only_a_rewind_marks(rewind: bool, keep: bool, position: u64) {
-    let turn = transition_step::takes_turn(rewind, keep);
-    let marker = transition_step::restore_marker(rewind, position);
-    assert(turn <==> (marker is Some || keep));
-    assert(turn && marker is None ==> keep && !rewind);
+/// A stationary restore consumes no ordinal, even at the last representable head.
+fn only_a_rewind_marks(cap: u64, head: u64) {
+    let target = crate::family_step::restore_target(true, cap, head, 0, false, true);
+    match target {
+        crate::family_step::RestoreTarget::Unchanged => {
+            let marker = transition_step::restore_marker(false, head);
+            assert(cap == head && marker is None);
+        },
+        crate::family_step::RestoreTarget::Rewind(next) => {
+            let marker = transition_step::restore_marker(true, next);
+            assert(cap < head && marker == Some(next) && next == head + 1);
+        },
+        crate::family_step::RestoreTarget::Invalid => { assert(cap > head); },
+        crate::family_step::RestoreTarget::Retired => { assert(false); },
+        crate::family_step::RestoreTarget::Exhausted => { assert(cap < head && head == u64::MAX); },
+    }
 }
 
 /// A member that switched identities or ledgers cannot publish another member's resolution.
