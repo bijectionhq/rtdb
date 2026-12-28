@@ -41413,8 +41413,6 @@ rust/crates/value/src/key_id.rs	untyped_row_keeps_units	shell	one fixed refusal
 rust/crates/value/src/key_range.rs	bounded	shell	key-range keeps the upper bound present and forwards both endpoints to new
 rust/crates/value/src/key_range.rs	new	shell	key-range binds checked to the original endpoints and the invalid range refusal
 rust/crates/value/src/key_range.rs	try_from	shell	key-range requires decoded fields to pass through the checked constructor
-rust/crates/value/src/keyed.rs	bound	shell	gives an edge its bound of the standard library
-rust/crates/value/src/keyed.rs	bounds	shell	keyed_step decides whether a key can lie between and which end each bound is
 rust/crates/value/src/keyed.rs	with_ref	shell	lends the stored form of a key to one call
 rust/crates/value/src/list_value.rs	admit_signed	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/value/src/list_value.rs	all_f32_or_null	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
