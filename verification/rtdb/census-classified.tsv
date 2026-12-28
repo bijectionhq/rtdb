@@ -40564,7 +40564,7 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	install_rebound	shell	Walks 
 rust/crates/writer/src/pipeline/writer/decisions.rs	invalidate	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	lags_an_erase	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	miss	shell	Invalidates the provisional clock and records the skipped member and any repair for the group pass.
-rust/crates/writer/src/pipeline/writer/decisions.rs	needs_erasure_admit	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
+rust/crates/writer/src/pipeline/writer/decisions.rs	needs_erasure_admit	shell	Forwards the transaction’s uses_erasure result for admission and wave exclusion.
 rust/crates/writer/src/pipeline/writer/decisions.rs	needs_receipt_refresh	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	order_local_candidate	shell	Checks reservation_expired and passes retained occupancy and candidate changes to defer_with_occupancy.
 rust/crates/writer/src/pipeline/writer/decisions.rs	pinned	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
@@ -40603,8 +40603,8 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	validated_answer	shell	maps 
 rust/crates/writer/src/pipeline/writer/decisions.rs	validation_frame	shell	puts the bounds of the witness, if there is one, on the frame of a validation
 rust/crates/writer/src/pipeline/writer/decisions.rs	waits_for_reserve	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	wave_basis	shell	Checks wave eligibility and captures authority, stream, durable cut and serving generation on a locally clear unplaced head.
-rust/crates/writer/src/pipeline/writer/decisions.rs	wave_eligible	shell	Projects the append witness and resolved adapter evidence to fits_wave.
-rust/crates/writer/src/pipeline/writer/decisions.rs	wave_evidence	shell	Checks shares_basis, anchored receipt coverage, joins_wave and needs_rewrite against the prepared evidence.
+rust/crates/writer/src/pipeline/writer/decisions.rs	wave_eligible	shell	Supplies the presence of a prepared witness and the resolved adapter’s eligibility to fits_wave.
+rust/crates/writer/src/pipeline/writer/decisions.rs	wave_evidence	shell	Checks shares_basis, the anchored receipt key and joins_wave. Leaves requests needing erasure admission for serial resolution.
 rust/crates/writer/src/pipeline/writer/decisions.rs	wave_grants	shell	Projects member_moment and the witness lower bound to the batch sequencer for the admitted count.
 rust/crates/writer/src/pipeline/writer/decisions.rs	wave_jobs	shell	Walks the granted span, handing each owned append its preceding cut and transaction key before dispatch.
 rust/crates/writer/src/pipeline/writer/decisions.rs	wave_window	shell	Acquires the member clock, checks the generation and capacity through wave_room and snapshots the predecessor and reservation clock.
@@ -40942,7 +40942,7 @@ rust/crates/writer/src/pipeline/writer/submission.rs	fail_staged_work	shell	thin
 rust/crates/writer/src/pipeline/writer/submission.rs	failed_behind	shell	words the refusal that tells_unknown chose; open callees: ended (this file), into_error (writer/src/pipeline/writer/append.rs), into_anomaly (writer/src/pipeline/writer.rs)
 rust/crates/writer/src/pipeline/writer/submission.rs	fill	shell	Consumes available arrivals while can_fill permits, admitting joins_intake writes against the budget and preserving the first barrier.
 rust/crates/writer/src/pipeline/writer/submission.rs	flight_bytes	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
-rust/crates/writer/src/pipeline/writer/submission.rs	group_inputs	shell	Advances prepared receipts and pairs each request with its own order, claims, premises and eligible append witness.
+rust/crates/writer/src/pipeline/writer/submission.rs	group_inputs	shell	Advances prepared receipts under the serving writer and borrows each request, prefetch, order, premises, preparation and claims from the same work item.
 rust/crates/writer/src/pipeline/writer/submission.rs	handle_append_failure	shell	Drains failed sends and follows sends_again to either reopen and rewind or resend in original order, or withdraw the suffix and fail the first batch.
 rust/crates/writer/src/pipeline/writer/submission.rs	has_priority	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	indexed_advance_one	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step

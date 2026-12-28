@@ -2314,6 +2314,8 @@ class WriterShellTests(ShellCase):
             ("a stale receipt skips only its own order and a pinned member stops bypass",
              "if resolution_step::stop_at_pinned(pass.missed, input.preparation == Preparation::Pinned)", "if false"),
             ("a missing round yields its own read credit without staging a grant",
+             "self.clock.invalidate();", ""),
+            ("a missing round yields its own read credit without staging a grant",
              "self.decisions.push(GroupDecision::Missed(repair));", "return;"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
@@ -5206,6 +5208,10 @@ class WriterShellTests(ShellCase):
              "    let at = writer.next;\n    let armed_expiry_micros", ("    let at = writer.next;\n    settle(stream).await;\n    let armed_expiry_micros",)),
             ("a decision's append takes the position of the candidate that was staged, with no wait between",
              "    let version = Version(candidate.cut().basis.position());\n    let next", ("    let version = grant.version;\n    let next",)),
+            ("a wave member is looked up at the acknowledged head before it is validated",
+             "prepared.witness.is_some(),", ("false,",)),
+            ("a wave member is looked up at the acknowledged head before it is validated",
+             "        if needs_erasure_admit(request) {\n            return None;\n        }\n", ("",)),
             ("a wave member is looked up at the acknowledged head before it is validated",
              "self.database.retry_transaction(request, input.order, input.premises, Some(prepared)).await?.is_some()",
              ("self.database.retry_transaction(request, input.order, input.premises, Some(prepared)).await?.is_none()",)),
