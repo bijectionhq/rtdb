@@ -1,7 +1,7 @@
 //! Read selection and the typed predecessor supplied to the judge.
 
 use rtdb_value::error::public;
-use super::{*, predecessor_step::{GuardSeek, closed_unit, marker_told, seek_of, unless_it_waits}, read_pieces};
+use super::{*, predecessor_step::{GuardSeek, bounded_expiry, closed_unit, marker_told, seek_of, unless_it_waits}, read_pieces};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod view_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -109,7 +109,7 @@ impl GuardSeek {
     pub(super) fn of(predicate: &Predicate, visibility: Option<&ScopeTagColumn>) -> Self {
         let filter = predicate.row_filter();
         let posting = filter.and_then(index::sought_posting).map(|posting| posting.digest());
-        let ends = filter.and_then(index::expiry_range).and_then(|(from, to)| to.map(|to| (from, to)));
+        let ends = bounded_expiry(filter.and_then(index::expiry_range));
         seek_of(visibility.is_some(), posting, ends, predicate.every_place())
     }
 }

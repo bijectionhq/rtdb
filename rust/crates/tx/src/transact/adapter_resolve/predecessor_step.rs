@@ -16,6 +16,17 @@ pub open spec fn ends_in_spec(expires: i64, after: i64, through: Option<i64>) ->
     after < expires && (through matches Some(last) ==> expires <= last)
 }
 
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.boundedExpiry
+pub open spec fn bounded_expiry_spec(ends: Option<(Option<i64>, Option<i64>)>) -> Option<(Option<i64>, i64)> {
+    match ends {
+        None => None,
+        Some((lower, upper)) => match upper {
+            None => None,
+            Some(limit) => Some((lower, limit)),
+        },
+    }
+}
+
 /// A seek of `[from, to)` reads the entry of a row that ends at `expires`.
 pub open spec fn covers(from: i64, to: Option<i64>, expires: i64) -> bool {
     from <= expires && (to matches Some(end) ==> expires < end)
@@ -228,6 +239,16 @@ pub fn unless_it_waits<T, E, F: FnOnce(&E) -> bool>(read: Result<T, E>, waits: F
     }
 }
 
+/// Only an exclusive upper bound permits an expiry seek.
+/// A lower bound alone still requires the ordinary place scan in the absence of a unit posting.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bounded_expiry_spec(ends)))]
+pub fn bounded_expiry(ends: Option<(Option<i64>, Option<i64>)>) -> Option<(Option<i64>, i64)> {
+    match ends {
+        Some((from, Some(to))) => Some((from, to)),
+        Some((_, None)) | None => None,
+    }
+}
+
 /// How an `absent` guard that pins no `_id` seeks its rows.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -290,7 +311,12 @@ mod tests {
 
     #[test]
     fn a_governed_table_is_sought_by_its_places() {
-        let (unit, ends) = (Some([7; 32]), Some((None, 9)));
+        let (unit, ends) = (Some([7; 32]), bounded_expiry(Some((None, Some(9)))));
+        let unbounded = bounded_expiry(Some((Some(4), None)));
+        assert_eq!(seek_of(false, None, unbounded, false), GuardSeek::Places);
+        assert_eq!(seek_of(false, unit, unbounded, false), GuardSeek::Units([7; 32]));
+        assert_eq!(bounded_expiry(None), None);
+        assert_eq!(bounded_expiry(Some((Some(-1), Some(i64::MAX)))), Some((Some(-1), i64::MAX)));
         assert_eq!(seek_of(true, unit, ends, false), GuardSeek::Places);
         assert_eq!(seek_of(false, unit, ends, false), GuardSeek::Units([7; 32]));
         assert_eq!((seek_of(false, None, ends, false), seek_of(false, None, ends, true)), (GuardSeek::Expires(None, 9), GuardSeek::Places));

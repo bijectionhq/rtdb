@@ -29,6 +29,17 @@ theorem only_an_open_answer_discharges_the_reference {T E : Type} (ref : T) (rea
 #print axioms a_missing_definition_refuses_even_an_unlabelled_row
 #print axioms only_an_open_answer_discharges_the_reference
 
+def boundedExpiry : Option (Option Int × Option Int) → Option (Option Int × Int)
+  | some (lower, some upper) => some (lower, upper)
+  | _ => none
+
+theorem an_expiry_seek_keeps_exactly_the_bounded_range
+    (ends : Option (Option Int × Option Int)) (lower : Option Int) (upper : Int) :
+    boundedExpiry ends = some (lower, upper) ↔ ends = some (lower, some upper) := by
+  rcases ends with _ | ⟨lo, _ | hi⟩ <;> simp [boundedExpiry]
+
+#print axioms an_expiry_seek_keeps_exactly_the_bounded_range
+
 def absenceRange (membership pinned : Bool) : Prop :=
   membership = false ∧ pinned = false
 
@@ -288,33 +299,6 @@ theorem a_live_incumbent_needs_both_negative_readings (ledgers : Except E Bool)
   cases bindingStatus (unitAnswer ledgers read) with
   | error reason => simp [bindingEvidence]
   | ok status => cases status <;> simp [bindingEvidence]
-
-inductive CopyAction where
-  | conflict
-  | held
-  | take (isLocal : Bool)
-
-/-- Local and previously selected images each have a veto.
-An absent local copy is already charged to the issuer's own path. -/
-def copyAction (own prior : Option Bool) (absent : Bool) : CopyAction :=
-  match own, prior with
-  | some false, _ => .conflict
-  | _, some false => .conflict
-  | _, some true => .held
-  | some true, none => if absent then .held else .take true
-  | none, none => .take false
-
-theorem either_mismatch_refuses_the_copy (own prior : Option Bool) (absent : Bool) :
-    copyAction own prior absent = .conflict ↔ own = some false ∨ prior = some false := by
-  rcases own with _ | (_ | _) <;> rcases prior with _ | (_ | _) <;>
-    cases absent <;> simp [copyAction]
-
-theorem a_family_selection_is_unique (own prior : Option Bool) (absent here : Bool)
-    (selected : copyAction own prior absent = .take here) :
-    prior = none ∧ (here = true ↔ own = some true) ∧
-      (here = true → absent = false) ∧ copyAction own (some true) absent = .held := by
-  rcases own with _ | (_ | _) <;> rcases prior with _ | (_ | _) <;>
-    cases absent <;> cases here <;> simp [copyAction] at selected ⊢
 
 def rebuildGroups (count : Nat) (dropped : Bool) : Prop :=
   dropped = false ∧ count ≠ 0

@@ -1,5 +1,5 @@
 {
-  "summary": "The steps by which the predecessor of a submission is read. A seek of the expiry index covers every row that ended in the window of a guard, and its filter keeps no other. An edit after the basis of a guard is told or refused, also where it states no position. A unit is closed by its marker or by the ledgers, and a question that the ledgers cannot answer is never taken for an open unit. A hold takes one copy of a version, and none where two readings of it differ. An open unit was asked of both the ledgers and the marker row, whose newest word counts. A guard on a table with labels seeks every row at its places.",
+  "summary": "The steps by which the predecessor of a submission is read. A seek of the expiry index covers every row that ended in the window of a guard, and its filter keeps no other. An edit after the basis of a guard is told or refused, also where it states no position. A unit is closed by its marker or by the ledgers, and a question that the ledgers cannot answer is never taken for an open unit. An expiry seek keeps both bounds exactly and requires a finite upper bound. An open unit was asked of both the ledgers and the marker row, whose newest word counts. A guard on a table with labels seeks every row at its places.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/expiry.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
@@ -18,7 +18,8 @@
     "proof::laws::a_row_that_ends_in_the_window_is_read": "verification/verus/predecessor_step/laws.rs",
     "proof::laws::a_later_edit_is_told_or_refused": "verification/verus/predecessor_step/laws.rs",
     "proof::laws::a_marked_unit_is_closed_whatever_the_ledgers_answer": "verification/verus/predecessor_step/laws.rs",
-    "proof::laws::a_version_that_was_named_is_not_copied_again": "verification/verus/predecessor_step/laws.rs",
+    "proof::predecessor_step::bounded_expiry": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::laws::an_unbounded_expiry_without_a_unit_scans_places": "verification/verus/predecessor_step/laws.rs",
     "proof::predecessor_step::marker_told": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "proof::predecessor_step::closed_unit": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "proof::predecessor_step::unless_it_waits": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
@@ -214,19 +215,19 @@
         }
       ]
     },
-    "a_named_version_is_forgotten": {
-      "defect": "A version that the hold has named is copied again.",
+    "an_unbounded_expiry_is_clipped": {
+      "defect": "The caller invents an upper bound and misses rows expiring at the last timestamp.",
       "mutate": [
         {
           "file": "verification/verus/predecessor_step/laws.rs",
-          "find": "copied(own, Some(true), absent)",
-          "replace": "copied(own, None, absent)"
+          "find": "bounded_expiry(Some((lower, None)))",
+          "replace": "bounded_expiry(Some((lower, Some(i64::MAX))))"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/predecessor_step/laws.rs",
-          "function": "a_version_that_was_named_is_not_copied_again",
+          "function": "an_unbounded_expiry_without_a_unit_scans_places",
           "category": "postcondition not satisfied"
         }
       ]
@@ -278,6 +279,23 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
           "function": "unless_it_waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bounded_seek_discards_its_lower_bound": {
+      "defect": "A bounded expiry seek starts before the selected range.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "Some((from, Some(to))) => Some((from, to)),",
+          "replace": "Some((from, Some(to))) => Some((None, to)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "bounded_expiry",
           "category": "postcondition not satisfied"
         }
       ]

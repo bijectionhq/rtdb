@@ -31,6 +31,13 @@ theorem link_closed_reference_spec {T E : Type} [Nonempty T] [Nonempty E]
 #print axioms Predecessor.a_missing_definition_refuses_even_an_unlabelled_row
 #print axioms Predecessor.only_an_open_answer_discharges_the_reference
 
+theorem link_bounded_expiry_spec (ends : Option (Option Int × Option Int)) :
+    bounded_expiry_spec ends = Predecessor.boundedExpiry ends := by
+  rcases ends with _ | ⟨lower, _ | upper⟩ <;> rfl
+
+#print axioms link_bounded_expiry_spec
+#print axioms Predecessor.an_expiry_seek_keeps_exactly_the_bounded_range
+
 theorem link_absence_range_spec (membership pinned : Bool) :
     absence_range_spec membership pinned ↔ Predecessor.absenceRange membership pinned := by
   cases membership <;> cases pinned <;> simp [absence_range_spec, Predecessor.absenceRange]

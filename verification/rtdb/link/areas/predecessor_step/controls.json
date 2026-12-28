@@ -1,5 +1,12 @@
 [
   {
+    "name": "an_expiry_seek_forgets_the_lower_bound",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "Some(limit) => Some((lower, limit)),",
+    "replace": "Some(limit) => Some((None, limit)),",
+    "theorem": "link_bounded_expiry_spec"
+  },
+  {
     "name": "a_dropped_table_rebuilds_groups",
     "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
     "find": "count > 0 && !dropped",

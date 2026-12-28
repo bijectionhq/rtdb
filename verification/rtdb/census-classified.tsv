@@ -34171,7 +34171,7 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	is_erased	shell	thin 
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	label_column	shell	Looks up the table in the prefetched label columns with lookup::at and borrows the stored name as a string slice.
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	lacks	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	left_counts	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
-rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	of	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	of	shell	GuardRows collects pinned keys or the staged absence prefix for present reads. GuardSeek passes the posting, bounded_expiry range and visibility to seek_of.
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_answer_guard	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_assigned_state	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step

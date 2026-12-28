@@ -37,12 +37,11 @@ pub(crate) fn a_marked_unit_is_closed_whatever_the_ledgers_answer(unanswered: u8
     (is_closed(Err(unanswered), true), is_closed(Err(unanswered), false))
 }
 
-/// A hold that has named a version takes no second copy of it.
-pub(crate) fn a_version_that_was_named_is_not_copied_again(own: Option<bool>, absent: bool) -> (out: Copied)
-    requires own != Some(false),
-    ensures out is Held,
+/// A lower bound alone cannot provide the exclusive end of an expiry seek.
+pub(crate) fn an_unbounded_expiry_without_a_unit_scans_places(lower: Option<i64>) -> (out: GuardSeek)
+    ensures out is Places,
 {
-    copied(own, Some(true), absent)
+    seek_of(false, None, bounded_expiry(Some((lower, None))), false)
 }
 
 /// A write takes a unit for open only where the ledgers said that they do not have it and the marker row was read without a marker.
@@ -57,7 +56,7 @@ pub(crate) fn an_open_unit_was_asked_of_both(ledgers: Result<bool, u8>, marker: 
 }
 
 /// A row that its label hides is found by the seek of its table, so the judge can refuse the guard for it.
-pub(crate) fn a_governed_guard_seeks_every_row_of_its_places(unit: Option<Vec<u8>>, ends: Option<(Option<i64>, i64)>, every_place: bool)
+pub(crate) fn a_governed_guard_seeks_every_row_of_its_places(unit: Option<[u8; 32]>, ends: Option<(Option<i64>, i64)>, every_place: bool)
     -> (out: GuardSeek)
     ensures out is Places,
 {

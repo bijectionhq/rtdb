@@ -100744,6 +100744,7 @@
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::series_sample_visible_and_blocked": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::staged_unique_index_eligible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::unchanged_guard_available": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+        "rtdb_tx::transact::adapter_resolve::predecessor_step::bounded_expiry": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::closed_unit": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::edit_at": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::ends_in": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
@@ -101940,6 +101941,12 @@
           "file": "rust/crates/tx/src/replay/evidence.rs",
           "find": "        self.section(\n            Lsn(seal.previous_last.0), Lsn(seal.last.0), Lsn(seal.commit.0),\n            MAX_APPEND_RECORDS, seal.bytes(),\n        )",
           "replace": "        let _ = (self, seal);\n        None"
+        },
+        "tx_unbounded_expiry_invents_a_limit": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::bounded_expiry",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "Some((_, None)) | None => None,",
+          "replace": "Some((from, None)) => Some((from, i64::MAX)), None => None,"
         },
         "tx_roots_release_in_a_later_slot": {
           "function": "rtdb_tx::replay::roots::publication_slot",
