@@ -263,7 +263,9 @@ impl PreparedTopology {
 
     fn location(&self, p: &Point, work: &mut GeometryWork) -> Result<Rel, GeometryRefusal> {
         let area = self.shape.area_relation(p, work)?;
-        let beside = matches!(area, Rel::Boundary) && self.leaves_out_beside(p, work)?;
+        // One polygon leaves something out beside every point of its boundary. Only several can cover a point on all sides.
+        let beside =
+            matches!(area, Rel::Boundary) && (self.shape.polygons.len() == 1 || self.leaves_out_beside(p, work)?);
         // Dissolved linework uses the mod-2 boundary rule. Duplicate segments do not change the union or cancel an exposed
         // endpoint.
         let directions = if matches!(area, Rel::Outside) { self.rays(p, false, work)?.len() } else { 0 };
