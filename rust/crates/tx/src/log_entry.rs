@@ -179,16 +179,15 @@ impl RecordLog for SegmentLog {
             GenesisAppend::EmptyLoss => (Birth::Forked(empty_loss_birth(self)?), None, sections),
             GenesisAppend::Imported => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The replacement has no authenticated birth"))?;
-                if birth.open_import(lsn.0, coordinates.place()).is_none() {
-                    return Err(invalid_genesis());
-                }
+                birth.open_import(lsn.0, coordinates.place()).ok_or_else(invalid_genesis)?;
                 (Birth::Forked(birth), None, sections)
             }
             GenesisAppend::Forked => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(
                     crate::errors::FORK_HEADER, "The fork has no authenticated parent cut",
                 ))?;
-                if birth.point().is_none() || birth.import_cut().is_some() { return Err(invalid_genesis()); }
+                let birth = log_entry_step::fork_origin(birth, birth.point().is_some(), birth.import_cut().is_some())
+                    .ok_or_else(invalid_genesis)?;
                 (Birth::Forked(birth), Some(birth), sections)
             }
         };

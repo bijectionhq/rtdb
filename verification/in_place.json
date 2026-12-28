@@ -103872,7 +103872,9 @@
         "rtdb_tx::transact::entry::entry_step::erasure_release": "rust/crates/tx/src/transact/entry/entry_step.rs",
         "rtdb_tx::transact::entry::entry_step::batch_route": "rust/crates/tx/src/transact/entry/entry_step.rs",
         "rtdb_tx::transact::entry::entry_step::carried_error": "rust/crates/tx/src/transact/entry/entry_step.rs",
-        "rtdb_tx::transact::entry::entry_step::canonical_trust": "rust/crates/tx/src/transact/entry/entry_step.rs"
+        "rtdb_tx::transact::entry::entry_step::canonical_trust": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::log_entry_step::fork_origin": "rust/crates/tx/src/log_entry_step.rs",
+        "rtdb_tx::replay::control_order::fork_edge_matches": "rust/crates/tx/src/replay/control_order.rs"
       },
       "controls": {
         "candidate_step_column_name_valid_breaks_postcondition": {
@@ -108048,6 +108050,18 @@
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
           "find": "    if singleton_matches { Ok(edit) } else { Err(()) }",
           "replace": "    Ok(edit)"
+        },
+        "tx_fork_origin": {
+          "function": "rtdb_tx::log_entry_step::fork_origin",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "    if imported || !has_point { None } else { Some(birth) }",
+          "replace": "    if !has_point { None } else { Some(birth) }"
+        },
+        "tx_fork_edge_matches": {
+          "function": "rtdb_tx::replay::control_order::fork_edge_matches",
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "find": "    opening && same_parent && frontier < frame && frame - frontier == 1 && version == selected",
+          "replace": "    opening && same_parent && frontier < frame && version == selected"
         }
       }
     },

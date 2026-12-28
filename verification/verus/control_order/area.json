@@ -14,7 +14,8 @@
     "proof::control_order::horizon": "rust/crates/tx/src/replay/control_order.rs",
     "proof::control_order::follows_its_plan": "rust/crates/tx/src/replay/control_order.rs",
     "proof::control_order::opens_fork": "rust/crates/tx/src/replay/control_order.rs",
-    "proof::control_order::RestorePlace::agrees": "rust/crates/tx/src/replay/control_order.rs"
+    "proof::control_order::RestorePlace::agrees": "rust/crates/tx/src/replay/control_order.rs",
+    "proof::control_order::fork_edge_matches": "rust/crates/tx/src/replay/control_order.rs"
   },
   "controls": {
     "a_latched_follower_reads_again": {
@@ -183,6 +184,23 @@
         {
           "file": "rust/crates/tx/src/replay/control_order.rs",
           "function": "follows_its_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_fork_edge_matches": {
+      "defect": "A fork frame skips the immediate successor of its authenticated frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "find": "    opening && same_parent && frontier < frame && frame - frontier == 1 && version == selected",
+          "replace": "    opening && same_parent && frontier < frame && version == selected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "function": "fork_edge_matches",
           "category": "postcondition not satisfied"
         }
       ]

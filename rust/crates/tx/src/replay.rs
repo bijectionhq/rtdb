@@ -2417,11 +2417,11 @@ impl Committed {
             let cut = fork.point().ok_or_else(|| invalid("A fork requires a parent cut"))?.cut.basis;
             let meta = &self.transactions.head().meta;
             let edge = meta.birth_edge().ok_or_else(|| invalid("A fork requires its registered birth edge"))?;
-            if !control_order::opens_fork(self.root.is_some(), self.head.0, lsn.0)
-                || edge.predecessor != rtdb_catalog::page_names::database_id(Uuid::from(cut.database))
-                || edge.frontier.0.checked_add(1) != Some(frame_version.0)
-                || meta.inherited_birth_version() != Some(cut.version)
-            {
+            if !control_order::fork_edge_matches(
+                control_order::opens_fork(self.root.is_some(), self.head.0, lsn.0),
+                edge.predecessor == rtdb_catalog::page_names::database_id(Uuid::from(cut.database)),
+                edge.frontier.0, frame_version.0, meta.inherited_birth_version().map(|version| version.0), cut.version.0,
+            ) {
                 return Err(invalid("A fork genesis must match its inherited version and parent"));
             }
             let inherited = meta.inherited_birth_admission()?;

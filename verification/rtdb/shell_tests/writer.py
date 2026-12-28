@@ -1563,7 +1563,7 @@ class WriterShellTests(ShellCase):
             ("restore-scales", "fork genesis opens an empty log and states the selected version of its authenticated fold",
              "control_order::opens_fork(self.root.is_some(), self.head.0, lsn.0)", "control_order::opens_fork(self.root.is_some(), self.head.0, frame_version.0)"),
             ("restore-scales", "fork genesis opens an empty log and states the selected version of its authenticated fold",
-             "|| meta.inherited_birth_version() != Some(cut.version)", ""),
+             "meta.inherited_birth_version().map(|version| version.0), cut.version.0", "Some(cut.version.0), cut.version.0"),
             ("restore-scales", "the writer signs the inherited version of its authenticated cold birth",
              "self.require_prefix()?.pending_fork().ok_or_else", "other.pending_fork().ok_or_else"),
             ("restore-scales", "the writer signs the inherited version of its authenticated cold birth",

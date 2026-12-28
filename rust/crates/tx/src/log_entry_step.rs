@@ -254,3 +254,11 @@ pub fn wal_compact_route(has_registered: bool, already_emitted: bool) -> WalComp
         WalCompactRoute::UnregisteredStream
     }
 }
+
+/// A fork needs a parent point and must not reuse an imported birth.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if has_point && !imported { Some(birth) } else { None },
+))]
+pub(crate) fn fork_origin<T>(birth: T, has_point: bool, imported: bool) -> Option<T> {
+    if imported || !has_point { None } else { Some(birth) }
+}

@@ -32949,7 +32949,7 @@ rust/crates/tx/src/log_entry.rs	encode_captured	shell	thin log-entry framing and
 rust/crates/tx/src/log_entry.rs	encode_captured_with_hints	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_continuing	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_decided	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
-rust/crates/tx/src/log_entry.rs	encode_genesis	shell	Builds the birth and the body of a genesis by its kind; GenesisAppend::require_place and require_birth_fields judge them.
+rust/crates/tx/src/log_entry.rs	encode_genesis	shell	Builds the birth for each genesis kind using open_import or fork_origin, checks its place and fields and seals the frame.
 rust/crates/tx/src/log_entry.rs	encode_idle_beacon	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_record_batch	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_record_batch_default	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
@@ -33104,7 +33104,7 @@ rust/crates/tx/src/replay.rs	fold_catalog_section	shell	Applies catalog events a
 rust/crates/tx/src/replay.rs	fold_entry	shell	Dispatches ordered frame sections after checking the prepared census and resolving the frame version.
 rust/crates/tx/src/replay.rs	fold_fact	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	fold_flush_cut	shell	Carries segment replay and seal decisions to the pending cut or the corresponding typed refusal.
-rust/crates/tx/src/replay.rs	fold_genesis	shell	Checks the frame against the prepared transition, segment and genesis evidence before dispatch.
+rust/crates/tx/src/replay.rs	fold_genesis	shell	Passes the opening, parent, frontier and inherited version to fork_edge_matches, compares inherited admission and installs any prepared census.
 rust/crates/tx/src/replay.rs	fold_mask_section	shell	Routes an admitted section to the owning schema, control or erasure fold.
 rust/crates/tx/src/replay.rs	fold_owner_section	shell	Checks for the transaction batch and delegates text erase carrier admission to text_erase_carrier_valid.
 rust/crates/tx/src/replay.rs	fold_record	shell	Completes the record fold and records the admitted version, chain and publication observations.

@@ -64,3 +64,13 @@ impl RestorePlace {
     }
 }
 
+/// The root frontier fixes the next frame, while the selected cut fixes the inherited version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (opening && same_parent && frontier + 1 == frame && inherited == Some(selected)),
+))]
+pub(super) fn fork_edge_matches(
+    opening: bool, same_parent: bool, frontier: u64, frame: u64, inherited: Option<u64>, selected: u64,
+) -> bool {
+    let Some(version) = inherited else { return false; };
+    opening && same_parent && frontier < frame && frame - frontier == 1 && version == selected
+}

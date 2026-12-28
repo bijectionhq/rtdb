@@ -65,7 +65,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "fork genesis opens an empty log and states the selected version of its authenticated fold": "(?s)if !control_order::opens_fork\\(self\\.root\\.is_some\\(\\), self\\.head\\.0, lsn\\.0\\)\\s+\\|\\| edge\\.predecessor != rtdb_catalog::page_names::database_id\\(Uuid::from\\(cut.database\\)\\)\\s+\\|\\| edge\\.frontier\\.0\\.checked_add\\(1\\) != Some\\(frame_version\\.0\\)\\s+\\|\\| meta\\.inherited_birth_version\\(\\) != Some\\(cut\\.version\\)"
+        "fork genesis opens an empty log and states the selected version of its authenticated fold": "if !control_order::fork_edge_matches\\(\\s*control_order::opens_fork\\(self\\.root\\.is_some\\(\\), self\\.head\\.0, lsn\\.0\\),\\s*edge\\.predecessor == rtdb_catalog::page_names::database_id\\(Uuid::from\\(cut\\.database\\)\\),\\s*edge\\.frontier\\.0, frame_version\\.0, meta\\.inherited_birth_version\\(\\)\\.map\\(\\|version\\| version\\.0\\), cut\\.version\\.0,\\s*\\) \\{\\s*return Err\\(invalid\\(\"A fork genesis must match its inherited version and parent\"\\)\\);"
       }
     },
     {

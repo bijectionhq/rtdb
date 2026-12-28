@@ -2977,7 +2977,7 @@ class HistoryShellTests(ShellCase):
             ("a keyless restore opening matches its signed fields and the committed header digest",
              "if parsed.fields != expected_fields {", "if false {"),
             ("an import seals only its signed source and version at physical one",
-             "if birth.open_import(lsn.0, coordinates.place()).is_none() {", "if false {"),
+             "birth.open_import(lsn.0, coordinates.place()).ok_or_else(invalid_genesis)?;", ""),
             ("a signed import binds a nonempty unfiltered cut from the lost database",
              "lost.0, point.cut.basis.database_id(),", "lost.0, lost.0,"),
             ("a signed import binds a nonempty unfiltered cut from the lost database",
