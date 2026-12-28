@@ -152893,6 +152893,419 @@
           "find": "position.0 <= self.group.through().0\n",
           "replace": "position.0 < self.group.through().0\n",
           "defect": "Does not answer the last entry of the released group."
+        },
+        "a_walk_from_the_first_key_must_have_been_clean_before": {
+          "function": "rtdb_writer::pipeline::bound_reclaim::walk_step::reads_on",
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "{ start || clean }",
+          "replace": "{ start && clean }",
+          "defect": "Does not count a page that begins at the first key as a fresh walk."
+        },
+        "a_walk_behind_a_full_page_starts_again": {
+          "function": "rtdb_writer::pipeline::bound_reclaim::walk_step::walked",
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "(true, _) => Walked::On,",
+          "replace": "(true, _) => Walked::Again,",
+          "defect": "Starts again after a full page although keys may follow it."
+        },
+        "an_unlisted_history_has_nobody_behind_it": {
+          "function": "rtdb_writer::pipeline::cut_evidence::holder_step::looks_behind",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
+          "find": "None => listed == 0,\n",
+          "replace": "None => listed != 0,\n",
+          "defect": "Looks behind the list only where a listed ancestor was not reached."
+        },
+        "the_last_position_of_a_source_is_not_its_own": {
+          "function": "rtdb_writer::pipeline::cut_evidence::holder_step::names",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
+          "find": "if position <= through { return Named::Source; }",
+          "replace": "if position < through { return Named::Source; }",
+          "defect": "Names somebody else for the last position that came from the source."
+        },
+        "a_time_equal_to_the_folded_one_is_not_folded": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_step::time_folded",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "find": "(Some(at), Some(folded)) => at <= folded,",
+          "replace": "(Some(at), Some(folded)) => at < folded,",
+          "defect": "Takes a time that the head just reached for one that it did not fold."
+        },
+        "a_page_at_its_limit_shows_no_time": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_step::shows_time_alone",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "find": "!partial && after >= limit && top > after",
+          "replace": "!partial && after > limit && top > after",
+          "defect": "Shows no later time where the page ends exactly at its limit."
+        },
+        "a_record_at_the_checkpoint_is_not_rooted": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_step::judges_itself",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "find": "(Some(at), Some(through)) => at <= through,",
+          "replace": "(Some(at), Some(through)) => at < through,",
+          "defect": "Brings another record where the root ends at the proving one."
+        },
+        "a_record_at_the_asked_version_is_taken": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_step::picks",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "find": "} else if record.version <= after {",
+          "replace": "} else if record.version < after {",
+          "defect": "Takes a record at the version that the page already passed."
+        },
+        "a_link_that_commits_exactly_the_position_does_not_show_it": {
+          "function": "rtdb_writer::pipeline::cut_evidence::link_step::shown_by",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
+          "find": "if link.commit >= at { return",
+          "replace": "if link.commit > at { return",
+          "defect": "Passes over the link whose commit is the position itself."
+        },
+        "a_segment_before_the_birth_starts_there": {
+          "function": "rtdb_writer::pipeline::cut_evidence::own_birth::starts_at_birth",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "{ base == BIRTH }",
+          "replace": "{ base <= BIRTH }",
+          "defect": "Takes position 0 for the place of the birth record."
+        },
+        "a_birth_record_holds_a_later_cut": {
+          "function": "rtdb_writer::pipeline::cut_evidence::own_birth::says",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "} else if cut < stated {",
+          "replace": "} else if cut > stated {",
+          "defect": "Says that a birth record holds a cut later than the one that it states."
+        },
+        "a_segment_before_the_birth_owes_a_copy": {
+          "function": "rtdb_writer::pipeline::cut_evidence::own_birth::copy",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "if base != BIRTH {",
+          "replace": "if base > BIRTH {",
+          "defect": "Owes a copy of the birth for a segment that starts before it."
+        },
+        "a_seal_at_the_end_of_its_segment_does_not_answer": {
+          "function": "rtdb_writer::pipeline::cut_evidence::own_birth::answers",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "match end { Some(end) => last <= end,",
+          "replace": "match end { Some(end) => last < end,",
+          "defect": "Refuses a seal over records that reach the end of the segment."
+        },
+        "evidence_without_a_quota_has_no_room": {
+          "function": "rtdb_writer::pipeline::cut_evidence::packs::evidence_has_room",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "None => true,\n        Some(quota) =>",
+          "replace": "None => false,\n        Some(quota) =>",
+          "defect": "Limits the evidence of a database that has no quota."
+        },
+        "erasure_alone_draws_on_no_reserve": {
+          "function": "rtdb_writer::pipeline::cut_evidence::packs::takes_reserve",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "    !beyond || erases\n",
+          "replace": "    !beyond && erases\n",
+          "defect": "Keeps the reserve from a record that commits only erasure and erases no stored version."
+        },
+        "the_last_record_of_the_reserve_waits": {
+          "function": "rtdb_writer::pipeline::cut_evidence::packs::spent_past_limit",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "records <= ERASURE_RESERVE_RECORDS - spent",
+          "replace": "records < ERASURE_RESERVE_RECORDS - spent",
+          "defect": "Holds back the group that uses up the reserve exactly."
+        },
+        "a_full_pack_of_an_open_segment_is_not_owed": {
+          "function": "rtdb_writer::pipeline::cut_evidence::packs::archived",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "span.through.0 - first.0 < PACK_RECORDS - 1",
+          "replace": "span.through.0 - first.0 <= PACK_RECORDS - 1",
+          "defect": "Settles an open segment that lacks one full pack."
+        },
+        "the_packs_of_another_writer_are_the_same": {
+          "function": "rtdb_writer::pipeline::cut_evidence::packs::PackSpan::same",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "self.epoch.0 == other.epoch.0 && ",
+          "replace": "",
+          "defect": "Takes the packs of another writer epoch for the same ones."
+        },
+        "a_fenced_segment_is_asked_as_open": {
+          "function": "rtdb_writer::pipeline::cut_evidence::packs::RolledEvidence::kept",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "through: fenced[i].1, closed: true };",
+          "replace": "through: fenced[i].1, closed: false };",
+          "defect": "Accepts packs that were kept while the fenced segment was still open."
+        },
+        "an_unknown_due_runs_while_commits_wait": {
+          "function": "rtdb_writer::pipeline::erasure::cover_step::job_of",
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "find": "Arming::Unknown => left_open(commits_wait),",
+          "replace": "Arming::Unknown => Job::RunHere,",
+          "defect": "Runs a job here although commits wait and the due may stand."
+        },
+        "a_job_runs_here_only_while_commits_wait": {
+          "function": "rtdb_writer::pipeline::erasure::cover_step::left_open",
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "find": "{ if commits_wait { Job::Withheld }",
+          "replace": "{ if !commits_wait { Job::Withheld }",
+          "defect": "Withholds the root where no commit waits for its job."
+        },
+        "a_refused_job_that_ran_is_not_reported": {
+          "function": "rtdb_writer::pipeline::erasure::cover_step::needs_a_person",
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "find": "matches!(arming, Arming::Refused) || matches!(job, Job::Withheld)",
+          "replace": "matches!(arming, Arming::Refused) && matches!(job, Job::Withheld)",
+          "defect": "Reports a job only when it was refused and withheld at once."
+        },
+        "a_withheld_job_is_settled": {
+          "function": "rtdb_writer::pipeline::erasure::cover_step::is_settled",
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "find": "Job::Withheld => false,",
+          "replace": "Job::Withheld => true,",
+          "defect": "Settles a job that nobody ran."
+        },
+        "a_review_is_counted_from_the_earlier_time": {
+          "function": "rtdb_writer::pipeline::expiry::invitation_step::review_at",
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "let from = if next < now { now } else { next };\n    if from > i64::MAX - REVIEW { i64::MAX } else",
+          "replace": "let from = if next < now { next } else { now };\n    if from > i64::MAX - REVIEW { i64::MAX } else",
+          "defect": "Counts the review from the earlier of the expiry and the present."
+        },
+        "a_fire_that_names_no_time_is_unanswered": {
+          "function": "rtdb_writer::pipeline::expiry::invitation_step::after_fire",
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "None => Invited::Never,\n        Some(at)",
+          "replace": "None => Invited::Unanswered,\n        Some(at)",
+          "defect": "Records an arm without an answer after a fire that needs no other."
+        },
+        "a_due_that_has_just_come_stays_ahead": {
+          "function": "rtdb_writer::pipeline::expiry::invitation_step::fired",
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "if now < at { Some(at) } else { None }",
+          "replace": "if now <= at { Some(at) } else { None }",
+          "defect": "Arms a due again at the time that has already come."
+        },
+        "a_raise_to_the_head_is_refused": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::within_head",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "    requested <= head\n",
+          "replace": "    requested < head\n",
+          "defect": "Refuses a raise that ends exactly at the head."
+        },
+        "moved_work_is_discarded": {
+          "function": "rtdb_writer::pipeline::flush::commit_step::standing",
+          "file": "rust/crates/writer/src/pipeline/flush/commit_step.rs",
+          "find": "if unmoved { Standing::Current } else { Standing::Overtaken }",
+          "replace": "if unmoved { Standing::Current } else { Standing::Stale }",
+          "defect": "Discards work that only has to be prepared again."
+        },
+        "an_empty_group_is_appended": {
+          "function": "rtdb_writer::pipeline::flush::commit_step::table_step",
+          "file": "rust/crates/writer/src/pipeline/flush/commit_step.rs",
+          "find": "if empty { TableStep::Settled }",
+          "replace": "if !empty { TableStep::Settled }",
+          "defect": "Settles a group that names files and appends an empty one."
+        },
+        "a_judgement_outlives_its_horizon": {
+          "function": "rtdb_writer::pipeline::flush::derived_step::keeps_judgement",
+          "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+          "find": "    exact && prepared_horizon == horizon\n",
+          "replace": "    exact && prepared_horizon <= horizon\n",
+          "defect": "Keeps a judgement after the compaction horizon moved on."
+        },
+        "missing_sketches_are_told_as_a_moved_root": {
+          "function": "rtdb_writer::pipeline::flush::derived_step::derived_step",
+          "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+          "find": "if lacks_sketches { return DerivedStep::SketchesMoved; }",
+          "replace": "if lacks_sketches { return DerivedStep::RootMoved; }",
+          "defect": "Says that the root moved where the sketches are missing."
+        },
+        "a_drop_goes_to_the_later_end": {
+          "function": "rtdb_writer::pipeline::flush::drop_scope::drop_end",
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "if covered < read { covered } else { read }",
+          "replace": "if covered < read { read } else { covered }",
+          "defect": "Lets records go that the root does not hold or the suspension did not read."
+        },
+        "a_boundary_at_the_drop_end_stays": {
+          "function": "rtdb_writer::pipeline::flush::drop_scope::drop_through",
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "if boundary.protected && boundary.end <= drop_end { return",
+          "replace": "if boundary.protected && boundary.end < drop_end { return",
+          "defect": "Holds back the segment that ends exactly where the drop may end."
+        },
+        "an_unsettled_writer_cuts_a_catalog_root": {
+          "function": "rtdb_writer::pipeline::flush::idle_root::may_cut_catalog",
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "find": "    settled && !cutting && !rows_wait && !times_wait\n",
+          "replace": "    !cutting && !rows_wait && !times_wait\n",
+          "defect": "Cuts a root of the catalog alone before the writer has settled."
+        },
+        "a_head_at_its_floor_roots_nothing": {
+          "function": "rtdb_writer::pipeline::flush::idle_root::first_root_due",
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "find": "fork_child || withheld || head >= floor",
+          "replace": "fork_child || withheld || head > floor",
+          "defect": "Cuts no first root for a head that just reached the floor."
+        },
+        "an_unusable_root_stands": {
+          "function": "rtdb_writer::pipeline::flush::idle_root::idle_root",
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "find": "root.lapsed_turn || root.unusable {",
+          "replace": "root.lapsed_turn {",
+          "defect": "Lets a root stand whose object was found damaged."
+        },
+        "a_segment_that_ends_at_the_head_is_no_tail": {
+          "function": "rtdb_writer::pipeline::flush::idle_root::leaves_tail",
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "find": "end <= limit && head >= end",
+          "replace": "end <= limit && head > end",
+          "defect": "Overlooks a rolled segment that ends exactly at the head."
+        },
+        "a_flush_is_due_without_work": {
+          "function": "rtdb_writer::pipeline::flush::plan_step::flush_due_now",
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    has_live && (is_park ||",
+          "replace": "    has_live || (is_park ||",
+          "defect": "Cuts a flush where nothing waits."
+        },
+        "a_cut_behind_the_basis_matches": {
+          "function": "rtdb_writer::pipeline::flush::plan_step::pending_tip_matches",
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    cut_through == basis_frontier &&",
+          "replace": "    cut_through <= basis_frontier &&",
+          "defect": "Matches a pending cut that ends before the frontier of the basis."
+        },
+        "a_file_retirement_needs_no_ordered_sections": {
+          "function": "rtdb_writer::pipeline::flush::plan_step::needs_ordered_sections",
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    has_backfill || has_file_retirement || has_index_objects\n",
+          "replace": "    has_backfill || has_index_objects\n",
+          "defect": "Publishes a file retirement from catalog pages alone."
+        },
+        "a_rewrite_with_its_sketches_lacks_them": {
+          "function": "rtdb_writer::pipeline::flush::plan_step::lacks_absorbed_sketches",
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    absorbs_erase_rewrite && !has_absorbed_sketches\n",
+          "replace": "    absorbs_erase_rewrite && has_absorbed_sketches\n",
+          "defect": "Misses the sketches exactly where they are resident."
+        },
+        "a_foreign_publication_cuts_an_eager_root": {
+          "function": "rtdb_writer::pipeline::flush::plan_step::should_eager_catalog_publish",
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    is_applied && writer_owned && !skip_buggify\n",
+          "replace": "    is_applied && !skip_buggify\n",
+          "defect": "Publishes an eager root after a publication that the writer does not own."
+        },
+        "a_cut_outlives_its_basis": {
+          "function": "rtdb_writer::pipeline::flush::plan_step::commit_cut_unmoved",
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    stands && basis_matches && erasure_current\n",
+          "replace": "    stands && erasure_current\n",
+          "defect": "Commits a prepared cut although its basis moved."
+        },
+        "pending_sketch_drops_are_current": {
+          "function": "rtdb_writer::pipeline::flush::plan_step::root_erasure_is_current",
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    mark_matches && sketch_drops_empty\n",
+          "replace": "    mark_matches || sketch_drops_empty\n",
+          "defect": "Calls the erasure of a root current while sketch drops wait."
+        },
+        "a_report_of_a_moved_head_is_current": {
+          "function": "rtdb_writer::pipeline::flush::plan_step::collection_report_still_current",
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    same_epoch && head_matches_epoch && !fence_seen\n",
+          "replace": "    same_epoch && !fence_seen\n",
+          "defect": "Authorizes a collection report although the head is of another epoch."
+        },
+        "an_unsettled_head_claims_its_version": {
+          "function": "rtdb_writer::pipeline::flush::plan_step::projected_head_version",
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "if settled { head_version } else { 0 }",
+          "replace": "if settled { 0 } else { head_version }",
+          "defect": "Claims the version of the head only while it is unsettled."
+        },
+        "a_chain_target_at_the_head_is_past_it": {
+          "function": "rtdb_writer::pipeline::flush::plan_step::chain_target_within_head",
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    target <= head\n",
+          "replace": "    target < head\n",
+          "defect": "Refuses a chain target that is exactly the head."
+        },
+        "a_trim_goes_on_without_an_index": {
+          "function": "rtdb_writer::pipeline::flush::plan_step::needs_deadline_trim",
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    has_index && retained_version != 0 && !has_pending_append\n",
+          "replace": "    retained_version != 0 && !has_pending_append\n",
+          "defect": "Trims interest cuts where there is no index."
+        },
+        "a_mark_at_the_frontier_does_not_answer": {
+          "function": "rtdb_writer::pipeline::flush::root_basis::answers_for",
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "{ same_database && told >= frontier }",
+          "replace": "{ same_database && told > frontier }",
+          "defect": "Refuses a mark that answers exactly through the frontier of the root."
+        },
+        "the_claim_of_an_earlier_writer_holds": {
+          "function": "rtdb_writer::pipeline::flush::root_basis::holds_object",
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "{ claimant == epoch && ends >= until }",
+          "replace": "{ claimant <= epoch && ends >= until }",
+          "defect": "Lets the claim of an earlier writer hold an object for this one."
+        },
+        "a_root_of_another_time_repeats": {
+          "function": "rtdb_writer::pipeline::flush::root_basis::repeats",
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "pub fn repeats(again: Again) -> bool {\n    again.same_object && again.same_fold && again.same_chain && again.same_time &&",
+          "replace": "pub fn repeats(again: Again) -> bool {\n    again.same_object && again.same_fold && again.same_chain &&",
+          "defect": "Takes a root with another time for the same publication."
+        },
+        "a_root_prepared_for_an_earlier_cut_stands": {
+          "function": "rtdb_writer::pipeline::flush::root_basis::still_stands",
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "    now == prepared && same_predecessor",
+          "replace": "    now >= prepared && same_predecessor",
+          "defect": "Commits a root that was prepared for an earlier cut."
+        },
+        "a_park_without_a_root_is_told_as_moved": {
+          "function": "rtdb_writer::pipeline::flush::root_basis::park_check",
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "None => ParkCheck::NoRoot,",
+          "replace": "None => ParkCheck::Moved,",
+          "defect": "Says that the files moved past a root where there is none."
+        },
+        "a_cut_with_rows_completes_without_an_upload": {
+          "function": "rtdb_writer::pipeline::flush::root_basis::completes_now",
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "{ boundary && (uploading || !froze) }",
+          "replace": "{ boundary && (uploading || froze) }",
+          "defect": "Completes a cut that holds rows when nobody uploads."
+        },
+        "a_segment_given_up_still_waits": {
+          "function": "rtdb_writer::pipeline::flush::root_basis::keeps_rolled",
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "Some(end) => end > left.given_up,",
+          "replace": "Some(end) => end >= left.given_up,",
+          "defect": "Waits for a segment through whose end the log is already given up."
+        },
+        "a_trim_outlives_its_floor": {
+          "function": "rtdb_writer::pipeline::flush::root_basis::stays_in_force",
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "{ policy.same_holds && policy.same_floor && policy.same_pin }",
+          "replace": "{ policy.same_holds && policy.same_pin }",
+          "defect": "Keeps a prepared trim although the floor changed."
+        },
+        "a_checkpoint_of_another_chain_certifies": {
+          "function": "rtdb_writer::pipeline::flush::root_basis::certifies_cut",
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "Some(tip) => tip.same_position && tip.same_chain,",
+          "replace": "Some(tip) => tip.same_position || tip.same_chain,",
+          "defect": "Certifies a cut by a checkpoint of another chain."
+        },
+        "a_root_at_the_next_cut_lies_ahead_of_it": {
+          "function": "rtdb_writer::pipeline::flush::root_basis::chain_start",
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "if frontier <= through { ChainStart::Published }",
+          "replace": "if frontier < through { ChainStart::Published }",
+          "defect": "Says that the newest root covers more where both end at one position."
+        },
+        "an_upload_claims_a_version_past_the_head": {
+          "function": "rtdb_writer::pipeline::flush::root_basis::projected",
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "if at < head { at } else { head }",
+          "replace": "if at < head { head } else { at }",
+          "defect": "Claims content from a version past the head or past the cut."
         }
       }
     },
