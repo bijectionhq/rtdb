@@ -41284,7 +41284,6 @@ rust/crates/value/src/error.rs	fmt	shell	writes the code and the message
 rust/crates/value/src/error.rs	from	shell	moves each field across
 rust/crates/value/src/error.rs	gone	shell	raises the route refusal
 rust/crates/value/src/error.rs	invalid_entity_id	shell	raises the fixed code
-rust/crates/value/src/error.rs	is	shell	asks same_kind
 rust/crates/value/src/error.rs	moved	shell	words the route refusal with the pool and generation
 rust/crates/value/src/error.rs	name	shell	Renders the fixed name, overload dimension or route selected by kind_name.
 rust/crates/value/src/error.rs	overloaded	shell	raises the kind under its own code
