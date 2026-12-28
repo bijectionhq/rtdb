@@ -21536,16 +21536,17 @@ rust/crates/keys/src/database_keys.rs	unordered	shell	constructs KEY_OBJECT for 
 rust/crates/keys/src/keyrings.rs	adopt	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	apply_leaf_fold	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	assign	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	belongs_to	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	belongs_to	shell	Passes home pointer equality to same_publication_home only when both sources supply a home.
 rust/crates/keys/src/keyrings.rs	close_swaps	shell	passes the answer of the key home to closure_result; open callees: closure_result (this file)
 rust/crates/keys/src/keyrings.rs	closure_result	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	confirm_swaps	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	cover	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	create_initial_keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	create_ring	shell	Refuses a live directory and forwards lineage creation, the entropy draw and named keyring creation to the configured home.
 rust/crates/keys/src/keyrings.rs	current	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	drop	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	ensure_keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	entropy	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	entropy	shell	Borrows the entropy port of the live directory or the key home runtime.
 rust/crates/keys/src/keyrings.rs	expired_keyring_read	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	finish_keyring_update	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	finish_register	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
@@ -21556,6 +21557,7 @@ rust/crates/keys/src/keyrings.rs	fresh_assignment	shell	thin keyring orchestrati
 rust/crates/keys/src/keyrings.rs	from_vec	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	has_live_lease	shell	passes the clock and the end of the lease to runs, which decides
 rust/crates/keys/src/keyrings.rs	held	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	home	shell	Passes the optional keyrings reference to publication_home and reports a missing home as unsupported.
 rust/crates/keys/src/keyrings.rs	home_availability_error	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	home_error	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	home_error_tag	shell	Projects key home errors into the tags consumed by home_error_class and home_refusal_class, keeping missing and punctured distinct.
@@ -21571,10 +21573,11 @@ rust/crates/keys/src/keyrings.rs	lineage_error	shell	Names the destroyed family 
 rust/crates/keys/src/keyrings.rs	keyring_error	shell	passes the ring's name and the error to home_error; open callees: home_error (this file)
 rust/crates/keys/src/keyrings.rs	lease	shell	copies the owner's handles into a lease, or drops the rest of what range_lease returns; open callees: range_lease (this file)
 rust/crates/keys/src/keyrings.rs	leased	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	live	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	lineages	shell	Borrows the lineage handle from home and propagates its refusal.
+rust/crates/keys/src/keyrings.rs	live	shell	Builds a directory from the supplied effects or checks that a lease owner is still present and its deadline still runs.
 rust/crates/keys/src/keyrings.rs	lost_pages	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	merge	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	monotonic	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	monotonic	shell	Borrows the monotonic clock of the live directory or the key home runtime.
 rust/crates/keys/src/keyrings.rs	named_objects	shell	copies the object names of the keyring that held returns; open callees: held (this file)
 rust/crates/keys/src/keyrings.rs	new	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	now	shell	reads the clock
@@ -21587,23 +21590,25 @@ rust/crates/keys/src/keyrings.rs	pages	shell	thin keyring orchestration shell de
 rust/crates/keys/src/keyrings.rs	primary_keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	publish	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	puncture	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	puncture_object	shell	clears the lease under its lock and passes the puncture to update_in_step; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), ring (this file), clear (keys/src/keyrings/leases.rs), update_in_step (keys/src/keyrings/keyring.rs)
+rust/crates/keys/src/keyrings.rs	puncture_object	shell	Refuses a live directory or clears the lease under the slot lock before puncturing the sealed object through update_in_step.
 rust/crates/keys/src/keyrings.rs	punctures	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	read_to_lease	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	read_to_lease	shell	Refuses a live directory or reads the specified ring and its opener deadline and reports an absent ring as missing.
 rust/crates/keys/src/keyrings.rs	recorded_objects	shell	copies the object names of the keyring that held returns; open callees: held (this file)
 rust/crates/keys/src/keyrings.rs	regions	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	register	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	register	shell	Refuses a live directory or binds each name under update_in_step, checking adoption integrity and puncturing beaten ordinals before finish_register.
 rust/crates/keys/src/keyrings.rs	renewed	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	require_publication	shell	Passes the presence of a home to publication_home before a lease lookup or a publication identity draw.
 rust/crates/keys/src/keyrings.rs	reserve	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	reserve_ordinal	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	reserve_ordinal	shell	Forwards the name to ordinal_for and bind on each shared home revision, returning the reserved ordinal or the mapped refusal.
 rust/crates/keys/src/keyrings.rs	retire	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	ring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	runtime	shell	Clones the key home's clock and entropy handles into a separate runtime.
-rust/crates/keys/src/keyrings.rs	settle	shell	passes the answer of the key home to regions; open callees: regions (this file), settle (keys/src/keyrings/keyring.rs)
+rust/crates/keys/src/keyrings.rs	runtime	shell	Clones the runtime from the admitted lineage home and propagates its refusal.
+rust/crates/keys/src/keyrings.rs	settle	shell	Refuses a live directory and sends the home settlement for the supplied lineage and keyring to regions.
 rust/crates/keys/src/keyrings.rs	successor	shell	fetches the keyring and passes the leaf to successor_for; open callees: keyring (this file)
 rust/crates/keys/src/keyrings.rs	successor_for	shell	Forwards the page's leaf and the reader lineage to Keyring::successor_for
 rust/crates/keys/src/keyrings.rs	successors	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	swap_closed_through	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	unpublished	shell	Constructs the unsupported publication error for a live directory.
 rust/crates/keys/src/keyrings.rs	with_clock	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	withdraw	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings/custody.rs	context	shell	Concatenates the custody domain and the fixed-width lineage, origin and group identifiers without branching.

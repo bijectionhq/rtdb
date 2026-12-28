@@ -97,6 +97,31 @@ pub enum UnnamedWithdrawAction {
     KeepUnnamed,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct Unpublished;
+
+/// A live directory cannot authorize a publication, even in a build that supports key homes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> home is Some,
+        home matches Some(rings) ==> out == Ok(rings),
+        home is None ==> out == Err(Unpublished),
+))]
+pub(crate) fn publication_home<T>(home: Option<T>) -> Result<T, Unpublished> {
+    match home {
+        Some(rings) => Ok(rings),
+        None => Err(Unpublished),
+    }
+}
+
+/// Only two actual homes can have a common owner.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same == Some(true),
+))]
+pub(crate) fn same_publication_home(same: Option<bool>) -> bool {
+    matches!(same, Some(true))
+}
+
 /// Classifies a key-home error into availability, integrity, or protocol groups.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

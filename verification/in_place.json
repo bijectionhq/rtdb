@@ -64661,6 +64661,8 @@
         "rtdb_keys::keyrings::keyring::stored::read_run": "rust/crates/keys/src/keyrings/keyring/stored.rs",
         "rtdb_keys::keyrings::keyrings_step::batch_edit_precheck": "rust/crates/keys/src/keyrings/keyrings_step.rs",
         "rtdb_keys::keyrings::keyrings_step::closed_floor_or_zero": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+        "rtdb_keys::keyrings::keyrings_step::publication_home": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+        "rtdb_keys::keyrings::keyrings_step::same_publication_home": "rust/crates/keys/src/keyrings/keyrings_step.rs",
         "rtdb_keys::keyrings::keyrings_step::home_error_class": "rust/crates/keys/src/keyrings/keyrings_step.rs",
         "rtdb_keys::keyrings::keyrings_step::home_refusal_class": "rust/crates/keys/src/keyrings/keyrings_step.rs",
         "rtdb_keys::keyrings::keyrings_step::initial_lease_needs_refresh": "rust/crates/keys/src/keyrings/keyrings_step.rs",
@@ -64758,6 +64760,18 @@
           "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
           "find": "HomeErrorTag::NotFound => HomeRefusalClass::Missing,",
           "replace": "HomeErrorTag::NotFound => HomeRefusalClass::Retired,"
+        },
+        "keys_publication_home": {
+          "function": "rtdb_keys::keyrings::keyrings_step::publication_home",
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "Some(rings) => Ok(rings),",
+          "replace": "Some(_) => Err(Unpublished),"
+        },
+        "keys_same_publication_home": {
+          "function": "rtdb_keys::keyrings::keyrings_step::same_publication_home",
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "matches!(same, Some(true))",
+          "replace": "!matches!(same, Some(false))"
         },
         "home_integrity_protocol": {
           "function": "rtdb_keys::keyrings::keyrings_step::home_error_class",

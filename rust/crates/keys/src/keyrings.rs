@@ -378,11 +378,12 @@ impl UnitKeyrings {
     }
 
     fn require_publication(&self) -> Result<()> {
-        match &self.source {
-            Source::Live { .. } => Err(Self::unpublished()),
+        let home = match &self.source {
+            Source::Live { .. } => None,
             #[cfg(feature = "key-home")]
-            Source::Home(_) => Ok(()),
-        }
+            Source::Home(_) => Some(()),
+        };
+        keyrings_step::publication_home(home).map_err(|_| Self::unpublished())
     }
 
     fn unpublished() -> Error {
@@ -410,10 +411,11 @@ impl UnitKeyrings {
     }
 
     fn home(&self) -> Result<&Keyrings> {
-        match &self.source {
-            Source::Live { .. } => Err(Self::unpublished()),
-            Source::Home(rings) => Ok(rings),
-        }
+        let home = match &self.source {
+            Source::Live { .. } => None,
+            Source::Home(rings) => Some(rings),
+        };
+        keyrings_step::publication_home(home).map_err(|_| Self::unpublished())
     }
 
     pub fn lineages(&self) -> Result<&Arc<LineageSecrets>> {
@@ -1320,13 +1322,14 @@ impl PublicationKeys {
     /// The store opening a winner and the publication registering it must
     /// operate through the same key home, even with separate lease caches.
     pub fn belongs_to(&self, owner: &UnitKeyrings) -> bool {
-        match (&self.keyrings.source, &owner.source) {
+        let same = match (&self.keyrings.source, &owner.source) {
             #[cfg(feature = "key-home")]
-            (Source::Home(left), Source::Home(right)) => std::ptr::eq(left.lineages.home(), right.lineages.home()),
-            (Source::Live { .. }, _) => false,
+            (Source::Home(left), Source::Home(right)) => Some(std::ptr::eq(left.lineages.home(), right.lineages.home())),
+            (Source::Live { .. }, _) => None,
             #[cfg(feature = "key-home")]
-            (Source::Home(_), Source::Live { .. }) => false,
-        }
+            (Source::Home(_), Source::Live { .. }) => None,
+        };
+        keyrings_step::same_publication_home(same)
     }
 
     pub fn lineage(&self) -> LineageId {
@@ -1556,6 +1559,20 @@ mod tests {
         assert!(matches!(publication.assign(&object).await, Err(Error::Unsupported(_))));
         assert!(matches!(keys.range_lease(&object, seal).await, Err(Error::Unsupported(_))));
         assert!(matches!(keys.lineages(), Err(Error::Unsupported(_))));
+    }
+
+    #[test]
+    fn publication_ownership_follows_the_home_across_lease_caches() {
+        let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+        let shared = UnitKeyrings::with_clock(Arc::clone(keys.lineages().unwrap()), Arc::clone(keys.clock()));
+        let other = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+        let live = Arc::new(UnitKeyrings::live(&rtdb_effects::system::effects()));
+        let lineage = LineageId([7; 16]);
+        let publication = PublicationKeys::new(keys.clone(), lineage);
+        assert!(publication.belongs_to(&shared));
+        assert!(!publication.belongs_to(&other));
+        assert!(!publication.belongs_to(&live));
+        assert!(!PublicationKeys::new(live, lineage).belongs_to(&keys));
     }
 
     #[test]

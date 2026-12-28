@@ -80,6 +80,8 @@
     "proof::witness_step::family_state_order_valid": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
     "proof::witness_step::closure_chain_continues": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
     "proof::witness_step::family_state_verdict": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::keyrings_step::publication_home": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::same_publication_home": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::home_error_class": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::home_refusal_class": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::batch_edit_precheck": "rust/crates/keys/src/keyrings/keyrings_step.rs",
@@ -679,6 +681,40 @@
         {
           "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "family_state_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keys_publication_home": {
+      "defect": "A configured home loses its publication capability.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "Some(rings) => Ok(rings),",
+          "replace": "Some(_) => Err(Unpublished),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "publication_home",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keys_same_publication_home": {
+      "defect": "A live directory without a home claims ownership of a publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "matches!(same, Some(true))",
+          "replace": "!matches!(same, Some(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "same_publication_home",
           "category": "postcondition not satisfied"
         }
       ]
