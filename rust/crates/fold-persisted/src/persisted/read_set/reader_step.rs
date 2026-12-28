@@ -12,6 +12,41 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Explicit archive bounds survive even when they extend beyond the default window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures captured is None ==> out == default, captured matches Some(window) ==> out == window,
+))]
+pub(super) fn cold_window<W>(captured: Option<W>, default: W) -> W {
+    match captured {
+        Some(window) => window,
+        None => default,
+    }
+}
+
+/// A history scan cannot discard a file just because the file predates the cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> at_head, out matches Some(time) ==> time == floor,
+))]
+pub(super) fn file_floor<T>(at_head: bool, floor: T) -> Option<T> {
+    if at_head { Some(floor) } else { None }
+}
+
+/// A seek that requires a standing version must retain the cut's endpoint convention.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> standing, out matches Some((time, head)) ==> time == floor && head == at_head,
+))]
+pub(super) fn standing_limit(standing: bool, floor: i64, at_head: bool) -> Option<(i64, bool)> {
+    if standing { Some((floor, at_head)) } else { None }
+}
+
+/// Passing the read caps cannot bring back a row of a dropped generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !within_caps || hidden_by_drop,
+))]
+pub(super) fn shows_header(within_caps: bool, hidden_by_drop: bool) -> bool {
+    within_caps && !hidden_by_drop
+}
+
 /// A full read and a projection already naming this column both keep it in the answer.
 /// Only a column borrowed for masking goes back after judgment.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

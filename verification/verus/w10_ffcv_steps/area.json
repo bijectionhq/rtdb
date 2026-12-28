@@ -18,6 +18,10 @@
     "proof::reader_step::count_slice": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::laws::no_neighbor_contributes_to_a_sliced_count": "verification/verus/w10_ffcv_steps/laws.rs",
     "proof::reader_step::add_counted": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+    "proof::reader_step::cold_window": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+    "proof::reader_step::file_floor": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+    "proof::reader_step::standing_limit": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+    "proof::reader_step::shows_header": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::extra_mask_column": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::staged_through": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::laws::interleaved_groups_keep_their_maximum": "verification/verus/w10_ffcv_steps/laws.rs",
@@ -136,6 +140,74 @@
     "proof::zone_map_step::stored_events_is_empty": "rust/crates/format/src/zone_map/zone_map_step.rs"
   },
   "controls": {
+    "reader_ignores_captured_archive_window": {
+      "defect": "Ignore a captured historical window when choosing cold files.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "Some(window) => window,\n        None => default,",
+          "replace": "Some(_) => default,\n        None => default,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "function": "cold_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reader_prunes_history_files": {
+      "defect": "Apply the head recency bound to historical reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "if at_head { Some(floor) } else { None }",
+          "replace": "if at_head { None } else { Some(floor) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "function": "file_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standing_seek_flips_head": {
+      "defect": "A historical seek uses the exclusive endpoint of a head read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "if standing { Some((floor, at_head)) } else { None }",
+          "replace": "if standing { Some((floor, !at_head)) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "function": "standing_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reader_shows_dropped_generation": {
+      "defect": "The read caps alone admit a row from a dropped generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "within_caps && !hidden_by_drop",
+          "replace": "within_caps || !hidden_by_drop"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "function": "shows_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w10_fm_restore_units_priority": {
       "defect": "A unit index jumps ahead of ordinary compaction without a restore, and a restore promotes unrelated tables.",
       "mutate": [

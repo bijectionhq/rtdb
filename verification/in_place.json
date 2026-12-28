@@ -36942,6 +36942,10 @@
         "rtdb_fold_persisted::persisted::read_set::reader_step::add_counted": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::count_slice": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::effective_seek_query_mode": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader_step::cold_window": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader_step::file_floor": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader_step::standing_limit": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader_step::shows_header": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::extra_mask_column": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::feed_probe_required": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::open_history_missing_entry": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
@@ -37385,6 +37389,34 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "reader_ignores_captured_archive_window": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader_step::cold_window",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "Some(window) => window,\n        None => default,",
+          "replace": "Some(_) => default,\n        None => default,",
+          "defect": "Ignore a captured historical window when choosing cold files."
+        },
+        "reader_prunes_history_files": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader_step::file_floor",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "if at_head { Some(floor) } else { None }",
+          "replace": "if at_head { None } else { Some(floor) }",
+          "defect": "Apply the head recency bound to historical reads."
+        },
+        "standing_seek_flips_head": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader_step::standing_limit",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "if standing { Some((floor, at_head)) } else { None }",
+          "replace": "if standing { Some((floor, !at_head)) } else { None }",
+          "defect": "A historical seek uses the exclusive endpoint of a head read."
+        },
+        "reader_shows_dropped_generation": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader_step::shows_header",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "within_caps && !hidden_by_drop",
+          "replace": "within_caps || !hidden_by_drop",
+          "defect": "The read caps alone admit a row from a dropped generation."
+        },
         "prefetch_free_empty_extent": {
           "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::wire_estimate",
           "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",

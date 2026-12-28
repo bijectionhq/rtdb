@@ -128,7 +128,7 @@ impl<'a> Reader<'a> {
 
     /// A reader that answers at valid times from `valid_from` on, where that is before the cut's own time.
     pub(super) fn from_valid(mut self, valid_from: Timestamp) -> Self {
-        self.valid_from = self.valid_from.min(valid_from);
+        self.valid_from = Timestamp(prefetch_step::earlier(self.valid_from.0, valid_from.0));
         self
     }
 
@@ -183,22 +183,24 @@ impl<'a> Reader<'a> {
     }
 
     pub(super) fn effective_cold_window(&self) -> crate::persisted::ColdReadWindow {
-        if let Some(window) = self.cold_window {
-            return window;
-        }
-        crate::persisted::ColdReadWindow { from: self.floor(), to: self.cut.system_time }
+        reader_step::cold_window(self.cold_window, crate::persisted::ColdReadWindow {
+            from: self.floor(), to: self.cut.system_time,
+        })
     }
 
     /// The earlier of the read's least valid time and its system time: a run whose recency does not pass it holds no
     /// version the read can show.
-    fn floor(&self) -> Timestamp { self.valid_from.min(self.cut.system_time) }
+    fn floor(&self) -> Timestamp {
+        Timestamp(prefetch_step::earlier(self.valid_from.0, self.cut.system_time.0))
+    }
 
     /// What the read looks for of `rows`: every version that its cut may admit.
     pub(super) fn looks<'q>(&self, rows: Rows<'q>) -> Looks<'q> { Looks::at(self.cut.system_time, rows) }
 
     /// The times in which a version has to stand for a seek that may leave out a key without one.
     fn standing_from(&self) -> Option<Standing> {
-        self.standing.then(|| Standing { floor: self.floor().0, head: self.at_head })
+        reader_step::standing_limit(self.standing, self.floor().0, self.at_head)
+            .map(|(floor, head)| Standing { floor, head })
     }
 
     /// Resolves overlapping cold runs from `table`'s [`rtdb_catalog::ColdArchiveRoot`] through `BufferPool`.
@@ -224,11 +226,11 @@ impl<'a> Reader<'a> {
     pub(super) fn admits_header(&self, header: EventHeader) -> bool {
         let caps = ReadCaps { position: Some(self.cut.basis.version()), time: Some(self.cut.system_time) };
         let change = Change { position: crate::census::commit_version(header.position), time: Some(header.system_from), erase: false };
-        caps.admits(change, || false) && !crate::census::hidden_by_drop(header, self.shown_from)
+        reader_step::shows_header(caps.admits(change, || false), crate::census::hidden_by_drop(header, self.shown_from))
     }
 
     pub(super) fn files(&self, table: &TableRef, iid: Option<Iid>) -> Result<Vec<&CatalogTrie>> {
-        files_at(&self.snapshot, self.at_head.then(|| self.floor()), table, iid)
+        files_at(&self.snapshot, reader_step::file_floor(self.at_head, self.floor()), table, iid)
     }
 
     /// Recency partitions use both time axes. A file can hold a version
@@ -2440,6 +2442,22 @@ fn offer<E: HistoryEvent>(history: &mut VisibleHistory<E>, event: E, charge: &mu
 #[cfg(test)]
 mod batch_tests {
     use super::*;
+
+    #[test]
+    fn history_keeps_older_files_and_the_captured_archive_window() {
+        let default = (3, 10);
+        let all = (i64::MIN, 10);
+        assert_eq!(reader_step::cold_window(Some(all), default), all);
+        assert_eq!(reader_step::cold_window(None, default), default);
+        assert_eq!(reader_step::file_floor(false, 3), None);
+        assert_eq!(reader_step::file_floor(true, 3), Some(3));
+        assert_eq!(reader_step::standing_limit(false, 3, true), None);
+        assert_eq!(reader_step::standing_limit(true, 3, false), Some((3, false)));
+        assert_eq!(reader_step::standing_limit(true, 3, true), Some((3, true)));
+        assert!(reader_step::shows_header(true, false));
+        assert!(!reader_step::shows_header(false, false));
+        assert!(!reader_step::shows_header(true, true));
+    }
 
     #[test]
     fn a_mask_column_leaves_only_the_projection_that_borrowed_it() {

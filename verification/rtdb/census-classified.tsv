@@ -16396,7 +16396,7 @@ rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs	prefetch_from	shel
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	add	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	admit	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	admits	shell	gives back what `admits_header`, `header` answer for its own arguments and fields
-rust/crates/fold-persisted/src/persisted/read_set/reader.rs	admits_header	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	admits_header	shell	Combines the read caps and the generation check through shows_header.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	append	shell	Attach histories in key order and record an unread suffix when a widened search crosses the limit.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	apply_opened_live_segments	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	apply_opened_page_events	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
@@ -16421,17 +16421,17 @@ rust/crates/fold-persisted/src/persisted/read_set/reader.rs	count_groups	shell	c
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	decided_on	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	decoded_row_nominee	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	direct_turn	shell	Take settled keys or a continuation from the walk before asking for another charged turn.
-rust/crates/fold-persisted/src/persisted/read_set/reader.rs	effective_cold_window	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	effective_cold_window	shell	Gives cold_window the captured bounds and the default floor-to-cut interval.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	effective_seek_query	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	enqueue_opened_trie_pages	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	events	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	feed_row_outside_intervals	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	filed_batch	shell	offers the rows of the files to LastBelow, which decides
-rust/crates/fold-persisted/src/persisted/read_set/reader.rs	files	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	files	shell	Passes the head-only recency bound from file_floor to files_at.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	fill	shell	Submit nomination reads in SentPages order within the budget granted by ReadAhead.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	finish_window	shell	Keep and charge the positions selected by window_closure in newest-first order.
-rust/crates/fold-persisted/src/persisted/read_set/reader.rs	floor	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
-rust/crates/fold-persisted/src/persisted/read_set/reader.rs	from_valid	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	floor	shell	Projects both timestamp words into prefetch_step::earlier.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	from_valid	shell	Updates the valid-time bound with prefetch_step::earlier.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	grow	shell	covers what `room` answers, and refuses a reservation that is shared
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	hidden_on_page	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	history	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
@@ -16505,7 +16505,7 @@ rust/crates/fold-persisted/src/persisted/read_set/reader.rs	seek_iids_projecting
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	seek_projecting_with_zone_map	shell	Prepare identity columns, query projections and file bounds for the shared range walk.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	seek_with_zone_map	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	standing	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
-rust/crates/fold-persisted/src/persisted/read_set/reader.rs	standing_from	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	standing_from	shell	Projects the floor and endpoint convention selected by standing_limit into Standing.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	stored_batch	shell	asks the staged and the live batch times first; staged_through decides the cut
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	stored_keys	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	take	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
