@@ -131906,7 +131906,6 @@
         "rtdb_typed_model::filter::filter_step::compound_terms_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
         "rtdb_typed_model::filter::filter_step::erased_address_keyed": "rust/crates/typed-model/src/filter/filter_step.rs",
         "rtdb_typed_model::filter::filter_step::expiry_instant_at": "rust/crates/typed-model/src/filter/filter_step.rs",
-        "rtdb_typed_model::filter::filter_step::family_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
         "rtdb_typed_model::filter::filter_step::in_values_len_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
         "rtdb_typed_model::filter::filter_step::interval_bounds_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
         "rtdb_typed_model::filter::filter_step::keyset_len_matches": "rust/crates/typed-model/src/filter/filter_step.rs",
@@ -131915,7 +131914,7 @@
         "rtdb_typed_model::filter::filter_step::place_len_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
         "rtdb_typed_model::filter::filter_step::precedes_position_len_ok": "rust/crates/typed-model/src/filter/filter_step.rs",
         "rtdb_typed_model::filter::filter_step::predicate_spans_places": "rust/crates/typed-model/src/filter/filter_step.rs",
-        "rtdb_typed_model::filter::filter_step::read_outer_shape": "rust/crates/typed-model/src/filter/filter_step.rs",
+        "rtdb_typed_model::filter::filter_step::prefix_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
         "rtdb_typed_model::filter::filter_step::row_matches_predicate": "rust/crates/typed-model/src/filter/filter_step.rs",
         "rtdb_typed_model::filter::filter_step::term_budget_step": "rust/crates/typed-model/src/filter/filter_step.rs",
         "rtdb_typed_model::filter::instants::contains": "rust/crates/typed-model/src/filter/instants.rs",
@@ -131992,7 +131991,7 @@
         "rtdb_typed_model::interest::interest_step::adds": "rust/crates/typed-model/src/interest/interest_step.rs",
         "rtdb_typed_model::interest::interest_step::captured_bytes": "rust/crates/typed-model/src/interest/interest_step.rs",
         "rtdb_typed_model::interest::interest_step::is_next": "rust/crates/typed-model/src/interest/interest_step.rs",
-        "rtdb_typed_model::interest::interest_step::names_family": "rust/crates/typed-model/src/interest/interest_step.rs",
+        "rtdb_typed_model::interest::interest_step::names_prefix": "rust/crates/typed-model/src/interest/interest_step.rs",
         "rtdb_typed_model::interest::interest_step::narrows_series": "rust/crates/typed-model/src/interest/interest_step.rs",
         "rtdb_typed_model::interest::interest_step::opening_stands": "rust/crates/typed-model/src/interest/interest_step.rs",
         "rtdb_typed_model::interest::interest_step::selects": "rust/crates/typed-model/src/interest/interest_step.rs",
@@ -132618,7 +132617,6 @@
         "rtdb_typed_model::read::series::window::touches": "rust/crates/typed-model/src/read/series/window.rs",
         "rtdb_typed_model::recorded_answer::recordable::recordable": "rust/crates/typed-model/src/recorded_answer/recordable.rs",
         "rtdb_typed_model::recorded_answer::recorded_answer_step::overlay_step": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::admits_place_set_dependency": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
         "rtdb_typed_model::recorded_answer::recorded_answer_step::admits_series_replay_distance": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
         "rtdb_typed_model::recorded_answer::recorded_answer_step::agrees_row_visible": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
         "rtdb_typed_model::recorded_answer::recorded_answer_step::agrees_series_matches": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
@@ -135684,12 +135682,19 @@
           "replace": "    at == asked\n",
           "defect": "Takes a snapshot of another database."
         },
-        "w17_c10_interest_names_family": {
-          "function": "rtdb_typed_model::interest::interest_step::names_family",
+        "typed_prefix_rejects_full_width": {
+          "function": "rtdb_typed_model::filter::filter_step::prefix_valid",
+          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "find": "    len > 0 && len <= max_key_bytes\n}",
+          "replace": "    len > 0 && len < max_key_bytes\n}",
+          "defect": "Rejects a nonempty partition prefix at the key limit."
+        },
+        "w17_c10_interest_names_prefix": {
+          "function": "rtdb_typed_model::interest::interest_step::names_prefix",
           "file": "rust/crates/typed-model/src/interest/interest_step.rs",
-          "find": "    length <= 0xffff && whole\n",
-          "replace": "    whole\n",
-          "defect": "Takes a family whose length no key can give."
+          "find": "    length > 0 && length <= 0xffff\n",
+          "replace": "    length <= 0xffff\n",
+          "defect": "Admits an empty partition prefix for an interest."
         },
         "w17_c10_interest_narrows_series": {
           "function": "rtdb_typed_model::interest::interest_step::narrows_series",
@@ -138787,12 +138792,6 @@
           "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
           "find": ") -> bool {\n    is_ordered_page || is_spatial\n}",
           "replace": ") -> bool {\n    is_ordered_page\n}"
-        },
-        "w9_rec_place_set_allows_multi_family": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::admits_place_set_dependency",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-          "find": "pub fn admits_place_set_dependency(is_place_set_filter: bool, families_len: usize) -> bool {\n    !is_place_set_filter || families_len == 1\n}",
-          "replace": "pub fn admits_place_set_dependency(is_place_set_filter: bool, families_len: usize) -> bool {\n    !is_place_set_filter || families_len >= 1\n}"
         },
         "w9_rec_ranked_capture_rejects_derived": {
           "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::ranked_capture_refused",

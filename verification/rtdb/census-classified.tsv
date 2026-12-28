@@ -38732,7 +38732,6 @@ rust/crates/typed-model/src/filter.rs	compare	shell	thin predicate/filter shell 
 rust/crates/typed-model/src/filter.rs	compare_pair	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	compare_prefix	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	compare_values	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
-rust/crates/typed-model/src/filter.rs	contains_place_set	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	erased_addresses	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	every_place	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	exact_destinations	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
@@ -38758,7 +38757,6 @@ rust/crates/typed-model/src/filter.rs	new	shell	thin predicate/filter shell over
 rust/crates/typed-model/src/filter.rs	of	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	of_page	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	operand	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
-rust/crates/typed-model/src/filter.rs	outer_filter_kind	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	pinned_ids	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	pinned_keys	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	place	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
@@ -38989,7 +38987,6 @@ rust/crates/typed-model/src/model.rs	order_key	shell	thin typed-model shell dele
 rust/crates/typed-model/src/model.rs	ordered	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	ordered_columns_fit	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	partial_cmp	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	place	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	plain_components	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	predates	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	primary_address	shell	Encodes each component into the buffer selected by primary_part_step and checks both sizes after primary_suffix_step.
