@@ -1769,7 +1769,6 @@ rust/crates/adapter-services/src/cell/heads/route.rs	authorize_whole_name	shell	
 rust/crates/adapter-services/src/cell/heads/route.rs	bind	shell	joins the heads with the principal and the epoch of the call
 rust/crates/adapter-services/src/cell/heads/route.rs	bind_seal_history	shell	sets the history once; a second binding changes nothing
 rust/crates/adapter-services/src/cell/heads/route.rs	capable_binding	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route.rs	configured_position	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	configured_whole_release	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	confirm_region	shell	asks the cell for the region of the pool of the scope and maps the refusal
 rust/crates/adapter-services/src/cell/heads/route.rs	confirmed_or_end	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1781,14 +1780,12 @@ rust/crates/adapter-services/src/cell/heads/route.rs	end_or_unknown	shell	thin c
 rust/crates/adapter-services/src/cell/heads/route.rs	feed_position	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	feed_watch	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	fmt	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route.rs	fork_filter_pool	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	frame_facts	shell	gives a reference to its own field
 rust/crates/adapter-services/src/cell/heads/route.rs	granted	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	heads	shell	passes the call on with its own arguments; open callees: answer (this file)
 rust/crates/adapter-services/src/cell/heads/route.rs	holds	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	in_ceiling	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	incarnation	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route.rs	lineage_policy_wire	shell	thin cell-heads route wrapper delegating pure routing, authorization, and lineage policy decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	name_birth	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	new	shell	puts each collaborator in the field that names it; an absent seal history is bound later
 rust/crates/adapter-services/src/cell/heads/route.rs	opened_scope	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1810,7 +1807,6 @@ rust/crates/adapter-services/src/cell/heads/route.rs	retained_floor	shell	passes
 rust/crates/adapter-services/src/cell/heads/route.rs	roots_rotated	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	route	shell	reads the reservation under parent authority, applies pool_told to the discovered pool, renews the release and delegates an absent reservation to database_route
 rust/crates/adapter-services/src/cell/heads/route.rs	route_view_follower	shell	passes the call on with its own arguments
-rust/crates/adapter-services/src/cell/heads/route.rs	scope_with_policy	shell	thin cell-heads route wrapper delegating pure routing, authorization, and lineage policy decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	sealed_changes	shell	passes the call on with its own arguments; open callees: sealed_changes_read (adapter-services/src/cell/heads/route/sealed_changes.rs)
 rust/crates/adapter-services/src/cell/heads/route.rs	sealed_read	shell	passes the call on with its own arguments; open callees: sealed_snapshot_read (adapter-services/src/cell/heads/route/sealed_read.rs)
 rust/crates/adapter-services/src/cell/heads/route.rs	seals_after	shell	passes the call on with its own arguments; open callees: seal_history (adapter-services/src/cell/heads/route/seal_history.rs)
@@ -1828,11 +1824,8 @@ rust/crates/adapter-services/src/cell/heads/route/database_end.rs	wire_cut	shell
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	covered_binding	shell	answers the binding in the pool asked, or the route to its pool; in_pool and confirm_database_route decide
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	floors_at	shell	reads the floors and gives them their wire form
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	floors_sealer	shell	binds the database, then mints the release with the sealer
-rust/crates/adapter-services/src/cell/heads/route/footprint.rs	footprint	shell	reads the footprint, then mints the release, then tells it
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	footprint_access	shell	binds the database of a chain or of a configured principal; authorize_whole_name decides for the latter
-rust/crates/adapter-services/src/cell/heads/route/footprint.rs	footprint_audience	shell	gives each reach its audience
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	footprint_grant	shell	reads the rights of the caller; reaches_cell decides for a chain
-rust/crates/adapter-services/src/cell/heads/route/footprint.rs	footprint_reach	shell	names the caller to reach of footprint_step
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	footprint_right	shell	footprint_grant decides; open callees: footprint_grant (this file)
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	incarnation_floors	shell	reads the floors, then mints the release, then seals them
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	of	shell	takes the signer of the chain or of the watched pool
@@ -1845,8 +1838,6 @@ rust/crates/adapter-services/src/cell/heads/route/footprint.rs	retained_floor_un
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	retained_history_floor	shell	reads the floor, then mints the release, then seals it
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	seal	shell	seals with the signer, if one is held
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	seal_retained	shell	seals with the signer, if one is held
-rust/crates/adapter-services/src/cell/heads/route/footprint.rs	told_bound	shell	gives each bound its wire form and reason
-rust/crates/adapter-services/src/cell/heads/route/footprint.rs	totals_contents	shell	names what an answer without erasable content holds
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	admit	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	admit_authority	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	admit_indexed_selection	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
@@ -1860,7 +1851,6 @@ rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	capture_for_time
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	check_interest	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	check_snapshot	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	current_binding	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
-rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	cursor_account	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	floor_raised	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	floors	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	floors_for	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
@@ -1868,7 +1858,6 @@ rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	invalid_owner_fe
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	lapse	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	moved	shell	puts each value in the field that names it
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	name	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
-rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	named_pin	shell	reads the keeper's witness and passes it to named_feed_hold and live_hold; open callees: live_hold (adapter-services/src/protocol/pages.rs), named_feed_hold (adapter-feeds/src/read_capture.rs)
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	open	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	open_archive	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	owner_authority	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
@@ -1888,7 +1877,6 @@ rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	same_authority	s
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	sealed	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	selection	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	supports_owner_feeds	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
-rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	update_cursor_pin	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/pool_envelope.rs	pool_envelope	shell	delegates admission to reaches_cell before reading the publication of HeadAccess and copies its limits, headroom and single capacity sample
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	admit	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	advance_cursor	shell	authenticates the observed head, links one that head_advances names and takes its cut and its seal
@@ -1904,11 +1892,9 @@ rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	destination	shel
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	ended_cause	shell	pairs the cause of an ended head with how it ended and refuses two that differ
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	ended_head	shell	checks the successors or the loss that an ended head states and opens its last segment
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	ended_kind	shell	assembles directory feed fields and maps keeper results to wire answers
-rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	expired	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	feed_poll_refusal	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	feed_reason	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	fence_evidence	shell	takes the checkpoint of a parked head that checkpoint_at names
-rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	fired_dues	shell	reads each fired index within due_limit and silence_left and records unread names
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	held	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	incomplete	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	inline_genesis	shell	decodes and authenticates the genesis of an open head
@@ -1920,14 +1906,12 @@ rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	links_head	shell
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	observed_head	shell	puts the head of a change in the form of an observation
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	opened	shell	copies the cursor of a database or begins an empty one
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	opened_head	shell	opens each kind of stated head
-rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	opens_feed	shell	compares the feed key of an open head with that of its change
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	position	shell	reads the feed position and releases it under the renewed principal
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	position_bytes	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	proves_lost	shell	compares the proof of a loss with its cut
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	publish	shell	puts one change on the page under the rechecked capability and passes the page verdict to notify_due
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	push	shell	accounts for replaced lifecycle fields and delegates page admission to room
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	read_applied	shell	looks up the tail once under sample_tail and retain_sample and passes the fixed start to read_sampled
-rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	read_sampled	shell	reads the same position again with retry_limit on a spill and returns the feed coordinates only for a complete page
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	reads_change	shell	asks whether the change lies in the intervals and the capability reads it
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	release_directory	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	release_feed	shell	passes the call on with its own arguments
@@ -1935,7 +1919,6 @@ rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	request_position
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	require_reach	shell	projects read evidence and maps pool_reach to the existing refusal kinds
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	seal_step	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	sealed_time	shell	asks for the time of a batch and keeps the last one where there is none
-rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	split_into	shell	names the children of a split; split_extent and split_children decide
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	state_page	shell	seals the pool page with the admitted signer and registered intervals
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	stated_cut	shell	decodes the cut and the proof of a stated head
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	take_head	shell	moves the committed cut of a cursor as head_cut says
@@ -1963,7 +1946,6 @@ rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	until_
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	changed	shell	passes each part of a change to its own function in order
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	committed	shell	subscription_step::own_commit and seal_shows decide; queues the event
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	confirm_database	shell	refuses an absent birth key, then confirm_key
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	confirm_fork_opening	shell	refuses an absent birth key, then confirm_key
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	confirm_interval	shell	confirm_database for all labels
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	confirm_key	shell	covered_key decides; names the refusal
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	covered_birth	shell	covered_key decides; keeps the start of its interval
@@ -1984,7 +1966,6 @@ rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	ope
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	read_head	shell	reads and settles the head; subscription_step::head_answer and head_settled decide
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	read_line	shell	reads the line once; subscription_step::past_cut decides over its version
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	release_birth	shell	pool_reach decides the reach and authorize_database the right
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	release_fork_page	shell	refuses an absent birth key and renews the caller; release_birth mints
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	release_sealed_page	shell	refuses an absent birth key and renews the caller; release_birth mints
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	rescan	shell	marks the end and queues the rescan event
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	rescope	shell	subscription_step::scope_moved decides; stores the scope
@@ -2011,7 +1992,6 @@ rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	history_refusa
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	invalid	shell	constructs the InvalidRequest refusal for an unreadable or unrelated history anchor
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	restore_chain_page	shell	reads the chain between scope checks, serializes the recorded end and obtains the directory release
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	seal_history	shell	resolves the birth, reads one page and rechecks authority before release, using history_opens and history_goes_on for continuation
-rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	archive_pin	shell	reads the keeper's witness and passes it to named_feed_hold and live_hold; open callees: live_hold (adapter-services/src/protocol/pages.rs), named_feed_hold (adapter-feeds/src/read_capture.rs)
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	archive_refusal	shell	needs_cut_certificate decides which refusal is worded
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	below_archive_floor	shell	words the expiry of a cursor with what end_below_floor answers
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	configured_sealed_binding	shell	asks for the binding with the grants of the caller
@@ -2037,28 +2017,20 @@ rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	wire_pin	she
 rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	sealed_snapshot_read	shell	Reads under snapshot_allowed and sealed_cut, projects the exact opening or refusal and clears the page after the hold and confirm_reader checks
 rust/crates/adapter-services/src/cell/lifecycle.rs	admin_cut	shell	copies the fields of a cut
 rust/crates/adapter-services/src/cell/lifecycle.rs	admin_refusal	shell	asks each group of refusals in turn
-rust/crates/adapter-services/src/cell/lifecycle.rs	admin_scope	shell	copies the fields of a scope whose reference is told
 rust/crates/adapter-services/src/cell/lifecycle.rs	administer	shell	one order between two checks of the actor
 rust/crates/adapter-services/src/cell/lifecycle.rs	administrator	shell	names the actor as the administrator of this pool
 rust/crates/adapter-services/src/cell/lifecycle.rs	admit	shell	needed and gate decide; asks the capability what it covers
-rust/crates/adapter-services/src/cell/lifecycle.rs	attach	shell	one order; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	bind	shell	binds a capability of this pool, or the control operator; every other caller is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	binding_refusal	shell	maps each refusal of its group to its anomaly
 rust/crates/adapter-services/src/cell/lifecycle.rs	busy_refusal	shell	maps each refusal of its group to its anomaly
-rust/crates/adapter-services/src/cell/lifecycle.rs	create	shell	one order; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	create_database	shell	one create between two checks of the actor
 rust/crates/adapter-services/src/cell/lifecycle.rs	custody_seal	shell	decodes a seal where there is one; exact_evidence decides
 rust/crates/adapter-services/src/cell/lifecycle.rs	database_status	shell	Checks current administration before and after the status read and asks account_acts for the database.
 rust/crates/adapter-services/src/cell/lifecycle.rs	delete_database	shell	certified: names_writer decides; one drop between two checks of the actor
 rust/crates/adapter-services/src/cell/lifecycle.rs	delete_name	shell	Reads the birth binding for the database and delegates the returned name to DatabaseName parsing.
-rust/crates/adapter-services/src/cell/lifecycle.rs	discard_fork	shell	one order; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	drop_database	shell	one order; another kind of answer is refused
-rust/crates/adapter-services/src/cell/lifecycle.rs	erasure_proof	shell	puts each value in the field that names it
 rust/crates/adapter-services/src/cell/lifecycle.rs	fmt	shell	writes the name of the type
-rust/crates/adapter-services/src/cell/lifecycle.rs	fork	shell	projects the requested mode and applies fork_answer to the desk report, mapping no answer to an open refusal
 rust/crates/adapter-services/src/cell/lifecycle.rs	fork_database	shell	one fork between two checks of the actor; another kind of answer is refused
-rust/crates/adapter-services/src/cell/lifecycle.rs	fork_report	shell	projects typed desk results and marks the two indirect refusal kinds for fork_answer
-rust/crates/adapter-services/src/cell/lifecycle.rs	fork_verb	shell	names the verb of the two orders over a fork
 rust/crates/adapter-services/src/cell/lifecycle.rs	founder_refusal	shell	maps each refusal of its group to its anomaly
 rust/crates/adapter-services/src/cell/lifecycle.rs	grant_refusal	shell	maps each refusal of its group to its anomaly
 rust/crates/adapter-services/src/cell/lifecycle.rs	limit_refusal	shell	certified: names_limit decides; refused_limit_of gives the code
@@ -2074,40 +2046,27 @@ rust/crates/adapter-services/src/cell/lifecycle.rs	restored_database	shell	copie
 rust/crates/adapter-services/src/cell/lifecycle.rs	resume	shell	one order; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	resume_database	shell	one order through administer; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	run	shell	admit and copies_to_fresh_audience decide; dispatches the order
-rust/crates/adapter-services/src/cell/lifecycle.rs	seal_terminal	shell	one order; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	serving	shell	asks the desk for the serving scope
-rust/crates/adapter-services/src/cell/lifecycle.rs	standing_verb	shell	names the verb of the two orders over a suspension
 rust/crates/adapter-services/src/cell/lifecycle.rs	suspend	shell	one order; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	suspend_database	shell	one order through administer; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	told	shell	refuses a field that the pool left out
 rust/crates/adapter-services/src/cell/lifecycle.rs	unmade	shell	tells the refusal of an order, or an open one where the answer is of another kind
-rust/crates/adapter-services/src/cell/lifecycle.rs	verb	shell	Maps each request to its own verb, delegating audience and child-count selection to attachment and terminal
 rust/crates/adapter-services/src/cell/lifecycle.rs	with_replication	shell	puts each value in the field that names it
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	account_acts	shell	reads the binding of a database and names the acts of its member or operator
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	administrator_realm	shell	passes the call on with its own arguments; open callees: cell (adapter-services/src/data/adapter/publication.rs)
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	authorize_copy_parent	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	birth_seed	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	caller_proof	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	chosen_id	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	create_database	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	database_status	shell	Maps the service variant and passes standing and quarantine to database_state, echoing the observed version.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	delete_database	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	desk_refusal	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	discard_of_ended	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	dispatch	shell	Builds each desk request under its own order and reach checks, replays through replay_parent, replay_end and fork_replay_terms_conflict, and renders the selected receipt
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	dispatch_as	shell	routes each decoded request to its typed handler with the same caller, creator, capability and acting role
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	dispatch_discard	shell	checks the discard reservation and parent, forwards it to the desk and reads ended evidence for a spent id
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	dispatch_drop	shell	checks the receipt and audience, forwards the scoped drop and renders the desk reply
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	dispatch_fork	shell	checks parent and copy rights on the original reservation, then delegates replay or admits the prepared fork
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	dispatch_publish	shell	binds caller_proof, checks birth or attachment authority and forwards the placement with its proven actor and audience
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	dispatch_restore	shell	checks the retained name and audience and passes the restore to replay_restore or desk admission
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	dispatch_resume	shell	binds the target to sender and the suspension key, checks reach and renders the result of desk admission
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	dispatch_suspend	shell	builds the suspension identity with sender, checks reach and renders the result of desk admission
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	dispatch_terminal	shell	checks reach and split source before terminal replay or admission and renders the receipt against the requested digest
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	ended_fork_of	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fork_database	shell	puts a fork order in the request of the desk and renders its answer
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fork_discard_order	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fork_end_fate	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fork_time_lower	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fresh_receipt_key	shell	builds the value from its own arguments; open callees: now_millis (this file)
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fresh_uuid	shell	Draws UUID bytes from the desk entropy port and maps its failure to entropy_failed.
@@ -2117,59 +2076,31 @@ rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	new	shell	Hosted lifec
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	now_millis	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	of	shell	names the acts of a caller by whether a capability was admitted
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	placed_scope	shell	puts each value in the field that names it
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	placement_refusal	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	read_ended_fork	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	receipt_key	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	receipt_salt	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	recorded_source	shell	reads the named child, passes parent, cut and birth-key agreement to recorded_source_admitted, and refuses a reservation in a different pool
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	refused_birth	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_created_outcome	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_discard	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_fork	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_fork_replay	shell	routes recorded birth and end evidence to their renderers and maps desk errors through refused_birth or replay_refusal
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_forked_outcome	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_growth	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_outcome	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_refused_outcome	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_restored_cut	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_restored_outcome	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_resumed_outcome	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_standing_read	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_suspension_receipt	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_terminal_outcome	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_terminal_replay	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	render_terminal_sealed	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	replay_fork_birth	shell	opens the birth, checks replay_parent and term_mismatch with fork_replay_terms_conflict, and renders the signed answer
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	replay_fork_end	shell	obtains any missing parent evidence and renders the disclosure, spent or unsettled verdict from replay_end
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	replay_fork_order	shell	sends the original key and order to replay or expiry resolution and forwards explicit absence answers
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	replay_refusal	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	replay_terminal	shell	maps the replay read to decided_end, unserved or render_terminal_replay and propagates the desk refusal
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	require_attach_parent	shell	binds a database grant to the requested parent and uses prepared_by to choose between reach and reservation ownership
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	require_copy_parent	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	require_current_administrator	shell	the records' require_current_actor decides; open callees: require_current_actor (cell-registers/src/records/terminal_principal_revocations.rs), cell (adapter-services/src/data/adapter/publication.rs)
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	require_own_birth	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	require_own_name	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	require_own_order	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	require_reach_or_own_order	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	require_split_source	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	restore_cut_anchor	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	restore_cut_proof	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	restore_imported_birth	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	scope_proto	shell	puts each value in the field that names it
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	seal_refusal	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	sender	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	serving	shell	reads the serving head and names its scope
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	shown_fork	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	shown_fork_ended	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	shown_fork_signed_birth	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	standing_service_parts	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	terminal_split	shell	puts each value in the field that names it
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	told_cut	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	told_end	shell	puts each value in the field that names it; open callees: name_gone (adapter-services/src/cell/heads.rs), of_end (cell/src/head_evidence.rs)
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	with_replication	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	begin	shell	orders the suspension and reads its fence
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	cut	shell	reads a cut from its message
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	follow	shell	names the head that in_place_w40_step::followed chooses
+rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	is_at	shell	Projects each terminal cut through head and delegates the equality check to is_judged.
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	lift	shell	orders the resume under each head that lifting gives, a fixed number of times
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	lifting	shell	sorts the answer to a resume by its kind
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	moved	shell	puts the head that stopped in the refusal
@@ -2179,43 +2110,18 @@ rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	restored	shell	lifts
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	resume	shell	puts each value in the field of a resume order
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	step_key	shell	digests the fields of an order into the key of one step
 rust/crates/adapter-services/src/cell/lifecycle/reads.rs	attached	shell	names the one access that no Attach recorded
-rust/crates/adapter-services/src/cell/lifecycle/reads.rs	decided_end	shell	reads the loss record of a lost database only, and told_end words the end
-rust/crates/adapter-services/src/cell/lifecycle/reads.rs	list_forks	shell	admits the verb and parent, gathers visible names from the desk and forwards the count and last disclosed cursor from finish_page
-rust/crates/adapter-services/src/cell/lifecycle/reads.rs	name_forks	shell	Reads each child's birth, supplies the same reaches_born answer to count_fork and the page renderer, and carries the resulting counts forward
 rust/crates/adapter-services/src/cell/lifecycle/reads.rs	reaches_born	shell	gathers what the birth says of the caller; reach_step::reaches decides
-rust/crates/adapter-services/src/cell/lifecycle/reads.rs	read_suspension	shell	takes the right first, then one read of the desk; an ended or absent head goes to decided_end or unserved
 rust/crates/adapter-services/src/cell/lifecycle/reads.rs	require_reach	shell	Loads the hosted caller's binding and maps a negative reaches_born decision to the common forbidden refusal
-rust/crates/adapter-services/src/cell/lifecycle/reads.rs	tell_parent	shell	fork_page_step::takes_more decides whether the newer answer stands; a lost parent names its successor
 rust/crates/adapter-services/src/cell/lifecycle/reads.rs	unserved	shell	reads the binding, and gone_answer decides
-rust/crates/adapter-services/src/cell/service.rs	capability_admits	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	cell_call	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	confirm_scopes	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	database_end	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	decode_watch_command	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-services/src/cell/service.rs	directory	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	dispatch	shell	checks feature headers before lookup and routes the dispatch_route result to a watch or unary handler
-rust/crates/adapter-services/src/cell/service.rs	dispatch_unary	shell	binds each unary method to its typed request, reply and checked codec
-rust/crates/adapter-services/src/cell/service.rs	heads	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	lifecycle	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	next	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	open_watch_subscription	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-services/src/cell/service.rs	refusal	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-services/src/cell/service.rs	response	shell	wraps the released unary reply in a tonic response
-rust/crates/adapter-services/src/cell/service.rs	restore_chain	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	route	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-services/src/cell/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
-rust/crates/adapter-services/src/cell/service.rs	seals_after	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	serving_scope	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	statement_time	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-services/src/cell/service.rs	stopped	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	unimplemented	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	watch_reply	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	watch_session	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-services/src/cell/service.rs	write_state	shell	write_of decides
-rust/crates/adapter-services/src/cell/service.rs	writer_continuation	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-services/src/cell/service/peer.rs	database_route	shell	charges an admitted peer request and delegates the directory read to verbs
 rust/crates/adapter-services/src/cell/service/peer.rs	dispatch	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
 rust/crates/adapter-services/src/cell/service/peer.rs	feed_position	shell	charges an admitted peer request and delegates the directory read to verbs
+rust/crates/adapter-services/src/cell/service/peer.rs	peer_directory	shell	Wraps the cloned cell service as its peer directory.
 rust/crates/adapter-services/src/cell/service/peer.rs	pool_envelope	shell	charges an admitted peer request and delegates the directory read to verbs
 rust/crates/adapter-services/src/cell/service/peer.rs	pool_watch	shell	charges an admitted peer request and delegates the directory read to verbs
 rust/crates/adapter-services/src/cell/service/peer.rs	refusal	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
@@ -2226,15 +2132,12 @@ rust/crates/adapter-services/src/cell/service/peer.rs	route_snapshot	shell	charg
 rust/crates/adapter-services/src/cell/service/peer.rs	statement_time	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
 rust/crates/adapter-services/src/cell/service/peer.rs	stopped	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
 rust/crates/adapter-services/src/cell/service/peer.rs	write_state	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
-rust/crates/adapter-services/src/data/adapter.rs	admit_census_footprint	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	admit_change	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	admit_describe	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	admit_every_place	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	admit_query_places	shell	Projects Describe and every-place predicates to the call’s existing authorization checks.
 rust/crates/adapter-services/src/data/adapter.rs	advance_reader_authority	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	answer_evidence	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	answer_has_retained_cursor	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	answer_release	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	attachment	shell	gives back what it holds; open callees: serving (this file)
 rust/crates/adapter-services/src/data/adapter.rs	authorize	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	authorize_submit	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -2263,15 +2166,12 @@ rust/crates/adapter-services/src/data/adapter.rs	cut_refusal_for_kind	shell	thin
 rust/crates/adapter-services/src/data/adapter.rs	database_id	shell	gives back what it holds
 rust/crates/adapter-services/src/data/adapter.rs	database_name	shell	gives back what it holds
 rust/crates/adapter-services/src/data/adapter.rs	deliver_read	shell	Checks the delivery grant before reporting failed work and hands the view to the reply stream.
-rust/crates/adapter-services/src/data/adapter.rs	erase_pending_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	erase_status	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	erase_status_bound	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	erase_unproven_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	erased_evidence	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	erased_frame_time	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	erased_late	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	erased_receipt	shell	Keeps the erased position when the optional frame cannot be disclosed.
-rust/crates/adapter-services/src/data/adapter.rs	family_member_routing	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	finish_submit	shell	Renders submit_failure before checking mismatch evidence and keeps an undisclosed receipt indeterminate.
 rust/crates/adapter-services/src/data/adapter.rs	floor_holder_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	for_query	shell	Uses select_witness for eligibility and copies query shapes for aggregate and count checks.
@@ -2282,15 +2182,9 @@ rust/crates/adapter-services/src/data/adapter.rs	hold_fused	shell	Applies fused_
 rust/crates/adapter-services/src/data/adapter.rs	hold_records	shell	Holds each recorded answer and confirms the batch after every seal succeeds.
 rust/crates/adapter-services/src/data/adapter.rs	key_applied	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	may_learn_names	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	missing_db_line	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	missing_line_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	name	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	page_evidence	shell	Opens scan evidence or renders the cut_proof choice at the answered position.
 rust/crates/adapter-services/src/data/adapter.rs	permit_change	shell	authority_step decides
-rust/crates/adapter-services/src/data/adapter.rs	pin_feed	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	pin_register	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	place_census	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	place_row	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	pool_statement	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	project_read	shell	Assembles evidence and witnesses, applies speculative_cursor_refused and confirm_records, then stamps the completed page.
 rust/crates/adapter-services/src/data/adapter.rs	raise_floor	shell	runs the checks of a change, then raises the floor; open callees: permit_change (this file), raise_floor_bound (this file)
@@ -2303,22 +2197,17 @@ rust/crates/adapter-services/src/data/adapter.rs	receipt_principal	shell	Delegat
 rust/crates/adapter-services/src/data/adapter.rs	recheck_certified_read	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	recorded_evidence	shell	Projects the sealed frame and decision salt of a recorded refusal.
 rust/crates/adapter-services/src/data/adapter.rs	refusal_of	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	release_feed_pin	shell	runs the checks of a change, then releases the caller's pin; open callees: permit_change (this file), refusal_of (this file)
 rust/crates/adapter-services/src/data/adapter.rs	release_submit_work	shell	Uses refusal_work before checking erasure, writer scope and reader authority.
 rust/crates/adapter-services/src/data/adapter.rs	retained_refusal	shell	Renders the count-redemption witness verdict before delegating cut errors.
 rust/crates/adapter-services/src/data/adapter.rs	right_of	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	scope_at	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	scoped_pin_account	shell	builds the value from its own arguments
 rust/crates/adapter-services/src/data/adapter.rs	seal_answer	shell	Seals the selected footprint only when seal_selection admits it.
-rust/crates/adapter-services/src/data/adapter.rs	seal_purged_outcome	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	seal_receipt	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	serving	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	serving_node	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	signed_cut	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	span_for_guard	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	stamp_page	shell	Copies serving route, clock, signed cut, versions and speculative header onto completed pages.
 rust/crates/adapter-services/src/data/adapter.rs	submit	shell	Checks authority before starting a submission with optional work disclosure.
-rust/crates/adapter-services/src/data/adapter.rs	submit_admission	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	submit_bound	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	submit_decided	shell	Binds and admits one transaction before ordering and hands the result to finish_submit.
 rust/crates/adapter-services/src/data/adapter.rs	submit_grant	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -2366,7 +2255,6 @@ rust/crates/adapter-services/src/data/adapter/change_feed.rs	wake_at	shell	Proje
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	witness_advances	shell	reads candidate witnesses at the calibrated cut and collects stable rechecks, invalidations and individual refusals
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	witness_round	shell	samples the keeper when witness_due requests a round and stamps the cut with the resulting clock
 rust/crates/adapter-services/src/data/adapter/change_port.rs	erase_status	shell	passes the call on with its own arguments; open callees: erase_status (adapter-services/src/data/service.rs or adapter-services/src/verbs.rs)
-rust/crates/adapter-services/src/data/adapter/change_port.rs	pin_register	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/data/service.rs	admit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	admit_controls	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	admit_needs	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -2380,8 +2268,6 @@ rust/crates/adapter-services/src/data/service.rs	authorize	shell	thin data-servi
 rust/crates/adapter-services/src/data/service.rs	authorize_configured_principal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	authorize_entry_refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	batch	shell	charges and decodes the batch, admits each right and routes the held local call or relays the original request
-rust/crates/adapter-services/src/data/service.rs	bind_changes_pin	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	binds_unit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	capabilities	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	carried_index	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	certified_reader	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -2398,34 +2284,20 @@ rust/crates/adapter-services/src/data/service.rs	check_relay	shell	Samples elaps
 rust/crates/adapter-services/src/data/service.rs	check_relayed_page	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	check_relayed_reply	shell	Checks each peer page with check_relayed_page and records the custody evidence of pages and refusals.
 rust/crates/adapter-services/src/data/service.rs	check_replica_delivery	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	data_ops_subgroup	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	deadline_exceeded_status	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	decode_binary_metadata	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	decode_carried_index_values	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	decode_place_census_args	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	decode_signed_cut_metadata	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	dispatch	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	dispatch_data_ops	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	dispatch_directory	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	dispatch_lifecycle	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	dispatch_lifecycle_ops	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	dispatch_pins	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	dispatch_place	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	dispatch_read_write	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	encode_place_census_next	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	erase_status	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	family_member_routing	shell	gives back what it holds
 rust/crates/adapter-services/src/data/service.rs	feed_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	finish_owner_scoped_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	forwarded_commands	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	frame_witness	shell	only the serving origin samples the keeper at this window before passing FrameSource to frame_delivery
-rust/crates/adapter-services/src/data/service.rs	from_wire_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	handoff	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	heads	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	history_pin	shell	Uses the unary write route for the named database, forwarding local or relayed pin receipts and typed refusals.
 rust/crates/adapter-services/src/data/service.rs	ingress	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	lacks_right_message	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	lifecycle_ops_subgroup	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	local_batch	shell	binds and submits under the deadline, rechecks handoff and encodes the receipt_parts result
 rust/crates/adapter-services/src/data/service.rs	local_read	shell	Checks the first version status before read_handoff and announces the matching custody grant.
 rust/crates/adapter-services/src/data/service.rs	lookup	shell	Dispatches a standalone lookup and wraps its rows using the operational marker and database from service_w45_step.
@@ -2444,26 +2316,16 @@ rust/crates/adapter-services/src/data/service.rs	over_status	shell	thin data-ser
 rust/crates/adapter-services/src/data/service.rs	owner_feed_refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	parse_traffic_lane	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	peer_read_index	shell	Projects the carried index, selector and database into named_database and serve and returns the selected position under the original signed cut
-rust/crates/adapter-services/src/data/service.rs	pin_feed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	place	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	place_census	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	place_census_with_report	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	place_certified_here	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	place_read	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	place_reply	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	place_serving_read	shell	Dispatches read_path and asks certified_follower with the identity and fanout admitted by follower_index
 rust/crates/adapter-services/src/data/service.rs	placed_to_read_placed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	pre	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	publish_read	shell	Publishes version failures and exposes a delivery view only on checked pages.
 rust/crates/adapter-services/src/data/service.rs	query	shell	checks table request size and wraps table or SQL results in query frames
-rust/crates/adapter-services/src/data/service.rs	raise_floor	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	read	shell	makes one call and words its error; open callees: read_with_report (this file), read_status (adapter-services/src/protocol/status.rs)
-rust/crates/adapter-services/src/data/service.rs	read_grant	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	read_index	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	read_index_refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	read_indexes	shell	gives back what it holds; open callees: ingress (this file)
-rust/crates/adapter-services/src/data/service.rs	read_pin_register	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	read_release	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	read_replies	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	read_reply_kind	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	read_request_bytes	shell	measures the encoded request without its observational flag and restores the original value
@@ -2475,18 +2337,15 @@ rust/crates/adapter-services/src/data/service.rs	reader	shell	thin data-service 
 rust/crates/adapter-services/src/data/service.rs	refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	relay_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	relay_channel	shell	Opens the gRPC channel over the peer stream and maps a connection failure to an unavailable status.
-rust/crates/adapter-services/src/data/service.rs	relay_place_census	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	relay_read	shell	Installs the peer release with RelayAnswer before handing the stream and certificate to relay_read_response.
 rust/crates/adapter-services/src/data/service.rs	relay_read_deadline	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	relay_read_response	shell	Applies check_relayed_reply and leaves before yielding and attaches only the installed stream_witness.
-rust/crates/adapter-services/src/data/service.rs	relay_submit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	relay_to_peer	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	relay_witness	shell	Parses the first header and supplies the presence of a second header to single_witness
 rust/crates/adapter-services/src/data/service.rs	relayed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	relayed_feed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	relayed_reply	shell	turns an error of the reply into a status
 rust/crates/adapter-services/src/data/service.rs	relayed_with_deadline	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	release_feed_pin	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	release_first	shell	Releases the announced grant before counting demand or checks the unscoped refusal.
 rust/crates/adapter-services/src/data/service.rs	released_feed	shell	pumps controls after answers rejects data and batches through ReleasedFrames, sampling their own cutoff once and applying frame_delivery to every pulled frame
 rust/crates/adapter-services/src/data/service.rs	remaining_deadline	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -2495,7 +2354,6 @@ rust/crates/adapter-services/src/data/service.rs	require_features	shell	thin dat
 rust/crates/adapter-services/src/data/service.rs	require_owner_scope	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	retained_floor	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	route	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	route_group_code	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	route_live_changes	shell	Binds OwnerFeedPort to the authorized pool or follows at_writer to serve or relay the admitted open.
 rust/crates/adapter-services/src/data/service.rs	route_read	shell	Passes bounded requests to read_seat and place_read and dispatches archive, local or peer reads.
 rust/crates/adapter-services/src/data/service.rs	routed_request	shell	Binds the deadline and work report and asks is_opening_head_read with the actual join flag.
@@ -2507,10 +2365,8 @@ rust/crates/adapter-services/src/data/service.rs	stamp_opening	shell	Applies ope
 rust/crates/adapter-services/src/data/service.rs	statement_time	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	statements	shell	returns the configured SQL service or reports an unsupported listener
 rust/crates/adapter-services/src/data/service.rs	stopped	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	submit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	supports_owner_feeds	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	system_lookup	shell	Checks the table against its wire keys and invokes the corresponding unary handler.
-rust/crates/adapter-services/src/data/service.rs	to_wire_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	trace_page	shell	Copies route and cut position into the transport trace.
 rust/crates/adapter-services/src/data/service.rs	transact	shell	dispatches the transaction oneof and wraps the batch or statement decision in the common receipt
 rust/crates/adapter-services/src/data/service.rs	tx_status	shell	forwards SQL status and wraps the returned statement decision
@@ -2520,9 +2376,11 @@ rust/crates/adapter-services/src/data/service.rs	unimplemented	shell	thin data-s
 rust/crates/adapter-services/src/data/service.rs	values	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	version_refusal	shell	Preserves the named retired cut and delegates other version refusals to pre.
 rust/crates/adapter-services/src/data/service.rs	with_scan_admission	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-services/src/data/service.rs	with_statements	shell	Installs the supplied statement service on the existing data service.
 rust/crates/adapter-services/src/data/service.rs	write_state	shell	write_of decides
 rust/crates/adapter-services/src/data/service.rs	writer	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service/feed_codec.rs	changes	shell	wraps a Changes reply with its optional delivery witness
+rust/crates/adapter-services/src/data/service/feed_codec.rs	charging	shell	Forwards the decoding memory account to the inner codec.
 rust/crates/adapter-services/src/data/service/feed_codec.rs	decode	shell	reads the prefix and then the checked reply, and refuses a frame without either
 rust/crates/adapter-services/src/data/service/feed_codec.rs	decoder	shell	passes on the decoder of the wrapped codec
 rust/crates/adapter-services/src/data/service/feed_codec.rs	encode	shell	puts the prefix of a witness, if the frame carries one, before the encoded reply
@@ -2534,14 +2392,11 @@ rust/crates/adapter-services/src/data/service/feed_codec.rs	public	shell	refuses
 rust/crates/adapter-services/src/data/service/feed_codec.rs	read_prefix	shell	refuses by feed_codec_w45_step::holds_prefix and opens_delivery, and reads the three instants in wire order
 rust/crates/adapter-services/src/data/service/feed_codec.rs	write_prefix	shell	puts the tag and the three instants of the witness in wire order
 rust/crates/adapter-services/src/data/service/page_release.rs	announce	shell	uses page_route to require a cutoff and takes a keeper witness only for that cutoff on a routed reply
-rust/crates/adapter-services/src/data/service/page_release.rs	announce_page	shell	hands the transport deadline and routing bit to routed_answer_cutoff before meeting the freshly read authority and announcing
-rust/crates/adapter-services/src/data/service/page_release.rs	announce_refusal	shell	supplies no custody deadline to routed_answer_cutoff and passes its result to announce
 rust/crates/adapter-services/src/data/service/page_release.rs	attach	shell	writes the witness into the metadata, if there is one; open callees: set_relay_witness (adapter-services/src/data/service.rs)
-rust/crates/adapter-services/src/data/service/page_release.rs	authority_cutoff	shell	folds release samples using window to reject foreign clocks and call DeliveryCutoff::earlier for each additional bound
+rust/crates/adapter-services/src/data/service/page_release.rs	ceiling_us	shell	Projects the upper time bound when a round witness is present.
 rust/crates/adapter-services/src/data/service/page_release.rs	check_page	shell	Awaits the page grant, replica delivery and read access checks in order, then checks the database and forwards refusals.
 rust/crates/adapter-services/src/data/service/page_release.rs	check_serving	shell	runs the two serving checks in turn; open callees: check_replica_delivery (adapter-services/src/data/service.rs), check_read (adapter-services/src/data/service.rs)
-rust/crates/adapter-services/src/data/service/page_release.rs	release_page	shell	runs the serving checks around the read of the authority and hands the page over; open callees: check_replica_delivery (adapter-services/src/data/service.rs), check_read (adapter-services/src/data/service.rs)
-rust/crates/adapter-services/src/data/service/recovery.rs	read_recovery_certificate	shell	maps recovery_request failures to invalid requests, checks unrestricted read at admission and binding, then forwards or returns the writer's refusal or unavailable response
+rust/crates/adapter-services/src/data/service/page_release.rs	floor_us	shell	Projects the lower time bound from the same optional witness.
 rust/crates/adapter-services/src/data/service/sealed.rs	archived_read	shell	answers a refused exact read from the archive that into_sealed admits, or gives back the refusal of the live read
 rust/crates/adapter-services/src/data/service/sealed.rs	new	shell	puts each value in the field that names it
 rust/crates/adapter-services/src/data/service/sealed.rs	sealed_feed	shell	charges the open, decodes its first page and gives the pages to released_feed under the witness of the archive
@@ -2561,6 +2416,7 @@ rust/crates/adapter-services/src/idle_owner.rs	call	shell	Restricts the service 
 rust/crates/adapter-services/src/idle_owner.rs	call_error	shell	Maps the verdict of call_step::call_fault to the peer anomaly and preserves the status detail.
 rust/crates/adapter-services/src/idle_owner.rs	connect_info	shell	Returns the unit connection metadata of the already authenticated peer stream.
 rust/crates/adapter-services/src/idle_owner.rs	mark	shell	Sends the requested version over the budgeted channel and returns the peer’s in-band anomaly or both mark fields.
+rust/crates/adapter-services/src/idle_owner.rs	new	shell	Constructs the mark transport with unadmitted request memory at the wire message limit.
 rust/crates/adapter-services/src/idle_owner.rs	non_mark_refusal	shell	Builds the fixed permission-denied status for other methods.
 rust/crates/adapter-services/src/idle_owner.rs	serve	shell	Serves one supplied stream and logs a connection failure selected by idle_owner_step::session_failure.
 rust/crates/adapter-services/src/idle_owner/mark_codec.rs	decode	shell	charges the frame and checked fields before decoding the bytes accepted by mark_codec_step
@@ -2583,16 +2439,13 @@ rust/crates/adapter-services/src/ingress.rs	passed_deadline	shell	walks the tran
 rust/crates/adapter-services/src/ingress.rs	refuse_private_exchange	shell	rejects family exchanges and peer directory paths before target resolution
 rust/crates/adapter-services/src/ingress.rs	route_database	shell	resolves the identity selected by ingress_step::destination or finds a serving member within the verified certificate grants
 rust/crates/adapter-services/src/ingress.rs	send	shell	waits for the channel, publishes the handoff flag before call and passes the selected effect to lost_call
-rust/crates/adapter-services/src/lib.rs	execute	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/protocol/change_feed.rs	admit_keyed	shell	returns the unindexed refusal for a port without a keyed implementation
 rust/crates/adapter-services/src/protocol/change_feed.rs	answers	shell	projects each protobuf outcome to the matching Event before requires_release judges the frame
 rust/crates/adapter-services/src/protocol/change_feed.rs	change_feed_bytes_refusal	shell	encodes the change feed budget dimension as an overloaded refusal
 rust/crates/adapter-services/src/protocol/change_feed.rs	changes_read_refusal	shell	passes cover presence and the registry count to has_read_evidence and maps encoding failures through reason_for_anomaly
 rust/crates/adapter-services/src/protocol/change_feed.rs	control	shell	projects the wire frame into control_reply without exposing released data
 rust/crates/adapter-services/src/protocol/change_feed.rs	feed_item_bytes_refusal	shell	encodes the supplied byte ceiling and the exact offending item position as a page limit refusal
-rust/crates/adapter-services/src/protocol/change_feed.rs	feed_read_refusal	shell	passes the refusal with its read dependencies to ends_feed for pin settlement
 rust/crates/adapter-services/src/protocol/change_feed.rs	lapsed	shell	wraps each existing interest id and reason as a Changes refusal without filtering the list
-rust/crates/adapter-services/src/protocol/change_feed.rs	pin_asked	shell	projects only the open cursor_pin_id into requested_pin for the relay claim
 rust/crates/adapter-services/src/protocol/change_feed.rs	require_every_row	shell	matches the reader scope and reports the row visibility feature on refusal
 rust/crates/adapter-services/src/protocol/charge.rs	charge	shell	passes request_charge to the memory budget and renders a pre-admission reservation failure
 rust/crates/adapter-services/src/protocol/continuation.rs	page_event	shell	Exhaustively projects wire refusals into page events and compares the busy code with the erase code.
@@ -2608,31 +2461,17 @@ rust/crates/adapter-services/src/protocol/decode/admin.rs	name	shell	parses the 
 rust/crates/adapter-services/src/protocol/decode/admin.rs	of	shell	reads the scope, retry key and fence of the suspension, the fence in the database of the scope
 rust/crates/adapter-services/src/protocol/decode/admin.rs	suspension_scope	shell	Decodes the token, passes byte equality and epoch validity to suspension_token and reads the reserved UUID.
 rust/crates/adapter-services/src/protocol/decode/admin.rs	try_from	shell	reads the named fields of the order through the checked field readers; admin_step::makes_another refuses a fork onto its parent
-rust/crates/adapter-services/src/protocol/decode/cell.rs	capability_audience	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	capability_key	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	decode	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-services/src/protocol/decode/cell.rs	decode_attach_audience	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	decode_database_id	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-services/src/protocol/decode/cell.rs	decode_fired_selection	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-services/src/protocol/decode/cell.rs	decode_fork_filter	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-services/src/protocol/decode/cell.rs	decode_fork_metadata	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-services/src/protocol/decode/cell.rs	decode_fork_purpose	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	decode_scope	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-services/src/protocol/decode/cell.rs	decode_seal_cause	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-services/src/protocol/decode/cell.rs	decode_split_cause	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-services/src/protocol/decode/cell.rs	drop_statement	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-services/src/protocol/decode/cell.rs	due_table	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	feed_interval	shell	puts each value in the field that names it
-rust/crates/adapter-services/src/protocol/decode/cell.rs	fork_filter	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-services/src/protocol/decode/cell.rs	fork_mode	shell	lifecycle_mode_admitted refuses a mode that was left out; an unknown number is no mode
-rust/crates/adapter-services/src/protocol/decode/cell.rs	fork_reservation	shell	reservation_pair and ends_a_parent decide; reads the ids and the cut, and bounds the feed key
 rust/crates/adapter-services/src/protocol/decode/cell.rs	invalid_key	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	lifecycle_mode	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	named_cut	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	route_limit	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	route_pool	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	seal_bytes	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-services/src/protocol/decode/cell.rs	selector	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	try_from	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/data.rs	charge_walked	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	check_bytes	shell	Checks aggregate continuation credit against the type allowance and charges payload_bytes against the request budget.
@@ -2641,13 +2480,9 @@ rust/crates/adapter-services/src/protocol/decode/data.rs	check_read_join	shell	p
 rust/crates/adapter-services/src/protocol/decode/data.rs	check_read_redemption	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	checked_codec	shell	Copies the remaining frame bytes and forwards them with the decode memory to decode_checked_request.
 rust/crates/adapter-services/src/protocol/decode/data.rs	database	shell	Wraps the 16 bytes admitted by exact_bytes as DatabaseId or reports an invalid request
-rust/crates/adapter-services/src/protocol/decode/data.rs	decode	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	decode_checked_request	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-services/src/protocol/decode/data.rs	decode_pin_feed_order	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	decode_read_frame	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	decode_read_witness	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-services/src/protocol/decode/data.rs	default	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-services/src/protocol/decode/data.rs	encoder	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/protocol/decode/data.rs	feed_fault_status	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	from	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	into_sealed	shell	projects an exact read into archive_answers
@@ -2661,7 +2496,6 @@ rust/crates/adapter-services/src/protocol/decode/data.rs	read_codec	shell	Forwar
 rust/crates/adapter-services/src/protocol/decode/data.rs	read_fault	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	records_all_place_series	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	refuse_audit_proof	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-services/src/protocol/decode/data.rs	refused	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	refused_frame	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	require_database	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	require_read_frame_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
@@ -2677,7 +2511,6 @@ rust/crates/adapter-services/src/protocol/decode/data.rs	to_wire	shell	puts each
 rust/crates/adapter-services/src/protocol/decode/data.rs	try_from	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	validate_read_query_tables	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	with_scratch	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-services/src/protocol/decode/data.rs	without_held	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/errors.rs	unusable_cursor	shell	Constructs the typed subscription cursor anomaly with its fixed CursorUnusable remedy
 rust/crates/adapter-services/src/protocol/fields.rs	admit_page_limit	shell	request_limit::admitted_limit decides
 rust/crates/adapter-services/src/protocol/fields.rs	anchored	shell	fields_step::anchored and certificate_alone decide
@@ -2718,7 +2551,6 @@ rust/crates/adapter-services/src/protocol/interests.rs	admit	shell	Interest inde
 rust/crates/adapter-services/src/protocol/interests.rs	amend_rows	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	authorities_asked	shell	buffers calls for live authorities under lasts_a_handoff and cuts_short and returns each result or Unauthorized with its handle
 rust/crates/adapter-services/src/protocol/interests.rs	authorities_lapsed	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
-rust/crates/adapter-services/src/protocol/interests.rs	authorities_released	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	check_authorities	shell	Collects the failed answers by handle and returns them when interests_w46_step::checked withholds an activity result.
 rust/crates/adapter-services/src/protocol/interests.rs	decode	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	delist_table_posting	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
@@ -2738,7 +2570,6 @@ rust/crates/adapter-services/src/protocol/interests.rs	next_lapse	shell	Interest
 rust/crates/adapter-services/src/protocol/interests.rs	next_witness_wake	shell	gives back what it holds; open callees: next_wake (adapter-services/src/protocol/interests/witnesses.rs)
 rust/crates/adapter-services/src/protocol/interests.rs	of_table	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	pinned_rows	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
-rust/crates/adapter-services/src/protocol/interests.rs	place	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	range_completeness	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	read_scopes	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	reading	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
@@ -2793,17 +2624,13 @@ rust/crates/adapter-services/src/protocol/native.rs	bounded_rows	shell	converts 
 rust/crates/adapter-services/src/protocol/native.rs	commit_assignment	shell	Decodes a required commit term and delegates its target and assignment to native_step.
 rust/crates/adapter-services/src/protocol/native.rs	complete_submit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	decode	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-services/src/protocol/native.rs	decode_client_admission_tag	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-services/src/protocol/native.rs	decode_generation_lease	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	decode_ops	shell	lowers the request mutations and maps a unit identifier validation failure to UnitIdTooShort
 rust/crates/adapter-services/src/protocol/native.rs	decode_transaction	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	expected_incarnation	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	from	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-services/src/protocol/native.rs	generation_unit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	lower_atomic_add	shell	decodes the table and required delta and copies the row, column and bounds
 rust/crates/adapter-services/src/protocol/native.rs	lower_common_guards	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	lower_data_submit	shell	Relays data_frame refusals and its byte charge to the decoder, checks ordered_transaction and binds the admitted transaction to the writer log.
-rust/crates/adapter-services/src/protocol/native.rs	lower_hold	shell	builds hold sets and rejects repeated entries using distinct_entries
 rust/crates/adapter-services/src/protocol/native.rs	lower_mutations	shell	collects one decoded operation per mutation in wire order and rejects missing operations
 rust/crates/adapter-services/src/protocol/native.rs	lower_put	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	lower_retract	shell	converts between native submit fields and the typed transaction representation
@@ -2812,7 +2639,6 @@ rust/crates/adapter-services/src/protocol/native.rs	permit	shell	converts betwee
 rust/crates/adapter-services/src/protocol/native.rs	reason	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	receipt_submit	shell	projects receipt and validation decisions to wire replies, reading stored decisions through Evidence::recorded and decoding admission only for applied records
 rust/crates/adapter-services/src/protocol/native.rs	refused_submit	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-services/src/protocol/native.rs	removal_units	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	required_rights	shell	collects access requirements for both branches and the common guards
 rust/crates/adapter-services/src/protocol/native.rs	scope_keys	shell	Checks the supplied count with unit_limit and the collected set size with distinct_entries.
 rust/crates/adapter-services/src/protocol/native.rs	submit	shell	decodes the wire envelope and preserves its typed budget errors
@@ -2827,14 +2653,11 @@ rust/crates/adapter-services/src/protocol/pages.rs	changes_reply_bytes	shell	add
 rust/crates/adapter-services/src/protocol/pages.rs	cursor_expired	shell	maps the end and the missed restores to their wire variants
 rust/crates/adapter-services/src/protocol/pages.rs	cut_evidence	shell	builds the record or genesis anchor
 rust/crates/adapter-services/src/protocol/pages.rs	delivery_position	shell	gives back what it holds
-rust/crates/adapter-services/src/protocol/pages.rs	depend	shell	writes the dependency into a footprint that is there
 rust/crates/adapter-services/src/protocol/pages.rs	encode_groups	shell	passes the groups on to the wire encoder
-rust/crates/adapter-services/src/protocol/pages.rs	evidence_opening	shell	reads the opening of the certificate, or names the single log
 rust/crates/adapter-services/src/protocol/pages.rs	executor_to_wire	shell	maps each executor to its wire variant
 rust/crates/adapter-services/src/protocol/pages.rs	fallback_to_wire	shell	maps each fallback to its wire variant
 rust/crates/adapter-services/src/protocol/pages.rs	frame_sealed_exactly	shell	encodes the seal, the frame and the commit, or refuses without them
 rust/crates/adapter-services/src/protocol/pages.rs	keyed_touches	shell	refuses a feed that this source does not serve
-rust/crates/adapter-services/src/protocol/pages.rs	live_hold	shell	feed_hold_step::held decides; words its answer; open callees: cursor_expired (this file)
 rust/crates/adapter-services/src/protocol/pages.rs	of	shell	maps the opening of a cut to what its page shows, or refuses it
 rust/crates/adapter-services/src/protocol/pages.rs	oversized_row_page	shell	names the first event of the page in the refusal
 rust/crates/adapter-services/src/protocol/pages.rs	project_typed_changes	shell	projects windows until one gives an answer, and reads again after a restore
@@ -2844,23 +2667,20 @@ rust/crates/adapter-services/src/protocol/pages.rs	row_item_bytes_refusal	shell	
 rust/crates/adapter-services/src/protocol/pages.rs	same_delivery	shell	compares the positions of two deliveries
 rust/crates/adapter-services/src/protocol/pages.rs	sealed_exactly	shell	encodes the seal, or refuses without one
 rust/crates/adapter-services/src/protocol/pages.rs	section_resume	shell	seals the cursor of an answer whose section goes on
-rust/crates/adapter-services/src/protocol/pages.rs	set_witness_edep	shell	passes the dependency on to each footprint of the answer
 rust/crates/adapter-services/src/protocol/pages.rs	strict_scan_evidence	shell	builds the certificate of a scan, or refuses without its seal
 rust/crates/adapter-services/src/protocol/pages.rs	timed_cut_to_wire	shell	gathers the inputs and acts on the result; pages_step::cut_time decides
 rust/crates/adapter-services/src/protocol/pages.rs	typed_read_page	shell	gathers the inputs and acts on the result; pages_step::whole_read decides
 rust/crates/adapter-services/src/protocol/pages.rs	unanswered	shell	names the memory limit for the refusal that has one
 rust/crates/adapter-services/src/protocol/pages.rs	visit_aligned_page	shell	parses the frame and visits its rows
 rust/crates/adapter-services/src/protocol/ports.rs	of_exchange	shell	Updates only the append field of a refusal with exchange_append over its recorded cut, effect and the exchange fact
-rust/crates/adapter-services/src/protocol/principal.rs	principal_pin_name	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/protocol/principal.rs	submit_principal	shell	Copies the receipt owner bytes supplied by the principal.
 rust/crates/adapter-services/src/protocol/read_cursors.rs	open_section_cursors	shell	Opens each present token against its own cut through ReadTokens and delegates failures to routed_refusal at the section cursor site
 rust/crates/adapter-services/src/protocol/release.rs	batch	shell	gathers the replies and joins every release and closure check that is there
+rust/crates/adapter-services/src/protocol/release.rs	cleared	shell	Splits the cleared read into its reply and retained closure check.
 rust/crates/adapter-services/src/protocol/release.rs	fmt	shell	names the reply and whether a release is held
 rust/crates/adapter-services/src/protocol/release.rs	from_read	shell	renders both arms of a port outcome; the answer keeps its release and its closure check
 rust/crates/adapter-services/src/protocol/release.rs	from_unerasable	shell	passes the call on with its own arguments; open callees: from_read (this file)
 rust/crates/adapter-services/src/protocol/release.rs	map	shell	passes the call on with its own arguments
-rust/crates/adapter-services/src/protocol/release.rs	relay_cutoff	shell	DeliveryCutoff::earlier and bounded_by decide; a reply without an answer keeps the whole window
-rust/crates/adapter-services/src/protocol/release.rs	released_reply	shell	ReleasedFrames::cleared decides; release_step::taken sorts its one frame; a reply without an answer passes as it is
 rust/crates/adapter-services/src/protocol/renewed.rs	once	shell	awaits principal revalidation at the wall clock sample before constructing the one-release witness
 rust/crates/adapter-services/src/protocol/renewed.rs	role_session	shell	Borrows the role session of the renewed principal.
 rust/crates/adapter-services/src/protocol/renewed.rs	within	shell	polls the live capability and account, samples the two clocks and enacts the retry_micros and after_asking decision
@@ -2913,18 +2733,12 @@ rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_restored_openi
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_sealed_restore	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/status.rs	after_handoff_reason	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	anomaly_effect	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
-rust/crates/adapter-services/src/protocol/status.rs	attach_read_evidence	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	cancelled_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	class	shell	exhaustive protobuf reason to Class projection, passing Fenced identity presence to fenced for the writer epoch decision
 rust/crates/adapter-services/src/protocol/status.rs	decode_status_refusal	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	effect_behind	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	effect_for	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
-rust/crates/adapter-services/src/protocol/status.rs	ends_feed	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	ends_submit_session	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
-rust/crates/adapter-services/src/protocol/status.rs	feed_effect	shell	effect::feed_write decides and WriteState::effect tells it
-rust/crates/adapter-services/src/protocol/status.rs	feed_open_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
-rust/crates/adapter-services/src/protocol/status.rs	feed_refusal	shell	feed_effect decides
-rust/crates/adapter-services/src/protocol/status.rs	feed_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	for_order	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	for_verb	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	for_write	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
@@ -2934,16 +2748,12 @@ rust/crates/adapter-services/src/protocol/status.rs	indeterminate_submit	shell	g
 rust/crates/adapter-services/src/protocol/status.rs	internal_status	shell	puts one fixed reason with the words and the effect of its arguments; open callees: status_from_refusal (this file)
 rust/crates/adapter-services/src/protocol/status.rs	limit_exceeded_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	lost_effect	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
-rust/crates/adapter-services/src/protocol/status.rs	observe_read_edep	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
-rust/crates/adapter-services/src/protocol/status.rs	observe_wire_edep	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	open_effect	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	open_refusal	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	outcome_unknown	shell	class::outcome_unknown decides; open callees: class (this file)
-rust/crates/adapter-services/src/protocol/status.rs	pin_reason	shell	renders PinFloorUntaken when pin_untaken selects it and otherwise returns the original reason
 rust/crates/adapter-services/src/protocol/status.rs	read_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	reason_for_code	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	reason_for_group	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
-rust/crates/adapter-services/src/protocol/status.rs	relayed_read_evidence	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	routed_refusal	shell	Projects typed anomaly kinds into refusal_route and renders its selected diagnostic policy, retaining only an InvalidRequest in the filtered arm
 rust/crates/adapter-services/src/protocol/status.rs	settled_refusal	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-services/src/protocol/status.rs	status_after_handoff	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
@@ -2990,11 +2800,8 @@ rust/crates/adapter-services/src/protocol/verb.rs	from_path	shell	Passes exactly
 rust/crates/adapter-services/src/protocol/watch.rs	watch_bytes_refusal	shell	renders the WatchSessionBytes overload dimension in a wire refusal
 rust/crates/adapter-services/src/protocol/watch.rs	watch_resume_bytes	shell	measures a full Subscribe with prost and passes both field keys, the id and delimiter width to cursor_room
 rust/crates/adapter-services/src/protocol/watch.rs	watch_subscription_refusal	shell	Passes the subscription anomaly to routed_refusal at the subscription site
-rust/crates/adapter-services/src/verbs.rs	acknowledges	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	admit_interest_form	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	advertises_home_unit_prefix	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	at_bound	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	attach	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	build_submit_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	capabilities	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	check_read_page	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -3002,39 +2809,26 @@ rust/crates/adapter-services/src/verbs.rs	check_read_page_seal	shell	validates p
 rust/crates/adapter-services/src/verbs.rs	check_sealed_restore_meets	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	check_sealed_rows_page	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	confirm_scopes	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	create	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	data_features	shell	Reads the feature names from the compiled release manifest once and borrows the cached list
-rust/crates/adapter-services/src/verbs.rs	database_end	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	database_route	shell	Dispatches the entire DecodedRoute including its optional fork reservation and echoes the decoded directory identity.
-rust/crates/adapter-services/src/verbs.rs	discard_fork	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	dispatch_pin_feed_order	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	drain	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	drop_database	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	erase_status	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	feed_position	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	floors_rose	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	fork	shell	decodes the fork, renders the authenticated child end separately from a refusal and passes each birth through lifecycle::forked
 rust/crates/adapter-services/src/verbs.rs	heads	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	keep	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	list_forks	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	next	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	no_archive	shell	names the refusals of an archive that leave the refusal of the live read standing
-rust/crates/adapter-services/src/verbs.rs	pin_feed	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	pin_feed_refusal_reason	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	pool_envelope	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	pool_watch	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	pool_watch_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	raise_floor	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	reach	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	read	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	read_pin_register	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	read_refusal_with_work	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	read_suspension	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	register	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	register_selection_target	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	register_target	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	release_feed_pin	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	replies	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	reply	shell	projects the one reply of a step
 rust/crates/adapter-services/src/verbs.rs	restore	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	restore_chain	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -3042,22 +2836,16 @@ rust/crates/adapter-services/src/verbs.rs	resume	shell	thin verb dispatch wrappe
 rust/crates/adapter-services/src/verbs.rs	retained_floor	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	route_changes	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	route_snapshot	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	seal_terminal	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	sealed_feed_next	shell	projects the end of a page into sealed_feed_continues
 rust/crates/adapter-services/src/verbs.rs	sealed_feed_step	shell	checks each answer of an archive against its request and names the next page by sealed_feed_next
 rust/crates/adapter-services/src/verbs.rs	sealed_page	shell	reads one page through the bound heads and passes it to sealed_feed_step
 rust/crates/adapter-services/src/verbs.rs	sealed_read	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	seals_after	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	serving_scope	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	set_authority	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	start_read_stream	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	submit	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	suspend	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	through	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	watch_command_past	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	watch_command_too_large	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	write_at_bound	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	writer_continuation	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs/data.rs	answer_erased	shell	checks database identity with outcome_cut and delegates the proof fields to erased_evidence
 rust/crates/adapter-services/src/verbs/data.rs	applied	shell	checks the cut and fences, projects frame and decision widths to reply_step and verifies the Exact frame with exact_applied_frame
 rust/crates/adapter-services/src/verbs/data.rs	change_frontier	shell	Decodes the through cut and checks the requested database and page_fits before disclosure.
@@ -3072,17 +2860,13 @@ rust/crates/adapter-services/src/verbs/data.rs	surviving_cut	shell	Projects requ
 rust/crates/adapter-services/src/verbs/directory.rs	anchor_of	shell	maps each anchor of the evidence to its case
 rust/crates/adapter-services/src/verbs/directory.rs	attach_recovery_coverage	shell	reads the latest certificate; verify_latest_cell_cut decides
 rust/crates/adapter-services/src/verbs/directory.rs	awake_head	shell	decodes genesis and calls head_restores after awake_fits
-rust/crates/adapter-services/src/verbs/directory.rs	bound_told	shell	projects bound and reason tags for bound_fits
 rust/crates/adapter-services/src/verbs/directory.rs	challenge_answered	shell	compares the challenge with the one of the request
 rust/crates/adapter-services/src/verbs/directory.rs	change_page_proof	shell	dispatches the page_proof verdict to the inheritance or Exact seal verifier
 rust/crates/adapter-services/src/verbs/directory.rs	change_page_stands	shell	place_fits and none_there decide; compares the database with the asked one
 rust/crates/adapter-services/src/verbs/directory.rs	confirm_scope	shell	refuses a scope where confirm_region does, and otherwise passes it to release_scope
-rust/crates/adapter-services/src/verbs/directory.rs	contents_stand	shell	is_early and groups_stand decide; an unknown census has the one reason that is allowed
 rust/crates/adapter-services/src/verbs/directory.rs	cover_reply	shell	covered_cut decides; a scope of another cell stays as it was
 rust/crates/adapter-services/src/verbs/directory.rs	exact_floor	shell	calls exact_start before frame verification and opening_reaches on the decoded segment
 rust/crates/adapter-services/src/verbs/directory.rs	floor_base	shell	compares the database with the restored one
-rust/crates/adapter-services/src/verbs/directory.rs	footprint_entry_stands	shell	maps each outcome to its check
-rust/crates/adapter-services/src/verbs/directory.rs	footprint_stands	shell	projects the database, cut and byte evidence for footprint_fits
 rust/crates/adapter-services/src/verbs/directory.rs	generation_stands	shell	generation_fits decides on the marker of the last restore
 rust/crates/adapter-services/src/verbs/directory.rs	genesis_floor	shell	computes the chain for a decoded id and passes its match to segment_named and genesis_fits
 rust/crates/adapter-services/src/verbs/directory.rs	head_answers	shell	refused_head, challenge_answered and observed_head decide
@@ -3097,8 +2881,6 @@ rust/crates/adapter-services/src/verbs/directory.rs	invalid_birth	shell	builds o
 rust/crates/adapter-services/src/verbs/directory.rs	invalid_changes_page	shell	builds one refusal
 rust/crates/adapter-services/src/verbs/directory.rs	invalid_floor	shell	builds one refusal
 rust/crates/adapter-services/src/verbs/directory.rs	invalid_head	shell	builds one refusal
-rust/crates/adapter-services/src/verbs/directory.rs	log_cut_stands	shell	log_cut_told decides; compares the database with the asked one
-rust/crates/adapter-services/src/verbs/directory.rs	moved_head	shell	head_moved, log_cut_stands and the checks of the cut decide
 rust/crates/adapter-services/src/verbs/directory.rs	observed_head	shell	verify_head_observation and head_numbers_stand decide; refuses absent fields
 rust/crates/adapter-services/src/verbs/directory.rs	own_cut	shell	the decoder of the cut decides; compares the database with the asked one
 rust/crates/adapter-services/src/verbs/directory.rs	owner_change_evidence	shell	owner_proves decides; asks that the page has no other proof
@@ -3110,7 +2892,6 @@ rust/crates/adapter-services/src/verbs/directory.rs	refused_head	shell	projects 
 rust/crates/adapter-services/src/verbs/directory.rs	refused_scope	shell	builds a reply that states only a refusal
 rust/crates/adapter-services/src/verbs/directory.rs	release_scope	shell	the release of the backend decides; maps its two answers
 rust/crates/adapter-services/src/verbs/directory.rs	require_birth	shell	Renders a rejected created_fits or forked_fits judgment as invalid_birth.
-rust/crates/adapter-services/src/verbs/directory.rs	require_totals	shell	refuses an answer whose parts do not stand together
 rust/crates/adapter-services/src/verbs/directory.rs	restorable_floor	shell	Opens the admitted pair with floor_proof and delegates exact, genesis and fork checks to exact_floor, genesis_floor and fork_floor_fits
 rust/crates/adapter-services/src/verbs/directory.rs	restorable_floors_reply	shell	maps admit_inventory failure to the internal directory status
 rust/crates/adapter-services/src/verbs/directory.rs	restore_chain_reply	shell	verify_restore_chain_reply decides
@@ -3120,16 +2901,8 @@ rust/crates/adapter-services/src/verbs/directory.rs	scoped_cell	shell	takes the 
 rust/crates/adapter-services/src/verbs/directory.rs	sealed_change_page	shell	Checks the requested page and owner or seal evidence, then calls admit_page on the whole-commit window before change_groups.
 rust/crates/adapter-services/src/verbs/directory.rs	sealed_read_page	shell	exact_cut and anchoring decide; the verifiers of the seal and of the birth follow
 rust/crates/adapter-services/src/verbs/directory.rs	sealed_registry_changed	shell	checks the prefix and comparison origin, passes follows and is_new_pin to replacement_fits, then dispatches the cut proof
-rust/crates/adapter-services/src/verbs/directory.rs	suspension_stands	shell	Resolves the database through serving_scope_reply and passes the writer epoch and retry_key result to suspension_bound
-rust/crates/adapter-services/src/verbs/directory.rs	tables_advance	shell	names_advance compares the schema and then the name
-rust/crates/adapter-services/src/verbs/directory.rs	taken_totals	shell	reads the stated totals of an answer
-rust/crates/adapter-services/src/verbs/directory.rs	totals_stand	shell	asks that each of the four wire values is there
-rust/crates/adapter-services/src/verbs/lifecycle.rs	attached	shell	verifies the child birth and hands its comparisons to receipt_step::names_child
-rust/crates/adapter-services/src/verbs/lifecycle.rs	birth_refused	shell	maps a refused birth seal to its status
 rust/crates/adapter-services/src/verbs/lifecycle.rs	cold_restore_marker	shell	opens the chosen source proof and marker seal, then hands the authenticated batch and version fields to marker_batch and marker_versions
-rust/crates/adapter-services/src/verbs/lifecycle.rs	created	shell	verifies the birth evidence and hands its comparisons to receipt_step::names_birth
 rust/crates/adapter-services/src/verbs/lifecycle.rs	exact_custody_seal	shell	verifies an exact seal and asks it for its position
-rust/crates/adapter-services/src/verbs/lifecycle.rs	forked	shell	verifies the fork birth and compares each field with the decision asked
 rust/crates/adapter-services/src/verbs/lifecycle.rs	is_anchored	shell	compares the frame digest of an anchor and asks receipt_step::anchor_fits
 rust/crates/adapter-services/src/verbs/lifecycle.rs	matching_scope	shell	compares the served scope with the one asked
 rust/crates/adapter-services/src/verbs/lifecycle.rs	names_cut	shell	hands the fields of two cuts to receipt_step::cut_matches
@@ -3137,7 +2910,6 @@ rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_done	shell	decodes b
 rust/crates/adapter-services/src/verbs/lifecycle.rs	resumption_receipt	shell	asks receipt_step::succeeds and reaches_fence and proves the cut through sealed_version
 rust/crates/adapter-services/src/verbs/lifecycle.rs	sealed_version	shell	asks receipt_step::proof_fits and opens the frame under its exact seal
 rust/crates/adapter-services/src/verbs/lifecycle.rs	suspension_receipt	shell	asks receipt_step::key_answers and fence_stands and proves the fence through sealed_version
-rust/crates/adapter-services/src/verbs/lifecycle.rs	terminal_sealed	shell	compares each field of the decision asked and hands the cut to sealed_version
 rust/crates/adapter-services/src/verbs/submitted.rs	answer	shell	Projects each writer variant to its Answer tag and passes the original cut field to refusal_answer.
 rust/crates/adapter-services/src/verbs/submitted.rs	submit_reply	shell	Dispatches the told verdict to the corresponding evidence check and serializes the cut or exchange and details chosen by refusal_parts.
 rust/crates/auth/src/bearer.rs	admit	shell	Forwards the bearer token, trust root lookup and current time to Authenticator::admit_bearer.
