@@ -7,7 +7,7 @@ use super::prefix::{Crossing, Prefix};
 #[cfg(verus_keep_ghost)]
 use super::prefix::{Step, balance, balance_prefix, bounded, crosses, first_at};
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 /// Where one row counts: its group, and what it adds to the group's bounded quantity.
 #[derive(Clone, Copy)]

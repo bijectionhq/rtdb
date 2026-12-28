@@ -8,7 +8,7 @@ use rtdb_bounds::bound::ledger::BlockRow;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, std_specs::btree::*};
+use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
 /// `P` is the parent's row. The blocks stand by their owners.
 pub(super) struct Moved<P> {
