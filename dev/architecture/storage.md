@@ -191,7 +191,7 @@ The [family selector](../../rust/crates/unit-store/src/unit_name/family.rs) clas
 Every `catalog/` entry is a sealed unit that requires closure, travels to recovery and uses durable custody.
 Every `collection/` entry is a durable register outside that closure and transfer protocol.
 Only a unit is eligible for cache and peer reads.
-The [permanent directories](../../rust/crates/unit-store/src/retirement/permanent.rs) separate object admissions from witness floors.
+The [permanent directories](../../rust/crates/unit-store/src/permanent.rs) separate object admissions from witness floors.
 The raw mutation guard and listing projection check a complete component at each directory boundary.
 One family decision routes ordinary creation, publication, replacement, deletion and retirement.
 Only a physical unit or root descriptor can open a permanent admission.
@@ -745,7 +745,7 @@ A database's newest certificate publication keeps its bucket class and never mov
 
 The lost writer's fence retires exactly the serving generation the admitted loss expects, records generation `expected + 1` with the admitted reader expiry, and requires that grant to be live at the compare; only one compare can apply from that serving state.
 The cell renders both sides of the witness grants with `rtdb iam-policy cell witness`.
-The generated template uses the alphabet of `CellName` and the partition keys of `rtdb_dr_recovery::family_head::recovery::witness::WitnessKey`.
+The generated template uses the alphabet of `CellName` and the partition keys of `rtdb_domain::witness_key::WitnessKey`.
 The partner Cell's Control commits the loss admission and the fence in the lost Cell's record through the recovery-region replica.
 It is the only principal outside the lost Cell that may put there: its identity policy (`rtdb-cell` `recovery_node.tf`) and the replica's resource policy (`recovery_partners.tf`) both condition `dynamodb:PutItem` on `dynamodb:LeadingKeys` being exactly that record's key, `cell/` and the Cell name's bytes in hex, so every other witness item stays unwritable to it, and the record's versioned compare-and-set admits only a put over the version it read.
 An exposure registration is keyed by the loss operation and source database, binds exactly one replacement, and counts only if the family head read before and after the registration is the observed revision.

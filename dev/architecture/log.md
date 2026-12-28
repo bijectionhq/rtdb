@@ -352,7 +352,7 @@ The [scope readback proof](../../verification/verus/restore_spans/storage.rs) fo
 It recovers the opaque bytes unchanged and derives the same marker lookup from the authenticated cap and predecessor.
 The authenticator and its projection remain separate obligations.
 
-Admission of a new signed marker uses [the same link rule](../../rust/crates/history/src/basis/interval.rs) as checkpoint replay.
+Admission of a new signed marker uses [the same link rule](../../rust/crates/storage-encoding/src/restore_interval.rs) as checkpoint replay.
 The first marker omits a predecessor.
 A later marker must name the installed marker version, advance that version and advance its commit instant.
 The slot in the physical log must increase separately.
@@ -392,7 +392,7 @@ Any restore may lose its writer between its record and its evidence, and records
 The final head reports the same undone versions as an uninterrupted run.
 Checkpoint contents and replayed records are modelled as exact.
 
-Both the checkpoint scan and scoped publication use [the same prefix decision](../../rust/crates/history/src/basis/interval.rs).
+Both the checkpoint scan and scoped publication use [the same prefix decision](../../rust/crates/storage-encoding/src/restore_interval.rs).
 A cap at a marker keeps the older interval.
 A cap at its start subsumes it.
 A cap in the open interval fails because that version has already been undone.

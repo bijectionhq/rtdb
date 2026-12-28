@@ -433,7 +433,7 @@ The installed catalog and fold must agree on their owner before the child inheri
 
 A compact restore retains the predecessor originally named by the marker.
 Snapshot opening checks compact records followed by whole records in chronological order, using the same predecessor and time rule as live folding.
-An opened frame and the fold share [the same record check](../../rust/crates/history/src/basis/interval.rs).
+An opened frame and the fold share [the same record check](../../rust/crates/storage-encoding/src/restore_interval.rs).
 The predecessor, when present, is positive and below the marker version.
 Only a positive cap can carry a data instant.
 A missing instant stays absent, so a present lower timestamp endpoint is invalid.
