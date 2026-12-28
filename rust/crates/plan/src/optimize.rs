@@ -419,20 +419,12 @@ fn key_type(data_type: &LogicalType) -> step::KeyType<'_> {
 fn literal_equijoin_rows(left: &Relation, right: &Relation, condition: Option<&Expr>) -> Option<u64> {
     let (a, b) = direct_join_columns(condition?)?;
     let (left_key, right_key) = step::order_pair(left.schema().get(a).is_some(), a, b);
-    let (left_rows, left_column) = literal_i64_keys(left, left_key)?;
-    let (right_rows, right_column) = literal_i64_keys(right, right_key)?;
-    let mut matches = 0;
-    for row in left_rows {
-        if let Some(Expr::Literal(Value::I64(key))) = row.get(left_column) {
-            matches += right_rows.iter().filter(|row|
-                matches!(row.get(right_column), Some(Expr::Literal(Value::I64(other))) if other == key)).count() as u64;
-        }
-    }
-    Some(matches)
+    let left = literal_i64_keys(left, left_key)?;
+    let right = literal_i64_keys(right, right_key)?;
+    Some(step::literal_pairs(&left, &right))
 }
 
-fn literal_i64_keys(mut relation: &Relation, mut key: ColumnId) -> Option<(&[Vec<Expr>], usize)> {
-
+fn literal_i64_keys(mut relation: &Relation, mut key: ColumnId) -> Option<step::LiteralKeys> {
     loop {
         let field = relation.schema().get(key)?;
         if !step::is_i64_key(key_type(&field.data_type)) { return None; }
@@ -441,9 +433,7 @@ fn literal_i64_keys(mut relation: &Relation, mut key: ColumnId) -> Option<(&[Vec
                 key = literal_source(input, expressions, key, &field.data_type)?;
                 relation = input;
             }
-            RelationNode::Values { rows } if step::small_literal(rows.len()) => {
-                return literal_column(relation, rows, key);
-            }
+            RelationNode::Values { rows } => return literal_column(relation, rows, key),
             _ => return None,
         }
     }
@@ -455,11 +445,13 @@ fn literal_source(input: &Relation, expressions: &[NamedExpr], key: ColumnId, ex
     step::copied_key(*id, data_type == expected, input.schema().get(*id)?.data_type == *data_type)
 }
 
-fn literal_column<'a>(relation: &Relation, rows: &'a [Vec<Expr>], key: ColumnId) -> Option<(&'a [Vec<Expr>], usize)> {
-    let column = relation.schema().fields().iter().position(|field| field.id == key)?;
-    rows.iter().all(|row|
-        matches!(row.get(column), Some(Expr::Literal(Value::I64(_) | Value::Null))))
-        .then_some((rows, column))
+fn literal_column(relation: &Relation, rows: &[Vec<Expr>], key: ColumnId) -> Option<step::LiteralKeys> {
+    let column = relation.schema().position(key)?;
+    step::literal_keys(rows, |row| match row.get(column) {
+        Some(Expr::Literal(Value::I64(n))) => step::LiteralCell::Integer(*n),
+        Some(Expr::Literal(Value::Null)) => step::LiteralCell::Null,
+        _ => step::LiteralCell::Other,
+    })
 }
 
 /// Reorders each run of inner joins in the plan, dependent plans included, by its inputs' estimated rows.
@@ -1135,6 +1127,25 @@ mod tests {
         assert_eq!(literal_source(&input, &projection(source.expression()), output.id, &output.data_type), Some(source.id));
         assert_eq!(literal_source(&input, &projection(source.expression()), output.id, &other), None);
         assert_eq!(literal_source(&input, &projection(Expr::column(source.id, other.clone())), output.id, &other), None);
+    }
+
+    #[test]
+    fn exact_join_counts_occurrences_but_never_nulls_or_unused_slots() {
+        let keys = |values: &[Option<i64>]| step::literal_keys(values, |value| match value {
+            Some(n) => step::LiteralCell::Integer(*n),
+            None => step::LiteralCell::Null,
+        }).unwrap();
+        let full = keys(&[Some(i64::MIN); 16]);
+        assert_eq!(step::literal_pairs(&full, &full), 256);
+        assert_eq!(step::literal_pairs(&keys(&[]), &full), 0);
+        let mixed = keys(&[None, Some(0), Some(0), Some(i64::MIN)]);
+        assert_eq!(step::literal_pairs(&mixed, &mixed), 5);
+        assert_eq!(step::literal_pairs(&mixed, &full), 16);
+        assert!(step::literal_keys(&[(); 17], |_| panic!()).is_none());
+        assert!(step::literal_keys(&[1, 2], |n| match n {
+            1 => step::LiteralCell::Integer(1),
+            _ => step::LiteralCell::Other,
+        }).is_none());
     }
 
     #[test]

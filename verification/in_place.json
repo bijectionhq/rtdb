@@ -76407,6 +76407,9 @@
         "rtdb_plan::optimize::optimize_step::scan_estimate": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::selection_passes": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::selectivity": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::literal_keys": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::occurrences": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::literal_pairs": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::small_literal": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::output_sources::picked": "rust/crates/plan/src/output_sources.rs",
         "rtdb_plan::output_sources::place_of": "rust/crates/plan/src/output_sources.rs",
@@ -78183,11 +78186,35 @@
           "find": "(Column(id), Constant) | (Constant, Column(id)) => id,",
           "replace": "(Column(id), Constant) => id,"
         },
+        "plan_ignore_literal_limit": {
+          "function": "rtdb_plan::optimize::optimize_step::literal_keys",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "if !small_literal(rows.len()) { return None; }",
+          "replace": "if !small_literal(rows.len()) { return Some([None; LITERAL_ROWS]); }"
+        },
+        "plan_hide_invalid_literal": {
+          "function": "rtdb_plan::optimize::optimize_step::literal_keys",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "                return None;\n            }\n        }\n        at += 1;",
+          "replace": "                return Some(keys);\n            }\n        }\n        at += 1;"
+        },
+        "plan_deduplicate_right_keys": {
+          "function": "rtdb_plan::optimize::optimize_step::occurrences",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "        at += 1;\n    }\n    hits",
+          "replace": "        at += 1;\n    }\n    if hits > 0 { 1 } else { 0 }"
+        },
+        "plan_cap_join_by_input": {
+          "function": "rtdb_plan::optimize::optimize_step::literal_pairs",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "        at += 1;\n    }\n    pairs",
+          "replace": "        at += 1;\n    }\n    if pairs > 16 { 16 } else { pairs }"
+        },
         "w13_c01_optimize_small_literal": {
           "function": "rtdb_plan::optimize::optimize_step::small_literal",
           "file": "rust/crates/plan/src/optimize_step.rs",
-          "find": "    rows <= 16",
-          "replace": "    rows < 16"
+          "find": "    rows <= LITERAL_ROWS",
+          "replace": "    rows < LITERAL_ROWS"
         },
         "w13_c01_steps_build_reason": {
           "function": "rtdb_plan::optimize::optimize_step::build_reason",

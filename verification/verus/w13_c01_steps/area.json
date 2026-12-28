@@ -69,6 +69,9 @@
     "proof::optimize_step::is_i64_key": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::copied_key": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::opposing_keys": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::literal_keys": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::occurrences": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::literal_pairs": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::small_literal": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::reorder_without_stats": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::keep_order": "rust/crates/plan/src/optimize_step.rs",
@@ -1010,13 +1013,81 @@
         }
       ]
     },
+    "plan_ignore_literal_limit": {
+      "defect": "Reports an all-null key set for an oversized literal relation.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "if !small_literal(rows.len()) { return None; }",
+          "replace": "if !small_literal(rows.len()) { return Some([None; LITERAL_ROWS]); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "literal_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_hide_invalid_literal": {
+      "defect": "Reports the prefix of a literal column that contains an unsupported cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "                return None;\n            }\n        }\n        at += 1;",
+          "replace": "                return Some(keys);\n            }\n        }\n        at += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "literal_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_deduplicate_right_keys": {
+      "defect": "Counts only one occurrence of each matching right key.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "        at += 1;\n    }\n    hits",
+          "replace": "        at += 1;\n    }\n    if hits > 0 { 1 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "occurrences",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_cap_join_by_input": {
+      "defect": "Caps duplicate pairs at the maximum size of one input.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "        at += 1;\n    }\n    pairs",
+          "replace": "        at += 1;\n    }\n    if pairs > 16 { 16 } else { pairs }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "literal_pairs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w13_c01_optimize_small_literal": {
       "defect": "Rejects exact counting at the literal limit.",
       "mutate": [
         {
           "file": "rust/crates/plan/src/optimize_step.rs",
-          "find": "    rows <= 16",
-          "replace": "    rows < 16"
+          "find": "    rows <= LITERAL_ROWS",
+          "replace": "    rows < LITERAL_ROWS"
         }
       ],
       "expect": [

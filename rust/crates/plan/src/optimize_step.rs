@@ -263,11 +263,137 @@ pub(crate) fn opposing_keys(a_left: bool, b_right: bool, b_left: bool, a_right: 
     (a_left && b_right) || (b_left && a_right)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+const LITERAL_ROWS: usize = 16;
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (rows <= 16),
 ))]
-pub(crate) fn small_literal(rows: usize) -> bool {
-    rows <= 16
+fn small_literal(rows: usize) -> bool {
+    rows <= LITERAL_ROWS
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum LiteralCell { Integer(i64), Null, Other }
+
+pub(super) type LiteralKeys = [Option<i64>; LITERAL_ROWS];
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn literal_cell(key: Option<i64>) -> LiteralCell {
+    match key {
+        Some(n) => LiteralCell::Integer(n),
+        None => LiteralCell::Null,
+    }
+}
+
+/// Each occurrence on the right contributes once to a non-null left key.
+pub(super) open spec fn frequency(keys: Seq<Option<i64>>, key: i64, end: nat) -> nat
+    decreases end,
+{
+    if end == 0 { 0 }
+    else { frequency(keys, key, (end - 1) as nat) + if keys[end - 1] == Some(key) { 1nat } else { 0nat } }
+}
+
+pub(super) open spec fn joined_prefix(left: Seq<Option<i64>>, right: Seq<Option<i64>>, end: nat) -> nat
+    decreases end,
+{
+    if end == 0 { 0 }
+    else {
+        joined_prefix(left, right, (end - 1) as nat) + match left[end - 1] {
+            Some(key) => frequency(right, key, right.len()),
+            None => 0nat,
+        }
+    }
+}
+}
+
+/// Unused slots act like SQL nulls. A missing or computed cell invalidates the entire estimate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: int| 0 <= i < rows@.len() ==> read.requires((&rows@[i],)),
+    ensures
+        out matches Some(keys) ==> {
+            &&& rows@.len() <= 16
+            &&& forall|i: int| 0 <= i < rows@.len() ==> read.ensures((&rows@[i],), literal_cell(#[trigger] keys@[i]))
+            &&& forall|i: int| rows@.len() <= i < 16 ==> keys@[i] == None
+        },
+        out is None ==> rows@.len() > 16 || exists|i: int| 0 <= i < rows@.len()
+            && #[trigger] read.ensures((&rows@[i],), LiteralCell::Other),
+))]
+pub(super) fn literal_keys<T>(rows: &[T], read: impl Fn(&T) -> LiteralCell) -> Option<LiteralKeys> {
+    if !small_literal(rows.len()) { return None; }
+    let mut keys = [None::<i64>; LITERAL_ROWS];
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= rows@.len() <= 16,
+            forall|i: int| 0 <= i < rows@.len() ==> read.requires((&rows@[i],)),
+            forall|i: int| 0 <= i < at ==> read.ensures((&rows@[i],), literal_cell(#[trigger] keys@[i])),
+            forall|i: int| at <= i < 16 ==> keys@[i] == None,
+        decreases rows@.len() - at,
+    ))]
+    while at < rows.len() {
+        match read(&rows[at]) {
+            LiteralCell::Integer(n) => keys[at] = Some(n),
+            LiteralCell::Null => {}
+            LiteralCell::Other => {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(read.ensures((&rows@[at as int],), LiteralCell::Other)); }
+                return None;
+            }
+        }
+        at += 1;
+    }
+    Some(keys)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == frequency(keys@, key, keys@.len()),
+    out <= 16,
+))]
+fn occurrences(keys: &LiteralKeys, key: i64) -> u64 {
+    let mut at = 0;
+    let mut hits = 0u64;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            hits <= at <= 16,
+            hits == frequency(keys@, key, at as nat),
+        decreases 16 - at,
+    ))]
+    while at < LITERAL_ROWS {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal_with_fuel(frequency, 2); }
+        if let Some(other) = keys[at] {
+            if other == key { hits += 1; }
+        }
+        at += 1;
+    }
+    hits
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == joined_prefix(left@, right@, left@.len()),
+    out <= 256,
+))]
+pub(super) fn literal_pairs(left: &LiteralKeys, right: &LiteralKeys) -> u64 {
+    let mut at = 0;
+    let mut pairs = 0u64;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= 16,
+            pairs <= at * 16,
+            pairs == joined_prefix(left@, right@, at as nat),
+        decreases 16 - at,
+    ))]
+    while at < LITERAL_ROWS {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal_with_fuel(joined_prefix, 2); }
+        if let Some(key) = left[at] {
+            pairs += occurrences(right, key);
+        }
+        at += 1;
+    }
+    pairs
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
