@@ -12,6 +12,70 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ReaderScope<'a> {
+    Unrestricted,
+    PublicOnly,
+    Scoped(usize, Option<&'a [u8]>),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum PlaceAccess<'a> {
+    All,
+    Refuse,
+    Only(&'a [u8]),
+}
+
+/// A restricted read must be checked against its sole nonempty label.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is All <==> scope is Unrestricted,
+    out is Only <==> (scope matches ReaderScope::Scoped(n, Some(label)) && n == 1 && label@.len() > 0),
+    out matches PlaceAccess::Only(place) ==> (scope matches ReaderScope::Scoped(_, Some(label)) && place@ == label@),
+))]
+pub(crate) fn place_access(scope: ReaderScope<'_>) -> PlaceAccess<'_> {
+    match scope {
+        ReaderScope::Unrestricted => PlaceAccess::All,
+        ReaderScope::Scoped(1, Some(label)) if !label.is_empty() => PlaceAccess::Only(label),
+        ReaderScope::Scoped(_, _) | ReaderScope::PublicOnly => PlaceAccess::Refuse,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum PlaceShape {
+    Rows,
+    Summary,
+    Ranked,
+    MultipleSources,
+    Database,
+    Redemption,
+    Missing,
+}
+
+/// Pass on the original predicate only when it governs the whole query.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !staged && (shape is Rows || shape is Summary || shape is Ranked) { predicate } else { None },
+))]
+pub(crate) fn place_query<P>(shape: PlaceShape, staged: bool, predicate: Option<P>) -> Option<P> {
+    if staged { return None; }
+    match shape {
+        PlaceShape::Rows | PlaceShape::Summary | PlaceShape::Ranked => predicate,
+        PlaceShape::MultipleSources | PlaceShape::Database | PlaceShape::Redemption | PlaceShape::Missing => None,
+    }
+}
+
+/// The first place must also be the last, and no family may extend the selection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (places == 1 && families == 0 && (first matches Some(label) && label@ == place@)),
+))]
+pub(crate) fn place_predicate(place: &[u8], places: usize, first: Option<&[u8]>, families: usize) -> bool {
+    if places != 1 || families != 0 { return false; }
+    let Some(label) = first else { return false; };
+    let same = label == place;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(label@ =~= place@); } }
+    same
+}
+
 /// The request fields that can widen a read beyond the caller's single place.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct PlaceRead {

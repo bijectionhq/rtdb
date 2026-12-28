@@ -458,6 +458,9 @@
         "rtdb_adapter_api::typed_step::guard_recipe_consistent": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::index_options_consistent": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::membership_group_conflicts_ordered": "rust/crates/adapter-api/src/typed_step.rs",
+        "rtdb_adapter_api::typed_step::place_access": "rust/crates/adapter-api/src/typed_step.rs",
+        "rtdb_adapter_api::typed_step::place_predicate": "rust/crates/adapter-api/src/typed_step.rs",
+        "rtdb_adapter_api::typed_step::place_query": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::place_operand": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::place_read": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::queries_within_limit": "rust/crates/adapter-api/src/typed_step.rs",
@@ -926,6 +929,27 @@
           "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
           "find": "None => if cut <= opened_after { Some(CutStanding::Opened) } else { None },",
           "replace": "None => Some(CutStanding::Opened),"
+        },
+        "place_access_accepts_multiple_labels": {
+          "function": "rtdb_adapter_api::typed_step::place_access",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "ReaderScope::Scoped(1, Some(label)) if",
+          "replace": "ReaderScope::Scoped(_, Some(label)) if",
+          "defect": "A reader with several labels is confined to the first one instead of being refused."
+        },
+        "place_predicate_accepts_a_family": {
+          "function": "rtdb_adapter_api::typed_step::place_predicate",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "if places != 1 || families != 0",
+          "replace": "if places != 1",
+          "defect": "A matching place hides an additional family selector."
+        },
+        "place_query_accepts_staged_edits": {
+          "function": "rtdb_adapter_api::typed_step::place_query",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "if staged { return None; }",
+          "replace": "if staged { return predicate; }",
+          "defect": "Staged edits accompany a place query."
         },
         "place_read_accepts_registry": {
           "function": "rtdb_adapter_api::typed_step::place_operand",

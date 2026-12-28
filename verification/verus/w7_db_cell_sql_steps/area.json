@@ -4,6 +4,7 @@
     "rust/crates/database/src/serving.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
     "rust/crates/adapter-api/src/typed.rs",
+    "rust/crates/adapter-api/src/typed/place_reader.rs",
     "rust/crates/cell/src/agent/residency.rs",
     "rust/crates/sql-syntax/src/budget.rs",
     "rust/crates/sql-syntax/src/diagnostic.rs",
@@ -113,6 +114,9 @@
     "proof::serving_step::needs_answer_witness": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::premise_reached": "rust/crates/database/src/serving/serving_step.rs",
     "proof::typed_step::place_read": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::place_access": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::place_predicate": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::place_query": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::place_operand": "rust/crates/adapter-api/src/typed_step.rs"
   },
   "controls": {
@@ -1651,6 +1655,57 @@
         {
           "file": "rust/crates/database/src/serving/serving_step.rs",
           "function": "premise_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "place_access_accepts_multiple_labels": {
+      "defect": "A reader with several labels is confined to the first one instead of being refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "ReaderScope::Scoped(1, Some(label)) if",
+          "replace": "ReaderScope::Scoped(_, Some(label)) if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "place_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "place_predicate_accepts_a_family": {
+      "defect": "A matching place hides an additional family selector.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "if places != 1 || families != 0",
+          "replace": "if places != 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "place_predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "place_query_accepts_staged_edits": {
+      "defect": "Staged edits accompany a place query.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "if staged { return None; }",
+          "replace": "if staged { return predicate; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "place_query",
           "category": "postcondition not satisfied"
         }
       ]

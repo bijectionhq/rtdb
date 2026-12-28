@@ -8,18 +8,20 @@
 use rtdb_domain::scope::ScopeFilter;
 
 use super::{proto, step};
-use step::PlaceOperand;
+use step::{PlaceAccess, PlaceOperand, PlaceShape, ReaderScope};
 
 /// Whether this reader may ask this read. A scope of no label or of several is refused, as is every request that reaches
 /// beyond the one place. The check reads the request and the scope alone, so a refusal tells nothing of what is stored.
 pub fn reader_may_ask(scope: &ScopeFilter, request: &proto::ReadRequest) -> bool {
-    match scope {
-        ScopeFilter::Unrestricted => true,
-        ScopeFilter::PublicOnly => false,
-        ScopeFilter::Scoped { labels } => {
-            let mut read = labels.read.iter();
-            matches!((read.next(), read.next()), (Some(place), None) if !place.is_empty() && stays_at(place, request))
-        }
+    let reader = match scope {
+        ScopeFilter::Unrestricted => ReaderScope::Unrestricted,
+        ScopeFilter::PublicOnly => ReaderScope::PublicOnly,
+        ScopeFilter::Scoped { labels } => ReaderScope::Scoped(labels.read.len(), labels.read.first().map(Vec::as_slice)),
+    };
+    match step::place_access(reader) {
+        PlaceAccess::All => true,
+        PlaceAccess::Refuse => false,
+        PlaceAccess::Only(place) => stays_at(place, request),
     }
 }
 
@@ -40,24 +42,22 @@ fn stays_at(place: &[u8], request: &proto::ReadRequest) -> bool {
 fn query_stays_at(place: &[u8], query: &proto::Query) -> bool {
     use proto::query::Shape;
     let proto::Query { predicate, shape, staged, section_after: _ } = query;
-    let rows_of_the_selection = match shape {
-        Some(
-            Shape::Rows(_) | Shape::PrimaryRows(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::Aggregate(_)
-            | Shape::CompleteGroups(_) | Shape::InstantSeries(_) | Shape::Text(_) | Shape::Vector(_) | Shape::Spatial(_),
-        ) => true,
-        // These name another table or place, describe the database, or read by unit at every place.
-        Some(
-            Shape::Total(_) | Shape::Fuse(_) | Shape::Describe(_) | Shape::UnitRows(_) | Shape::CountContributors(_)
-            | Shape::StrictScan(_) | Shape::SpatialJoin(_) | Shape::NearestJoin(_),
-        )
-        | None => false,
+    let shape = match shape {
+        Some(Shape::Rows(_) | Shape::PrimaryRows(_) | Shape::InstantSeries(_)) => PlaceShape::Rows,
+        Some(Shape::Count(_) | Shape::CompleteCount(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_)) => PlaceShape::Summary,
+        Some(Shape::Text(_) | Shape::Vector(_) | Shape::Spatial(_)) => PlaceShape::Ranked,
+        Some(Shape::Fuse(_) | Shape::SpatialJoin(_) | Shape::NearestJoin(_)) => PlaceShape::MultipleSources,
+        Some(Shape::Total(_) | Shape::Describe(_) | Shape::UnitRows(_) | Shape::StrictScan(_)) => PlaceShape::Database,
+        Some(Shape::CountContributors(_)) => PlaceShape::Redemption,
+        None => PlaceShape::Missing,
     };
-    rows_of_the_selection && staged.is_none() && predicate.as_ref().is_some_and(|predicate| predicate_stays_at(place, predicate))
+    step::place_query(shape, staged.is_some(), predicate.as_ref()).is_some_and(|predicate| predicate_stays_at(place, predicate))
 }
 
 fn predicate_stays_at(place: &[u8], predicate: &proto::Predicate) -> bool {
     let proto::Predicate { table: _, places, families, valid: _, filter } = predicate;
-    matches!(places.as_slice(), [only] if only.as_ref() == place) && families.is_empty() && filter.as_ref().is_none_or(filter_stays)
+    step::place_predicate(place, places.len(), places.first().map(|label| label.as_ref()), families.len())
+        && filter.as_ref().is_none_or(filter_stays)
 }
 
 fn filter_stays(filter: &proto::Filter) -> bool {
@@ -147,6 +147,28 @@ mod tests {
         let mut family = query(&[PLACE]);
         family.predicate.as_mut().unwrap().families = vec![b"tenant".to_vec().into()];
         assert!(!reader_may_ask(&scope(&[PLACE]), &read(vec![family])));
+    }
+
+    #[test]
+    fn a_place_predicate_must_govern_the_whole_query() {
+        let reader = scope(&[PLACE]);
+        let mut asked = query(&[PLACE]);
+        asked.staged = Some(Default::default());
+        assert!(!reader_may_ask(&reader, &read(vec![asked.clone()])));
+        asked.staged = None;
+        for shape in [
+            None,
+            Some(Shape::UnitRows(Default::default())),
+            Some(Shape::SpatialJoin(Default::default())),
+            Some(Shape::CountContributors(Default::default())),
+        ] {
+            asked.shape = shape;
+            assert!(!reader_may_ask(&reader, &read(vec![asked.clone()])));
+        }
+        asked.shape = Some(Shape::Rows(Default::default()));
+        assert!(reader_may_ask(&reader, &read(vec![asked.clone()])));
+        asked.predicate = None;
+        assert!(!reader_may_ask(&reader, &read(vec![asked])));
     }
 
     #[test]

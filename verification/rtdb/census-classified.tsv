@@ -758,9 +758,9 @@ rust/crates/adapter-api/src/typed/place_reader.rs	column_stays	shell	Projects wi
 rust/crates/adapter-api/src/typed/place_reader.rs	field_stays	shell	Projects the first byte of a spatial or scalar field name to place_operand.
 rust/crates/adapter-api/src/typed/place_reader.rs	filter_stays	shell	Forwards each present filter to term_stays and leaves absent terms to the decoder.
 rust/crates/adapter-api/src/typed/place_reader.rs	order_stays	shell	Checks every keyset column through column_stays.
-rust/crates/adapter-api/src/typed/place_reader.rs	predicate_stays_at	shell	compares the places of a predicate with the one label
-rust/crates/adapter-api/src/typed/place_reader.rs	query_stays_at	shell	matches the query shapes that stay at one place
-rust/crates/adapter-api/src/typed/place_reader.rs	reader_may_ask	shell	matches the scope of the reader and asks stays_at for one label
+rust/crates/adapter-api/src/typed/place_reader.rs	predicate_stays_at	shell	Passes the selector counts and first label to place_predicate before traversing the optional filter.
+rust/crates/adapter-api/src/typed/place_reader.rs	query_stays_at	shell	Projects the wire shape and staged edits for place_query and checks the predicate it returns.
+rust/crates/adapter-api/src/typed/place_reader.rs	reader_may_ask	shell	Projects the reader scope and checks the request at the sole label returned by place_access.
 rust/crates/adapter-api/src/typed/place_reader.rs	stays_at	shell	Projects every request field for place_read before walking the nonempty batch of queries.
 rust/crates/adapter-api/src/typed/place_reader.rs	term_stays	shell	Traverses nested filters and projects registry and column operands for place_operand.
 rust/crates/adapter-api/src/typed/read_admission.rs	admit	shell	Renders selector, basis, witnessed_time and answers_each decisions before admitting definitions.
