@@ -2263,8 +2263,8 @@ class WriterShellTests(ShellCase):
     def test_writer_preparation_reentry(self):
         for law, original, replacement in (
             ("caller and refresh use the same authority and read budget",
-             "ordinary, self.request.publication_live_until().is_some(), self.request.fence_read_count().is_some(),",
-             "ordinary, false, false,"),
+             "ordinary, self.request.publication_live_until().is_some(),",
+             "ordinary, false,"),
             ("caller and refresh use the same authority and read budget",
              "witness_time::receipt_absent(durable.receipt(self.request.anchor, namespace.as_ref(), self.request.key.as_bytes()))",
              "witness_time::receipt_absent(durable.receipt(self.request.anchor, None, self.request.key.as_bytes()))"),
@@ -2295,6 +2295,17 @@ class WriterShellTests(ShellCase):
              "self.decisions.push(GroupDecision::Missed(repair));", "return;"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
+
+    def test_synchronous_reply_preserves_frame_and_retry_obligations(self):
+        law = "only a reply without joined retries or a typed frame can settle synchronously"
+        for original, mutant in (
+            ("let owes_frame = matches!(origin, Origin::Typed { .. });", "let owes_frame = false;"),
+            ("settle_parts_fast_path(retries.is_some(), owes_frame)", "settle_parts_fast_path(false, owes_frame)"),
+            ("settle_parts_fast_path(retries.is_some(), owes_frame)", "settle_parts_fast_path(retries.is_some(), false)"),
+            ("Self::answer_joined_retries(database, retries).await;", "drop(retries);"),
+            ("origin.reply(database, answer).await;\n        })", "origin.reply_sync(database, answer);\n        })"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (mutant,))
 
     def test_group_reply_requires_the_original_occurrence(self):
         law = "fresh replies require the original database key and mapped waiter position"
