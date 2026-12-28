@@ -2546,8 +2546,12 @@ class ControlPlaneShellTests(ShellCase):
             ("the log's grants are rendered for the registered domain alone",
              "for role, statements in jsondecode(templatefile(local.log_policy_document, merge(local.log_facts, {\n      primary_key",
              "for role, statements in jsondecode(templatefile(local.log_policy_document, merge(local.registers_facts, {\n      primary_key"),
+            ("the log scope is the deployment storage domain",
+             "ScopeId::new(facts.domain.as_str())", "ScopeId::new(facts.cell.as_str())"),
             ("the log's grants are Logkeeper's own statements over the registered domain",
-             "scope: Part::Id(&scope),", 'scope: Part::Token("*"),'),
+             "let scope = log_scope(facts);", 'let scope = ScopeId::new("other").unwrap();'),
+            ("the log's grants are Logkeeper's own statements over the registered domain",
+             "scope: Part::Id(&scope),", 'scope: Part::Symbol("*"),'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(

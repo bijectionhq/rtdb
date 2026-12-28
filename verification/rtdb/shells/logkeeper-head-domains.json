@@ -2,11 +2,11 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/iam/src/lib.rs",
         "rust/crates/iam/src/log_clients.rs"
       ],
       "require": {
-        "the log's grants are Logkeeper's own statements over the registered domain": "let\\s+scope\\s+=\\s+ScopeId::new\\(facts\\.domain\\.as_str\\(\\)\\)\\.expect\\(\"validated\\s+domain\\s+name\"\\);\\s+let\\s+stores\\s+=\\s+ClientStores\\s+\\{[\\s\\S]*?scope:\\s+Part::Id\\(&scope\\),[\\s\\S]*?client_statements\\(rights,\\s+&stores\\)"
+        "the log scope is the deployment storage domain": "fn log_scope\\(facts: &Facts\\) -> ScopeId \\{\\s*ScopeId::new\\(facts\\.domain\\.as_str\\(\\)\\)\\.expect\\(\"validated domain name\"\\)\\s*\\}",
+        "the log's grants are Logkeeper's own statements over the registered domain": "fn concrete\\(facts: &Facts\\) -> Value \\{[^{}]*?let scope = log_scope\\(facts\\);\\s*let stores = ClientStores \\{[^{}]*?scope: Part::Id\\(&scope\\),[^{}]*?\\};[^;]*?client_statements\\(rights, &stores\\)"
       }
     },
     {
