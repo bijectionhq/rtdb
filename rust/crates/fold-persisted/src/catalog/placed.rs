@@ -5,6 +5,7 @@ mod placed_step;
 pub use placed_step::selects_placed;
 pub(crate) use placed_step::RETIRED_RESTORE_CAUSE;
 use rtdb_storage_encoding::schema::SchemaId;
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::history::DbHead;
 
@@ -18,6 +19,15 @@ impl DbHead {
     pub fn placed(&self) -> bool {
         placed(self.admitted_schemas().schemas())
     }
+}
+
+/// Only the aligned log has a producer for historical ownership. Logical PartitionBy
+/// columns do not change that authority. Retired admissions include inherited ones.
+pub(crate) fn require_single_log_meta(meta: &DbHead) -> Result<()> {
+    if meta.placed() {
+        return Err(Anomaly::from_code(crate::errors::CROSS_SHARD, "Historical partition ownership is unavailable"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

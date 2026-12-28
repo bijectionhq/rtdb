@@ -17,13 +17,18 @@ pub mod census;
 pub mod domain_reclaim;
 pub mod erasure;
 pub mod errors;
+mod expiry_deadline;
 pub mod expiry_entries;
+mod folded_fields;
 pub mod head;
-mod head_extension;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod header_range;
 pub mod history;
 pub mod index;
 pub mod live;
 pub mod meta;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod named_cut;
 mod partition;
 pub mod persisted;
 pub mod durable_roots;
@@ -34,6 +39,7 @@ pub mod router_rows;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_address;
+mod root_ref;
 mod section_names;
 pub mod sections;
 pub mod sketch;
@@ -41,6 +47,8 @@ pub mod typed_columns;
 pub mod typed_cell;
 pub mod typed_definition;
 pub mod unread_cell;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod witness;
 
 /// Persisted sections and their shared transaction fields.
 pub mod proto {
@@ -57,7 +65,7 @@ mod live_index_tests;
 mod transaction_tests;
 
 pub use head::{AppliedFrontier, HeadState, IndexRows};
-pub use head_extension::{BaseHead, HeadExtension};
+pub use catalog::head_extension::{BaseHead, HeadExtension};
 pub use partition::{PartitionState, PartitionValue};
 
 pub mod said_limits;

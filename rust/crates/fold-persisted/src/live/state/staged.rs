@@ -121,7 +121,7 @@ pub struct StagedWrite {
     /// The signed index entries this write derives, which applying it adds to the head sections.
     pub(super) index: rtdb_index::section::IndexDelta,
     /// Changes to the folded expiry index.
-    pub(super) automatic_expiries: BTreeMap<crate::expiry_entries::ExpiryDeadline, bool>,
+    pub(super) automatic_expiries: BTreeMap<crate::expiry_deadline::ExpiryDeadline, bool>,
     /// The places of instant series that lost a sample to this write's erase, for the interests that select them. The head
     /// marks the table alone.
     pub(super) erased_series: std::collections::BTreeSet<(TableRef, Vec<u8>)>,
@@ -356,12 +356,12 @@ impl StagedWrite {
 
     pub fn index(&self) -> &rtdb_index::section::IndexDelta { &self.index }
 
-    pub fn with_automatic_expiries(mut self, expiries: BTreeMap<crate::expiry_entries::ExpiryDeadline, bool>) -> Self {
+    pub fn with_automatic_expiries(mut self, expiries: BTreeMap<crate::expiry_deadline::ExpiryDeadline, bool>) -> Self {
         self.automatic_expiries = expiries;
         self
     }
 
-    pub fn automatic_expiries(&self) -> &BTreeMap<crate::expiry_entries::ExpiryDeadline, bool> {
+    pub fn automatic_expiries(&self) -> &BTreeMap<crate::expiry_deadline::ExpiryDeadline, bool> {
         &self.automatic_expiries
     }
 

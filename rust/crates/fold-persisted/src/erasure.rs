@@ -1,4 +1,4 @@
-use crate::persisted::HeaderRange;
+use crate::header_range::HeaderRange;
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_fold_core::{erasure::{EventMask, LineageErasures, Slot}, temporal::time_map::is_receipts_table};
 use rtdb_index::projection::VersionId;

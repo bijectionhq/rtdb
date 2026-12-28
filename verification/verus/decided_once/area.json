@@ -28,11 +28,11 @@
     "proof::ledger::retain_unexpired": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::retained::above_floor": "rust/crates/tx/src/transact/receipts/retained.rs",
     "proof::retained::selected_row": "rust/crates/tx/src/transact/receipts/retained.rs",
-    "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::inherited_bound": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::witness::reopened": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::witness::inherited_bound": "rust/crates/fold-persisted/src/witness.rs",
     "proof::row_at": "verification/verus/decided_once/proof.rs",
     "proof::lookup": "verification/verus/decided_once/proof.rs",
     "proof::contains_push": "verification/verus/decided_once/proof.rs",
@@ -500,14 +500,14 @@
       "defect": "A child keeps only the keeper time of its birth and decides a key its source compacted.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "find": "let mut bound = HeadWitness(held);",
           "replace": "let mut bound = HeadWitness(None);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "function": "inherited_bound",
           "category": "postcondition not satisfied"
         }
@@ -517,14 +517,14 @@
       "defect": "A child ignores the keeper time observed at its birth.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "find": "if let Some(lo) = observed { bound.witness(lo); }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "function": "inherited_bound",
           "category": "postcondition not satisfied"
         }

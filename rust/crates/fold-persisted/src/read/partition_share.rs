@@ -1,6 +1,6 @@
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::history::DbHead;
+use crate::{catalog::require_single_log_meta, history::DbHead};
 use super::Suffix;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -8,15 +8,6 @@ mod share;
 pub use share::PartitionShare;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod extension_step;
-
-/// Only the aligned log has a producer for historical ownership. Logical PartitionBy
-/// columns do not change that authority. Retired admissions include inherited ones.
-pub fn require_single_log_meta(meta: &DbHead) -> Result<()> {
-    if meta.placed() {
-        return Err(Anomaly::from_code(crate::errors::CROSS_SHARD, "Historical partition ownership is unavailable"));
-    }
-    Ok(())
-}
 
 /// A speculative suffix extends the row root on the same uninterrupted line.
 /// A restore changes the masks even if its cap preserves the selected position.

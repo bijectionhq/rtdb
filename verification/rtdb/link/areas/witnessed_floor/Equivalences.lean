@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.System.OpenedHead
 
-/-! `fold-persisted/src/history/witness.rs` `combine` and `covering`, the contracts of `HeadWitness::witness` and
+/-! `fold-persisted/src/witness.rs` `combine` and `covering`, the contracts of `HeadWitness::witness` and
 `HeadWitness::covers`, are Lean `RTDB.System.OpenedHead.raise` and `RTDB.Core.DecidedOnce.Covers`. -/
 
 namespace RTDB.Link.witnessed_floor

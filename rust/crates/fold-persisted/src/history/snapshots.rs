@@ -9,7 +9,7 @@ use rtdb_keys::names::LineageId;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_history::lineage::restore::RestoreScopeChange;
-use rtdb_storage_encoding::{coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version}, id::Iid, record_reader::RecordReader};
+use rtdb_storage_encoding::{coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version}, id::Iid};
 use {rtdb_value::{
     error::{Anomaly, Result},
     timestamp::Timestamp,
@@ -36,10 +36,11 @@ use {rtdb_domain::scope::ScopeTagColumn, rtdb_storage_encoding::needed::{counted
 use rtdb_history::history_pin::HistoryPinState;
 
 use crate::said_limits::{self, Ends, EndsTold};
-use super::folded_fields::{self, CapFields, CountFields, CountRow, EdgeFields, HoldFields, MarkFields, PinFields, RestoreFields, SettledFields};
+use crate::folded_fields::{self, CapFields, CountFields, CountRow, EdgeFields, HoldFields, MarkFields, PinFields, RestoreFields, SettledFields};
 use super::erasure::open::{Entry as OpenEntry, Observation, OpenErases};
 use super::lineage::{Caps, EvictedRestore};
 use super::snapshots_step::{self, RaisedFloorState};
+use super::snapshot_refusal::{SNAPSHOT, invalid, malformed, unread};
 use super::{DeclaredSchema, Definitions, Erasure, HeadWitness, HeldScope, Lineage, Restore, Retention, TableSchema};
 
 /// The cut of an index head: the last transaction it folded. A root image records it beside the register snapshots,
@@ -91,7 +92,7 @@ impl Schema for HeadWitness {
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        Ok(super::witness::reopened(read_maybe(bytes).map_err(unread)?))
+        Ok(crate::witness::reopened(read_maybe(bytes).map_err(unread)?))
     }
 }
 
@@ -1318,21 +1319,10 @@ pub(super) fn basis(entry: Option<proto::BasisEntry>) -> Result<Basis> {
     Ok(Basis::new(SNAPSHOT.fixed::<16>(entry.database_id, "a basis")?, SNAPSHOT.required(entry.version, "a basis version")?))
 }
 
-pub(crate) const SNAPSHOT: RecordReader = RecordReader::new(crate::errors::FOLD_INVALID_SNAPSHOT, "A register snapshot");
-
 /// The list that the record counted, or a refusal where entries are missing: a hold, a cap or an open erase that got lost
 /// would otherwise bind nobody.
 pub(super) fn listed<T>(count: Option<u64>, list: Vec<T>, name: &'static str) -> Result<Vec<T>> {
     whole(name, count, list).map_err(|refused| invalid(format!("A register snapshot's {refused}")))
-}
-
-pub(super) fn malformed(error: prost::DecodeError) -> Anomaly { invalid(error.to_string()) }
-
-/// Bytes that are not the message of the section that names them.
-pub(super) fn unread(error: rtdb_storage_encoding::proto_field::FieldError) -> Anomaly { invalid(format!("A section does not decode: {error}")) }
-
-pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
-    Anomaly::from_code(crate::errors::FOLD_INVALID_SNAPSHOT, message)
 }
 
 #[cfg(test)]

@@ -22,6 +22,7 @@ use rtdb_storage_encoding::coord::TimedCut;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::{EntityId, TableRef, TypedRange}};
 
 use crate::{HeadState, persisted::{KeySeek, seek_projected_with_zone_map, seek_ranges}};
+pub use crate::expiry_deadline::{ExpiryDeadline, RowAddress};
 use expiry_entries_step::{EndSeen, end_seen, is_bounded, page_bound, row_bound, stated_end, states_end, typed_key, visible_with};
 
 /// The end that a version has. `Err` says that its cell cannot be read, with the refusal of the cell where there is one, and
@@ -163,24 +164,6 @@ pub async fn expiry_page_at(
         }
     }
     Ok(earliest.into_iter().collect())
-}
-
-/// The storage key of a typed row with a recorded expiry.
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub struct RowAddress {
-    pub table: rtdb_storage_encoding::id::TableRef,
-    pub row_key: Vec<u8>,
-}
-
-/// Ordered by time across all folded expiry tables.
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub struct ExpiryDeadline {
-    pub at_micros: i64,
-    pub row: RowAddress,
-}
-
-impl ExpiryDeadline {
-    pub fn row(row: RowAddress, at_micros: i64) -> Self { Self { at_micros, row } }
 }
 
 #[cfg(test)]

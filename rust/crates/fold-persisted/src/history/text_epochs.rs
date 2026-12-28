@@ -10,7 +10,8 @@ use rtdb_text_epochs::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, Publis
 use rtdb_storage_encoding::{coord::{TimedCut, Version}, id::Iid, keyed_index::{Noted, list_under, relist, renote}, schema::{Schema, SchemaId}};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
-use super::{DbHead, named_cut::{decided_over, goes_on}};
+use super::DbHead;
+use crate::named_cut::{decided_over, goes_on};
 #[cfg(test)]
 use super::HistoryCorrection;
 use crate::{proto, schemas::{TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME}, sections::{TextEraseCorrections, TextEraseSources}};

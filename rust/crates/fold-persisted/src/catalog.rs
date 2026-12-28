@@ -1,18 +1,16 @@
 mod decision;
+pub(crate) mod head_extension;
 pub(crate) mod inventory;
 mod pages;
 pub(crate) use pages::{SeriesPages, ValueDelta};
 mod placed;
 pub mod retirement;
-pub(crate) mod root_ref;
 pub mod roots;
 #[cfg(feature = "key-home")]
 pub mod successors;
 pub use decision::{BoundedCatalogDecision, CatalogRefusal};
 pub use placed::{placed, selects_placed};
-pub(crate) use placed::RETIRED_RESTORE_CAUSE;
-/// The one canonical-encoding decision every stored-object decoder ends with (catalog pages and root objects).
-pub(crate) use rtdb_value::canonical::is_encoding;
+pub(crate) use placed::{RETIRED_RESTORE_CAUSE, require_single_log_meta};
 pub use pages::{
     AbsorbedSketches, BoundedCatalog, CatalogChanges, CatalogDelta, FoldImage, OutputSketches,
     CatalogFile, HeadMemory, PublicationPages, RootPage, RootSection, SectionSizes, TableTries, write_census_snapshot,

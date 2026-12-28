@@ -72,11 +72,11 @@
     "proof::replaced_head_refuses": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::reclaimed_floor": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::one_decision": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
-    "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::HeadWitness::covers": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::witness::HeadWitness::covers": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::witness::reopened": "rust/crates/fold-persisted/src/witness.rs",
     "proof::deadline::checked_micros_up": "rust/crates/domain/src/lapse/deadline.rs",
     "proof::deadline::arm": "rust/crates/domain/src/lapse/deadline.rs",
     "proof::deadline::with_rate_margin": "rust/crates/domain/src/lapse/deadline.rs",
@@ -495,14 +495,14 @@
       "defect": "A replacement head keeps its own weaker floor, so a compacted key is decided again.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "find": "if self.covers(held) { None } else { held.0 }",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "function": "owes",
           "category": "postcondition not satisfied"
         }
@@ -512,14 +512,14 @@
       "defect": "A replacement without any clock evidence passes for one that holds the floor.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "find": "(None, Some(_)) => false",
           "replace": "(None, Some(_)) => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }

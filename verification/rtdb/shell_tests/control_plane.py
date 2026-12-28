@@ -4210,7 +4210,7 @@ class ControlPlaneShellTests(ShellCase):
         v = "SHARD-v2 ix-cut"
         for law, original, mutants in (
             ("the filtered read seals the root and staged extension before applying writes",
-             "partition_share::require_single_log_meta(&root.meta)?;", ("",)),
+             "catalog::require_single_log_meta(&root.meta)?;", ("",)),
             ("the filtered read seals the root and staged extension before applying writes",
              "partition_share::require_extension(&root.meta, suffix)?;", ("",)),
             ("only a whole share with a whole pin can pass",
@@ -4313,7 +4313,7 @@ class ControlPlaneShellTests(ShellCase):
             ("SQL opens the projection through the whole resident owner before repair",
              "partition.require_pinned(&key.table)?;", ("",)),
             ("SQL opens the projection through the whole resident owner before repair",
-             "super::section_snapshot(partition.read().head(), &key.table)?", ("partition.snapshot()",)),
+             "super::section_snapshot(partition.head(), &key.table)?", ("partition.snapshot()",)),
             ("a placed SQL scan uses the pinned time and keeps the statement cap",
              "let next = snapshot.system_time_cap().unwrap_or(head.system_time).min(cap);",
              ("let next = head.system_time.min(cap);", "let next = snapshot.system_time_cap().unwrap_or(head.system_time);",)),

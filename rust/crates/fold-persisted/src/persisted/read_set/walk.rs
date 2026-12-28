@@ -7,7 +7,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{live_runs::{Charged, LiveKey, LiveRuns}, nomination::{NominationPage, arranged}, nominee::typed_key, waiting::{Ends, Named, Waiting, may_give}};
+use crate::header_range::typed_key;
+use super::{live_runs::{Charged, LiveKey, LiveRuns}, nomination::{NominationPage, arranged}, waiting::{Ends, Named, Waiting, may_give}};
 use rtdb_format::key_bound::{WalkStep, precedes, walk_step};
 use rtdb_value::lex_native;
 use std::{cmp::Ordering, collections::BTreeSet};

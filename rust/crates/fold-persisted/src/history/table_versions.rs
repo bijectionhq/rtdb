@@ -24,7 +24,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 
 pub use rtdb_domain::table_versions::{ObservedVersions, TableExpectation, TableVersions, VersionChange, VersionExpectation, VersionMask, VersionMismatch, VersionRefusal};
 
-use super::{snapshots::{invalid, malformed, SNAPSHOT}, stepped_line::{Reach, SteppedLine}, value_line::ValueLine};
+use super::{snapshot_refusal::{invalid, malformed, SNAPSHOT}, stepped_line::{Reach, SteppedLine}, value_line::ValueLine};
 use crate::{
     proto::{self, table_version_history as wire},
     schemas::{TABLE_VERSIONS_ID, TABLE_VERSIONS_NAME},

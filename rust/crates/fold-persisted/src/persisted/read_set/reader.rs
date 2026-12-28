@@ -1,4 +1,5 @@
 use super::*;
+use crate::header_range::HeaderRange;
 use crate::snapshot::read_caps::{Change, ReadCaps};
 use crate::persisted::{first_ids::FirstIds, last_below::{LastBelow, Parts}, page_choice::{self, Looks, Rows, Standing}, page_fetch::{self, Arrival, OnPage, Sending, SentPages}, page_reader::{PrefetchConfig, memory_left, next_prefetched, number, page_seen}, read_ahead::ReadAhead};
 use futures::stream::FuturesOrdered;

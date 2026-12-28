@@ -21,7 +21,8 @@ use rtdb_storage_encoding::{
 };
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
-use super::{folded_fields::{carry, carry_message, CarryFields, CarryRow}, snapshots::SNAPSHOT, DbHead};
+use super::{snapshot_refusal::SNAPSHOT, DbHead};
+use crate::folded_fields::{carry, carry_message, CarryFields, CarryRow};
 use crate::{
     meta::Map, proto,
     schemas::{GROUPED_EXPIRY_CARRIES_ID, GROUPED_EXPIRY_CARRIES_NAME},

@@ -24,7 +24,8 @@ use rtdb_storage_encoding::{coord::{TimedCut, Version}, schema::{Schema, SchemaI
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use crate::{
-    history::{folded_fields::{series_span, span_message, SpanFields}, snapshots::SNAPSHOT},
+    folded_fields::{series_span, span_message, SpanFields},
+    history::snapshot_refusal::SNAPSHOT,
     proto::{self, instant_series_delta as delta_wire, instant_series_manifest as manifest_wire},
     schemas::{
         INSTANT_SERIES_DELTA_ID, INSTANT_SERIES_DELTA_NAME, INSTANT_SERIES_MANIFEST_ID,

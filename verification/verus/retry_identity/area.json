@@ -100,11 +100,11 @@
     "proof::jobs::from_summaries": "rust/crates/maintenance/src/jobs/receipt.rs",
     "proof::restart_each_frame": "verification/verus/retry_identity/proof.rs",
     "proof::expiry_after_restart": "verification/verus/retry_identity/proof.rs",
-    "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::HeadWitness::covers": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::witness::HeadWitness::covers": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/witness.rs",
+    "proof::witness::reopened": "rust/crates/fold-persisted/src/witness.rs",
     "proof::ledger::split_derived": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::unique_address": "verification/verus/retry_identity/proof.rs",
     "proof::directory_round_trip": "verification/verus/retry_identity/proof.rs",
@@ -276,14 +276,14 @@
       "defect": "A replacement head keeps its own weaker floor, so a compacted key is decided again.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "find": "if self.covers(held) { None } else { held.0 }",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "function": "owes",
           "category": "postcondition not satisfied"
         }
@@ -293,14 +293,14 @@
       "defect": "A replacement without any clock evidence passes for one that holds the floor.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "find": "(None, Some(_)) => false",
           "replace": "(None, Some(_)) => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }
@@ -1082,14 +1082,14 @@
       "defect": "A weaker later witness erases the floor that justified compaction.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "find": "if prior.0 >= lo.0 { return; }",
           "replace": "if prior.0 <= lo.0 { return; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "function": "witness",
           "category": "postcondition not satisfied"
         }
@@ -1099,14 +1099,14 @@
       "defect": "A root without clock evidence changes to an epoch witness.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "find": "            None => None,\n            Some(t) => Some(t.0),",
           "replace": "            None => Some(0),\n            Some(t) => Some(t.0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "function": "persisted",
           "category": "postcondition not satisfied"
         }
@@ -1116,14 +1116,14 @@
       "defect": "A checkpointed floor disappears at recovery.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "find": "Some(t) => Some(Timestamp(t)),",
           "replace": "Some(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
           "function": "reopened",
           "category": "postcondition not satisfied"
         }

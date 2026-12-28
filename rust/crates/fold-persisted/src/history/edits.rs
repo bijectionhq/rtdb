@@ -21,7 +21,8 @@ use crate::{
 use super::{
     Addresses,
     hold_and_mask_fields::{self as fields, EditFields, EditRow, ReleaseFields, ReleaseRow, RetainFields, RetainRow},
-    snapshots::{basis, basis_entry, decode_branch_table, encode_branch_table, invalid, malformed, SNAPSHOT},
+    snapshot_refusal::{invalid, malformed, SNAPSHOT},
+    snapshots::{basis, basis_entry, decode_branch_table, encode_branch_table},
 };
 
 /// The definitions one transaction sets, in its order, each folded at the entry's cut.

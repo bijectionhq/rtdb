@@ -9,7 +9,7 @@ use rtdb_history::SectionFamily;
 use rtdb_storage_encoding::{coord::Version, schema::{Schema, SchemaId}};
 use rtdb_value::error::Result;
 
-use super::{IndexHead, snapshots::{invalid, unread}};
+use super::{IndexHead, snapshot_refusal::{invalid, unread}};
 use crate::schemas::{DECIDED_THROUGH_ID, DECIDED_THROUGH_NAME};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

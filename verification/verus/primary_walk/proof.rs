@@ -55,8 +55,8 @@ pub mod live_runs;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/nomination.rs"]
 pub mod nomination;
 
-#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/nominee.rs"]
-pub mod nominee;
+#[path = "../../../rust/crates/fold-persisted/src/header_range.rs"]
+pub mod header_range;
 
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/walk.rs"]
 pub mod walk;

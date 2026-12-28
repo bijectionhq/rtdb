@@ -21,7 +21,7 @@ pub mod coord {
     pub use crate::{cut::{Cut, TimedCut}, database::{DatabaseId, Version}};
 }
 
-#[path = "../../../rust/crates/fold-persisted/src/history/named_cut.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/named_cut.rs"]
 mod named_cut;
 
 mod laws;

@@ -94,7 +94,7 @@ mod deadline;
 #[path = "../../../../rust/crates/domain/src/lapse/witnessed.rs"]
 mod witnessed;
 
-#[path = "../../../../rust/crates/fold-persisted/src/history/witness.rs"]
+#[path = "../../../../rust/crates/fold-persisted/src/witness.rs"]
 mod witness;
 
 #[path = "../../../../rust/crates/scalar/src/big_endian.rs"]

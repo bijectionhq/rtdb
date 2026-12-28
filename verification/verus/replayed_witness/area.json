@@ -12,7 +12,7 @@
   ],
   "required_functions": {
     "proof::newest_fact::fold": "rust/crates/tx/src/replay/newest_fact.rs",
-    "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs"
+    "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/witness.rs"
   },
   "controls": {
     "the_earlier_time_is_kept": {

@@ -18,7 +18,7 @@ use rtdb_storage_encoding::{coord::Version, schema::{Schema, SchemaId}, key_id::
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use super::cold_summary_fields::{summary as summary_fields, summary_message, SummaryFields, SummaryRow};
-use super::snapshots::{invalid, malformed, SNAPSHOT};
+use super::snapshot_refusal::{invalid, malformed, SNAPSHOT};
 use crate::{
     proto::{self, cold_archive_index as wire},
     schemas::{COLD_ARCHIVE_INDEX_ID, COLD_ARCHIVE_INDEX_NAME},

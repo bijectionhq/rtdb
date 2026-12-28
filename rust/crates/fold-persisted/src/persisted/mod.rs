@@ -40,6 +40,5 @@ pub use open_basis::{BasisRequest, batch_time, batch_written_at, first_surviving
 mod read_demand;
 pub use read_demand::{basis_ahead, read_admission, read_with_limit, replay_admission};
 pub use page_reader::*;
-pub(crate) use read_set::HeaderRange;
 pub use read_set::*;
 pub use visible::{file_reaches, page_reaches, selected_event};

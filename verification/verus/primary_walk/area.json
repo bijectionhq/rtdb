@@ -133,9 +133,9 @@
     "proof::live_runs::LiveRuns::new": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
     "proof::live_runs::LiveRuns::next": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
     "proof::live_runs::LiveRuns::advance": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
-    "proof::nominee::HeaderRange::of": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
-    "proof::nominee::HeaderRange::key": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
-    "proof::nominee::typed_key": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+    "proof::header_range::HeaderRange::of": "rust/crates/fold-persisted/src/header_range.rs",
+    "proof::header_range::HeaderRange::key": "rust/crates/fold-persisted/src/header_range.rs",
+    "proof::header_range::typed_key": "rust/crates/fold-persisted/src/header_range.rs",
     "proof::walk::payloads_order_their_keys": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
     "proof::walk::no_later_than_what_comes": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
     "proof::walk::no_key_leads_itself": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
@@ -1274,14 +1274,14 @@
       "defect": "The header alone decides although a mask reads unit columns.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+          "file": "rust/crates/fold-persisted/src/header_range.rs",
           "find": "        if unit_columns.len() > 0 { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+          "file": "rust/crates/fold-persisted/src/header_range.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }
@@ -1291,14 +1291,14 @@
       "defect": "A row that an erase hides names a key.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+          "file": "rust/crates/fold-persisted/src/header_range.rs",
           "find": "if hidden || given ||",
           "replace": "if given ||"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+          "file": "rust/crates/fold-persisted/src/header_range.rs",
           "function": "key",
           "category": "postcondition not satisfied"
         }
@@ -1308,14 +1308,14 @@
       "defect": "A payload stands without the tag of its type.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+          "file": "rust/crates/fold-persisted/src/header_range.rs",
           "find": "    key.push(tag);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+          "file": "rust/crates/fold-persisted/src/header_range.rs",
           "function": "typed_key",
           "category": "assertion failed"
         }

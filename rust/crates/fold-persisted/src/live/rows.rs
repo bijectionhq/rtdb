@@ -1,16 +1,17 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rows_step;
 
-use std::sync::{Arc, OnceLock};
+use std::{convert::Infallible, sync::{Arc, OnceLock}};
 
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use rtdb_columnar::{ArrowCell, FundedBatch, estimate_read_value_bytes, from_field, read_entity_id, read_execution_value, to_field};
 use rtdb_storage_encoding::byte_sum::ByteSum;
+use crate::unread_cell::{judged_row, told};
 use super::relation::{self, BatchStore, Packing, Part};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
-use rtdb_storage_encoding::{id::TableIids, time::{EventHeader, EventOp}};
+use rtdb_storage_encoding::{id::{TableIids, TableRef}, time::{EventHeader, EventOp}};
 use {rtdb_value::{
     error::{Anomaly, Result},
     timestamp::Timestamp,
@@ -435,6 +436,12 @@ pub struct RowSource { pub batch: Arc<IndexBatch>, pub row: usize }
 impl RowSource {
     pub fn header(&self) -> Result<EventHeader> { self.batch.header(self.row) }
     pub fn event(&self) -> Result<StoredEvent> { self.batch.view().read_event(self.row) }
+
+    /// The row, which is one of `table`, for a work over the whole table.
+    pub fn whole_row(&self, table: &TableRef) -> Result<StoredEvent> {
+        told(table, judged_row(self.batch.view(), self.row, None, self.event(), Ok::<_, Infallible>))
+            .map(|row| match row { Ok(event) => event })
+    }
 }
 
 /// A live table's growing relation: an append-only sequence of immutable batches, each paired with the row address it

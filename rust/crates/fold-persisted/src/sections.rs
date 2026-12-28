@@ -88,11 +88,11 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
     type Error = Anomaly;
 
     fn try_from(pin: proto::HistoryPin) -> Result<Self> {
-        use crate::history::folded_fields::PinFields;
+        use crate::folded_fields::PinFields;
         let PinFields {
             name, time, expires, after, original_at, cursor_started_at_micros, pin_class, settling_request, settles_on,
             settling_fence, account, account_quota,
-        } = crate::history::folded_fields::pin(pin);
+        } = crate::folded_fields::pin(pin);
         let (name, time, expires, class) = sections_step::pin_fields(name, time, expires, pin_class).map_err(pin_lacks)?;
         let class = rtdb_history::history_pin::PinClass::from_number(class)?;
         let settling = settling_of(settling_request, settles_on, settling_fence)?;

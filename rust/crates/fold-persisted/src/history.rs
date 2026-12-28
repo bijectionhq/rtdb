@@ -10,8 +10,7 @@ mod cold_summary_fields;
 mod compared;
 use rtdb_storage_encoding::coord::HOME_OWNER;
 use rtdb_format::event::DecisionBinding;
-use named_cut::Place;
-pub(crate) use named_cut::goes_on;
+use crate::named_cut::{self, Place};
 mod addresses;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -20,7 +19,6 @@ mod edits;
 mod erasure;
 mod decided_through;
 mod expiry_carries;
-pub(crate) mod folded_fields;
 mod fork_child;
 mod global_generations;
 mod index_rows;
@@ -35,8 +33,6 @@ pub(crate) mod history_step;
 mod lineage;
 pub mod lineage_mask;
 mod missing_key;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod named_cut;
 mod named_line;
 mod pins;
 mod principal_revocations;
@@ -58,11 +54,10 @@ mod signers;
 pub mod test_admission;
 mod placement_values;
 pub use placement_values::PlacedRange;
+pub(crate) mod snapshot_refusal;
 pub(crate) mod snapshots;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod snapshots_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod witness;
 mod staging;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stepped_line;
@@ -110,7 +105,7 @@ pub use restore::{MAX_RESTORES, RestoreCoverage};
 pub use restore_record::Restore;
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, logical_fields, logical_fields_of};
-pub use witness::{HeadWitness, inherited_bound};
+use crate::witness::HeadWitness;
 
 use std::sync::Arc;
 

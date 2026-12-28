@@ -52,7 +52,7 @@ use sha2::{Digest as _, Sha256};
 
 use rtdb_catalog::{Decision, NoSuccessors, Successors};
 use super::{BoundedCatalogDecision, CatalogRefusal};
-use crate::history::HeadWitness;
+use crate::witness::HeadWitness;
 
 use rtdb_catalog::publish::{CatalogEvent, Leaf, Life, LiveFile, TableCat, TableLeaves};
 use rtdb_fold_core::publish::{accepts_erase_position, covers_cut};

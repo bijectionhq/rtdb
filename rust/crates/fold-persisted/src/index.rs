@@ -14,6 +14,7 @@
 #[path = "index_w50_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_w50_step;
+mod captured_owner;
 pub mod derive;
 mod paged;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -49,12 +50,13 @@ use crate::snapshot::Snapshot;
 use futures::{StreamExt, TryStreamExt};
 use tokio_util::sync::CancellationToken;
 
+pub use captured_owner::CapturedOwner;
 pub use rtdb_index::section::HeadSection;
 
 /// A resolved cut may be older than the held log, including a control-only position.
 /// Neither the returned postings nor an owner's lease establish the historical domain.
 pub fn require_read_owner(head: &HeadState, basis: rtdb_storage_encoding::coord::Cut) -> Result<()> {
-    crate::read::partition_share::require_single_log_meta(&head.meta)?;
+    crate::catalog::require_single_log_meta(&head.meta)?;
     if basis.database_id() != head.cut().basis.database_id() {
         return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The section cut belongs to another database"));
     }

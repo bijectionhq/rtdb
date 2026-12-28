@@ -10,7 +10,7 @@ pub use super::sql_targets::{
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_catalog::Admission;
-use crate::{history::DbHead, live::{sql_place, sql_place_key}, read::Partition, snapshot::Snapshot};
+use crate::{history::DbHead, live::{sql_place, sql_place_key}, snapshot::Snapshot};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::event::{StoredEvent, StoredOperation, written_basis};
 use rtdb_format_keys::{ordered_index_key::{AtomRef, KeyCodec, ORDERED_KIND, float_order}, spatial_index_spec::{SPATIAL_KIND, SpatialSpec}, vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components}};
@@ -27,7 +27,7 @@ use rtdb_storage_encoding::{
 };
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{id::TableRef, value::Value}};
 
-use super::{IndexSections, Repair, SectionDerivation, derive::{derive_events, derive_file, piece, replay_events, version_of}, repaired_sections_at, section_missing};
+use super::{IndexSections, captured_owner::CapturedOwner, Repair, SectionDerivation, derive::{derive_events, derive_file, piece, replay_events, version_of}, repaired_sections_at, section_missing};
 
 struct SqlImage<'a> {
     event: &'a StoredEvent,
@@ -212,7 +212,7 @@ impl CapturedSections {
 
 /// Opens a SQL projection with its transaction-local writes and selects the places this partition serves.
 pub async fn captured_sections(
-    partition: &Partition, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    partition: &impl CapturedOwner, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     declaration: &IndexDeclaration, ordinal: usize, home_range: &KeyRange,
 ) -> Result<CapturedSections> {
     let target = captured_target(partition, declaration, ordinal)?;
@@ -227,7 +227,7 @@ pub async fn captured_sections(
 }
 
 fn captured_places(
-    sections: &IndexSections, partition: &Partition, table: &TableRef, admission: &mut Admission,
+    sections: &IndexSections, partition: &impl CapturedOwner, table: &TableRef, admission: &mut Admission,
 ) -> Result<Vec<Vec<u8>>> {
     let mut places = Vec::new();
     let mut range = (Vec::new(), Vec::new());
@@ -243,7 +243,7 @@ fn captured_places(
 }
 
 // A whole log may still group rows by a logical place.
-fn owns_sql_place(partition: &Partition, table: &TableRef, place: &[u8]) -> bool {
+fn owns_sql_place(partition: &impl CapturedOwner, table: &TableRef, place: &[u8]) -> bool {
     let snapshot = partition.snapshot();
     let class = snapshot.placement(table);
     match sql_step::check_place(class.is_home(), place.len()) {
@@ -253,7 +253,7 @@ fn owns_sql_place(partition: &Partition, table: &TableRef, place: &[u8]) -> bool
     }
 }
 
-pub fn captured_target(partition: &Partition, declaration: &IndexDeclaration, ordinal: usize) -> Result<IndexTarget<'static>> {
+pub fn captured_target(partition: &impl CapturedOwner, declaration: &IndexDeclaration, ordinal: usize) -> Result<IndexTarget<'static>> {
     let table = &declaration.table;
     partition.require_pinned(table)?;
     let missing = || section_missing(table);
@@ -264,13 +264,13 @@ pub fn captured_target(partition: &Partition, declaration: &IndexDeclaration, or
 }
 
 pub async fn captured_router_sections(
-    partition: &Partition, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    partition: &impl CapturedOwner, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     declaration: &IndexDeclaration, router: &CommittedRouter,
 ) -> Result<IndexSections> {
     let id = router.generation.id();
     if !sql_step::admits_router(
         owns_sql_place(partition, &declaration.table, &id.scope.place),
-        router.serves_at(partition.cut().basis.version()),
+        router.serves_at(partition.basis().version()),
     ) {
         return Err(section_missing(&declaration.table));
     }
@@ -281,7 +281,7 @@ pub async fn captured_router_sections(
 }
 
 async fn open_target(
-    partition: &Partition, storage: &Arc<BufferPool>, target: IndexTarget<'_>, range: &KeyRange, budget: &mut Admission,
+    partition: &impl CapturedOwner, storage: &Arc<BufferPool>, target: IndexTarget<'_>, range: &KeyRange, budget: &mut Admission,
 ) -> Result<IndexSections> {
     let key = target.key.clone();
     let source = CapturedOwnerSections { partition, storage, target };
@@ -289,26 +289,26 @@ async fn open_target(
 }
 
 /// One admitted whole-log read, including its private overlay.
-struct CapturedOwnerSections<'a> {
-    partition: &'a Partition,
+struct CapturedOwnerSections<'a, P> {
+    partition: &'a P,
     storage: &'a Arc<BufferPool>,
     target: IndexTarget<'a>,
 }
 
-impl OwnerSectionSource for CapturedOwnerSections<'_> {
+impl<P: CapturedOwner> OwnerSectionSource for CapturedOwnerSections<'_, P> {
     type Budget = Admission;
     type Sections = IndexSections;
 
     async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut Admission) -> Result<IndexSections> {
         let partition = self.partition;
         partition.require_pinned(&key.table)?;
-        let snapshot = super::section_snapshot(partition.read().head(), &key.table)?;
+        let snapshot = super::section_snapshot(partition.head(), &key.table)?;
         let private = snapshot.private_write_basis(&key.table);
         let class = snapshot.placement(&key.table);
         let derivation = CapturedDerivation { target: &self.target, class, private };
         let overlay_cut = snapshot.tx_basis().filter(|_| snapshot.has_overlays())
             .and_then(|tx| sql_step::transaction_position(tx.tx_id.0));
-        let cut = sql_step::read_cut(partition.cut().basis.position(), overlay_cut);
+        let cut = sql_step::read_cut(partition.basis().position(), overlay_cut);
         let memory = budget.reservation().budget();
         repaired_sections_at(snapshot, self.storage, key, range, cut, Repair { memory, derivation: &derivation }).await
     }
@@ -395,6 +395,7 @@ pub fn current_text_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::read::Partition;
     use rtdb_format_keys::ordered_index_key::Atom;
     use rtdb_index::section::{EraseMask, IndexRead, ScanDirection};
     use rtdb_storage_encoding::{index_key::prefix_range, position::TxId, time::EventPosition};

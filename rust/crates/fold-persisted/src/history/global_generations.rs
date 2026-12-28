@@ -13,7 +13,7 @@ use rtdb_submit::submit::GlobalRef;
 use rtdb_storage_encoding::{coord::Version, hash::Digest, schema::{Schema, SchemaId}};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 
-use super::{snapshots::{invalid, malformed}, value_line::{PastCut, ValueLine}};
+use super::{snapshot_refusal::{invalid, malformed}, value_line::{PastCut, ValueLine}};
 use crate::{proto, schemas::{GLOBAL_GENERATIONS_ID, GLOBAL_GENERATIONS_NAME, SET_GLOBALS_ID, SET_GLOBALS_NAME}};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

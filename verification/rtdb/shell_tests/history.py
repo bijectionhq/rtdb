@@ -3202,7 +3202,7 @@ class HistoryShellTests(ShellCase):
             "fold-meta", law, "Ok(write_maybe(self.persisted()))", ("Ok(write_maybe(None::<i64>))",),
         )
         self.check_rejected_replacements(
-            "fold-meta", law, "super::witness::reopened(read_maybe(bytes).map_err(unread)?)", ("super::witness::reopened(None)",),
+            "fold-meta", law, "crate::witness::reopened(read_maybe(bytes).map_err(unread)?)", ("crate::witness::reopened(None)",),
         )
 
     def test_fold_meta_cannot_return_a_witnessed_head_on_refusal(self):
@@ -3442,7 +3442,7 @@ class HistoryShellTests(ShellCase):
              "let target = captured_target(partition, declaration, ordinal)?;",
              ("let target = targets(declaration, 0)?.into_iter().next().unwrap();",)),
             ("the SQL routed read opens only an active generation serving its captured place",
-             "router.serves_at(partition.cut().basis.version())",
+             "router.serves_at(partition.basis().version())",
              ("router.activation().is_some()", "true")),
             ("the SQL routed read opens only an active generation serving its captured place",
              "owns_sql_place(partition, &declaration.table, &id.scope.place)", ("true",)),

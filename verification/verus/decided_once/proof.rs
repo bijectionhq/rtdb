@@ -52,7 +52,7 @@ mod judge {
 #[path = "../../../rust/crates/tx/src/transact/receipts/retained.rs"]
 mod retained;
 
-#[path = "../../../rust/crates/fold-persisted/src/history/witness.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/witness.rs"]
 mod witness;
 
 #[path = "../../../rust/crates/catalog/src/fork_cap.rs"]

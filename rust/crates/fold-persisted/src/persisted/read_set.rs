@@ -51,8 +51,6 @@ mod live_runs;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod nomination;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod nominee;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod numbered;
@@ -79,7 +77,6 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use self::nominee::HeaderRange;
 pub use self::{carriers::{CarrierRead, Carriers, Told}, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, shown::{Shown, ShownRead}, sources::AccountedRows};
 use self::{account::Account, aside::AsideCells, cells::*, charge::*, live_runs::Charged, nomination::NominationPage, numbered::numbered, read_set_step::Role, reader::*, sources::Sources, waiting::Named, walk::{RangeWalk, Shed, Turn}};
 

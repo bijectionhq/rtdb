@@ -42,7 +42,7 @@ mod flush;
 #[path = "../../../rust/crates/maintenance/src/jobs/receipt.rs"]
 mod jobs;
 
-#[path = "../../../rust/crates/fold-persisted/src/history/witness.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/witness.rs"]
 mod witness;
 
 use ledger::{ReceiptKey, RetryIdentity, RetryWindow, bounded, decode, expired, inspect, is_bounded,

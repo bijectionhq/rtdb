@@ -103,7 +103,7 @@ fn admits_places(places: &BTreeMap<Vec<u8>, TextWriteEdit>, cut: TimedCut) -> bo
 /// Whether the commit goes on from the baseline of a seed. `None` for an update without one.
 fn seed_goes_on(edit: &TextWriteEdit, cut: TimedCut) -> Option<bool> {
     match edit {
-        TextWriteEdit::Seed { baseline, .. } => Some(crate::history::goes_on(*baseline, cut)),
+        TextWriteEdit::Seed { baseline, .. } => Some(crate::named_cut::goes_on(*baseline, cut)),
         TextWriteEdit::Advance(_) => None,
     }
 }

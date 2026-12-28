@@ -2,7 +2,7 @@
 
 use rtdb_value::error::public;
 use super::*;
-use crate::unread_cell::{judged_row, told, whole_row};
+use crate::unread_cell::{judged_row, told};
 use crate::persisted::{page_choice::Rows, page_fetch::halves, row_at_cut::{Answer, Place, answer, placed, within}};
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
@@ -92,7 +92,7 @@ struct ErasedAbove {
 async fn rows_erased_above(
     head: &crate::HeadState, memory: &Arc<MemoryBudget>, cut: u64, parent: [u8; 16],
 ) -> Result<Option<ErasedAbove>> {
-    let held = crate::read::masks(head);
+    let held = crate::head::masks(head);
     let left_above = held.left_out(None).iter().any(|&(issuer, position)| step::erased_above(issuer == parent, position, cut));
     if !left_above && held.without_rows_erased_above(parent, cut).is_none() { return Ok(None); }
     let (masks, _left) = head.snapshot().whole_masks(None, memory).await?;

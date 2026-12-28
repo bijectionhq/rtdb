@@ -102,7 +102,7 @@ use rtdb_dr_recovery::family_head::recovery::{
     family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding},
 };
 use uuid::Uuid;
-use crate::history::{HeadWitness, inherited_bound};
+use crate::witness::{HeadWitness, inherited_bound};
 
 /// The format of a root's reference bytes (L8). Format 1 carried no fork depth and no fork cut; format 2 no birth
 /// history window; format 4 a log chain digest, which the head's `RootBasis` now carries instead; format 5 a fork root
@@ -343,7 +343,7 @@ impl ImportedRoot {
 
     /// The top page of the imported catalog, named for its owner at position zero.
     pub fn catalog_root(&self) -> rtdb_storage_encoding::object::ObjectRef {
-        crate::catalog::root_ref::root(self.owner, &self.root_publish)
+        crate::root_ref::root(self.owner, &self.root_publish)
     }
 
     /// The version the database's history begins at: the certified cut's, in the source's version space.
@@ -489,7 +489,7 @@ impl RootObject {
         let object = Self { root, basis };
         // The frame and basis codecs would otherwise read an object from bytes that are not its encoding. Accepting only
         // the writer's encoding gives every object one stored form (the decision catalog pages end with).
-        if !crate::catalog::is_encoding(bytes, &object.encode()?) {
+        if !rtdb_value::canonical::is_encoding(bytes, &object.encode()?) {
             return Err(malformed("a root object is not its canonical encoding"));
         }
         Ok(object)
@@ -902,7 +902,7 @@ impl ColdRoot {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let root = Self::decode_marked(bytes)?;
         // CBOR and protobuf read one value from several spellings. A root is only the one its writer gives.
-        if !crate::catalog::is_encoding(bytes, &root.encode()?) {
+        if !rtdb_value::canonical::is_encoding(bytes, &root.encode()?) {
             return Err(malformed("a root is not its canonical encoding"));
         }
         Ok(root)

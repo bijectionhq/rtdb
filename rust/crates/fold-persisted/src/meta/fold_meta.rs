@@ -21,8 +21,9 @@ use rtdb_catalog::ForkCap;
 use super::{fold_meta_step, key_bounds};
 use crate::history::{
     Absence, Addresses, DbHead, DefinitionLine, Definitions, Erasure, Head, HostRegisters, IndexHead, Lineage, Restore,
-    RestoreCoverage, Retention, TableSchema, goes_on, keeps_group_counts,
+    RestoreCoverage, Retention, TableSchema, keeps_group_counts,
 };
+use crate::named_cut::goes_on;
 use crate::census::LiveRows;
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 use crate::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};

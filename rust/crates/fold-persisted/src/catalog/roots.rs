@@ -545,7 +545,7 @@ async fn succeed_import(
 /// The buffer pool a capped fork's open reads the parent root's batch times through.
 const BATCH_LOOKUP_POOL_BYTES: usize = 16 << 20;
 
-pub use super::root_ref::root;
+pub use crate::root_ref::root;
 
 /// The catalog event an entry's sections fold, if any.
 pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEvent>> {

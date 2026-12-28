@@ -8,14 +8,14 @@
   },
   {
     "name": "partial_span_known",
-    "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "file": "rust/crates/fold-persisted/src/folded_fields.rs",
     "find": "start && end_tag",
     "replace": "start || end_tag",
     "theorem": "link_span_known"
   },
   {
     "name": "partial_range_known",
-    "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "file": "rust/crates/fold-persisted/src/folded_fields.rs",
     "find": "lower && upper && time",
     "replace": "lower && upper || time",
     "theorem": "link_range_known"

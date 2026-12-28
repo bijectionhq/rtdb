@@ -14,7 +14,7 @@ use rtdb_bounds::{
 use rtdb_storage_encoding::{coord::Version, keyed_index::{Noted, renote}, schema::Schema, tally};
 use rtdb_value::{error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, Result}, timestamp::Timestamp};
 
-use super::{DbHead, snapshots::invalid, value_line::ValueLine};
+use super::{DbHead, snapshot_refusal::invalid, value_line::ValueLine};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 #[path = "owner_counters_step.rs"]

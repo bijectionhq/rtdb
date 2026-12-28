@@ -23,6 +23,7 @@ use super::partition_share::PartitionShare;
 use super::{Read, ReadCut, check_erasure_pending, check_read_floor, read_prefix, session_floor};
 use crate::HeadState;
 use crate::history::DbHead;
+use crate::index::CapturedOwner;
 use crate::snapshot::Snapshot;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -125,6 +126,17 @@ impl Partition {
 
     fn index_basis(&self) -> rtdb_storage_encoding::coord::Cut {
         self.read.meta().lookup_basis(self.read.cut().basis)
+    }
+}
+
+impl CapturedOwner for Partition {
+    fn require_pinned(&self, table: &TableRef) -> Result<()> { Partition::require_pinned(self, table) }
+    fn head(&self) -> &HeadState { self.read.head() }
+    fn basis(&self) -> rtdb_storage_encoding::coord::Cut { self.read.cut().basis }
+    fn snapshot(&self) -> &Snapshot { Partition::snapshot(self) }
+    fn definition(&self, table: &TableRef) -> Option<&crate::meta::BranchTable> { Partition::definition(self, table) }
+    fn declaration(&self, table: &TableRef, name: &str) -> Option<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
+        Partition::declaration(self, table, name)
     }
 }
 

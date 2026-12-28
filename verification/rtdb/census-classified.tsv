@@ -14094,9 +14094,9 @@ rust/crates/fold-persisted/src/head/sketches.rs	read	shell	funds and reads one m
 rust/crates/fold-persisted/src/head/sketches.rs	sketch_read_bound	shell	hands the length to `read_bound` and names its refusal
 rust/crates/fold-persisted/src/head/sketches.rs	stated_length	shell	names the refusal of each variant that stated answers
 rust/crates/fold-persisted/src/head/sketches.rs	too_long	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/head_extension.rs	checkpoint	shell	refuses an inventory that cannot read the head and writes its base sections
-rust/crates/fold-persisted/src/head_extension.rs	inventory	shell	gives back what `base_inventory` answers for its own arguments and fields
-rust/crates/fold-persisted/src/head_extension.rs	open	shell	refuses a section that `placed` names and opens the checkpoint
+rust/crates/fold-persisted/src/catalog/head_extension.rs	checkpoint	shell	refuses an inventory that cannot read the head and writes its base sections
+rust/crates/fold-persisted/src/catalog/head_extension.rs	inventory	shell	gives back what `base_inventory` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog/head_extension.rs	open	shell	refuses a section that `placed` names and opens the checkpoint
 rust/crates/fold-persisted/src/history.rs	address_coverage	shell	gives back what `coverage`, `signed_from`, `last_reflection` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	admit_schemas	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	admits_row_addresses	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
@@ -14585,7 +14585,7 @@ rust/crates/fold-persisted/src/history/snapshots.rs	logical_fields_of	shell	give
 rust/crates/fold-persisted/src/history/snapshots.rs	root_published	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	try_decode	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	unboxed	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
-rust/crates/fold-persisted/src/history/snapshots.rs	unread	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/snapshot_refusal.rs	unread	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/staging.rs	apply	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/history/staging.rs	at_stage_decision	shell	takes its decision from the verified `before_cutoff`, and moves values around it
 rust/crates/fold-persisted/src/history/staging.rs	cause_of	shell	selects among cases and passes refusals on; nothing here is proved
@@ -16225,7 +16225,7 @@ rust/crates/fold-persisted/src/read/capture.rs	temporal_basis_for_read	shell	rea
 rust/crates/fold-persisted/src/read/capture.rs	unloaded	shell	opens the read of the prefix with `read_prefix` and `statement_cap`
 rust/crates/fold-persisted/src/read/capture.rs	with_system_time_cap	shell	2 functions of this name, each: passes the cap to the read and keeps the other fields
 rust/crates/fold-persisted/src/read/partition_share.rs	require_extension	shell	extension_step judges the restores and the end of the staged writes
-rust/crates/fold-persisted/src/read/partition_share.rs	require_single_log_meta	shell	refuses a placed database
+rust/crates/fold-persisted/src/catalog/placed.rs	require_single_log_meta	shell	refuses a placed database
 rust/crates/fold-persisted/src/router_rows.rs	admitted_models	shell	collects the newest row of each model
 rust/crates/fold-persisted/src/router_rows.rs	calibrated_places	shell	collects the scopes that change_counts admits
 rust/crates/fold-persisted/src/router_rows.rs	calibrated_scope	shell	decodes the scope of a calibration
@@ -16440,7 +16440,7 @@ rust/crates/fold-persisted/src/unread_cell.rs	on_page	shell	attaches the page nu
 rust/crates/fold-persisted/src/unread_cell.rs	placed	shell	states the file, row and column of a cell
 rust/crates/fold-persisted/src/unread_cell.rs	told	shell	logs the table and cell location and returns the original result
 rust/crates/fold-persisted/src/unread_cell.rs	told_by	shell	attaches the serialized cell location to the original refusal when serialization succeeds
-rust/crates/fold-persisted/src/unread_cell.rs	whole_row	shell	forwards the source and identity judgement to judged_row and reports the result through told
+rust/crates/fold-persisted/src/live/rows.rs	whole_row	shell	forwards the source and identity judgement to judged_row and reports the result through told
 rust/crates/format/src/alp.rs	aggregate	shell	merges each run of a range
 rust/crates/format/src/alp.rs	aggregate_range	shell	one call with the ordered sum
 rust/crates/format/src/alp.rs	aggregate_range_scaled	shell	one call with the scaled sum

@@ -3,7 +3,7 @@
 use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{DbHead, snapshots::{invalid, unread}};
+use super::{DbHead, snapshot_refusal::{invalid, unread}};
 use crate::schemas::{INDEX_ROWS_ID, INDEX_ROWS_NAME};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

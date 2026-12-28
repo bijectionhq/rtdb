@@ -3,8 +3,6 @@
 //! The error keeps the code and the message of the decoder, and a caller of the database is told no more. The place is in its
 //! context, for the work that sets the file aside, and a work over a whole table writes it to the log of the operator.
 
-use std::convert::Infallible;
-
 use rtdb_catalog::CatalogTrie;
 use rtdb_format::{batch::EventBatch, event::StoredEvent};
 use {
@@ -13,8 +11,6 @@ use {
     rtdb_reclaim::row_fate::row_fate,
 };
 use serde::{Deserialize, Serialize};
-
-use crate::live::RowSource;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod evidence;
@@ -97,10 +93,4 @@ pub(crate) fn told<T>(table: &TableRef, result: Result<T>) -> Result<T> {
             "A stored cell cannot be decoded, and the work over its table needs it. Erase the row by its id, and the work goes on");
     }
     result
-}
-
-/// The row of `table` at `source`, for a work over the whole table.
-pub fn whole_row(table: &TableRef, source: &RowSource) -> Result<StoredEvent> {
-    told(table, judged_row(source.batch.view(), source.row, None, source.event(), Ok::<_, Infallible>))
-        .map(|row| match row { Ok(event) => event })
 }
