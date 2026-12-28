@@ -28,7 +28,7 @@ def clean(**extra):
          "rtdb-ffi-sql": ([dep("rtdb-embedded")], {}),
          "rtdb-ffi-ephemeral": ([dep("rtdb-engine-memory")], {}),
          "rtdb-engine-memory": ([dep("rtdb-log", ["memory"])], {"sim": ["rtdb-log/sim"]}),
-         "rtdb-embedded": ([dep("rtdb-typed-memory"), dep("logkeeper-local")],
+         "rtdb-embedded": ([dep("rtdb-local-log"), dep("logkeeper-local")],
                            {"sim": ["logkeeper-local/sim"], "test-support": []}),
          "rtdb-identity-issuer": ([dep("rtdb-identity")], {}),
          "rtdb-host": ([dep("rtdb-log"), dep("rtdb-log", ["test-fixtures", "sim"], kind="dev"),
@@ -207,12 +207,12 @@ class ProductionFeatures(unittest.TestCase):
         self.assertIn("rtdb-ffi-ephemeral links test package logkeeper-testkit", found)
 
     def test_only_the_embedding_library_ships_the_embedded_engine(self):
-        packages = clean(**{"rtdb-embedded": ([dep("rtdb-typed-memory")], {}), "rtdb-typed-memory": ([], {})})
+        packages = clean(**{"rtdb-embedded": ([dep("rtdb-local-log")], {}), "rtdb-local-log": ([], {})})
         packages["rtdb-ffi"][0].append(dep("rtdb-embedded"))
         self.assertEqual(production_features.problems(meta(**packages)), [])
-        packages["rtdb-host"][0].append(dep("rtdb-typed-memory"))
+        packages["rtdb-host"][0].append(dep("rtdb-local-log"))
         self.assertEqual(production_features.problems(meta(**packages)), [
-            "rtdb-cli links the embedded engine package rtdb-typed-memory",
+            "rtdb-cli links the embedded engine package rtdb-local-log",
         ])
 
 

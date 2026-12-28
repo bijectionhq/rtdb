@@ -1832,8 +1832,8 @@ rule JudgeTypedGuards {
     -- Only a separate Unchanged certificate may narrow history, retaining the original since for basis and image checks.
     -- An empty membership result removes the data scan only.
     -- After basis, clearance and registry validation, both guards still reject ordering before the requested present at their original ordinal.
-    -- MemoryDatabase purges an issued erase's payloads at its commit, so its verdicts are the persisted host's after the
-    -- purge: before the purge the persisted host may still judge a readable image.
+    -- Hosted and embedded decisions consult the same admitted head and lineage erase masks.
+    -- The local log owes physical removal until a checkpoint replaces the covered prefix at the permitted floor.
     -- A restore, a new generation or a new definition of the table after since fails every guard on it. An erase never
     -- changes a table as a whole.
     -- The competitor of a restored table is the first restore after since, however many restores followed it.

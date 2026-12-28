@@ -1,0 +1,401 @@
+//! Passive assembly of the transaction fold and the same admitted readers used by a placed writer.
+//! Clones share immutable heads. Only the owner of the journal installs a prepared successor.
+use std::{collections::BTreeMap, sync::Arc};
+
+use rtdb_adapter_feeds::{
+    feeds::{TypedReadOptions, read_typed_at},
+    read_capture::CapturedHead, read_files::DatabaseFiles, read_tokens::ReadTokens,
+};
+use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_catalog::Admission;
+use rtdb_domain::{
+    claim::evidence::{Claim, ClaimEvidence, ClaimVerifier},
+    scope::{DecisionScope, ScopeFilter},
+    table_versions::{ObservedVersions, VersionExpectation, VersionRefusal},
+};
+use rtdb_fold_persisted::{
+    HeadState, catalog::PageCache, history::DbHead, persisted::{batch_time, prefetch},
+    read::{AdmittedCut, ReadCut},
+};
+use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
+use rtdb_index_witness::witness::WitnessEvidence;
+use rtdb_keys::{
+    keyrings::{key_lease_time, key_runtime}, lineage::LineageKeys, memory::memory_keyrings_on,
+    tokens::{SealingTokenKey, TokenKeyMaterial, TokenKeyRing},
+};
+use rtdb_query::sections::read::{AnswerWitness, ReadRefusal, ReadReport, ReadResult, WorkClock};
+use rtdb_reclaim_ledger::held_answers::HeldAnswers;
+use rtdb_storage_encoding::{coord::{Cut, DatabaseId, LogId, SpaceId, TimedCut, Version}, hash::Digest};
+use rtdb_tx::{
+    decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys}, request::Request, system_time::TimeReq,
+    transact::{AnswerFloor, Frame, GrantedTime, GuardedWrite, TransactState, TransactionRecord, answer_replay::AnswerReplays, read_until},
+};
+use rtdb_typed_model::{
+    filter::WitnessSelection, query::Query, query_witness::QueryWitness,
+    submit::{Evidence, Refusal, Submit, WindowSide},
+};
+use rtdb_unit_store::{cache::BufferPool, unit_store::{PlaintextTier, UnitStore}};
+use rtdb_value::{error::{Anomaly, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp};
+use sha2::{Digest as _, Sha256};
+use zeroize::Zeroizing;
+
+pub(crate) fn invalid() -> Anomaly {
+    Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "Invalid embedded transaction history")
+}
+
+pub(crate) fn inline<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
+    crate::run_inline(future).map_err(|_| invalid())?
+}
+
+struct LocalKeys(TokenKeyMaterial);
+
+#[async_trait::async_trait]
+impl TokenKeyRing for LocalKeys {
+    async fn current(&self) -> Result<SealingTokenKey> { Ok(SealingTokenKey::newest(self.0.clone())) }
+    async fn get(&self, number: u64) -> Result<Option<TokenKeyMaterial>> {
+        Ok((number == self.0.generation).then(|| self.0.clone()))
+    }
+    async fn check_readable(&self, generation: u64) -> Result<()> {
+        self.get(generation).await?.map(drop).ok_or_else(AnswerReadToken::invalid)
+    }
+}
+
+struct Storage {
+    buffers: Arc<BufferPool>,
+    keys: Arc<LocalKeys>,
+    tokens: ReadTokens,
+    answers: HeldAnswers,
+}
+
+impl ClaimVerifier for Storage {
+    fn verify(&self, claim: &Claim) -> Result<ClaimEvidence> { inline(self.tokens.open_claim(claim)) }
+}
+
+#[derive(Clone)]
+pub(crate) struct Engine {
+    pub(crate) state: TransactState,
+    storage: Arc<Storage>,
+    pub(crate) commits: imbl::OrdMap<u64, (Timestamp, Digest)>,
+    pub(crate) erases: imbl::OrdMap<[u8; 16], TimedCut>,
+    pub(crate) checkpoint_floor: Version,
+    pub(crate) held: imbl::OrdMap<u64, Vec<Vec<u8>>>,
+    pub(crate) key: Zeroizing<Digest>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ReadOptions {
+    pub max_page_bytes: Option<u64>,
+    pub witness: AnswerWitness,
+}
+
+pub(crate) struct Page {
+    pub cut: TimedCut,
+    pub result: ReadResult,
+    pub witnesses: Vec<Option<Vec<u8>>>,
+    pub query_dependencies: Vec<Option<QueryWitness>>,
+    pub holds: Vec<Vec<u8>>,
+}
+
+pub(crate) enum Decision {
+    Answer(Evidence),
+    Append { next: Box<Engine>, bytes: Vec<u8>, evidence: Evidence },
+}
+
+impl Engine {
+    pub(crate) fn open(id: [u8; 16], key: Digest, ports: &crate::NodePorts) -> Result<Self> {
+        let effects = rtdb_effects::Effects::new(ports.monotonic.clone(), ports.wall.clone(), ports.entropy.clone(), None);
+        let runtime = key_runtime(&effects);
+        let rings = memory_keyrings_on(key_lease_time(&runtime), runtime)?;
+        let (leaf, _) = MemoryBlobStore::new("embedded").open_with_retirement(
+            ports.monotonic.clone(), ports.entropy.clone(), &StorageRoot::root(),
+        )?;
+        let (units, _) = UnitStore::open_provider(&std::env::temp_dir(), leaf, rings, PlaintextTier::Off)?;
+        let units = Arc::new(units);
+        let memory = MemoryBudget::new(crate::local::MAX_IMAGE_LIMIT);
+        let buffers = Arc::new(BufferPool::new(units.clone(), memory.limit_bytes(), ports.monotonic.clone()));
+        let lineage = LineageKeys::derive(&key)?;
+        let names = lineage.object_names().clone();
+        let database = DatabaseId(id);
+        let head = HeadState::empty(
+            SpaceId::catalog(database), DbHead::genesis(id), &units, PageCache::new(memory.clone()),
+            Default::default(), lineage,
+        );
+        let token_key = rtdb_crypto::symmetric::hkdf_sha256::<32>(&id, &key, &[b"rtdb/embedded/read-tokens"]).map_err(|_| invalid())?;
+        let keys = Arc::new(LocalKeys(TokenKeyMaterial { generation: 1, key: token_key }));
+        let answers = HeldAnswers::new(units.ephemeral_custody(), database.uuid(), names.clone());
+        let tokens = ReadTokens::new(database.uuid(), keys.clone(), units.ephemeral_custody(), ports.entropy.clone(), names);
+        Ok(Self {
+            state: TransactState::new(head, memory), storage: Arc::new(Storage { buffers, keys, answers, tokens }),
+            commits: Default::default(), held: Default::default(), checkpoint_floor: Version(0), erases: Default::default(), key: Zeroizing::new(key),
+        })
+    }
+
+    pub(crate) fn cut(&self) -> TimedCut { self.state.cut() }
+    pub(crate) fn id(&self) -> DatabaseId { DatabaseId(self.cut().basis.database_id()) }
+    pub(crate) fn head(&self) -> &HeadState { self.state.head() }
+    pub(crate) fn buffers(&self) -> &Arc<BufferPool> { &self.storage.buffers }
+    pub(crate) fn retained_floor(&self) -> Version { self.head().meta.floor_version() }
+    pub(crate) fn storage_witness(&self) -> Option<Timestamp> { self.head().meta.witnessed_lo() }
+
+    pub(crate) fn check_table_versions(
+        &self, at: Option<Version>, expected: &VersionExpectation,
+    ) -> std::result::Result<Option<ObservedVersions>, VersionRefusal> {
+        self.head().meta.index().table_version_view().check_at(at.unwrap_or(self.cut().basis.version()), expected)
+    }
+
+    pub(crate) async fn stamp(&self, at: Version) -> Result<TimedCut> {
+        if at > self.cut().basis.version() { return Err(crate::session::basis_ahead()); }
+        rtdb_adapter_feeds::read::require_floor(self.retained_floor().0, at.0)?;
+        if at == self.cut().basis.version() { return Ok(self.cut()); }
+        let system_time = if at.0 == 0 { Timestamp::MIN } else { batch_time(self.head(), self.buffers(), at).await? };
+        Ok(TimedCut { basis: Cut::new(self.id().0, at.0), system_time })
+    }
+
+    pub(crate) fn capture(&self, cut: TimedCut) -> Result<CapturedHead> {
+        let selected = ReadCut::row_fold(self.head(), cut);
+        let admitted = AdmittedCut::from_head(self.head().clone(), selected, None)?;
+        Ok(CapturedHead::from(&admitted))
+    }
+
+    pub(crate) async fn occupied(&self, principal: Digest, submit: &Submit) -> Result<bool> {
+        let write = GuardedWrite::adapter(principal, submit.clone());
+        let mut admission = Admission::read(self.state.memory())?;
+        let keys = self.state.read_keys(&write, None);
+        read_until(self.head(), self.buffers(), &mut admission, keys, |reads| {
+            self.state.has_adapter_receipt(reads, &write)
+        }).await.map(|(found, _)| found)
+    }
+
+    pub(crate) async fn prepare(
+        &self, submit: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
+    ) -> Result<Decision> {
+        if submit.database_id != LogId::of(self.id()).bytes() {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Submission names another database"));
+        }
+        let lower = self.storage_witness().unwrap_or(now);
+        if submit.retry_key.expired(Some(lower)) {
+            return Ok(Decision::Answer(Evidence::Unrecorded(Refusal::KeyExpired)));
+        }
+        if submit.prepare_local(false, false).is_none() && !self.occupied(principal, submit).await? {
+            return Ok(Decision::Answer(Evidence::Unrecorded(Refusal::Unsupported { feature: "local submission envelope".into() })));
+        }
+        let floor = AnswerFloor::default();
+        floor.raise(self.retained_floor().0);
+        let write = GuardedWrite::adapter_admitted(principal, submit.clone(), scope.clone())
+            .open_adapter_witnesses(self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, &floor, true).await;
+        let request = Request::Write(Box::new(write));
+        let position = Version(self.cut().basis.position().checked_add(1).ok_or_else(invalid)?);
+        let frame = Frame::at(position).granted(GrantedTime {
+            predecessor: self.cut().predecessor_time(), request: TimeReq::Observed(now.0), lead: None,
+        }).with_census_moment(now.max(self.cut().system_time))
+            .with_witnessed_lower(lower).with_witnessed_upper(now.max(lower));
+        let memory = self.state.memory();
+        let replays = AnswerReplays::new(memory);
+        let context = WriteContext::new(&[], self.storage.as_ref(), None)
+            .with_counter_epoch(rtdb_storage_encoding::coord::WriterEpoch(1))
+            .with_visibility(Some(scope)).with_answer_replays(&replays);
+        let context = DecisionContext::for_write(frame, now, context);
+        let mut admission = Admission::read(memory)?;
+        let keys = read_keys(self.head(), &request, None)?;
+        let mut reads = prefetch(self.head(), self.buffers(), &keys, self.cut(), &mut admission).await?;
+        loop {
+            match dispatch_request(self.head(), memory, &reads, &request, context)? {
+                Dispatched::NeedReads(more) => {
+                    replays.read_pending(self.buffers(), &mut admission).await?;
+                    reads = prefetch(self.head(), self.buffers(), &more, reads, &mut admission).await?;
+                }
+                Dispatched::Answered(receipt) => return Ok(Decision::Answer(receipt.adapter.ok_or_else(invalid)?)),
+                Dispatched::NotYet { .. } => return Ok(Decision::Answer(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early)))),
+                Dispatched::Publication(_) => return Err(invalid()),
+                Dispatched::Decided(prepared) => {
+                    let bytes = prepared.record().encode()?.to_vec();
+                    let mut next = self.clone();
+                    let receipt = next.state.adopt_prepared(&prepared)?;
+                    let evidence = receipt.adapter.ok_or_else(invalid)?;
+                    next.record(&bytes, &evidence);
+                    return Ok(Decision::Append { next: Box::new(next), bytes, evidence });
+                }
+            }
+        }
+    }
+
+    fn record(&mut self, bytes: &[u8], evidence: &Evidence) {
+        self.record_digest(bytes);
+        if let Evidence::Applied { erasures, .. } = evidence {
+            let cut = self.cut();
+            for id in erasures { self.erases.insert(*id, cut); }
+        }
+    }
+
+    pub(crate) fn record_digest(&mut self, bytes: &[u8]) {
+        let cut = self.cut();
+        let prior = self.commits.iter().next_back().map_or([0; 32], |(_, (_, digest))| *digest);
+        let digest = Sha256::new().chain_update(prior).chain_update(self.id().0)
+            .chain_update(cut.basis.position().to_be_bytes()).chain_update(cut.system_time.0.to_be_bytes()).chain_update(bytes).finalize().into();
+        self.commits.insert(cut.basis.position(), (cut.system_time, digest));
+    }
+
+    pub(crate) async fn replay(&mut self, bytes: &[u8]) -> Result<()> {
+        let position = self.cut().basis.position().checked_add(1).ok_or_else(invalid)?;
+        let record = TransactionRecord::decode(bytes)?;
+        let receipt = self.state.apply_prefetched(&self.storage.buffers, position, record).await?.ok_or_else(invalid)?;
+        self.record(bytes, &receipt.adapter.ok_or_else(invalid)?);
+        Ok(())
+    }
+
+    pub(crate) async fn restore_answers(&self, at: u64, bodies: &[Vec<u8>]) -> Result<()> {
+        let answers = &self.storage.answers;
+        let mut batch = answers.reserve(answers.admit().await?, bodies.iter().map(|body| AnswerHandle::from_body(at, body)).collect()).await?;
+        for body in bodies { answers.hold(&mut batch, AnswerHandle::from_body(at, body), body.clone()).await?; }
+        answers.confirm(&batch).await
+    }
+
+    pub(crate) async fn read(
+        &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, now: Timestamp, clock: Option<WorkClock<'_>>,
+    ) -> std::result::Result<Page, ReadRefusal> {
+        self.read_with_options(queries, at, scope, budget, ReadOptions::default(), now, clock).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn read_with_options(
+        &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions, now: Timestamp,
+        clock: Option<WorkClock<'_>>,
+    ) -> std::result::Result<Page, ReadRefusal> {
+        let report = ReadReport::from(clock.is_some());
+        self.evaluate(queries, at, scope, budget, options, now, &report).await.map_err(|reason| report.refusal(reason))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn evaluate(
+        &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
+        now: Timestamp, report: &ReadReport,
+    ) -> Result<Page> {
+        let cut = self.stamp(at.map(Version).unwrap_or(self.cut().basis.version())).await?;
+        let head = self.capture(cut)?;
+        let files = DatabaseFiles::from(self.buffers().clone());
+        let files = if budget < files.scan_byte_limit() { files.isolated_for_analytics(budget) } else { files };
+        let tokens = &self.storage.tokens;
+        let recorded = options.witness == AnswerWitness::Recorded;
+        let admission = if recorded { Some(tokens.admit_answers().await?) } else { None };
+        let settings = TypedReadOptions {
+            request_query_witnesses: recorded, prefer_columnar: false, max_page_bytes: options.max_page_bytes,
+        };
+        let mut rows = read_typed_at(&head, &files, queries, cut, scope, settings, at.map(|_| tokens), report).await?;
+        let mut holds = Vec::new();
+        let mut query_dependencies = Vec::new();
+        if let Some(admission) = admission {
+            rows.bind_answers(tokens, admission, &head).await?;
+            for replay in std::mem::take(&mut rows.query_dependencies) {
+                query_dependencies.push(match replay {
+                    Some(replay) => {
+                        holds.push(replay.record_parts()?.1);
+                        Some(rows.hold_answer(tokens, &replay).await?)
+                    }
+                    None => None,
+                });
+            }
+            rows.confirm_answers(tokens).await?;
+        }
+        let mut witnesses = Vec::with_capacity(rows.answers.len());
+        for (answer, query) in rows.answers.iter().zip(queries) {
+            let footprint = answer.read_footprint().and_then(|read| read.derived.clone());
+            let token = match (options.witness, footprint) {
+                (AnswerWitness::Unasked, _) | (_, None) => None,
+                (_, Some(footprint)) => {
+                    let evidence = WitnessEvidence::new(cut, rows.incarnation, scope, WitnessSelection::from(&query.predicate), footprint, now);
+                    tokens.seal_witness(&evidence).await?.map(|token| token.encode())
+                }
+            };
+            witnesses.push(token);
+        }
+        let result = ReadResult { answers: rows.answers, fuse_inputs: BTreeMap::new(), work: rows.work };
+        Ok(Page { cut, result, witnesses, query_dependencies, holds })
+    }
+}
+
+impl Engine {
+    pub(crate) fn erase_pending(&self, id: &[u8; 16]) -> Result<bool> {
+        self.erases.get(id).map(|cut| cut.basis.version() > self.checkpoint_floor).ok_or_else(|| {
+            Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Unknown erasure identity")
+        })
+    }
+
+    fn message(&self, position: u64, public: Digest, body: &[u8]) -> Vec<u8> {
+        [rtdb_crypto::signed::SigningDomain::LocalFrame.as_bytes(), &self.id().0, &public, &position.to_be_bytes(), body].concat()
+    }
+
+    pub(crate) fn local_commit(&self, position: u64) -> Option<Vec<u8>> {
+        if position < self.retained_floor().0 { return None; }
+        let (time, digest) = self.commits.get(&position)?;
+        let key = rtdb_crypto::local::LocalKey::derive(&self.key, &self.id().0);
+        let mut seal = [[0].as_slice(), &time.0.to_be_bytes(), digest].concat();
+        let signature = key.sign(&self.message(position, key.public(), &seal));
+        seal.extend(signature);
+        Some(seal)
+    }
+
+    pub(crate) fn open_commit(&self, position: u64, seal: &[u8]) -> Option<(i64, Digest)> {
+        use rtdb_crypto::local::LocalKey;
+        let public = LocalKey::derive(&self.key, &self.id().0).public();
+        let (body, signature) = seal.split_at_checked(41)?;
+        if position == 0 || !LocalKey::verify(&public, &self.message(position, public, body), signature) { return None; }
+        let (&0, fields) = body.split_first()? else { return None };
+        let (stamp, digest) = fields.split_at_checked(8)?;
+        Some((i64::from_be_bytes(stamp.try_into().ok()?), digest.try_into().ok()?))
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Engine {
+    #[cfg(test)]
+    pub(crate) fn fork_at(&self, source: &HeadState, mut child: Self, root: u64) -> Result<Self> {
+        let birth = source.cut();
+        let digest = self.commits.get(&birth.basis.position()).ok_or_else(invalid)?.1;
+        let edge = rtdb_catalog::publish::ForkEdge {
+            predecessor: SpaceId::catalog(self.id()), through: rtdb_storage_encoding::coord::Lsn(root),
+            frontier: Version(root), evidence: digest,
+        };
+        let meta = DbHead::fork_child(&self.head().meta, self.id().0, child.id().0, root, Some(birth), edge, Default::default())?;
+        let head = source.admit_lineage_erasures(self.head().snapshot().lineage_erasures())
+            .with_meta(meta.into()).with_applied_version(Version(root));
+        child.state = TransactState::new(head, self.state.memory().clone());
+        child.commits.insert(root, (child.cut().system_time, digest));
+        Ok(child)
+    }
+
+    pub(crate) fn decide(
+        &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
+    ) -> Result<Evidence> {
+        match inline(self.prepare(request, principal, scope, now))? {
+            Decision::Answer(evidence) => Ok(evidence),
+            Decision::Append { next, evidence, .. } => {
+                *self = *next;
+                Ok(evidence)
+            }
+        }
+    }
+
+    pub(crate) async fn verdict(
+        &self, witness: &WitnessEvidence<WitnessSelection, rtdb_typed_model::summary_witness::SummaryWitness>,
+        scope: &ScopeFilter, now: Timestamp,
+    ) -> Result<std::result::Result<Option<Timestamp>, u64>> {
+        use rtdb_tx_contract::premises::LiveWitness;
+        Ok(match rtdb_tx::transact::live_witness(self.head(), self.buffers(), witness, scope, now).await? {
+            LiveWitness::Invalidated { at } => Err(at.0),
+            LiveWitness::Stable { expiry } => Ok(expiry),
+        })
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) async fn watch(
+        &self, dependency: &QueryWitness, scope: &ScopeFilter,
+    ) -> Result<WitnessEvidence<WitnessSelection, rtdb_typed_model::summary_witness::SummaryWitness>> {
+        let replay = rtdb_tx::transact::open_query_replay(
+            self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, dependency, |_, _| Ok(()),
+        ).await?;
+        let (witness, _) = replay.into_live_witness(|erasures, at| self.head().check_answer_erasure(erasures, at))?;
+        witness.check_context(self.id().0, self.head().incarnation(), scope)?;
+        Ok(witness)
+    }
+}

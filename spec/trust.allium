@@ -409,8 +409,8 @@ rule FootprintRoleReadsOnlyFloors {
 -- Omitting visibility from a later typed definition keeps its existing declaration.
 -- A dropped table keeps its declaration for the next definition of its name, which cannot declare another column.
 -- A deletion that a drop left in the history of the name is no row of the table that is defined after it.
--- The hosted engine and MemoryDatabase both answer a typed definition with a refused visibility or domain IncompatibleDefinition, with the index of the mutation and the table.
--- A MemoryDatabase snapshot or decided submission of another format is refused by name before any of it is opened.
+-- Hosted and embedded writers both answer a typed definition with a refused visibility or domain IncompatibleDefinition, with the index of the mutation and the table.
+-- Local recovery admits the shared head sections and transaction records through their owning decoders.
 -- A native table can also declare that every transaction that writes it uses a single scope label, and a mixed one is refused rtdb/mixed-write-scopes.
 -- The application kernel enforces confidentiality and supplies row predicates such as WHERE _label IN (...).
 -- RTDB treats those predicates as ordinary query expressions.

@@ -17,7 +17,11 @@ pub mod capability;
 #[cfg(test)]
 mod conformance;
 mod database;
-#[cfg(feature = "test-support")]
+mod checkpoint;
+mod engine;
+mod local;
+mod feeds;
+#[cfg(any(test, feature = "test-support"))]
 pub mod reference;
 mod inline;
 mod maintenance;

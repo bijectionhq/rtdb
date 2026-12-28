@@ -12731,3 +12731,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Recheck member read-only wiring, pool routing, metric publication, chain binding, key retirement, clock rates and object-store refusals across the boundary.
     Run `python3 verification/rtdb/check_inventory.py`, verification queue checks, targeted locked crate builds and tests, typechecks, lint, static checks, code generation and affected Lean, Verus and TLA+ checks.
     All execution checks were deferred under the implementation-only policy.
+- [ ] `refactor(embedded): serve local logs through the shared transaction fold (unverified)`
+  Run `cargo test --locked -p rtdb-embedded --features sim,test-support`, `cargo test --locked -p rtdb-conformance`, `cargo test --locked -p rtdb-host --test typed_engine_equivalence --test session_serving` and `cargo test --locked -p rtdb-sim`.
+  Run `cargo check --locked -p rtdb-embedded --all-targets --all-features`, `cargo clippy --locked -p rtdb-embedded --all-targets --all-features`, `python3 tools/crate-graph/ideal.py` and `dev/check-static.sh`.
+  Confirm the manual lockfile edit, regenerate and review the vocabulary baseline and generated inventories, retarget proof mounts and qualification jobs for the removed crate and run the affected Lean, Verus and link obligations from `python3 verification/verify_queue.py --emit-commands`.
+  Check the retired private tests against surviving scenarios, especially crash settlement, signed evidence, checkpoint and tail replay, erased images and index keys, pin release, bounded clocks, registered journals, branching and answer tokens after reopen.
+  Measure the cost of freezing live batches for image admission and check the local memory and allocation limits under sustained writes.

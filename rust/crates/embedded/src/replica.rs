@@ -9,9 +9,9 @@ use std::{collections::BTreeMap, fmt};
 
 use rtdb_typed_model::{
     filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    query::{Answer, Projection, Query, Shape}, submit::{GlobalRef, Mutation, PutRow, Submit, Term},
+    query::{Answer, Projection, Query, Shape}, submit::{Mutation, PutRow, Submit, Term},
 };
-use rtdb_typed_memory::memory::MemoryDatabase;
+use crate::engine::Engine;
 use {rtdb_storage_encoding::hash::Digest, rtdb_value::error::Anomaly, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 
 use crate::{Decided, EmbeddedDatabase, Standalone, session::undelivered};
@@ -95,12 +95,11 @@ fn put(position: &Position) -> Mutation {
 }
 
 /// `None` where no page was ever installed, and the inner `None` where the table has no row.
-async fn stored(database: &MemoryDatabase) -> Result<Option<Option<Position>>, InstallError> {
+async fn stored(database: &Engine) -> Result<Option<Option<Position>>, InstallError> {
     let cut = database.cut();
-    let definition = GlobalRef::Definition(table());
-    let known = database.global_generations_at(cut.basis, std::slice::from_ref(&definition), &ScopeFilter::Database)
-        .map_err(InstallError::Read)?;
-    if !replica_step::has_definition(&known.entries) { return Ok(None); }
+    let name = table().table_ref();
+    let definition = database.head().meta.definition_at_version(&name, cut.basis.version()).filter(|entry| !entry.dropped);
+    if !replica_step::has_definition(&[(name, definition)]) { return Ok(None); }
     let query = Query {
         predicate: Predicate {
             table: table(), partition_in: [ROW.to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,

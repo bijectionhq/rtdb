@@ -1764,8 +1764,8 @@ entity RestoreTimeFencedTenure {
 -- For a supported checked version in the same scope, preserving the hit decision for every expected version requires preserving the optional version at the cut (RTDB.Read.EpochView.substitute_iff).
 -- A miss for one expectation justifies neither reuse for another expectation nor substitution of its refusal reason.
 -- The versions count committed writes; a reader whose answer depends on the passage of time (valid time, expiry) binds that time itself.
--- One rule says what an entry of a record advances, for the persisted fold and for MemoryDatabase (rtdb_domain::table_versions::VersionMask::record; Verus and link area epoch_step).
--- MemoryDatabase in rtdb-typed-memory advances and checks the same versions, and each state it retains carries the versions at its own cut, so a cut it answers reads at always answers its versions.
+-- One rule says what an entry of a record advances, for hosted and embedded databases (rtdb_domain::table_versions::VersionMask::record; Verus and link area epoch_step).
+-- Embedded reads check the table version view of the same transaction fold at the requested cut.
 -- The head keeps a bounded history of its last 128 version advances, so the versions in force at an earlier applied cut are known until that history no longer reaches back to it, which refuses a checked expectation CutRetired.
 -- At an applied cut at or above the retained base covering every kept advance, the captured head replaces replay for every expectation, including after reopen.
 -- Equal heads alone cannot replace histories for earlier cuts, even if the current observations and refusal reasons agree.

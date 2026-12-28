@@ -235,9 +235,9 @@ class Architecture(unittest.TestCase):
         for name in ('client-api', 'erase-ledger', 'fold-persisted', 'erasure', 'cell-records', 'adapter-api', 'client'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-model', 'normal'), name)
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
-        for name in ('tx', 'writer', 'database', 'typed-memory', 'embedded', 'adapter-services'):
+        for name in ('tx', 'writer', 'database', 'adapter-services'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
-        for name in ('typed-engine', 'typed-memory', 'embedded', 'adapter-services', 'tx', 'writer'):
+        for name in ('typed-engine', 'embedded', 'adapter-services', 'tx', 'writer'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-query', 'normal'), name)
         for name in ('sql', 'query', 'query-operators', 'session', 'resolve'):
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
@@ -258,7 +258,7 @@ class Architecture(unittest.TestCase):
     def test_the_hosted_client_and_the_embedded_database_share_the_interface_alone(self):
         for name in ('rtdb-client-api', 'rtdb-adapter-api', 'rtdb-identity', 'rtdb-trust', 'rtdb-wire'):
             self.assertTrue(ideal.permits('rtdb-client', name, 'normal'), name)
-        for name in ('rtdb-session', 'rtdb-database', 'rtdb-cell', 'rtdb-embedded', 'rtdb-typed-memory'):
+        for name in ('rtdb-session', 'rtdb-database', 'rtdb-cell', 'rtdb-embedded'):
             self.assertFalse(ideal.permits('rtdb-client', name, 'normal'), name)
         self.assertTrue(ideal.permits('rtdb-embedded', 'rtdb-client-api', 'normal'))
         for name in ('rtdb-embedded', 'rtdb-ffi'):
@@ -283,25 +283,25 @@ class Architecture(unittest.TestCase):
             self.assertTrue(ideal.permits(facade, f'rtdb-{name}', 'normal'), name)
         for kind in ('normal', 'build', 'dev'):
             for name in ('budget', 'plan', 'query-operators', 'typed-engine', 'query', 'sql', 'store', 'database',
-                         'writer', 'typed-memory', 'client', 'wire'):
+                         'writer', 'client', 'wire'):
                 self.assertFalse(ideal.permits(facade, f'rtdb-{name}', kind), (name, kind))
         for name in ('typed-model', 'typed-engine', 'query', 'sql', 'sql-indexes', 'session', 'store', 'adapter-api'):
             self.assertFalse(ideal.permits(f'rtdb-{name}', facade, 'normal'), name)
 
     def test_coverage_guidance_is_only_for_tests(self):
-        for name in ('host', 'typed-memory', 'sim', 'ffi'):
+        for name in ('host', 'embedded', 'sim', 'ffi'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-guidance', 'dev'))
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-guidance', 'normal'))
 
     def test_only_the_directory_adapter_opens_local_logkeeper(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-embedded'] = package([
-            ('effects', 'dev'), ('frame-evidence', None), ('history', None), ('journal', None), ('local-log', None), ('query', None), ('typed-engine', None), ('typed-model', None), ('typed-memory', None), ('value', None),
+            ('effects', 'dev'), ('frame-evidence', None), ('history', None), ('journal', None), ('local-log', None), ('query', None), ('typed-engine', None), ('typed-model', None), ('tx', None), ('value', None),
             ('log', None),
-            ('typed-memory', 'dev'),
+            ('tx', 'dev'),
         ])
         packages['rtdb-embedded']['dependencies'].append(dict(name='logkeeper-local', kind=None))
-        packages['rtdb-local-log'] = package([('effects', None), ('frame-evidence', None), ('journal', None), ('value', None), ('typed-memory', None)])
+        packages['rtdb-local-log'] = package([('effects', None), ('frame-evidence', None), ('journal', None), ('value', None), ('tx', None)])
         for name in ('logkeeper', 'logkeeper-contract', 'logkeeper-local', 'logkeeper-durable', 'logkeeper-keeper'):
             packages['rtdb-local-log']['dependencies'].append(dict(name=name, kind=None))
         for src in ('rtdb-embedded', 'rtdb-local-log'):
@@ -314,13 +314,11 @@ class Architecture(unittest.TestCase):
         packages['rtdb-ffi'] = package([('embedded', None), ('embedded', 'dev'), ('deploy', None)])
         packages['rtdb-cli'] = package([('embedded', None)])
         packages['rtdb-host'] = package([('embedded', 'dev'), ('embedded', 'build')])
-        packages['rtdb-typed-memory'] = package([('local-log', 'dev'), ('local-log', None), ('embedded', 'dev')])
-        packages['rtdb-typed-memory']['dependencies'].append(dict(name='logkeeper-local', kind='dev'))
         self.assertEqual(ideal.inversions(packages), {
             ('normal', 'rtdb-embedded', 'rtdb-log'),
-            ('dev', 'rtdb-embedded', 'rtdb-typed-memory'),
+            ('dev', 'rtdb-embedded', 'rtdb-tx'),
             ('normal', 'rtdb-embedded', 'logkeeper-local'),
-            ('normal', 'rtdb-local-log', 'rtdb-typed-memory'),
+            ('normal', 'rtdb-local-log', 'rtdb-tx'),
             ('normal', 'rtdb-local-log', 'logkeeper-contract'),
             ('normal', 'rtdb-local-log', 'logkeeper-durable'),
             ('normal', 'rtdb-local-log', 'logkeeper-primitives'),
@@ -335,16 +333,11 @@ class Architecture(unittest.TestCase):
             ('dev', 'rtdb-ffi', 'rtdb-embedded'),
             ('normal', 'rtdb-ffi', 'rtdb-deploy'),
             ('normal', 'rtdb-cli', 'rtdb-embedded'),
-            ('normal', 'rtdb-typed-memory', 'rtdb-local-log'),
-            ('dev', 'rtdb-typed-memory', 'rtdb-embedded'),
-            ('dev', 'rtdb-typed-memory', 'logkeeper-local'),
         })
 
-    def test_only_embedded_takes_the_typed_writer(self):
-        for name in sorted(ideal.MAP):
-            for kind in ('normal', 'dev', 'build'):
-                self.assertEqual(ideal.permits(name, 'rtdb-typed-memory', kind),
-                                 (name, kind) == ('rtdb-embedded', 'normal'), (name, kind))
+    def test_embedded_uses_the_shared_transaction_fold(self):
+        for name in ('tx', 'query', 'adapter-feeds', 'fold-persisted'):
+            self.assertTrue(ideal.permits('rtdb-embedded', f'rtdb-{name}', 'normal'))
         self.assertTrue(ideal.permits('rtdb-embedded', 'rtdb-conformance', 'dev'))
         for consumer in ('host', 'sim'):
             self.assertTrue(ideal.permits(f'rtdb-{consumer}', 'rtdb-embedded', 'dev'))
@@ -380,7 +373,7 @@ class Architecture(unittest.TestCase):
     def test_another_repository_reaches_the_storage_model_through_the_facade(self):
         target = '## Internal crates\n**Internal to RTDB.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.INTERNAL)) + '.'
         self.assertEqual(ideal.check_internal(target, '# comment\nrtdb-client-api\tanother\tpinned'), [])
-        for name in ('budget', 'conformance', 'frame-evidence', 'history', 'storage-encoding', 'typed-engine', 'typed-memory', 'typed-model'):
+        for name in ('budget', 'conformance', 'frame-evidence', 'history', 'storage-encoding', 'typed-engine', 'typed-model'):
             self.assertEqual(len(ideal.check_internal(target, f'rtdb-{name}\tanother\tpinned')), 1, name)
         self.assertEqual(len(ideal.check_internal('', '')), len(ideal.INTERNAL))
 
@@ -396,7 +389,7 @@ class Architecture(unittest.TestCase):
         self.assertTrue(ideal.permits('rtdb-engine-memory', 'rtdb-engine', 'normal'))
         self.assertFalse(ideal.permits('rtdb-engine', 'rtdb-engine-memory', 'dev'))
         for name in ('adapter-server', 'auth', 'cell', 'database', 'deploy', 'flight-sql', 'grpc', 'host', 'native-api', 'net', 'pgwire', 's3',
-                     'typed-engine', 'typed-memory'):
+                     'typed-engine'):
             for kind in ('normal', 'build'):
                 self.assertFalse(ideal.permits('rtdb-ffi', f'rtdb-{name}', kind), f'{kind} rtdb-ffi -> rtdb-{name}')
 
@@ -577,7 +570,6 @@ class Architecture(unittest.TestCase):
             ('rtdb-ffi-sql', 'logkeeper-keeper'),
             ('rtdb-ffi-sql', 'parquet'),
             ('rtdb-restore-plan', 'tokio'),
-            ('rtdb-typed-memory', 'tokio'),
             ('rtdb-cell-records', 'rustls'),
             ('rtdb-embedded', 'hyper'),
             ('rtdb-embedded', 'rtdb-client'),
@@ -786,40 +778,6 @@ class Architecture(unittest.TestCase):
             deps['rtdb-local-log'].pop()
             deps['logkeeper-local'][0] = dict(name='logkeeper-keeper', kind='build')
             self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), {('normal', src, 'logkeeper-keeper')})
-
-    def test_only_the_shared_query_engine_may_bring_an_executor_to_memory(self):
-        src = 'rtdb-typed-memory'
-        deps = {src: ['rtdb-query'], 'rtdb-query': ['rtdb-effects'], 'rtdb-effects': ['tokio'], 'tokio': []}
-        self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), set())
-        deps[src].append('rtdb-effects')
-        self.assertIn(('normal', src, 'tokio'), ideal.forbidden_edges(*resolved_graph(deps)))
-
-    def test_frame_evidence_may_synchronize_but_cannot_start_a_runtime(self):
-        src = 'rtdb-typed-memory'
-        sync = dict(name='tokio', kind=None, features=['sync'])
-        other = dict(name='tokio', kind=None, optional=True)
-        deps = {
-            src: ['rtdb-frame-evidence', 'bijection-effects'],
-            'rtdb-frame-evidence': ['logkeeper-proto'],
-            'logkeeper-proto': ['bijection-object-store'],
-            'bijection-object-store': [sync],
-            'bijection-effects': [other],
-            'tokio': [],
-        }
-        edge = {('normal', src, 'tokio')}
-        workspace, meta = resolved_graph(deps)
-        self.assertEqual(ideal.forbidden_edges(workspace, meta), set())
-        store = next(pkg for pkg in meta['packages'] if pkg['name'] == 'bijection-object-store')
-        store['source'] = None
-        self.assertEqual(ideal.forbidden_edges(workspace, meta), edge)
-        sync['features'] = ['sync', 'rt']
-        self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), edge)
-        sync['features'] = ['sync']
-        other['optional'] = False
-        self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), edge)
-        other['optional'] = True
-        deps[src].append('logkeeper-proto')
-        self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), edge)
 
     def test_a_runtime_feature_of_another_consumer_does_not_link_the_plugin(self):
         src = 'rtdb-sql-indexes'

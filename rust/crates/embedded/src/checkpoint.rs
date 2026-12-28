@@ -1,0 +1,159 @@
+//! A local root contains the shared fold's register sections, frozen Arrow batches and signed deltas.
+//! A checkpoint must not preserve the transaction requests that supplied erased cells.
+use std::{collections::BTreeMap, sync::Arc};
+
+use rtdb_arrow_ipc::{reader::StreamReader, writer::StreamWriter};
+use rtdb_fold_persisted::{
+    BaseHead, HeadExtension, live::{IndexBatch, StagedWrite, TableWrite}, persisted::rebuild_census,
+};
+use rtdb_format::event::{EncodedEvent, PageEvent};
+use rtdb_frame_evidence::decision_log::Tip;
+use rtdb_history::Entry;
+use rtdb_index::section::IndexDelta;
+use rtdb_storage_encoding::{
+    coord::{TimedCut, Version}, hash::Digest, id::TableRef, logical::LogicalType, ordered::StructFields,
+    position::TransactionKey, schema::Schema,
+};
+use rtdb_tx::transact::TransactState;
+use rtdb_value::{error::Result, timestamp::Timestamp};
+use serde::{Deserialize, Serialize};
+
+use crate::engine::{Engine, invalid};
+
+#[derive(Serialize, Deserialize)]
+struct Table {
+    types: StructFields<LogicalType>,
+    declarations: StructFields<LogicalType>,
+    stream: Option<Vec<u8>>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Batch {
+    time: Timestamp,
+    labels: Vec<Vec<u8>>,
+    index: IndexDelta,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Image {
+    sequence: u64,
+    ordinal: u32,
+    registers: Vec<u8>,
+    tables: BTreeMap<TableRef, Table>,
+    batches: BTreeMap<u64, Batch>,
+    commits: imbl::OrdMap<u64, (Timestamp, Digest)>,
+    erases: imbl::OrdMap<[u8; 16], TimedCut>,
+    answers: BTreeMap<u64, Vec<Vec<u8>>>,
+}
+
+impl Image {
+    pub fn capture(db: &Engine, tip: Tip) -> Result<Self> {
+        let head = db.head();
+        if tip.version != head.cut().basis.version() { return Err(invalid()); }
+        let registers = BaseHead.checkpoint(&head.meta, &BaseHead.inventory()?)?.encode()?;
+        let mut tables = BTreeMap::new();
+        let mut batches = BTreeMap::new();
+        let memory = db.state.memory();
+        if let Some(hi) = head.live().latest_completed_tx() {
+            let frozen = head.live().seal_merged()?.freeze(hi)?
+                .masking_erased(head.snapshot().lineage_erasures(), memory)?.masking_own_erases(memory)?;
+            for (&at, batch) in frozen.batches() {
+                batches.insert(at, Batch { time: batch.t, labels: batch.labels.clone(), index: Default::default() });
+            }
+            for (name, table) in frozen.tables() {
+                // A table's physical batches can have different schemas. Unify their cells using the fold's own copier.
+                let mut events = Vec::new();
+                for batch in table.batches() { events.extend(batch.view().page_events()?); }
+                let stream = if events.is_empty() {
+                    None
+                } else {
+                    let rows = IndexBatch::copy_page_events(&events, table.column_types(), memory)?;
+                    let mut bytes = vec![];
+                    {
+                        let mut writer = StreamWriter::try_new(&mut bytes, &rows.arrow().schema()).map_err(|_| invalid())?;
+                        writer.write(rows.arrow()).map_err(|_| invalid())?;
+                        writer.finish().map_err(|_| invalid())?;
+                    }
+                    Some(bytes)
+                };
+                tables.insert(name.clone(), Table {
+                    types: table.column_types().clone(), declarations: table.declared_columns().clone(), stream,
+                });
+                for (key, section) in frozen.sections(name) {
+                    for entry in section.entries() {
+                        let batch = batches.get_mut(&entry.at).ok_or_else(invalid)?;
+                        batch.index.entry(key.clone()).or_default().push(entry.clone());
+                    }
+                }
+            }
+        }
+        let floor = db.retained_floor().0;
+        let commits = db.commits.iter().filter(|(at, _)| **at >= floor).map(|(&at, &commit)| (at, commit)).collect();
+        let answers = db.held.iter().filter(|(at, _)| **at >= floor).map(|(&at, bodies)| (at, bodies.clone())).collect();
+        Ok(Self {
+            sequence: tip.sequence, ordinal: tip.ordinal, registers, batches, tables, commits, erases: db.erases.clone(), answers,
+        })
+    }
+
+    /// Install on an empty store. The checkpoint carries no private row representation or query state.
+    pub async fn install(self, db: &mut Engine, tip: Tip) -> Result<()> {
+        if tip.sequence != self.sequence || tip.ordinal != self.ordinal { return Err(invalid()); }
+        let sections = Entry::try_decode(&self.registers)?;
+        let meta = BaseHead.open(&sections, &BaseHead.inventory()?, tip.version)?;
+        let cut = meta.head();
+        if cut.basis.database_id() != db.id().0 || cut.basis.version() != tip.version { return Err(invalid()); }
+        let memory = db.state.memory().clone();
+        let mut writes: BTreeMap<u64, BTreeMap<TableRef, TableWrite>> = BTreeMap::new();
+        for (name, table) in self.tables {
+            let mut rows: BTreeMap<u64, Vec<PageEvent>> = BTreeMap::new();
+            if let Some(stream) = table.stream {
+                let reader = StreamReader::try_new(stream.as_slice(), None).map_err(|_| invalid())?;
+                for batch in reader {
+                    let source = IndexBatch::new(batch.map_err(|_| invalid())?, &memory)?;
+                    for event in source.view().page_events()? {
+                        let version = event.header().version().transaction_version();
+                        rows.entry(version.0).or_default().push(event);
+                    }
+                }
+            } else {
+                rows.insert(tip.version.0, vec![]);
+            }
+            for (position, events) in rows {
+                let batch = if events.is_empty() { None } else {
+                    Some(IndexBatch::copy_page_events(&events, &table.types, &memory)?)
+                };
+                let write = TableWrite::new(table.types.clone(), batch).with_declarations(table.declarations.clone());
+                writes.entry(position).or_default().insert(name.clone(), write);
+            }
+        }
+        let mut staged = Vec::with_capacity(self.batches.len());
+        let mut predecessor = None;
+        for (position, batch) in self.batches {
+            let key = TransactionKey::from_version(Version(position), batch.time).ok_or_else(invalid)?;
+            let write = StagedWrite::new(key, predecessor, writes.remove(&position).unwrap_or_default())?
+                .with_labels(batch.labels).with_index(batch.index);
+            staged.push(write);
+            predecessor = Some(key);
+        }
+        if !writes.is_empty() || predecessor.map_or(0, |key| key.tx_id.0 as u64) != tip.version.0 { return Err(invalid()); }
+        let mut head = db.head().recorded(&staged.iter().collect::<Vec<_>>(), Arc::new(meta))?.with_applied_version(tip.version);
+        if let Some(floor) = head.meta.raised_floor() {
+            let catalog = head.catalog().with_floor_raised(floor.time);
+            head = head.with_catalog(Arc::new(catalog));
+        }
+        if tip.version.0 != 0 {
+            let mut census = rebuild_census(&head, db.buffers(), &memory, cut).await?;
+            census.advance_moment_time(head.meta.census_fold().moment_time());
+            head = head.with_census(census);
+        }
+        db.state = TransactState::new(head, memory);
+        db.commits = self.commits;
+        db.erases = self.erases;
+        db.checkpoint_floor = db.retained_floor();
+        for (at, bodies) in self.answers {
+            db.restore_answers(at, &bodies).await?;
+            db.held.insert(at, bodies);
+        }
+        Ok(())
+    }
+}

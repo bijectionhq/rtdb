@@ -15,7 +15,7 @@ use rtdb_typed_model::{
     filter::Keyset, query::{Answer, Query, SectionCursor}, read::arrow_rows::answered_batch, submit::Submit,
 };
 use rtdb_query::sections::read::AnswerWitness;
-use rtdb_typed_memory::memory::{MemoryDatabase, MemoryRead, ReadOptions, local_receipt::CutWitness};
+use crate::engine::{Engine, Page, ReadOptions};
 use {rtdb_storage_encoding::{coord::{DatabaseId, TimedCut, Version}, hash::Digest}, rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
 use tokio::sync::watch;
 
@@ -123,20 +123,19 @@ impl EmbeddedDatabase {
 
     /// Look up a prior submission without closing an unused key. Used by the synchronous C API.
     pub fn lookup(&self, request: &Submit) -> Result<Option<Decision>, SubmitError> {
-        use rtdb_typed_engine::judge::judge_step::RetryRoute;
         require_log(self.id(), request)?;
         self.turn(|database| {
             database.resume().map_err(|error| SubmitError::Unknown(unsettled(error)))?;
             let snapshot = database.snapshot().map_err(|error| SubmitError::Unknown(unsettled(error)))?;
-            match snapshot.retry_route(self.principal, &request.retry_key, None) {
-                RetryRoute::Fresh => Ok(None),
-                RetryRoute::Expired => Decision::of(Err(rtdb_typed_model::submit::Refusal::KeyExpired)).map(Some),
-                RetryRoute::Retained => {
-                    let visibility = self.scope.clone().for_decision();
-                    let decided = database.submit(request, self.principal, &visibility).map_err(undelivered)?;
-                    Decision::of(decided.outcome).map(Some)
-                }
+            if request.retry_key.expired(snapshot.storage_witness()) {
+                return Decision::of(Err(rtdb_typed_model::submit::Refusal::KeyExpired)).map(Some);
             }
+            if !crate::engine::inline(snapshot.occupied(self.principal, request)).map_err(SubmitError::Unknown)? {
+                return Ok(None);
+            }
+            let visibility = self.scope.clone().for_decision();
+            let decided = database.submit(request, self.principal, &visibility).map_err(undelivered)?;
+            Decision::of(decided.outcome).map(Some)
         })
     }
 
@@ -149,7 +148,7 @@ impl EmbeddedDatabase {
     }
 
     /// What the engine answers, and the versions that the read expects and the record that it has verified at the same cut.
-    fn looked_up(&self, request: &ReadRequest, budget: usize) -> Result<(MemoryRead, Option<ObservedVersions>, Option<VerifiedCut>), Anomaly> {
+    fn looked_up(&self, request: &ReadRequest, budget: usize) -> Result<(Page, Option<ObservedVersions>, Option<VerifiedCut>), Anomaly> {
         let check = match request.verify {
             Verify::No => CutCheck::No,
             Verify::Record => CutCheck::Record,
@@ -236,16 +235,17 @@ fn asked(at: ReadAt) -> Asked {
 fn versions(database: &Standalone, expected: Option<&VersionExpectation>, asked: Asked) -> Result<Option<ObservedVersions>, Anomaly> {
     let Some(expected) = expected else { return Ok(None) };
     let snapshot = database.snapshot().map_err(storage)?;
-    snapshot.check_table_versions(session_step::exact(asked).map(Version), expected).map(Some).map_err(VersionRefusal::into_anomaly)
+    snapshot.check_table_versions(session_step::exact(asked).map(Version), expected).map_err(VersionRefusal::into_anomaly)
 }
 
 /// The record at the cut of an answer. The log of this process holds it, so its digest is that of the record itself.
 fn verified(database: &Standalone, cut: TimedCut) -> Result<VerifiedCut, Anomaly> {
     let snapshot = database.snapshot().map_err(storage)?;
-    let record = match snapshot.retained_witness(cut.basis.version().0).ok_or_else(unrecorded)? {
-        CutWitness::Genesis => CutRecord::Empty,
-        CutWitness::Birth { digest, .. } => CutRecord::Birth { digest },
-        CutWitness::Record { digest } => CutRecord::Frame { digest },
+    let record = if cut.basis.position() == 0 {
+        CutRecord::Empty
+    } else {
+        let (_, digest) = snapshot.commits.get(&cut.basis.position()).ok_or_else(unrecorded)?;
+        CutRecord::Frame { digest: *digest }
     };
     Ok(VerifiedCut::of_own_log(cut.into(), record))
 }
@@ -256,7 +256,7 @@ fn require_reached(database: &Standalone, least: Option<u64>) -> Result<(), Anom
     Ok(())
 }
 
-fn first_page(snapshot: &MemoryDatabase, follow: &Follow, scope: &ScopeFilter) -> Result<Option<Feed>, Anomaly> {
+fn first_page(snapshot: &Engine, follow: &Follow, scope: &ScopeFilter) -> Result<Option<Feed>, Anomaly> {
     let mut after = ChangeCursor::Commit(follow.after);
     let mut limits = ChangeLimits { groups: follow.limit_commits, ..ChangeLimits::default() };
     let mut end = None;
@@ -324,7 +324,7 @@ fn unrecorded() -> Anomaly {
     Anomaly::from_code(public::CUT_RETIRED.code(), "The record at the cut is no longer kept")
 }
 
-fn basis_ahead() -> Anomaly { Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD, "The database has not reached the version") }
+pub(crate) fn basis_ahead() -> Anomaly { Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD, "The database has not reached the version") }
 
 /// A turn of the register that ended without an answer can still have been written.
 fn unsettled(error: io::Error) -> Anomaly { storage(error).with_prior_use_unknown() }
@@ -427,14 +427,14 @@ impl rtdb_client_api::CommitProver for EmbeddedDatabase {
         use rtdb_history::proof;
         let snapshot = self.held(Standalone::snapshot).map_err(storage)?;
         let envelope = snapshot.local_commit(version.0).ok_or_else(unrecorded)?;
-        Ok(rtdb_client_api::CommitProof::from_bytes(proof::wrap(proof::EMBEDDED_CUT_V1, envelope.seal)))
+        Ok(rtdb_client_api::CommitProof::from_bytes(proof::wrap(proof::EMBEDDED_CUT_V1, envelope)))
     }
 
     fn verify_commit(&self, version: Version, proof: &rtdb_client_api::CommitProof) -> Result<VerifiedCut, Anomaly> {
         use rtdb_history::proof;
         let seal = proof::open(proof::EMBEDDED_CUT_V1, proof.as_bytes()).ok_or_else(unrecorded)?;
-        let writer = self.held(|database| database.snapshot().map(|snapshot| snapshot.local_writer())).map_err(storage)?;
-        let (time, digest) = writer.open(version.0, &seal).ok_or_else(unrecorded)?;
+        let snapshot = self.held(Standalone::snapshot).map_err(storage)?;
+        let (time, digest) = snapshot.open_commit(version.0, &seal).ok_or_else(unrecorded)?;
         let cut = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new(self.id().0, version.0), system_time: Timestamp(time) };
         Ok(VerifiedCut::of_own_log(cut.into(), CutRecord::Frame { digest }))
     }
@@ -475,7 +475,7 @@ impl EmbeddedDatabase {
 
     /// The host can request an early checkpoint. The writer also runs one whenever it is due.
     pub fn drive(&self, checkpoint: bool) -> Result<DriveReport, DriveError> {
-        use rtdb_typed_memory::durable::SweepFailure;
+        use crate::local::SweepFailure;
         self.turn(|db| {
             let report = match db.sweep()? {
                 Lifetime::Done(Ok(swept)) => DriveReport { more: swept.cut.is_some(), next_expiry: swept.next, withheld: None },

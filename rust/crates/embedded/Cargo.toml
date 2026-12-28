@@ -9,8 +9,8 @@ publish.workspace = true
 [features]
 # The same database over Logkeeper's simulated disk.
 sim = ["rtdb-local-log/sim"]
-# Barriers that a test counts and fails.
-test-support = ["rtdb-typed-memory/test-support"]
+# Differential and recovery test peers.
+test-support = []
 
 [dependencies]
 rtdb-journal.workspace = true
@@ -22,9 +22,26 @@ rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-local-log.workspace = true
 rtdb-query = { path = "../query", default-features = false }
-rtdb-typed-engine.workspace = true
 rtdb-typed-model = { workspace = true, features = ["arrow"] }
-rtdb-typed-memory.workspace = true
+bincode.workspace = true
+imbl.workspace = true
+rtdb-adapter-feeds.workspace = true
+rtdb-arrow-ipc.workspace = true
+rtdb-format.workspace = true
+rtdb-blob.workspace = true
+rtdb-budget.workspace = true
+rtdb-catalog.workspace = true
+rtdb-crypto.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-index-witness.workspace = true
+rtdb-keys.workspace = true
+rtdb-reclaim-ledger.workspace = true
+rtdb-tx.workspace = true
+rtdb-tx-contract.workspace = true
+rtdb-unit-store.workspace = true
+serde.workspace = true
+rtdb-index.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 sha2.workspace = true
@@ -33,14 +50,17 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-rtdb-index.workspace = true
+rtdb-guidance.workspace = true
 logkeeper-proto.workspace = true
 rtdb-conformance = { path = "../conformance" }
-rtdb-effects = { workspace = true, features = ["host"] }
 arrow-array.workspace = true
 futures.workspace = true
 logkeeper-contract.workspace = true
 bijection-effects.workspace = true
+
+[[test]]
+name = "commit_allocations"
+required-features = ["test-support"]
 
 [lints]
 workspace = true

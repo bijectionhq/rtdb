@@ -5,10 +5,12 @@ use rtdb_domain::{scope::{DecisionScope, ScopeFilter}, table_versions::{Observed
 use rtdb_history::{archive, history_pin::{FeedPinRequest, PinRegister, PinTerms}};
 use rtdb_local_log::Directory;
 use rtdb_query::sections::read::{AnswerWitness, ReadRefusal, ReadResult, WorkClock};
-use rtdb_typed_memory::{
-    durable::{LocalDatabase, transitions::reference_observation},
-    memory::{MemoryDatabase, MemoryRead, ReadOptions, RegisteredWitness, WitnessVerdict},
-};
+use crate::{NodePorts, engine::{Engine, ReadOptions, inline, invalid}, local::Local};
+use rtdb_frame_evidence::decision_log::OpenLog;
+use rtdb_tx::transact::TransactState;
+use rtdb_fold_persisted::{HeadState, history::restore::Restore};
+use rtdb_index_witness::witness::WitnessEvidence;
+use rtdb_typed_model::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use rtdb_typed_model::{
     changes::{ChangeCursor, ChangeLimits, Changes}, interest::Selection, query::Query,
     query_witness::QueryWitness, replication::observation, submit::{Evidence, Refusal, Submit},
@@ -16,8 +18,9 @@ use rtdb_typed_model::{
 use rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 
-pub struct Model(MemoryDatabase);
-pub struct Watch(RegisteredWitness);
+#[derive(Clone)]
+pub struct Model(Engine, imbl::OrdMap<u64, HeadState>);
+pub struct Watch(WitnessEvidence<WitnessSelection, SummaryWitness>);
 
 pub struct Page {
     pub cut: TimedCut,
@@ -26,28 +29,69 @@ pub struct Page {
 }
 
 impl Page {
-    fn answered(read: MemoryRead) -> Self {
+    fn answered(read: crate::engine::Page) -> Self {
         Self { cut: read.cut, result: read.result, query_dependencies: read.query_dependencies }
     }
 }
 
 impl Model {
-    pub fn create(id: [u8; 16], key: Digest) -> Self { Self(MemoryDatabase::create(id, key)) }
-    pub fn fork_snapshot(&self) -> Self { Self(self.0.fork_snapshot()) }
+    #[allow(clippy::expect_used)]
+    pub fn create(id: [u8; 16], key: Digest) -> Self {
+        let db = Engine::open(id, key, &NodePorts::host()).expect("open test database");
+        let mut model = Self(db, Default::default());
+        model.remember();
+        model
+    }
+
+    fn remember(&mut self) { self.1.insert(self.cut().basis.position(), self.0.head().clone()); }
+
+    pub fn fork_snapshot(&self) -> Self { self.clone() }
     pub fn cut(&self) -> TimedCut { self.0.cut() }
-    pub fn replay_control(&mut self, cut: TimedCut) { self.0.replay_control(cut); }
-    pub fn restore(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut, Anomaly> { self.0.restore(cap, time) }
+
+    #[allow(clippy::expect_used)]
+    pub fn replay_control(&mut self, cut: TimedCut) {
+        let meta = self.0.head().meta.advance(cut).expect("advance test control");
+        self.install(self.0.head().clone().with_meta(meta.into()), cut);
+    }
+
+    fn install(&mut self, head: HeadState, cut: TimedCut) {
+        self.0.state = TransactState::new(head.with_applied_version(cut.basis.version()), self.0.state.memory().clone());
+        self.0.record_digest(&self.0.head().erasure_fingerprint());
+        self.remember();
+    }
+
+    pub fn restore(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut, Anomaly> {
+        if cap == self.cut().basis.position() { return Ok(self.cut()); }
+        let saved = self.1.get(&cap).ok_or_else(invalid)?;
+        let current = self.0.head();
+        let marker = Restore {
+            position: cap, cap: saved.cut().system_time, marker_commit: Some(time),
+            at: self.cut().basis.position().checked_add(1).ok_or_else(invalid)?,
+            through: self.cut().basis.position(), root: current.erasure_fingerprint(), scope_change: None,
+            previous_marker: current.meta.restore_links().next().map(|link| link.marker.0),
+        };
+        let meta = current.meta.restored(marker)?;
+        let cut = meta.head();
+        let head = saved.admit_lineage_erasures(current.snapshot().lineage_erasures()).with_meta(meta.into());
+        self.install(head, cut);
+        Ok(cut)
+    }
 
     pub fn submit(&mut self, request: &Submit, principal: Digest, scope: &DecisionScope, at: Timestamp) -> Result<Evidence, Refusal> {
-        self.0.submit(request, principal, scope, at)
+        let evidence = self.0.decide(request, principal, scope, at).map_err(|_| Refusal::EvidenceUnavailable)?;
+        self.remember();
+        match evidence {
+            Evidence::Unrecorded(reason) => Err(reason),
+            evidence => Ok(evidence),
+        }
     }
 
     pub async fn observe(&self, request: observation::Request) -> Result<observation::Observation, archive::Refusal> {
-        reference_observation(&self.0, request).await
+        request.execute(&self.0, 256 << 20, 4096).await
     }
 
     pub fn check_table_versions(&self, at: Option<Version>, expected: &VersionExpectation) -> Result<ObservedVersions, VersionRefusal> {
-        self.0.check_table_versions(at, expected)
+        self.0.check_table_versions(at, expected)?.ok_or_else(|| VersionRefusal::Refused(invalid()))
     }
 
     pub async fn read(
@@ -70,20 +114,67 @@ impl Model {
     }
 
     pub fn watch(&self, dependency: &QueryWitness, scope: &ScopeFilter) -> Result<Watch, Anomaly> {
-        self.0.register_query_witness(dependency, scope, false).map(Watch)
+        inline(self.0.watch(dependency, scope)).map(Watch)
     }
 
     pub fn verdict(&self, watch: &Watch, scope: &ScopeFilter, now: Timestamp) -> Result<Result<Option<Timestamp>, u64>, Anomaly> {
-        Ok(match self.0.witness_verdict(&watch.0, scope, now)? {
-            WitnessVerdict::Invalidated(at) => Err(at.0),
-            WitnessVerdict::Stable { recheck_at } => Ok(recheck_at),
-        })
+        inline(self.0.verdict(&watch.0, scope, now))
+    }
+}
+
+impl observation::Capture for Engine {
+    fn frontier(&self) -> rtdb_typed_model::replication::Frontier {
+        let database = self.id().0;
+        rtdb_typed_model::replication::Frontier {
+            database, writer: rtdb_crypto::local::LocalKey::derive(&self.key, &database).public(),
+            incarnation: None, head: self.cut().basis.position(), floor: self.retained_floor().0,
+        }
+    }
+
+    fn closure_revision(&self) -> Digest { self.head().snapshot().lineage_erasures().closure_revision() }
+
+    fn closed(&self, dependencies: &std::collections::BTreeSet<Digest>) -> Result<std::collections::BTreeSet<Digest>, archive::Refusal> {
+        let masks = self.head().snapshot().lineage_erasures();
+        Ok(dependencies.iter().copied().filter(|id| masks.closes_in_memory(id)).collect())
+    }
+
+    async fn ancestry(&self, position: u64) -> Result<Option<Digest>, archive::Refusal> {
+        if position == 0 { return Ok(Some([0; 32])); }
+        Ok(self.commits.get(&position).map(|(_, digest)| *digest))
+    }
+
+    async fn stamp(&self, position: u64) -> Result<TimedCut, archive::Refusal> {
+        self.stamp(Version(position)).await.map_err(|_| archive::Refusal::OutsideArchive)
+    }
+
+    async fn describe(
+        &self, table: &rtdb_typed_model::model::TableName, position: u64,
+    ) -> Result<rtdb_typed_model::model::TableDef, archive::Refusal> {
+        let cut = self.stamp(Version(position)).await.map_err(|_| archive::Refusal::OutsideArchive)?;
+        let head = self.capture(cut).map_err(|_| archive::Refusal::InvalidHistory)?;
+        let files = rtdb_adapter_feeds::read_files::DatabaseFiles::from(self.buffers().clone());
+        rtdb_adapter_feeds::feeds::read_feed_definition(&head, &files, table, (position, false), position).await
+            .map_err(|_| archive::Refusal::InvalidHistory)?.defined.map(|defined| defined.def)
+            .ok_or(archive::Refusal::InvalidHistory)
+    }
+
+    async fn read(
+        &self, position: u64, query: Query, scope: &ScopeFilter,
+    ) -> Result<(Vec<rtdb_typed_model::model::Row>, Option<rtdb_typed_model::filter::Keyset>), archive::Refusal> {
+        let cut = self.stamp(Version(position)).await.map_err(|_| archive::Refusal::OutsideArchive)?;
+        let page = self.read(&[query], Some(position), scope, 64 << 20, cut.system_time, None).await
+            .map_err(|_| archive::Refusal::InvalidHistory)?;
+        match page.result.answers.into_iter().next().map(|answer| answer.answer) {
+            Some(rtdb_typed_model::query::Answer::Rows { rows, resume }) if page.cut == cut =>
+                Ok((rows.into_iter().map(|(row, _)| row).collect(), resume)),
+            _ => Err(archive::Refusal::InvalidHistory),
+        }
     }
 }
 
 /// A history pin trace can be compared before and after either replay schedule.
 pub struct PinTrace {
-    writer: LocalDatabase,
+    writer: Local,
     path: PathBuf,
     id: [u8; 16],
     key: Digest,
@@ -91,23 +182,24 @@ pub struct PinTrace {
 
 impl PinTrace {
     pub fn create(path: PathBuf, id: [u8; 16], key: Digest) -> io::Result<Self> {
-        let writer = LocalDatabase::create(Directory::new(&path), id, key)?;
+        let writer = Local::create(Directory::new(&path), id, key, &NodePorts::host())?;
         Ok(Self { writer, path, id, key })
     }
 
-    pub fn replay(self, now: Timestamp) -> io::Result<Self> {
+    pub fn replay(self, _now: Timestamp) -> io::Result<Self> {
         let Self { writer, path, id, key } = self;
         drop(writer);
-        let writer = LocalDatabase::open(Directory::new(&path), id, key, || now)?;
+        let log = Directory::new(&path).open(id, key)?;
+        let writer = Local::from_log(log, id, key, &NodePorts::host())?;
         Ok(Self { writer, path, id, key })
     }
 
     pub fn compacted_replay(mut self, now: Timestamp) -> io::Result<Self> {
-        self.writer.checkpoint(|| now)?;
+        self.writer.checkpoint()?;
         self.replay(now)
     }
 
-    pub fn register(&self) -> io::Result<PinRegister> { Ok(self.writer.snapshot()?.pin_register(&[])) }
+    pub fn register(&self) -> io::Result<PinRegister> { Ok(self.writer.snapshot()?.head().meta.pin_register(&[], None)) }
     pub fn witness_time(&mut self, time: Timestamp) -> io::Result<()> { self.writer.witness_time(time) }
 
     pub fn pin_feed(&mut self, request: FeedPinRequest, who: &[u8], terms: PinTerms, now: Timestamp) -> io::Result<Result<TimedCut, Anomaly>> {
@@ -118,3 +210,9 @@ impl PinTrace {
         self.writer.release_feed_pin(token, who, now)
     }
 }
+
+
+#[cfg(test)]
+mod typed_submit;
+#[cfg(test)]
+mod vopr_tree;
