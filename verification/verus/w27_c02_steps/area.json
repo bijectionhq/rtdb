@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::jwt_step::declared_use": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
     "proof::row_step::turn": "rust/crates/maintenance/src/compact/step/row_step.rs",
     "proof::row_step::plan": "rust/crates/maintenance/src/compact/step/row_step.rs",
     "proof::row_step::whole_row": "rust/crates/maintenance/src/compact/step/row_step.rs",
@@ -66,6 +67,23 @@
     "proof::laws::an_absent_nonce_is_a_zero_one": "verification/verus/w27_c02_steps/laws.rs"
   },
   "controls": {
+    "auth_malformed_key_restriction": {
+      "defect": "Treat a malformed key-use restriction as if it were absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "Some(None) => Some(false),",
+          "replace": "Some(None) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "function": "declared_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w27_c02_row_turn": {
       "defect": "Resolves an erase like any other row.",
       "mutate": [

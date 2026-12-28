@@ -69,6 +69,21 @@ pub(crate) fn header_admitted(
     rs256 && (short_type || full_type) && key_named(id) && !extended(said)
 }
 
+/// Only an omitted key restriction is silent. A present field of the wrong JSON type opposes use.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> field is None,
+        out == Some(true) <==> field == Some(Some(true)),
+        out == Some(false) <==> field == Some(None) || field == Some(Some(false)),
+))]
+pub(crate) fn declared_use(field: Option<Option<bool>>) -> Option<bool> {
+    match field {
+        None => None,
+        Some(None) => Some(false),
+        Some(Some(allowed)) => Some(allowed),
+    }
+}
+
 /// Whether a field that a key may leave out does not speak against it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stated != Some(false)))]
 pub(crate) fn agrees(stated: Option<bool>) -> bool {

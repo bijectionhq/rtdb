@@ -3022,7 +3022,7 @@ rust/crates/auth/src/oidc.rs	validate_open_config	shell	Passes credential emptin
 rust/crates/auth/src/oidc.rs	verify_userinfo	shell	When discovery supplies a UserInfo endpoint, submits its status and claims to user_agrees with the proved subject.
 rust/crates/auth/src/oidc.rs	wait_for_poll	shell	Sleeps on the injected clock until the next checked polling instant capped by device expiry.
 rust/crates/auth/src/oidc/jwt.rs	admits_header	shell	Projects the algorithm, both access media types, key name length and extension flags for jwt_step::header_admitted.
-rust/crates/auth/src/oidc/jwt.rs	key_use	shell	compares what a key says of its use with RS256 signatures; jwt_step::verifies judges the answers
+rust/crates/auth/src/oidc/jwt.rs	key_use	shell	Projects algorithm, signature purpose and verification operation membership through declared_use, retaining malformed fields as refusals.
 rust/crates/auth/src/oidc/jwt.rs	read_header	shell	decodes the header; jwt_step::unreadable_refused and header_admitted decide about it
 rust/crates/auth/src/oidc/jwt.rs	signing_key	shell	Uses is_text on the published key identifiers and gives duplicate, type and use evidence to key_admitted.
 rust/crates/auth/src/oidc/jwt.rs	starts_with_object	shell	reads the first part of a token as JSON and says whether it is an object

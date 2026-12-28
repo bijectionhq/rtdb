@@ -7534,6 +7534,7 @@
         "oidc"
       ],
       "required": {
+        "rtdb_auth::oidc::jwt::jwt_step::declared_use": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
         "rtdb_auth::oidc::oidc_step::client_admitted": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::password::password_step::verified_digest": "rust/crates/auth/src/password/password_step.rs",
         "rtdb_auth::token::token_step::access_field": "rust/crates/auth/src/token/token_step.rs",
@@ -7638,6 +7639,13 @@
         "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs"
       },
       "controls": {
+        "auth_malformed_key_restriction": {
+          "function": "rtdb_auth::oidc::jwt::jwt_step::declared_use",
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "Some(None) => Some(false),",
+          "replace": "Some(None) => None,",
+          "defect": "Treat a malformed key-use restriction as if it were absent."
+        },
         "auth_configured_client_bypasses_list": {
           "function": "rtdb_auth::oidc::oidc_step::client_admitted",
           "file": "rust/crates/auth/src/oidc/oidc_step.rs",

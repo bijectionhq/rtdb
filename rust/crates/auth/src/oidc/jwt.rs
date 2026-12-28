@@ -53,12 +53,15 @@ fn signing_key<'a>(jwks: &'a Value, id: &str) -> Result<&'a Value> {
 }
 
 fn key_use(material: &Value) -> KeyUse {
+    let text = |name: &str, expected: &str| {
+        jwt_step::declared_use(material.get(name).map(|field| field.as_str().map(|value| value == expected)))
+    };
     KeyUse {
-        algorithm: material.get("alg").map(|algorithm| algorithm.as_str() == Some("RS256")),
-        purpose: material.get("use").map(|purpose| purpose.as_str() == Some("sig")),
-        operations: material.get("key_ops").map(|operations| {
-            operations.as_array().is_some_and(|items| items.iter().any(|item| item.as_str() == Some("verify")))
-        }),
+        algorithm: text("alg", "RS256"),
+        purpose: text("use", "sig"),
+        operations: jwt_step::declared_use(material.get("key_ops").map(|operations| {
+            operations.as_array().map(|items| items.iter().any(|item| item.as_str() == Some("verify")))
+        })),
     }
 }
 
@@ -72,6 +75,27 @@ pub(super) fn verified_claims(access_token: &str, header: &Header, jwks: &Value)
     validation.validate_exp = false;
     validation.validate_aud = false;
     decode::<Value>(access_token, &key, &validation).map(|token| token.claims).map_err(|_| proof_refused())
+}
+
+#[test]
+fn omitted_key_restrictions_are_distinct_from_malformed_ones() {
+    use serde_json::json;
+
+    let key = json!({"kid":"issuer", "kty":"RSA"});
+    let single = json!({"keys":[key.clone()]});
+    assert_eq!(signing_key(&single, "issuer").unwrap(), &key);
+    assert!(signing_key(&single, "Issuer").is_err());
+    assert!(signing_key(&json!({"keys":[key.clone(), key.clone()]}), "issuer").is_err());
+    for (name, value) in [
+        ("alg", json!(null)), ("use", json!(false)), ("key_ops", json!("verify")),
+        ("alg", json!("RS384")), ("use", json!("enc")), ("key_ops", json!(["sign"])),
+    ] {
+        let mut restricted = key.clone();
+        restricted[name] = value;
+        assert!(signing_key(&json!({"keys":[restricted]}), "issuer").is_err());
+    }
+    let allowed = json!({"keys":[{"kid":"issuer", "kty":"RSA", "alg":"RS256", "use":"sig", "key_ops":["sign","verify"]}]});
+    assert!(signing_key(&allowed, "issuer").is_ok());
 }
 
 #[test]
