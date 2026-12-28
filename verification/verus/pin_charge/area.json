@@ -2,7 +2,6 @@
   "summary": "History pin identity, cursor order, settlement, renewal, register charge and admission by account and class.",
   "caller_sources": ["rust/crates/history/src/history_pin.rs", "rust/crates/fold-persisted/src/history/pins.rs"],
   "flags": ["--edition", "2024", "--no-external-by-default", "--verify-module", "budget", "--verify-module", "production", "--verify-module", "policy", "--verify-module", "history_pin_w29_step", "--verify-module", "history_pin_follow_step", "--verify-module", "history_pin_order_step", "--verify-module", "placing_step", "--verify-module", "decision", "--verify-module", "laws"],
-  "foreign_contracts": ["logkeeper-count-admits-one"],
   "required_functions": {
     "proof::decision::judge": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
     "proof::decision::still_live": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",

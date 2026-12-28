@@ -6,12 +6,11 @@
   "flags": [
     "--no-external-by-default"
   ],
-  "foreign_contracts": [
-    "logkeeper-count-admits-one"
-  ],
   "required_functions": {
-    "proof::budget::count_admits_one": "rust/crates/storage-encoding/src/budget.rs",
-    "proof::budget::count_admits": "rust/crates/storage-encoding/src/budget.rs",
+    "proof::budget::budget_admits": "rust/crates/storage-encoding/src/budget/limits.rs",
+    "proof::budget::slot_admits": "rust/crates/storage-encoding/src/budget/limits.rs",
+    "proof::budget::count_admits_one": "rust/crates/storage-encoding/src/budget/limits.rs",
+    "proof::budget::count_admits": "rust/crates/storage-encoding/src/budget/limits.rs",
     "proof::lanes::fold_byte": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::matches_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::parse_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
@@ -35,6 +34,40 @@
     "proof::laws::the_kept_place_is_for_the_others": "verification/verus/traffic_lanes/laws.rs"
   },
   "controls": {
+    "fixed_charge_ignores_held": {
+      "defect": "The admission check forgets the charge already held.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "held <= limit && ask <= limit - held",
+          "replace": "ask <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "function": "budget_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fixed_slot_at_limit": {
+      "defect": "A full fixed-width quota admits another slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "fn slot_admits(held: u64, limit: u64) -> bool { held < limit }",
+          "replace": "fn slot_admits(held: u64, limit: u64) -> bool { held <= limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "function": "slot_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_uppercase_letter_stays_distinct": {
       "defect": "Leaves uppercase A unchanged in a lane label.",
       "mutate": [{
@@ -75,14 +108,14 @@
       "defect": "A lane that holds its limit admits one more.",
       "mutate": [
         {
-          "file": "rust/crates/storage-encoding/src/budget.rs",
-          "find": "held < limit",
-          "replace": "held <= limit"
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "fn count_admits_one(held: usize, limit: usize) -> bool { held < limit }",
+          "replace": "fn count_admits_one(held: usize, limit: usize) -> bool { held <= limit }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/storage-encoding/src/budget.rs",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
           "function": "count_admits_one",
           "category": "postcondition not satisfied"
         }

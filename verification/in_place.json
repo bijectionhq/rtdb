@@ -98679,7 +98679,6 @@
         "arrow"
       ],
       "areas_only": [
-        "rust/crates/storage-encoding/src/budget.rs",
         "rust/crates/storage-encoding/src/domain_hash.rs",
         "rust/crates/storage-encoding/src/exact_sum/answer.rs",
         "rust/crates/storage-encoding/src/exact_sum/ratio.rs"
@@ -98694,6 +98693,10 @@
         "rust/crates/storage-encoding/src/tree.rs": 2
       },
       "required": {
+        "rtdb_storage_encoding::budget::limits::count_admits_one": "rust/crates/storage-encoding/src/budget/limits.rs",
+        "rtdb_storage_encoding::budget::limits::count_admits": "rust/crates/storage-encoding/src/budget/limits.rs",
+        "rtdb_storage_encoding::budget::limits::budget_admits": "rust/crates/storage-encoding/src/budget/limits.rs",
+        "rtdb_storage_encoding::budget::limits::slot_admits": "rust/crates/storage-encoding/src/budget/limits.rs",
         "rtdb_storage_encoding::list_value_step::read_float": "rust/crates/storage-encoding/src/list_value_step.rs",
         "rtdb_storage_encoding::identity::Identity::default": "rust/crates/storage-encoding/src/identity.rs",
         "rtdb_storage_encoding::numeric_list_step::admits_scalar": "rust/crates/storage-encoding/src/numeric_list_step.rs",
@@ -100077,6 +100080,30 @@
         "rtdb_storage_encoding::zone::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs"
       },
       "controls": {
+        "a_full_lane_admits_one": {
+          "function": "rtdb_storage_encoding::budget::limits::count_admits_one",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "fn count_admits_one(held: usize, limit: usize) -> bool { held < limit }",
+          "replace": "fn count_admits_one(held: usize, limit: usize) -> bool { held <= limit }"
+        },
+        "the_rule_forgets_the_ask": {
+          "function": "rtdb_storage_encoding::budget::limits::count_admits",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "ask <= limit && held <= limit - ask",
+          "replace": "held <= limit"
+        },
+        "fixed_charge_ignores_held": {
+          "function": "rtdb_storage_encoding::budget::limits::budget_admits",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "held <= limit && ask <= limit - held",
+          "replace": "ask <= limit"
+        },
+        "fixed_slot_at_limit": {
+          "function": "rtdb_storage_encoding::budget::limits::slot_admits",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "fn slot_admits(held: u64, limit: u64) -> bool { held < limit }",
+          "replace": "fn slot_admits(held: u64, limit: u64) -> bool { held <= limit }"
+        },
         "packed_float_dropped": {
           "function": "rtdb_storage_encoding::list_value_step::read_float",
           "file": "rust/crates/storage-encoding/src/list_value_step.rs",

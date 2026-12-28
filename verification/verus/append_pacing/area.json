@@ -6,9 +6,6 @@
   "flags": [
     "--no-external-by-default"
   ],
-  "foreign_contracts": [
-    "logkeeper-count-admits-one"
-  ],
   "required_functions": {
     "proof::pacing::whole": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::append_capacity_step::clamp_ticks": "rust/crates/log/src/append_capacity_step.rs",

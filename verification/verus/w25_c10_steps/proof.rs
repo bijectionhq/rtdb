@@ -17,7 +17,7 @@ mod cadence;
 #[path = "../../../rust/crates/cell-registers/src/passes/due_step.rs"]
 mod due_step;
 
-#[path = "../../../rust/crates/storage-encoding/src/budget.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/budget/limits.rs"]
 pub mod budget;
 #[path = "../../../rust/crates/budget/src/traffic_lane/lanes.rs"]
 mod lanes;

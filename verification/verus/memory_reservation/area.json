@@ -7,11 +7,8 @@
   "flags": [
     "--no-external-by-default"
   ],
-  "foreign_contracts": [
-    "logkeeper-count-admits"
-  ],
   "required_functions": {
-    "proof::budget::count_admits": "rust/crates/storage-encoding/src/budget.rs",
+    "proof::budget::count_admits": "rust/crates/storage-encoding/src/budget/limits.rs",
     "proof::held::admitted": "rust/crates/budget/src/memory/held.rs",
     "proof::held::Held::nothing": "rust/crates/budget/src/memory/held.rs",
     "proof::held::Held::bytes": "rust/crates/budget/src/memory/held.rs",
@@ -497,14 +494,14 @@
       "defect": "The rule admits whatever is asked while the limit is not passed yet.",
       "mutate": [
         {
-          "file": "rust/crates/storage-encoding/src/budget.rs",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
           "find": "ask <= limit && held <= limit - ask",
           "replace": "held <= limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/storage-encoding/src/budget.rs",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
           "function": "count_admits",
           "category": "postcondition not satisfied"
         }

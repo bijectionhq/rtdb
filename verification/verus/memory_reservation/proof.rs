@@ -4,7 +4,7 @@
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/storage-encoding/src/budget.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/budget/limits.rs"]
 pub mod budget;
 #[path = "../../../rust/crates/storage-encoding/src/container_bytes.rs"]
 pub mod container_bytes;

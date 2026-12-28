@@ -34,7 +34,7 @@ mod placing_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/pins/placing/decision.rs"]
 mod decision;
 
-#[path = "../../../rust/crates/storage-encoding/src/budget.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/budget/limits.rs"]
 mod budget;
 #[path = "../../../rust/crates/history/src/pin_charge.rs"]
 mod production;

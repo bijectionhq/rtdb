@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_storage_encoding;
 
-#[path = "../../../rust/crates/storage-encoding/src/budget.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/budget/limits.rs"]
 mod budget;
 
 #[path = "../../../rust/crates/log/src/append_capacity_step.rs"]

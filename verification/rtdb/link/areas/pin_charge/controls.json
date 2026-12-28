@@ -43,7 +43,7 @@
   },
   {
     "name": "admit_at_quota",
-    "file": "rust/crates/storage-encoding/src/budget.rs",
+    "file": "rust/crates/storage-encoding/src/budget/limits.rs",
     "find": "held as int + 1 <= limit as int",
     "replace": "held as int <= limit as int",
     "theorem": "link_count_admits_one_spec"
