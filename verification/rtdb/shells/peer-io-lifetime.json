@@ -10,6 +10,7 @@
     {
       "paths": ["rust/crates/net/src/lib.rs"],
       "require": {
+        "memory address construction preserves the entire supplied name": "pub fn memory\\(name: impl rtdb_value::error::Wording\\) -> Self \\{\\s*Self::Memory\\(name\\.worded\\(\\)\\)\\s*\\}",
         "stream possession uses the leaf of the captured TLS chain": "pub fn peer_chain\\(&self\\) -> Option<&\\[CertificateDer<'static>\\]> \\{\\s*self\\.tls\\.as_ref\\(\\)\\?\\.chain\\.as_deref\\(\\)\\s*\\}\\s*pub fn connection_proof\\(&self\\) -> Result<ConnectionProof> \\{\\s*match step::peer_leaf\\(self\\.peer_chain\\(\\)\\) \\{\\s*Some\\(cert\\) => ConnectionProof::from_x509_der\\(cert\\.as_ref\\(\\)\\),\\s*None => Ok\\(ConnectionProof::Anonymous\\),\\s*\\}\\s*\\}",
         "short reads advance by the received bytes within the offered room": "let cut_short = if rtdb_buggify::buggify!\\(\"net::short_read\"\\) \\{ step::short_part\\(buf\\.remaining\\(\\)\\) \\} else \\{ None \\};\\s*if let Some\\(limit\\) = cut_short \\{\\s*let mut part = ReadBuf::new\\(buf\\.initialize_unfilled_to\\(limit\\)\\);\\s*self\\.poll_peer_expiry\\(cx, false\\)\\?;\\s*std::task::ready!\\(Pin::new\\(&mut \\*self\\.inner\\)\\.poll_read\\(cx, &mut part\\)\\)\\?;\\s*let read = part\\.filled\\(\\)\\.len\\(\\);\\s*buf\\.advance\\(read\\);\\s*return Poll::Ready\\(Ok\\(\\(\\)\\)\\);\\s*\\}\\s*self\\.poll_peer_expiry\\(cx, false\\)\\?;\\s*Pin::new\\(&mut \\*self\\.inner\\)\\.poll_read\\(cx, buf\\)\\s*\\}",
         "short writes offer the selected prefix and return the actual count": "fn poll_write\\([^{}]*\\) -> Poll<io::Result<usize>> \\{\\s*let buf = step::write_prefix\\(buf, rtdb_buggify::buggify!\\(\"net::short_write\"\\)\\);\\s*self\\.poll_peer_expiry\\(cx, true\\)\\?;\\s*Pin::new\\(&mut \\*self\\.inner\\)\\.poll_write\\(cx, buf\\)\\s*\\}",
@@ -23,6 +24,13 @@
         "terminal closure wakes the other I/O direction": "clock\\.sleep_until\\(deadline\\) => \\(\\),\\s*_ = closed\\.cancelled\\(\\) => \\(\\),",
         "explicit lifetime checks sample the stream's own optional binding": "pub fn check_peer_lifetime\\(&mut self\\) -> Result<\\(\\)> \\{\\s*let clock = self\\.monotonic\\.as_ref\\(\\);\\s*if step::live_peer\\(self\\.expiry\\.as_mut\\(\\)\\.map\\(\\|expiry\\| expiry\\.sample_live\\(clock\\)\\)\\) \\{\\s*Ok\\(\\(\\)\\)\\s*\\} else \\{\\s*Err\\(Anomaly::from_code\\(errors::TLS_PEER_EXPIRED, [^)]*\\)\\)\\s*\\}\\s*\\}",
         "read, write, flush and shutdown all gate their actual I/O poll": "self\\.poll_peer_expiry\\(cx, false\\)\\?;\\s*std::task::ready!\\(Pin::new\\(&mut \\*self\\.inner\\)\\.poll_read\\(cx, &mut part\\)\\)\\?;[\\s\\S]*?self\\.poll_peer_expiry\\(cx, false\\)\\?;\\s*Pin::new\\(&mut \\*self\\.inner\\)\\.poll_read[\\s\\S]*?self\\.poll_peer_expiry\\(cx, true\\)\\?;\\s*Pin::new\\(&mut \\*self\\.inner\\)\\.poll_write[\\s\\S]*?self\\.poll_peer_expiry\\(cx, true\\)\\?;\\s*Pin::new\\(&mut \\*self\\.inner\\)\\.poll_flush[\\s\\S]*?self\\.poll_peer_expiry\\(cx, true\\)\\?;\\s*Pin::new\\(&mut \\*self\\.inner\\)\\.poll_shutdown"
+      }
+    },
+    {
+      "paths": ["rust/crates/net/src/tcp.rs"],
+      "require": {
+        "member dials use the clock passed to the underlying TCP network": "impl MemberNetwork \\{\\s*pub fn new\\(monotonic: Arc<dyn Monotonic>\\) -> Self \\{\\s*Self\\(TcpNetwork::new\\(monotonic\\)\\)\\s*\\}[\\s\\S]*?impl Network for MemberNetwork \\{(?s:(?:(?!^\\}).)*?)fn monotonic\\(&self\\) -> &Arc<dyn Monotonic> \\{\\s*self\\.0\\.monotonic\\(\\)\\s*\\}",
+        "TCP lends its injected clock to the dial budget": "impl TcpNetwork \\{\\s*pub fn new\\(monotonic: Arc<dyn Monotonic>\\) -> Self \\{\\s*Self \\{ monotonic \\}\\s*\\}[\\s\\S]*?impl Network for TcpNetwork \\{(?s:(?:(?!^\\}).)*?)fn monotonic\\(&self\\) -> &Arc<dyn Monotonic> \\{\\s*&self\\.monotonic\\s*\\}"
       }
     },
     {

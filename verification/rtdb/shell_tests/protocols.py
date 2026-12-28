@@ -3294,6 +3294,8 @@ class ProtocolsShellTests(ShellCase):
 
     def test_one_listener_mutants(self):
         for law, original, mutant in (
+            ("the listener reports the address actually bound by the transport",
+             "self.listener.local_addr()", "NetAddress::ephemeral_memory()"),
             ("default listener limits use milliseconds",
              "Duration::from_millis(limits.handshake_ms)", "Duration::from_secs(limits.handshake_ms)"),
             ("default listener limits use milliseconds",
