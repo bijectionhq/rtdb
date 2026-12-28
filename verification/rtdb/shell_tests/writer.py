@@ -1761,8 +1761,8 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "placed-erase-receipt", unknown,
-            "return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE,",
-            ("return Err(Anomaly::from_code(crate::errors::NO_SUCH_DB,",),
+            "ok_or_else(||\n            Anomaly::from_code(crate::errors::UNKNOWN_ERASURE,",
+            ("ok_or_else(||\n            Anomaly::from_code(crate::errors::NO_SUCH_DB,",),
         )
         self.check_rejected_replacements(
             "placed-erase-receipt", "hosted erase status reads its erase site's masking marks",
@@ -1824,6 +1824,9 @@ class WriterShellTests(ShellCase):
             ("a later erase counts toward a receipt only once its entry is committed (SHARD-v2 R53)",
              "let Some(committed) = self.committed(later).await? else { continue };",
              ("let Some(committed) = self.committed(position).await? else { continue };",)),
+            ("a later erase counts toward a receipt only once its entry is committed (SHARD-v2 R53)",
+             "let mut read = self.later_jobs(position, &units).await?;",
+             ("let mut read = self.later_jobs(position, &BTreeSet::new()).await?;",)),
             ("hosted erase status uses the configured marks",
              "Some(marks) => marks.committed_entry(self.store, self.issuer, position).await,",
              ("Some(_) => erase_ledger::written_entry(self.store, self.domain, self.issuer, position).await,",)),
