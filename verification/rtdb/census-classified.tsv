@@ -33150,7 +33150,7 @@ rust/crates/trust/src/principal/mod.rs	authority_heap_bytes	shell	Projects accou
 rust/crates/trust/src/principal/mod.rs	authorize_control	shell	Checks the cell revision and submits the deciding control mark or its absence to allows_control.
 rust/crates/trust/src/principal/mod.rs	authorize_scoped	shell	Checks the configuration revision and renders the RightSet::grant outcome or the role target refusal.
 rust/crates/trust/src/principal/mod.rs	authorize_whole	shell	Delegates the named right to authorize_scoped and discards the scope.
-rust/crates/trust/src/principal/mod.rs	bind_table_read	shell	Checks the cell policy and submits request presence and membership to allows_table_read before constructing a call-local principal.
+rust/crates/trust/src/principal/mod.rs	bind_table_read	shell	Checks the cell revision and installs the rights returned by table_read_rights for the requested database on a call-local principal.
 rust/crates/trust/src/principal/mod.rs	check	shell	Invokes the supplied cell revision check.
 rust/crates/trust/src/principal/mod.rs	configured	shell	Packages the configured authority and delegates reservation to admit.
 rust/crates/trust/src/principal/mod.rs	configured_account	shell	Borrows the configured account for test support.

@@ -111390,7 +111390,6 @@
         "rtdb_trust::principal::principal_step::over_whole_database": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_step::principal_allocation_bytes": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_w41_step::charged": "rust/crates/trust/src/principal/principal_w41_step.rs",
-        "rtdb_trust::principal::principal_w46_step::allows_table_read": "rust/crates/trust/src/principal/principal_w46_step.rs",
         "rtdb_trust::principal::principal_w46_step::has_table_role": "rust/crates/trust/src/principal/principal_w46_step.rs",
         "rtdb_trust::rights::set::Right::ordinal": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::RightSet::bits": "rust/crates/trust/src/rights/set.rs",
@@ -111440,7 +111439,8 @@
         "rtdb_trust::operator_step::operator_admitted": "rust/crates/trust/src/operator_step.rs",
         "rtdb_trust::policy::decision::PolicyVersions::join": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::PolicyVersions::observed": "rust/crates/trust/src/policy/decision.rs",
-        "rtdb_trust::policy::decision::PolicyVersions::reach": "rust/crates/trust/src/policy/decision.rs"
+        "rtdb_trust::policy::decision::PolicyVersions::reach": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::principal::principal_w46_step::table_read_rights": "rust/crates/trust/src/principal/principal_w46_step.rs"
       },
       "controls": {
         "trust_table_reader_claims_control": {
@@ -111578,10 +111578,11 @@
           "replace": "    same_token || read"
         },
         "w46-a07-allows-table-read": {
-          "function": "rtdb_trust::principal::principal_w46_step::allows_table_read",
+          "function": "rtdb_trust::principal::principal_w46_step::table_read_rights",
           "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
-          "find": "    covered && nonempty",
-          "replace": "    covered"
+          "find": "if covered && nonempty",
+          "replace": "if covered",
+          "defect": "Binds an empty request by vacuous coverage."
         },
         "w46-a07-has-table-role": {
           "function": "rtdb_trust::principal::principal_w46_step::has_table_role",
@@ -111844,6 +111845,27 @@
           "find": "observed != certified || revoked",
           "replace": "observed != certified",
           "defect": "Allows a revoked operator to use its permit."
+        },
+        "trust_table_reader_writes": {
+          "function": "rtdb_trust::principal::principal_w46_step::table_read_rights",
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "Some(RightSet::only(Right::Read)) } else",
+          "replace": "Some(RightSet::only(Right::Read).with(Right::Write)) } else",
+          "defect": "Gives a covered table read the right to write rows."
+        },
+        "trust_table_reader_exceeds_grant": {
+          "function": "rtdb_trust::principal::principal_w46_step::table_read_rights",
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "if covered && nonempty",
+          "replace": "if nonempty",
+          "defect": "Grants Read for a request outside the permitted tables."
+        },
+        "trust_read_only_refusal_lost": {
+          "function": "rtdb_trust::rights::set::RightSet::grant",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "            Grant::ReadOnly\n",
+          "replace": "            Grant::Refused\n",
+          "defect": "Returns a generic refusal to a reader requesting Write."
         }
       },
       "areas_only": [

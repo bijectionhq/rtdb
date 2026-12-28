@@ -134,6 +134,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "trust_read_only_refusal_lost": {
+      "defect": "Returns a generic refusal to a reader requesting Write.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "            Grant::ReadOnly\n",
+          "replace": "            Grant::Refused\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

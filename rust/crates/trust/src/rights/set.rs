@@ -239,13 +239,17 @@ impl RightSet {
     /// What a configured grant of these rights answers to a request that needs all of `needed`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is Whole ==> self.covers(needed),
-            self.covers(needed) && needed.mask() != 0 ==> out is Whole,
-            out is Whole ==> needed.mask() != 0,
+            out is Whole <==> self.covers(needed) && needed.mask() != 0,
             self.mask() == 0 ==> out is Refused,
-            out is ReadOnly ==> self.holds(Right::Read) && !self.holds(Right::Write) && needed.holds(Right::Write),
+            out is ReadOnly <==> self.holds(Right::Read) && !self.holds(Right::Write) && needed.holds(Right::Write),
     ))]
     pub fn grant(self, needed: Self) -> Grant {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if self.covers(needed) && needed.holds(Right::Write) {
+                self.covered_holds(needed, Right::Write);
+            }
+        }
         if !needed.is_empty() && needed.is_subset_of(self) {
             Grant::Whole
         } else if needed.contains(Right::Write) && !self.contains(Right::Write) && self.contains(Right::Read) {

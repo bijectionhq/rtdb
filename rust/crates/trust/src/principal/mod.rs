@@ -560,8 +560,7 @@ impl Principal {
         let mut requested = tables.peekable();
         let nonempty = requested.peek().is_some();
         let covered = requested.all(|table| allowed.contains(table));
-        if !principal_w46_step::allows_table_read(nonempty, covered) { return Err(refused()); }
-        let read = RightSet::only(Right::Read);
+        let read = principal_w46_step::table_read_rights(nonempty, covered).ok_or_else(refused)?;
         Self::configured(ConfiguredAuthority {
             account: account.clone(), proof: *proof, cell: cell.clone(), refresh: refresh.clone(), entry: entry.clone(),
             policy: AccessPolicy::new(RightSet::NONE, [(database.to_owned(), read)].into()),

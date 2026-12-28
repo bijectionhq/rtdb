@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use crate::rights::{Right, RightSet};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -31,11 +32,14 @@ pub(super) fn has_table_role(tables: Option<usize>) -> bool {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> permitted(nonempty, covered),
+/// Only the call that supplied the covered tables receives this right.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> permitted(nonempty, covered),
+    out matches Some(rights) ==> rights.mask() == 1u16 << Right::Read.place(),
+    out matches Some(rights) ==> (forall|right: Right| #[trigger] rights.holds(right) <==> right == Right::Read),
 ))]
-pub(super) fn allows_table_read(nonempty: bool, covered: bool) -> bool {
-    covered && nonempty
+pub(super) fn table_read_rights(nonempty: bool, covered: bool) -> Option<RightSet> {
+    if covered && nonempty { Some(RightSet::only(Right::Read)) } else { None }
 }
 
 #[derive(Clone, Copy)]
@@ -64,7 +68,7 @@ pub(super) fn allows_control(mark: Option<DatabaseControl>) -> bool {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::{DatabaseControl, allows_control, allows_table_read, grant_control, has_table_role};
+    use super::{DatabaseControl, Right, RightSet, allows_control, grant_control, has_table_role, table_read_rights};
 
     #[test]
     fn neither_an_absent_grant_nor_a_table_role_controls_a_database() {
@@ -80,8 +84,9 @@ mod tests {
         assert!(!has_table_role(None));
         assert!(!has_table_role(Some(0)));
         assert!(has_table_role(Some(1)));
-        assert!(!allows_table_read(false, true));
-        assert!(!allows_table_read(true, false));
-        assert!(allows_table_read(true, true));
+        assert_eq!(table_read_rights(false, false), None);
+        assert_eq!(table_read_rights(false, true), None);
+        assert_eq!(table_read_rights(true, false), None);
+        assert_eq!(table_read_rights(true, true), Some(RightSet::only(Right::Read)));
     }
 }

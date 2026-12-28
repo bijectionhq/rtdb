@@ -18,8 +18,8 @@
     "proof::laws::an_empty_request_cannot_bind": "verification/verus/w46_a07_steps/laws.rs",
     "proof::laws::only_reading_shows_can_redeem_a_cursor": "verification/verus/w46_a07_steps/laws.rs",
     "proof::execute_w46_step::cursor_inspection": "rust/crates/flight-sql/src/execute_w46_step.rs",
-    "proof::principal_w46_step::allows_table_read": "rust/crates/trust/src/principal/principal_w46_step.rs",
-    "proof::principal_w46_step::has_table_role": "rust/crates/trust/src/principal/principal_w46_step.rs"
+    "proof::principal_w46_step::has_table_role": "rust/crates/trust/src/principal/principal_w46_step.rs",
+    "proof::principal_w46_step::table_read_rights": "rust/crates/trust/src/principal/principal_w46_step.rs"
   },
   "controls": {
     "trust_table_reader_claims_control": {
@@ -78,14 +78,14 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
-          "find": "    covered && nonempty",
-          "replace": "    covered"
+          "find": "if covered && nonempty",
+          "replace": "if covered"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
-          "function": "allows_table_read",
+          "function": "table_read_rights",
           "category": "postcondition not satisfied"
         }
       ]
@@ -103,6 +103,40 @@
         {
           "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
           "function": "has_table_role",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_table_reader_writes": {
+      "defect": "Gives a covered table read the right to write rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "Some(RightSet::only(Right::Read)) } else",
+          "replace": "Some(RightSet::only(Right::Read).with(Right::Write)) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "function": "table_read_rights",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_table_reader_exceeds_grant": {
+      "defect": "Grants Read for a request outside the permitted tables.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "if covered && nonempty",
+          "replace": "if nonempty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "function": "table_read_rights",
           "category": "postcondition not satisfied"
         }
       ]

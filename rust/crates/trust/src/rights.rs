@@ -38,7 +38,19 @@ impl<'de> Deserialize<'de> for RightSet {
 
 #[cfg(test)]
 mod tests {
-    use super::{Right, RightSet, WritePath, WriteUse};
+    use super::{Grant, Right, RightSet, WritePath, WriteUse};
+
+    #[test]
+    fn read_only_refusal_identifies_only_a_missing_write_for_a_reader() {
+        let read = RightSet::only(Right::Read);
+        let write = RightSet::only(Right::Write);
+        assert_eq!(read.grant(write), Grant::ReadOnly);
+        assert_eq!(read.grant(write.with(Right::Erase)), Grant::ReadOnly);
+        assert_eq!(read.grant(RightSet::only(Right::Erase)), Grant::Refused);
+        assert_eq!(RightSet::NONE.grant(write), Grant::Refused);
+        assert_eq!(read.with(Right::Write).grant(write), Grant::Whole);
+        assert_eq!(read.with(Right::Write).grant(write.with(Right::Erase)), Grant::Refused);
+    }
 
     #[test]
     fn the_paths_differ_only_for_an_erase_alone_and_for_a_write_without_effects() {
