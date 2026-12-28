@@ -3640,7 +3640,9 @@
       "areas_only": [
         "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
         "rust/crates/adapter-services/src/protocol/status/reason.rs",
-        "rust/crates/adapter-services/src/protocol/native/operation.rs"
+        "rust/crates/adapter-services/src/protocol/native/operation.rs",
+        "rust/crates/adapter-services/src/protocol/native/erasure.rs",
+        "rust/crates/adapter-services/src/protocol/native/typed_rights.rs"
       ],
       "required": {
         "rtdb_adapter_services::admin::admin_step::call_named": "rust/crates/adapter-services/src/admin/admin_step.rs",
@@ -3916,7 +3918,9 @@
         "rtdb_adapter_services::data::writer_step::reopens": "rust/crates/adapter-services/src/data/writer_step.rs",
         "rtdb_adapter_services::data::writer_step::verb_of": "rust/crates/adapter-services/src/data/writer_step.rs",
         "rtdb_adapter_services::idle_owner::call_step::call_fault": "rust/crates/adapter-services/src/idle_owner/call_step.rs",
+        "rtdb_adapter_services::idle_owner::call_step::mark_path": "rust/crates/adapter-services/src/idle_owner/call_step.rs",
         "rtdb_adapter_services::idle_owner::idle_owner_step::mark_fields": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
+        "rtdb_adapter_services::idle_owner::idle_owner_step::mark_reply": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
         "rtdb_adapter_services::idle_owner::idle_owner_step::mark_result": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
         "rtdb_adapter_services::idle_owner::idle_owner_step::session_failure": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
         "rtdb_adapter_services::idle_owner::mark_codec::mark_codec_step::checked_frame": "rust/crates/adapter-services/src/idle_owner/mark_codec_step.rs",
@@ -4125,6 +4129,7 @@
         "rtdb_adapter_services::protocol::native::native_step::refusal_settled": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
         "rtdb_adapter_services::protocol::native::native_step::unit_limit": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
         "rtdb_adapter_services::protocol::native::native_step::validates": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::bounded_read": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::cut_time": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::delivery_budget": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::earlier_restore": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -4133,6 +4138,7 @@
         "rtdb_adapter_services::protocol::pages::pages_step::page_end": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::past_seen": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::prefix_end": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::read_page_fits": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::refuses_latest": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::states_transition": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::take_delivery": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -4265,6 +4271,8 @@
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::fence_stands": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::key_answers": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::loss_source": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_services::verbs::lifecycle::receipt_step::resumes": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_services::verbs::lifecycle::receipt_step::source_covers": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::source_frame": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::marker_batch": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::marker_versions": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
@@ -4312,7 +4320,7 @@
         "restore_source_future_frame": {
           "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::source_frame",
           "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "find": "same_digest && at <= through\n}",
+          "find": "same_digest && source_covers(at, through)\n}",
           "replace": "same_digest\n}"
         },
         "delegation_selects_peer_codec": {
@@ -5044,7 +5052,7 @@
         "restore_changes_placement": {
           "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::restore_scope",
           "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "find": "    predecessor >= suspended && same_place\n",
+          "find": "    predecessor >= suspended && matches!(placement, Some((true, true)))\n",
           "replace": "    predecessor >= suspended\n"
         },
         "restore_changes_position": {
