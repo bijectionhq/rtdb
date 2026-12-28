@@ -27,8 +27,6 @@ macro_rules! names {
 
 names! {
     SchemaAdmitted => "rtdb.history.SchemaAdmitted",
-    ForkPinned => "rtdb.history.ForkPinned",
-    ForkReleased => "rtdb.history.ForkReleased",
     ForkMaterialized => "rtdb.history.ForkMaterialized",
     Restored => "rtdb.history.Restored",
     HistoryPin => "rtdb.fold.HistoryPin",

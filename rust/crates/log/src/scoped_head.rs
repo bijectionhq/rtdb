@@ -527,7 +527,7 @@ impl HeadObservation {
             BirthOrigin::DeclaredLoss(parent) => Parent::Loss(parent.as_u128()),
         });
         let proven = forked.map(|fork| match fork.origin() {
-            ForkOrigin::Branch { from } => Parent::Branch(u128::from_be_bytes(from.cut.basis.database.0)),
+            ForkOrigin::Branch { from } => Parent::Branch(u128::from_be_bytes(from.database.0)),
             ForkOrigin::SucceedsLoss { lost, .. } => Parent::Loss(u128::from_be_bytes(lost.0)),
         });
         let has_floor = scoped_head_w32_step::origin_matches(expected, proven, birth.is_none_or(SealedBirth::is_created));

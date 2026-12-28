@@ -1,0 +1,8 @@
+path	area	tool	verdict	owner	target	basis	state
+verification/rtdb/RTDB/Recovery/ForkLineage.lean	-	lean	retire	history	Removed fork record contract	design	retired
+verification/rtdb/shells/fork-filter-opening.json	-	shell	retire	history	Removed filter opening RPC and record	design	retired
+verification/verus/fork_genesis/area.json	fork_genesis	verus	retire	history	Removed genesis section	design	retired
+verification/verus/fork_genesis/laws.rs	fork_genesis	verus	retire	history	Removed genesis section	design	retired
+verification/verus/fork_genesis/proof.rs	fork_genesis	verus	retire	history	Removed genesis section	design	retired
+verification/verus/fork_wire/area.json	fork_wire	verus	retire	history	Removed fork record codecs	design	retired
+verification/verus/fork_wire/proof.rs	fork_wire	verus	retire	history	Removed fork record codecs	design	retired

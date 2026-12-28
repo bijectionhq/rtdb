@@ -1,7 +1,7 @@
 //! Restoring a database in place, to a time in its own history.
 //!
 //! A restore keeps the database id, its log, its keys and every piece of monotone or erasure state: erase
-//! deadlines, notices, ancestors, fork pins, custody revocations and transfers, and the Store floors. It ends the history
+//! deadlines, notices, ancestors, custody revocations and transfers, and the Store floors. It ends the history
 //! pins and scoped holds whose target it undid, and keeps every other.
 //! It rolls the definitions back to those set through the restore's version, drops the custody groups created after it that
 //! nothing has revoked or released, and caps every file the catalog admitted up to the restore as a fork caps its
@@ -16,7 +16,6 @@ use rtdb_history::lineage::restore::RestoreScopeChange;
 
 use {rtdb_domain::cut_selection::{FloorHeld, floor_held}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}};
 use serde::{Deserialize, Serialize};
-use rtdb_history::lineage::fork_pins::PinnedRoot;
 
 use rtdb_storage_encoding::coord::{Cut as Basis, TimedCut};
 
@@ -174,7 +173,7 @@ impl IndexHead {
     /// Every row rewinds under the lineage's cap except those of the tables that survive a restore
     /// ([`rtdb_storage_encoding::id::survives_restore`]), which stay in place. A receipt is the evidence that its key was used: a lookup
     /// answers one the restore undid as a redacted row (`Lineage::receipt_undone`). A copy under a retention hold is all that is
-    /// left of a source whose erase stays applied. Fork claims are kept: a linked fork child keeps its fork pin and birth cut.
+    /// left of a source whose erase stays applied. Fork claims are kept: a linked fork child keeps its birth cut.
     /// The restore record is the durable end of every session and hold claim whose target lies in the undone interval
     /// (`spec/history.allium` `RecordInPlaceRestore`, M30): its consumer rebuilds from the cap and re-enrolls under the same name.
     pub(crate) fn restore_in_place(&mut self, restore: Restore, changed: Basis) -> Result<()> {
@@ -686,17 +685,6 @@ mod tests {
             "a live hold of the name refuses another cursor");
         let again = hold(&restored, "feed-above", 200, Some(2), 11)?;
         assert_eq!(again.pin("feed-above").and_then(|pin| pin.after), Some(2), "the consumer re-enrolls from below its ended cursor");
-        Ok(())
-    }
-
-    /// M30 negative control (lane 07, unrun): a restore ends no fork claim. The kept fork's pin is added, and a fork pinned
-    /// above the cap before the restore keeps its pin.
-    #[test]
-    fn a_restore_ends_no_fork_claim() -> Result<()> {
-        let pinned = rtdb_history::lineage::ForkPinned::new(rtdb_storage_encoding::coord::DatabaseId([5; 16]), rtdb_storage_encoding::coord::Lsn(8), [5; 32]);
-        let forked = at(9, 900).fold_control(&rtdb_storage_encoding::schema::Framed::encode(&pinned)?, 9)?;
-        let restored = forked.restored(restore(300))?;
-        assert_eq!(restored.fork_pin(&[5; 16]), forked.fork_pin(&[5; 16]));
         Ok(())
     }
 

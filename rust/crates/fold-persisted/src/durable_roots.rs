@@ -76,7 +76,7 @@ use root_evidence::{
     still_owned,
 };
 use root_identity::{
-    Held, Import, Misfiled, ReadTime, genesis_cap, is_parent_root, misfiled, owned_by, reads_as_of, stands_as, window_admitted,
+    Held, Import, Misfiled, ReadTime, is_parent_root, misfiled, owned_by, reads_as_of, stands_as, window_admitted,
 };
 use root_layout::Marks;
 use rtdb_store::ObjectRead;
@@ -261,16 +261,10 @@ impl ForkRoot {
 
     fn read_time(&self) -> ReadTime {
         match (self.cut, self.cut.exact()) {
-            (_, Some(cut)) => ReadTime::Exact { time: cut.time.0, cap: cut.cap.map(|cap| cap.0) },
+            (_, Some(cut)) => ReadTime::Exact { cap: cut.cap.map(|cap| cap.0) },
             (ForkCut::DeclaredLoss { .. }, None) => ReadTime::Loss { shared: self.shared.as_ref().map(|image| image.time.0) },
             (ForkCut::Head | ForkCut::Exact { .. }, None) => ReadTime::Head,
         }
-    }
-
-    /// The genesis catalog binds a capped fork to its recorded parent time.
-    /// The birth root retains the requested as-of time for reading the parent.
-    pub fn genesis_cap_time(&self) -> Option<Timestamp> {
-        genesis_cap(self.read_time()).map(Timestamp)
     }
 
     /// The valid-time upper bound for a bitemporal fork, if set.
@@ -2319,7 +2313,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_genesis_cap_uses_only_the_recorded_time_even_after_loss() {
+    fn a_cold_root_keeps_the_recorded_time_even_after_loss() {
         let asked = Timestamp(6);
         for (time, signed) in [(Timestamp::MIN, None), (Timestamp(0), Some(Timestamp(0))), (Timestamp(5), Some(Timestamp(5)))] {
             let mut fork = ForkRoot {
@@ -2327,9 +2321,7 @@ pub(crate) mod tests {
                 cut: ForkCut::Exact { position: 4, time, cap: Some(asked), valid_time: Some(Timestamp(77)) },
                 depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), shared: None, owed: Vec::new(), witnessed_floor: None,
             };
-            assert_eq!(fork.genesis_cap_time(), signed);
             fork.cut = fork.loss_cut(Uuid::from_u128(9));
-            assert_eq!(fork.genesis_cap_time(), signed);
             assert_eq!(fork.as_of(), Some(asked));
             let encoded = ColdRoot::Fork(fork).encode().unwrap();
             assert_eq!(cold_root_time(&encoded).unwrap(), signed.map(|time| time.0));

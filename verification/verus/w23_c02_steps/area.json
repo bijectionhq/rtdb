@@ -4,7 +4,7 @@
     "rust/crates/typed-memory/src/memory/family/transition.rs",
     "rust/crates/adapter-api/src/evidence/request.rs",
     "rust/crates/adapter-services/src/cell/heads/route/route_feed.rs",
-    "rust/crates/history/src/lineage/restore.rs",
+    "rust/crates/history/src/identity/restore.rs",
     "rust/crates/host/src/maintenance.rs",
     "rust/crates/sql-indexes/src/vector/read.rs"
   ],
@@ -43,15 +43,15 @@
     "proof::laws::no_watch_is_told_only_to_a_capability": "verification/verus/w23_c02_steps/laws.rs",
     "proof::route_feed_step::event_generation": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
     "proof::route_feed_step::event_database": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
-    "proof::restore_step::both": "rust/crates/history/src/lineage/restore/restore_step.rs",
-    "proof::restore_step::advances_scope": "rust/crates/history/src/lineage/restore/restore_step.rs",
-    "proof::restore_step::marker_time": "rust/crates/history/src/lineage/restore/restore_step.rs",
+    "proof::restore_step::both": "rust/crates/history/src/identity/restore/restore_step.rs",
+    "proof::restore_step::advances_scope": "rust/crates/history/src/identity/restore/restore_step.rs",
+    "proof::restore_step::marker_time": "rust/crates/history/src/identity/restore/restore_step.rs",
     "proof::laws::markers_advance": "verification/verus/w23_c02_steps/laws.rs",
-    "proof::restore_step::records_frame": "rust/crates/history/src/lineage/restore/restore_step.rs",
-    "proof::restore_step::read_frame": "rust/crates/history/src/lineage/restore/restore_step.rs",
-    "proof::restore_step::whole_scope": "rust/crates/history/src/lineage/restore/restore_step.rs",
-    "proof::restore_step::whole_identity": "rust/crates/history/src/lineage/restore/restore_step.rs",
-    "proof::restore_step::exact_cut": "rust/crates/history/src/lineage/restore/restore_step.rs",
+    "proof::restore_step::records_frame": "rust/crates/history/src/identity/restore/restore_step.rs",
+    "proof::restore_step::read_frame": "rust/crates/history/src/identity/restore/restore_step.rs",
+    "proof::restore_step::whole_scope": "rust/crates/history/src/identity/restore/restore_step.rs",
+    "proof::restore_step::whole_identity": "rust/crates/history/src/identity/restore/restore_step.rs",
+    "proof::restore_step::exact_cut": "rust/crates/history/src/identity/restore/restore_step.rs",
     "proof::maintenance_step::missing_bytes": "rust/crates/host/src/maintenance/maintenance_step.rs",
     "proof::maintenance_step::without_chain": "rust/crates/host/src/maintenance/maintenance_step.rs",
     "proof::maintenance_step::proved": "rust/crates/host/src/maintenance/maintenance_step.rs",
@@ -275,14 +275,14 @@
       "defect": "Refuses the wrong field.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "find": "pub(super) fn both<A, B>(first: Option<A>, second: Option<B>) -> Stated<A, B> {\n    match first {\n        None => Stated::FirstAbsent,\n",
           "replace": "pub(super) fn both<A, B>(first: Option<A>, second: Option<B>) -> Stated<A, B> {\n    match first {\n        None => Stated::SecondAbsent,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "function": "both",
           "category": "postcondition not satisfied"
         }
@@ -292,14 +292,14 @@
       "defect": "Accepts an unchanged writer epoch.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "find": "successor > predecessor &&",
           "replace": "successor >= predecessor &&"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "function": "advances_scope",
           "category": "postcondition not satisfied"
         }
@@ -309,14 +309,14 @@
       "defect": "Accepts a marker exactly at the cap.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "find": "commit > cap && commit != i64::MAX",
           "replace": "commit >= cap && commit != i64::MAX"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "function": "marker_time",
           "category": "postcondition not satisfied"
         }
@@ -343,14 +343,14 @@
       "defect": "Records an exact cut without its frame.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "find": "    bytes != 0\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "function": "records_frame",
           "category": "postcondition not satisfied"
         }
@@ -360,14 +360,14 @@
       "defect": "Reads an empty frame as one.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "find": "if frame.len() > 0 { Some(frame) } else { None }",
           "replace": "Some(frame)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "function": "read_frame",
           "category": "postcondition not satisfied"
         }
@@ -377,14 +377,14 @@
       "defect": "Swaps the epochs of a scope.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "find": "Some((predecessor, successor, pool, cell))",
           "replace": "Some((successor, predecessor, pool, cell))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "function": "whole_scope",
           "category": "postcondition not satisfied"
         }
@@ -394,14 +394,14 @@
       "defect": "Finds no identity in a whole scope.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "find": "        (Some(database), Some(retry)) => Some((database, retry)),\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "function": "whole_identity",
           "category": "postcondition not satisfied"
         }
@@ -411,14 +411,14 @@
       "defect": "Finds no exact cut in a whole seal.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "find": "        (Some(digest), Some(sealed), Some(frame)) => Some((digest, sealed, frame)),\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "file": "rust/crates/history/src/identity/restore/restore_step.rs",
           "function": "exact_cut",
           "category": "postcondition not satisfied"
         }

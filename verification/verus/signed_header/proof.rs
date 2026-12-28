@@ -87,11 +87,11 @@ mod local;
 #[path = "../../../rust/crates/frame-evidence/src/frame_header/layout.rs"]
 mod layout;
 
-#[path = "../../../rust/crates/history/src/lineage/statement.rs"]
+#[path = "../../../rust/crates/history/src/identity/statement.rs"]
 mod statement;
-#[path = "../../../rust/crates/history/src/lineage/imported.rs"]
+#[path = "../../../rust/crates/history/src/identity/imported.rs"]
 mod imported;
-#[path = "../../../rust/crates/history/src/lineage/birth.rs"]
+#[path = "../../../rust/crates/history/src/identity/birth.rs"]
 mod birth;
 mod lineage { pub use crate::birth::{Birth, LinePlace}; }
 

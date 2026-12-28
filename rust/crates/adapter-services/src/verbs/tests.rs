@@ -2383,8 +2383,8 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
     let Some(proto::head_evidence::Head::Parked(head)) = &mut evidence.head else { panic!("expected a parked head") };
     head.through = 8;
     evidence.restorable_floor = Some(proto::RestorableFloor {
-        cut: Some(proto::Cut { database_id: evidence.database_id.clone(), position: Some(7), time_micros: Some(70) }),
-        evidence: Some(Evidence::ForkBirth(crate::protocol::seal_evidence::tests::birth_evidence([1; 16], [2; 16], 7, Some(70), None))),
+        cut: Some(proto::Cut { database_id: evidence.database_id.clone(), position: Some(7), time_micros: None }),
+        evidence: Some(Evidence::ForkBirth(crate::protocol::seal_evidence::tests::birth_evidence([1; 16], [2; 16], 7))),
         exact_frame: None,
     });
     assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), &rtdb_frame_evidence::frame_facts::AlignedFacts).is_ok());

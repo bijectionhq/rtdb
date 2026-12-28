@@ -15,12 +15,12 @@ pub open spec fn bare(first: bool, second: bool, third: bool) -> bool { !first &
 
 pub open spec fn origin(position: u64, frame: bool, sealed: bool) -> bool { position == 0 && !frame && !sealed }
 
-pub open spec fn at_birth(position: u64, stated: Option<i64>, through: u64, signed: i64) -> bool {
-    position > 0 && position == through && stated == Some(signed)
+pub open spec fn at_birth(position: u64, stated: Option<i64>, through: u64, signed: Option<i64>) -> bool {
+    position > 0 && position == through && stated == signed
 }
 
-pub open spec fn within_birth(position: u64, stated: Option<i64>, through: u64, signed: i64) -> bool {
-    position <= through && (position == through ==> stated == Some(signed))
+pub open spec fn within_birth(position: u64, stated: Option<i64>, through: u64, signed: Option<i64>) -> bool {
+    position <= through && (position == through ==> stated == signed)
 }
 }
 
@@ -86,19 +86,19 @@ pub(super) fn real_position(position: u64) -> bool {
     position != 0
 }
 
-/// A birth signs the time only at its endpoint. The caller rejects the origin before opening the frame.
+/// A branch attests only its version. A loss can also sign the endpoint time. The caller rejects the origin before opening the frame.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> within_birth(position, stated, through, signed),
 ))]
-pub(super) fn inherited_end(position: u64, stated: Option<i64>, through: u64, signed: i64) -> bool {
-    position < through || (position == through && signed_time_stands(Some(signed), stated))
+pub(super) fn inherited_end(position: u64, stated: Option<i64>, through: u64, signed: Option<i64>) -> bool {
+    position < through || (position == through && stated == signed)
 }
 
 /// An exact birth read rejects a strict prefix, even with the signed time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> at_birth(position, stated, through, signed),
 ))]
-pub(super) fn birth_end(position: u64, stated: Option<i64>, through: u64, signed: i64) -> bool {
+pub(super) fn birth_end(position: u64, stated: Option<i64>, through: u64, signed: Option<i64>) -> bool {
     real_position(position) && position == through && inherited_end(position, stated, through, signed)
 }
 

@@ -53,8 +53,6 @@ pub enum Owed {
     FamilySlot,
     HistoryPins,
     ScopedHolds,
-    /// The parent's root that a living fork is born on.
-    ForkPins,
     OwnerCounters,
     /// The recorded answer to a retry key.
     QueryReplays,
@@ -123,8 +121,6 @@ pub enum Told {
 pub enum Reason {
     /// The parent lives and pays it.
     ParentPays,
-    /// The lineage link of each child keeps it, whether or not the parent lives.
-    LinkKeeps,
     /// A claim ends with the database it was made on. Its holder has to claim again.
     ClaimEnds,
     /// The erase masks what it was about.
@@ -200,7 +196,7 @@ pub open spec fn parent_lives(succession: Succession) -> bool { succession is Br
 ))]
 pub fn inherit(succession: Succession, owed: Owed) -> Fate {
     use Fate::{Ended, Lost, Refused, TakenOver};
-    use Reason::{ClaimEnds, Custodian, Freed, LinkKeeps, Masked, NoneStands, ParentPays};
+    use Reason::{ClaimEnds, Custodian, Freed, Masked, NoneStands, ParentPays};
     use Succession::{Branch, Continue, Loss, Region, Restore};
 
     match owed {
@@ -263,18 +259,12 @@ pub fn inherit(succession: Succession, owed: Owed) -> Fate {
             Loss | Region => Ended(ClaimEnds),
             Restore => TakenOver { form: Form::AtCut, timer: Timer::Stands },
         },
-        Owed::ForkPins => match succession {
-            Branch | Continue | Loss => Ended(LinkKeeps),
-            Region => Ended(NoneStands),
-            Restore => TakenOver { form: Form::AtHead, timer: Timer::Stands },
-        },
         Owed::OwnerCounters => match succession {
             Branch => Ended(ParentPays),
             // The parent delivers them until its terminal seal, which is refused while one is pending.
             Continue => Refused,
             Loss | Region | Restore => TakenOver { form: Form::AtCut, timer: Timer::Unneeded },
         },
-        // A filtered fork takes none, because the rows that an answer tells of can be missing there.
         Owed::QueryReplays => match succession {
             Branch | Continue | Loss | Region => TakenOver { form: Form::AtCut, timer: Timer::Unneeded },
             Restore => TakenOver { form: Form::AtHead, timer: Timer::Unneeded },
@@ -370,7 +360,6 @@ pub fn timers(succession: Succession) -> Timers {
         .with(inherit(succession, Owed::FamilySlot))
         .with(inherit(succession, Owed::HistoryPins))
         .with(inherit(succession, Owed::ScopedHolds))
-        .with(inherit(succession, Owed::ForkPins))
         .with(inherit(succession, Owed::OwnerCounters))
         .with(inherit(succession, Owed::QueryReplays))
         .with(inherit(succession, Owed::Reservations))

@@ -78,7 +78,6 @@ impl RetentionSnapshot {
             same_fence: fence == self.fence,
             same_pins: current.live_pins(None).eq(prior.live_pins(None)),
             same_scoped: current.live_scoped_hold_floor(None) == prior.live_scoped_hold_floor(None),
-            same_forks: current.fork_pins().eq(prior.fork_pins()),
         })
     }
 

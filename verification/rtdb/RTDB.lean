@@ -217,7 +217,6 @@ import RTDB.Recovery.CheckpointReadback
 import RTDB.Recovery.Controls
 import RTDB.Recovery.Cover
 import RTDB.Recovery.EmbeddedWal
-import RTDB.Recovery.ForkLineage
 import RTDB.Recovery.FrameIndex
 import RTDB.Recovery.Framing
 import RTDB.Recovery.Install

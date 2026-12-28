@@ -1532,10 +1532,6 @@
       "status": "unproved"
     },
     {
-      "id": "lean/RTDB.Recovery.ForkLineage",
-      "status": "unproved"
-    },
-    {
       "id": "lean/RTDB.Recovery.FrameIndex",
       "status": "unproved"
     },
@@ -6104,15 +6100,7 @@
       "status": "unproved"
     },
     {
-      "id": "verus/fork_genesis",
-      "status": "unproved"
-    },
-    {
       "id": "verus/fork_keeps",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/fork_wire",
       "status": "unproved"
     },
     {

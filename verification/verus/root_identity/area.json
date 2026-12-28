@@ -1,5 +1,5 @@
 {
-  "summary": "Whether an image is the root that a name, a register or a checkpoint means. The database, the position and the catalog are compared before an image is taken (owned_by, ends_at, stands_as, is_parent_root, an_image_is_one_root, a_retained_image_is_its_own), and an object lies under its own name (misfiled, an_own_root_needs_its_checkpoint). A seal preserves the publication check (publication_checks, all_and_only_requested_names), a park needs a direct checkpoint and Home root (parked_checkpoint), a registered put binds the certified image to its staged name under the epoch fence (uncertified, a_registered_put_matches_its_certificate), an imported root starts at its certified cut (Import::is_at_its_cut), and a capped fork states the recorded time (reads_as_of, genesis_cap).",
+  "summary": "Whether an image is the root that a name, a register or a checkpoint means. The database, the position and the catalog are compared before an image is taken (owned_by, ends_at, stands_as, is_parent_root, an_image_is_one_root, a_retained_image_is_its_own), and an object lies under its own name (misfiled, an_own_root_needs_its_checkpoint). A seal preserves the publication check (publication_checks, all_and_only_requested_names), a park needs a direct checkpoint and Home root (parked_checkpoint), a registered put binds the certified image to its staged name under the epoch fence (uncertified, a_registered_put_matches_its_certificate), an imported root starts at its certified cut (Import::is_at_its_cut), and a capped fork reads as of its requested time (reads_as_of).",
   "flags": [
     "--edition",
     "2024",
@@ -25,7 +25,6 @@
     "proof::root_identity::Import::is_at_its_cut": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::uncertified": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::reads_as_of": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
-    "proof::root_identity::genesis_cap": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::window_admitted": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::laws::all_and_only_requested_names": "verification/verus/root_identity/laws.rs",
     "proof::laws::a_registered_put_matches_its_certificate": "verification/verus/root_identity/laws.rs",
@@ -236,23 +235,6 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
           "function": "reads_as_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_asked_time_is_stated": {
-      "defect": "The first catalog states the time that was asked for and not the recorded one.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
-          "find": "match cap { Some(_) => time, None => return None }",
-          "replace": "match cap { Some(asked) => { let _ = time; asked }, None => return None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
-          "function": "genesis_cap",
           "category": "postcondition not satisfied"
         }
       ]

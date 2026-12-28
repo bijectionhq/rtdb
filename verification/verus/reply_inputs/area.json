@@ -15,7 +15,7 @@
     "rust/crates/typed-model/src/submit.rs",
     "rust/crates/adapter-api/src/evidence/request.rs",
     "rust/crates/frame-evidence/src/frame_header.rs",
-    "rust/crates/history/src/lineage/audience.rs",
+    "rust/crates/history/src/identity/audience.rs",
     "rust/crates/domain/src/tenant.rs",
     "rust/crates/trust/src/actor.rs"
   ],
@@ -33,11 +33,11 @@
     "proof::framing::parted_never_meets": "rust/crates/value/src/framing.rs",
     "proof::plain_commitment::of": "rust/crates/frame-evidence/src/frame_header/plain_commitment.rs",
     "proof::identity::put_identity": "rust/crates/domain/src/tenant/layout.rs",
-    "proof::audience::put_ceiling": "rust/crates/history/src/lineage/audience/layout.rs",
-    "proof::audience::put_identities": "rust/crates/history/src/lineage/audience/layout.rs",
-    "proof::audience::put_ceilings": "rust/crates/history/src/lineage/audience/layout.rs",
-    "proof::audience::digest": "rust/crates/history/src/lineage/audience/layout.rs",
-    "proof::audience::under_salt": "rust/crates/history/src/lineage/audience/layout.rs",
+    "proof::audience::put_ceiling": "rust/crates/history/src/identity/audience/layout.rs",
+    "proof::audience::put_identities": "rust/crates/history/src/identity/audience/layout.rs",
+    "proof::audience::put_ceilings": "rust/crates/history/src/identity/audience/layout.rs",
+    "proof::audience::digest": "rust/crates/history/src/identity/audience/layout.rs",
+    "proof::audience::under_salt": "rust/crates/history/src/identity/audience/layout.rs",
     "proof::salted_binds": "verification/verus/reply_inputs/proof.rs",
     "proof::actor::of_actor": "rust/crates/trust/src/actor/layout.rs",
     "proof::actor::put_label_set": "rust/crates/trust/src/actor/layout.rs",
@@ -50,14 +50,14 @@
       "defect": "the identities of an audience are not part of what is signed",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/history/src/identity/audience/layout.rs",
           "find": "fn put_identities(to: &mut Framing, items: &[Identity<'_>]) {\n    to.count(items.len());",
           "replace": "fn put_identities(to: &mut Framing, items: &[Identity<'_>]) {\n    to.count(items.len());\n    if items.len() > 0 { return; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/history/src/identity/audience/layout.rs",
           "function": "put_identities",
           "category": "postcondition not satisfied"
         }
@@ -67,14 +67,14 @@
       "defect": "the ceilings of an audience are not part of what is signed",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/history/src/identity/audience/layout.rs",
           "find": "fn put_ceilings(to: &mut Framing, items: &[Ceiling<'_>]) {\n    to.count(items.len());",
           "replace": "fn put_ceilings(to: &mut Framing, items: &[Ceiling<'_>]) {\n    to.count(items.len());\n    if items.len() > 0 { return; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/history/src/identity/audience/layout.rs",
           "function": "put_ceilings",
           "category": "postcondition not satisfied"
         }
@@ -237,14 +237,14 @@
       "defect": "A birth signs the digest of its audience without a salt, so its reader can test a guess of the audience.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/history/src/identity/audience/layout.rs",
           "find": "    input.fixed(salt.as_slice());\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/history/src/identity/audience/layout.rs",
           "function": "under_salt",
           "category": "assertion failed"
         }
@@ -254,14 +254,14 @@
       "defect": "A birth signs its salt and not its audience, so every audience passes.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/history/src/identity/audience/layout.rs",
           "find": "    input.fixed(hidden);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/history/src/identity/audience/layout.rs",
           "function": "under_salt",
           "category": "assertion failed"
         }
@@ -271,14 +271,14 @@
       "defect": "A birth's digest leaves out the explicit ceilings.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/history/src/identity/audience/layout.rs",
           "find": "            put_ceilings(&mut input, ceilings.as_slice());\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/history/src/identity/audience/layout.rs",
           "function": "digest",
           "category": "assertion failed"
         }
@@ -288,14 +288,14 @@
       "defect": "An Erase ceiling is signed as an Export ceiling.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/history/src/identity/audience/layout.rs",
           "find": "        (true, false) => 1,\n        (false, true) => 2,\n        (true, true) => 3,\n    });",
           "replace": "        (true, false) => 2,\n        (false, true) => 1,\n        (true, true) => 3,\n    });"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/history/src/identity/audience/layout.rs",
           "function": "put_ceiling",
           "category": "assertion failed"
         }

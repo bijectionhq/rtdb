@@ -67,7 +67,7 @@ enum ForkStart {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub enum ForkOrigin {
-    Branch { from: ForkPoint },
+    Branch { from: Cut },
     SucceedsLoss { lost: DatabaseId, start: LossStart },
 }
 
@@ -93,7 +93,7 @@ impl ForkOrigin {
     /// The cut that the child starts from, `None` where all history was lost.
     pub open spec fn cut_at(self) -> Option<ForkPoint> {
         match self {
-            Self::Branch { from } => Some(from),
+            Self::Branch { from } => Some(ForkPoint { cut: TimedCut { basis: from, system_time: Timestamp(i64::MIN) } }),
             Self::SucceedsLoss { start: LossStart::At(from), .. } => Some(from),
             Self::SucceedsLoss { start: LossStart::Empty, .. } => None,
         }
@@ -223,7 +223,7 @@ impl ForkedBirth {
     ) -> Result<Self> {
         let checked = imported::checked(
             root, child.0, lost.0, point.cut.basis.database_id(), point.cut.basis.version.0,
-            point.cut.system_time.0, false,
+            point.cut.system_time.0,
         );
         match checked {
             Ok(cut) => {
@@ -330,7 +330,7 @@ impl ForkedBirth {
     /// The cut of the live parent that the child branched from. A successor of a loss has no live parent.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|origin: ForkOrigin| #[trigger] self.comes_from(origin)
-            ==> out == (match origin { ForkOrigin::Branch { from } => Some(from), _ => None }),
+            ==> out == (match origin { ForkOrigin::Branch { .. } => origin.cut_at(), _ => None }),
     ))]
     pub fn branch(self) -> Option<ForkPoint> {
         let from = self.origin();
@@ -341,7 +341,7 @@ impl ForkedBirth {
             }
         }
         match from {
-            ForkOrigin::Branch { from } => Some(from),
+            ForkOrigin::Branch { .. } => self.point(),
             ForkOrigin::SucceedsLoss { .. } => None,
         }
     }
@@ -400,7 +400,7 @@ impl Birth {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ForkPoint {
-    /// The time of the cut, `None` where the parent had made no decision yet.
+    /// Branches carry no time. A loss can authenticate the time of its predecessor.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is None) == (self.cut.system_time.0 == i64::MIN),
         out matches Some(time) ==> time == self.cut.system_time.0,
@@ -415,7 +415,7 @@ impl ForkOrigin {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut_at()))]
     pub fn point(self) -> Option<ForkPoint> {
         match self {
-            Self::Branch { from } => Some(from),
+            Self::Branch { from } => Some(ForkPoint { cut: TimedCut { basis: from, system_time: Timestamp(i64::MIN) } }),
             Self::SucceedsLoss { start: LossStart::At(from), .. } => Some(from),
             Self::SucceedsLoss { start: LossStart::Empty, .. } => None,
         }

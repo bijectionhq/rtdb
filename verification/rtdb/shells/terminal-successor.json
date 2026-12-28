@@ -180,7 +180,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/lineage/restore.rs"
+        "rust/crates/history/src/identity/restore.rs"
       ],
       "require": {
         "the shared restore cap function resolves scoped cut time before awake cap": "pub fn restore_cap_time_micros\\(cap_micros: i64, scope_change: Option<&RestoreScopeChange>\\) -> Option<i64> \\{\\s+crate::basis::restored_at::cap_time\\(cap_micros, scope_change\\.map\\(\\|scope\\| scope\\.cut_time_micros\\)\\)\\s+\\}"

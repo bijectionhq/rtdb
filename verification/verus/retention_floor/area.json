@@ -313,7 +313,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
-          "find": "        && frozen.same_pins && frozen.same_scoped && frozen.same_forks\n}",
+          "find": "        && frozen.same_pins && frozen.same_scoped\n}",
           "replace": "        && frozen.same_pins && frozen.same_scoped\n}"
         }
       ],
@@ -330,13 +330,13 @@
       "mutate": [
         {
           "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
-          "find": "frozen.same_fence && frozen.same_pins && frozen.same_scoped && frozen.same_forks\n}",
-          "replace": "frozen.same_fence && frozen.same_scoped && frozen.same_forks\n}"
+          "find": "frozen.same_fence && frozen.same_pins && frozen.same_scoped\n}",
+          "replace": "frozen.same_fence && frozen.same_scoped\n}"
         },
         {
           "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
-          "find": "        && frozen.same_pins && frozen.same_scoped && frozen.same_forks\n}",
-          "replace": "        && frozen.same_scoped && frozen.same_forks\n}"
+          "find": "        && frozen.same_pins && frozen.same_scoped\n}",
+          "replace": "        && frozen.same_scoped\n}"
         }
       ],
       "expect": [

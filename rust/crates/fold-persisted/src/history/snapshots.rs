@@ -8,7 +8,7 @@ use prost::Message;
 use rtdb_keys::names::LineageId;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_storage_encoding::schema::{Schema, SchemaId};
-use rtdb_history::lineage::{fork_pins::{ForkPins, PinnedRoot}, restore::RestoreScopeChange};
+use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_storage_encoding::{coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version}, id::Iid, record_reader::RecordReader};
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -167,7 +167,6 @@ impl Schema for Lineage {
             ancestors: encode_ancestors(&self.ancestors),
             restore_cap_count: Some(self.caps.restore_count() as u64),
             caps: encode_fork_caps(self.caps.all()),
-            fork_pins: encode_fork_pins(&self.fork_pins),
             restores: self.restores.iter().map(encode_restore).collect::<Result<_>>()?,
             evicted_restore: self.evicted_restore.iter().map(|EvictedRestore { link, previous_marker }| proto::RestoreMarkEntry {
                 previous_marker: *previous_marker,
@@ -180,7 +179,6 @@ impl Schema for Lineage {
             inherited_restore: self.inherited_restore.map(encode_undone_span),
             ancestors_count: Some(self.ancestors.len() as u64),
             caps_count: Some(self.caps.all().len() as u64),
-            fork_pins_count: Some(self.fork_pins.fork_pins().count() as u64),
             restores_count: Some(self.restores.len() as u64),
             evicted_restore_count: Some(self.evicted_restore.len() as u64),
             inherited_undone_count: Some(self.inherited_undone.len() as u64),
@@ -194,7 +192,6 @@ impl Schema for Lineage {
         let snapshot = proto::LineageSnapshot::decode(bytes).map_err(malformed)?;
         let ext = LineageSnapshotBitemporalExt::decode(bytes).map_err(malformed)?;
         let caps = decode_lineage_caps(snapshot.caps_count, snapshot.caps, snapshot.cap_valid_times_count, ext.cap_valid_times, snapshot.restore_cap_count)?;
-        let fork_pins = decode_fork_pins(snapshot.fork_pins_count, snapshot.fork_pins)?;
         let inherited_undone = listed(snapshot.inherited_undone_count, snapshot.inherited_undone, "inherited_undone")?
             .into_iter().map(decode_undone_span).collect::<Result<Vec<_>>>()?;
         let inherited_restore = snapshot.inherited_restore.map(decode_undone_span).transpose()?;
@@ -205,7 +202,6 @@ impl Schema for Lineage {
             succeeds_loss: snapshot.succeeds_loss.map(|lost| SNAPSHOT.fixed::<16>(Some(lost), "the lost predecessor")).transpose()?,
             ancestors: decode_ancestors(snapshot.ancestors_count, snapshot.ancestors)?,
             caps,
-            fork_pins,
             restores: listed(snapshot.restores_count, snapshot.restores, "restores")?.into_iter().map(decode_restore).collect::<Result<_>>()?,
             evicted_restore: listed(snapshot.evicted_restore_count, snapshot.evicted_restore, "evicted_restore")?.into_iter().map(|mark| {
                 let MarkFields { position, cap, at, marker_commit_micros, previous_marker } = folded_fields::restore_mark(mark);
@@ -248,14 +244,6 @@ fn encode_fork_caps(caps: &[ForkCap]) -> Vec<proto::ForkCapEntry> {
         at: Some(cap.at),
         position: Some(cap.position),
         system_time: Some(cap.system_time.0),
-    }).collect()
-}
-
-fn encode_fork_pins(fork_pins: &ForkPins) -> Vec<proto::PinnedForkEntry> {
-    fork_pins.fork_pins().map(|(child, pin)| proto::PinnedForkEntry {
-        child: Some(child.to_vec()),
-        at: Some(pin.at.0),
-        root: Some(pin.root.to_vec()),
     }).collect()
 }
 
@@ -325,19 +313,6 @@ fn apply_cap_valid_times(caps: &mut [ForkCap], entries: Vec<BitemporalCapValidTi
         }
     }
     Ok(())
-}
-
-fn decode_fork_pins(count: Option<u64>, entries: Vec<proto::PinnedForkEntry>) -> Result<ForkPins> {
-    let mut fork_pins = ForkPins::default();
-    for pin in listed(count, entries, "fork_pins")? {
-        let child = SNAPSHOT.fixed::<16>(pin.child, "a pinned fork's child")?;
-        SNAPSHOT.once(fork_pins.fork_pin(&child).is_none(), "a pinned fork")?;
-        fork_pins.pin_fork(child, PinnedRoot {
-            at: Lsn(SNAPSHOT.required(pin.at, "a pinned fork's position")?),
-            root: SNAPSHOT.fixed::<32>(pin.root, "a pinned fork's root")?,
-        })?;
-    }
-    Ok(fork_pins)
 }
 
 fn decode_undone_span(span: proto::UndoneSpanEntry) -> Result<rtdb_history::basis::UndoneSpan> {
@@ -1550,7 +1525,6 @@ mod tests {
         assert_eq!((decoded.depth, decoded.succeeds_loss), (lineage.depth, lineage.succeeds_loss));
         assert_eq!(decoded.ancestors, lineage.ancestors);
         assert_eq!(decoded.caps, lineage.caps);
-        assert_eq!(decoded.fork_pins.fork_pins().collect::<Vec<_>>(), lineage.fork_pins.fork_pins().collect::<Vec<_>>());
         assert_eq!(decoded.restores, lineage.restores);
         assert_eq!(decoded.evicted_restore, lineage.evicted_restore);
         Ok(())
@@ -1612,18 +1586,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_pin_and_a_leg_of_a_union_are_named_once() {
-        let mut lineage = Lineage::genesis([1; 16]);
-        lineage.fork_pins.pin_fork([9; 16], PinnedRoot { at: Lsn(4), root: [8; 32] }).unwrap();
-        let mut stored = proto::LineageSnapshot::decode(lineage.encode().unwrap().as_slice()).unwrap();
-        assert!(Lineage::try_decode(&stored.encode_to_vec()).is_ok());
-        stored.fork_pins.push(stored.fork_pins[0].clone());
-        stored.fork_pins_count = Some(2);
-        assert!(Lineage::try_decode(&stored.encode_to_vec()).is_err());
-        // A pin that got lost holds nothing for its fork, so the record is refused.
-        stored.fork_pins.clear();
-        assert!(Lineage::try_decode(&stored.encode_to_vec()).is_err());
-
+    fn a_leg_of_a_union_is_named_once() {
         let leg = encode_logical(&LogicalType::Null);
         let union = |legs| rtdb_tx_contract::fold::LogicalTypeEntry {
             kind: Some(rtdb_tx_contract::fold::logical_type_entry::Kind::Union(rtdb_tx_contract::fold::UnionType { legs }.into())),

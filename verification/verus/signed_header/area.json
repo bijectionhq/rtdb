@@ -2,7 +2,7 @@
   "summary": "What the signed header of a frame says to a reader who holds nothing else of it. The address that its unit and its associated data bind is that of one frame alone, although it never names the log position: streams have distinct ordinals, and on one line two positions have two versions. An extension that nobody interprets is refused and is never told to be without a time, a restore or a place. A fork never continues its own history, and an import starts right after the surviving cut.",
   "caller_sources": [
     "rust/crates/frame-evidence/src/frame_header.rs",
-    "rust/crates/history/src/lineage.rs",
+    "rust/crates/history/src/identity/mod.rs",
     "rust/crates/frame-evidence/src/certificate.rs",
     "rust/crates/frame-evidence/src/frame_facts.rs",
     "rust/crates/tx/src/log_entry.rs",
@@ -47,24 +47,24 @@
     "proof::header::FrameHeader::idle_witness": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::header::FrameHeader::segment": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::header::FrameHeader::idle_floor": "rust/crates/frame-evidence/src/frame_header/header.rs",
-    "proof::birth::ForkedBirth::new": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::ForkedBirth::imported": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::ForkedBirth::terms": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::ForkedBirth::import_cut": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::ForkedBirth::open_import": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::ForkedBirth::imported_root": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::ForkedBirth::child": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::ForkedBirth::origin": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::ForkedBirth::point": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::ForkedBirth::branch": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::Birth::database": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::Birth::created": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::Birth::terms": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::Birth::statement": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::Birth::audience": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::Birth::forked": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::ForkPoint::time_micros": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::ForkOrigin::point": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::ForkedBirth::new": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkedBirth::imported": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkedBirth::terms": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkedBirth::import_cut": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkedBirth::open_import": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkedBirth::imported_root": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkedBirth::child": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkedBirth::origin": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkedBirth::point": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkedBirth::branch": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::Birth::database": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::Birth::created": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::Birth::terms": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::Birth::statement": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::Birth::audience": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::Birth::forked": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkPoint::time_micros": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkOrigin::point": "rust/crates/history/src/identity/birth.rs",
     "proof::laws::an_address_names_one_frame": "verification/verus/signed_header/laws.rs",
     "proof::laws::a_version_leads_back": "verification/verus/signed_header/laws.rs",
     "proof::laws::a_cut_lies_on_the_line_it_fixes": "verification/verus/signed_header/laws.rs",
@@ -606,14 +606,14 @@
       "defect": "A child may name itself as the database that was lost.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "if of_the_lost || of_the_cut {",
           "replace": "if of_the_cut {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -623,32 +623,15 @@
       "defect": "A child may start from a cut of its own.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "if of_the_lost || of_the_cut {",
           "replace": "if of_the_lost {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "new",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "ordinary_import_is_rejected": {
-      "defect": "An ordinary import is labeled as filtered.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/lineage/birth.rs",
-          "find": "point.cut.system_time.0, false,",
-          "replace": "point.cut.system_time.0, true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/lineage/birth.rs",
-          "function": "imported",
           "category": "postcondition not satisfied"
         }
       ]
@@ -657,14 +640,14 @@
       "defect": "A frame of another stream opens the imported root.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "placed(position, place.home, place.offset,",
           "replace": "placed(position, true, place.offset,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "open_import",
           "category": "postcondition not satisfied"
         }
@@ -674,14 +657,14 @@
       "defect": "An imported origin loses its starting cut.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "lost: DatabaseId(lost), start: LossStart::At(ForkPoint { cut }),",
           "replace": "lost: DatabaseId(lost), start: LossStart::Empty,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "origin",
           "category": "postcondition not satisfied"
         }
@@ -810,14 +793,14 @@
       "defect": "`import_cut` answers `None` where it must answer `Some(cut)` for `ForkStart::Imported(cut)`.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "pub fn import_cut(self) -> Option<Imported> {\n        match self.start {\n            ForkStart::Imported(cut) => Some(cut),",
           "replace": "pub fn import_cut(self) -> Option<Imported> {\n        match self.start {\n            ForkStart::Imported(cut) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "import_cut",
           "category": "postcondition not satisfied"
         }
@@ -827,14 +810,14 @@
       "defect": "`imported_root` answers `None` in place of `Some(root)`.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "Some(root)\n    }",
           "replace": "None\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "imported_root",
           "category": "postcondition not satisfied"
         }
@@ -844,14 +827,14 @@
       "defect": "`point` always ends with the answer `None`.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "from.point()",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "point",
           "category": "postcondition not satisfied"
         }
@@ -861,14 +844,14 @@
       "defect": "`branch` answers `None` where it must answer `Some(from)`.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
-          "find": "ForkOrigin::Branch { from } => Some(from),\n            ForkOrigin::SucceedsLoss { .. } => None,",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "ForkOrigin::Branch { .. } => self.point(),\n            ForkOrigin::SucceedsLoss { .. } => None,",
           "replace": "ForkOrigin::Branch { from } => None,\n            ForkOrigin::SucceedsLoss { .. } => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "branch",
           "category": "postcondition not satisfied"
         }
@@ -878,14 +861,14 @@
       "defect": "`created` answers `None` where it must answer `Some((database, writer_epoch))`.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "Self::Created { database, writer_epoch, .. } => Some((database, writer_epoch)),",
           "replace": "Self::Created { database, writer_epoch, .. } => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "created",
           "category": "postcondition not satisfied"
         }
@@ -895,14 +878,14 @@
       "defect": "`forked` answers `None` where it must answer `Some(fork)` for `Self::Forked(fork)`.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "Self::Forked(fork) => Some(fork),",
           "replace": "Self::Forked(fork) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "forked",
           "category": "postcondition not satisfied"
         }
@@ -912,14 +895,14 @@
       "defect": "`point` answers `None` where it must answer `Some(from)`.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
-          "find": "pub fn point(self) -> Option<ForkPoint> {\n        match self {\n            Self::Branch { from } => Some(from),",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "pub fn point(self) -> Option<ForkPoint> {\n        match self {\n            Self::Branch { from } => Some(ForkPoint { cut: TimedCut { basis: from, system_time: Timestamp(i64::MIN) } }),",
           "replace": "pub fn point(self) -> Option<ForkPoint> {\n        match self {\n            Self::Branch { from } => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "point",
           "category": "postcondition not satisfied"
         }
@@ -980,14 +963,14 @@
       "defect": "A fork opens at the second position.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "self.import_cut().is_some() || position != 1",
           "replace": "self.import_cut().is_some() || position != 2"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "opens_line",
           "category": "postcondition not satisfied"
         }
@@ -997,14 +980,14 @@
       "defect": "A cut without a time has one.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "if self.cut.system_time.0 == i64::MIN { None }",
           "replace": "if self.cut.system_time.0 == i64::MAX { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "time_micros",
           "category": "postcondition not satisfied"
         }
@@ -1099,14 +1082,14 @@
       "defect": "A fork signs other terms.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "ensures out == self.signs()))]\n    pub fn terms(self) -> BirthTerms { self.terms }",
           "replace": "ensures out != self.signs()))]\n    pub fn terms(self) -> BirthTerms { self.terms }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "terms",
           "category": "postcondition not satisfied"
         }
@@ -1116,14 +1099,14 @@
       "defect": "A fork names no child.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "            ForkStart::Ordinary { child, .. } => child,",
           "replace": "            ForkStart::Ordinary { .. } => DatabaseId([0; 16]),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "child",
           "category": "postcondition not satisfied"
         }
@@ -1133,14 +1116,14 @@
       "defect": "A birth names no database.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "            Self::Created { database, .. } => database,",
           "replace": "            Self::Created { .. } => DatabaseId([0; 16]),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "database",
           "category": "postcondition not satisfied"
         }
@@ -1150,14 +1133,14 @@
       "defect": "A birth signs other terms.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "ensures out == self.signs()))]\n    pub fn terms(self) -> BirthTerms {\n",
           "replace": "ensures out != self.signs()))]\n    pub fn terms(self) -> BirthTerms {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "terms",
           "category": "postcondition not satisfied"
         }
@@ -1167,14 +1150,14 @@
       "defect": "A birth signs another statement.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "ensures out == self.signs().statement",
           "replace": "ensures out != self.signs().statement"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "statement",
           "category": "postcondition not satisfied"
         }
@@ -1184,14 +1167,14 @@
       "defect": "A birth signs another audience.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "find": "ensures out == self.signs().audience",
           "replace": "ensures out != self.signs().audience"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/birth.rs",
+          "file": "rust/crates/history/src/identity/birth.rs",
           "function": "audience",
           "category": "postcondition not satisfied"
         }

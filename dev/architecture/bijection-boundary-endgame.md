@@ -81,7 +81,7 @@ It carries neither the set of all minimum contributors nor a history of transien
 
 | Today | Endgame |
 | --- | --- |
-| `ReadSuspension`, `ListForks`, `Heads`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening`, `ServingScope`, `ConfirmScopes`, `WriterContinuation` | Read, over the system table of databases. |
+| `ReadSuspension`, `ListForks`, `Heads`, `SealsAfter`, `RestoreChain`, `ServingScope`, `ConfirmScopes`, `WriterContinuation` | Read, over the system table of databases. |
 | `DatabaseEnd` | Attest. |
 | `WatchSession` | Watch for individual databases. |
 | `ArmedDeadlines`, `FiredDeadlines` | Read over the table of pending deadlines, then Watch. The caller names databases or a feed-key interval, never a pool. |

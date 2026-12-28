@@ -172,13 +172,13 @@ mod wire;
 #[path = "../../../rust/crates/frame-evidence/src/frame_header/opening.rs"]
 mod opening;
 
-#[path = "../../../rust/crates/history/src/lineage/statement.rs"]
+#[path = "../../../rust/crates/history/src/identity/statement.rs"]
 mod statement;
-#[path = "../../../rust/crates/history/src/lineage/imported.rs"]
+#[path = "../../../rust/crates/history/src/identity/imported.rs"]
 mod imported;
-#[path = "../../../rust/crates/history/src/lineage/birth.rs"]
+#[path = "../../../rust/crates/history/src/identity/birth.rs"]
 mod birth;
-#[path = "../../../rust/crates/history/src/lineage/birth_image.rs"]
+#[path = "../../../rust/crates/history/src/identity/birth_image.rs"]
 pub mod birth_image;
 mod lineage { pub use crate::{birth::Birth, birth_image}; }
 

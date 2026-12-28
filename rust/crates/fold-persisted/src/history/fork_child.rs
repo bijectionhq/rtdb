@@ -99,7 +99,7 @@ impl DbHead {
     /// It keeps its fork family's lineage id, so the inherited lineage keys still derive its iids, and everything the
     /// image's history defines at the cut: definitions, admitted schemas, census, erasure, window and pins.
     /// It drops what names the source Cell's fork family members and writers: the fork edge and ancestors, whose files
-    /// the projection rewrites as `database`'s own, the source's fork pins, in-place restores and scoped holds.
+    /// the projection rewrites as `database`'s own, the source's in-place restores and scoped holds.
     /// It keeps the undone intervals of those restores, which judge the
     /// receipts it carries, and the source's caps, which the projection reads the source's files under: the caller drops
     /// them ([`Self::materialized_through`]) from the fold it records once every file is rewritten.
@@ -183,7 +183,7 @@ impl DbHead {
     /// The placement high-water mark, the store floor and reading and the format floor are not versioned, so the child takes the
     /// root's: each only refuses more than the cut's would have.
     /// It starts fresh with what belongs to the parent's database id or writer epoch: (2) its head, fork edge, store-writer
-    /// fences, custody transfers, scoped, Store and log holds, fork pins and its erases' deadlines.
+    /// fences, custody transfers, scoped, Store and log holds and its erases' deadlines.
     /// It derives (3) the ancestor and successor cursors from the parent's metadata, with the parent's cursor at the
     /// cut's position so the child applies every notice the parent wrote after the cut, including those inside the root.
     /// The child also inherits the parent's fork caps and adds its own when the cut is below the root.
@@ -343,7 +343,6 @@ impl DbHead {
             caps: fork_caps, // (3)
             restores: _, // (2): the parent's restores are positions of the parent's feed
             evicted_restore: _, // (2)
-            fork_pins: _, // (2)
             inherited_undone: _, // (3): with the parent's own, they judge the receipt rows the child inherits
             inherited_restore: _, // (3): the parent's own newest one that the cut reaches comes first
         } = &index.lineage;
@@ -471,9 +470,6 @@ mod tests {
             .advance(timed(2, 200))?
             .define(table, BranchTable { generation: 2, ..BranchTable::default() }, Timestamp::MIN)?
             .fold_control(&crate::history::control_section(&crate::sections::HistoryWindow { micros: 5 }), 2)?
-            .fold_control(&crate::history::control_section(&rtdb_history::lineage::ForkPinned::new(
-                rtdb_storage_encoding::coord::DatabaseId([9; 16]), rtdb_storage_encoding::coord::Lsn(1), [3; 32],
-            )), 2)?
             .admit_schemas(admission, &inventory)?
             .advance(timed(3, 300))
     }
@@ -829,7 +825,6 @@ mod tests {
         assert_eq!(child.lineage().id(), LineageId(PARENT), "a fork child joins its parent's fork family");
         assert_eq!(child.lineage().ancestors(), [rtdb_fold_core::ancestry::Ancestor { database_id: PARENT, forked_at: 3 }]);
 
-        assert_eq!(child.lineage().fork_pins.fork_pins().count(), 0);
         assert_eq!(child.definitions().changed_catalog(), None);
         Ok(())
     }

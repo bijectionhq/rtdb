@@ -107,7 +107,7 @@ impl Frame<'_> {
 /// Whether a fork of `database` comes from another one.
 fn fork_leaves_parent(fork: &ForkedBirth, database: [u8; 16]) -> bool {
     let parent = match fork.origin() {
-        ForkOrigin::Branch { from } => from.cut.basis.database_id(),
+        ForkOrigin::Branch { from } => from.database_id(),
         ForkOrigin::SucceedsLoss { lost, .. } => lost.0,
     };
     let source_is_own = fork.point().map(|point| point.cut.basis.database_id() == database);

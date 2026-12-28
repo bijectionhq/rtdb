@@ -934,7 +934,7 @@ class ControlPlaneShellTests(ShellCase):
                                             "RestoreDatabase", "SuspendDatabase", "ResumeDatabase", "FailoverRegion"})
         self.assertEqual(methods("peer"), {"Mark", "PoolWatch", "FeedPosition", "Route", "RouteChanges",
                                            "RouteSnapshot", "PoolEnvelope"})
-        self.assertEqual(methods("cell"), {"WatchSession", "Heads", "SealsAfter", "RestoreChain", "ForkFilterOpening",
+        self.assertEqual(methods("cell"), {"WatchSession", "Heads", "SealsAfter", "RestoreChain",
                                            "ServingScope", "WriterContinuation",
                                            "DatabaseEnd", "ConfirmScopes", "ReadSuspension", "ListForks"})
         client = (ROOT / "rust/crates/adapter-api/src/client.rs").read_text()
@@ -1635,47 +1635,6 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements(
             "fork-discard-fence", "an expiry is written over nothing or over the claim that was read",
             "ForkDisposition::Attaching { .. } => Found::Attaching,", ("ForkDisposition::Attaching { .. } => Found::Claimed(prior),",),
-        )
-        self.check_rejected_replacements(
-            "fork-filter-opening", "fork filter lookup requires feed or current child read authority",
-            "watch.confirm_fork_opening(&self.heads, &self.principal, id).await",
-            ("Ok(())",),
-        )
-        self.check_rejected_replacements(
-            "fork-filter-opening", "the feed grant must cover the childs birth key and database",
-            "let (admitted, key) = self.member_birth_key(node, principal, db)",
-            ("let (admitted, key) = self.any_birth_key(node, db)",),
-        )
-        self.check_rejected_replacements(
-            "fork-filter-opening", "the feed grant must cover the childs birth key and database",
-            "let (child, key) = node.access.fork_opening_birth_feed_key(db, principal.tenant_member())",
-            ("let (child, key) = node.access.fork_opening_birth_feed_key(db, None)",),
-        )
-        self.check_rejected_replacements(
-            "fork-filter-opening", "the source reader and its parent birth key are checked before the child lookup",
-            "!parent.access.admits(member) || !may_read(parent.birth.name.as_deref(), &key)?",
-            ("!may_read(parent.birth.name.as_deref(), &key)?", "!parent.access.admits(member)"),
-        )
-        self.check_rejected_replacements(
-            "fork-filter-opening", "the reservation matches both child facts and returns the parent identity",
-            "record.value.fork_source == Some(source),", ("true,",),
-        )
-        self.check_rejected_replacements(
-            "fork-filter-opening", "the reservation matches both child facts and returns the parent identity",
-            "record.value.feed_key == rtdb_log::feed_key::at_birth(feed_key, child.0),",
-            ("record.value.feed_key == key,", "true,"),
-        )
-        self.check_rejected_replacements(
-            "fork-filter-opening", "only a hidden audience has no vote",
-            "let own = if own.is_hidden() {", ("let own = if !own.admits(member) {",),
-        )
-        self.check_rejected_replacements(
-            "fork-filter-opening", "one decision says whether the audience of a fork or of its parent admits a caller",
-            "(ForkAudience::AsksParent, None) | (ForkAudience::Refuses, _) => Ok(false),", ("_ => Ok(true),",),
-        )
-        self.check_rejected_replacements(
-            "fork-filter-opening", "a fork filter opens for the audience that decides over the child",
-            "self.fork_admits(&records, &child.access, &child.birth, member).await?", ("true",),
         )
 
     def test_retirement_and_destination_admission_share_a_pool_cas(self):

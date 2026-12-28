@@ -328,11 +328,11 @@ verus! {
 /// Identifiers and digests here are supplied byte strings.
 fn imported_identity(
     origin: Option<&Imported>, digest: [u8; 32], child: [u8; 16], lost: [u8; 16],
-    source: [u8; 16], version: u64, time: i64, filtered: bool,
+    source: [u8; 16], version: u64, time: i64,
 ) {
-    let checked = imported::checked(digest, child, lost, source, version, time, filtered);
+    let checked = imported::checked(digest, child, lost, source, version, time);
     assert((checked is Ok) == (
-        digest@ != [0u8; 32usize]@ && !filtered &&
+        digest@ != [0u8; 32usize]@ &&
         source@ == lost@ && version > 0 && child@ != lost@
     ));
     let Ok(cut) = checked else { return };
@@ -372,7 +372,7 @@ fn imported_position(
     digest: [u8; 32], child: [u8; 16], lost: [u8; 16], version: u64, time: i64,
     position: u64, home: bool, offset: i64, ordinal: u32,
 ) {
-    let candidate = imported::checked(digest, child, lost, lost, version, time, false);
+    let candidate = imported::checked(digest, child, lost, lost, version, time);
     let Ok(cut) = candidate else { return };
     let placed = cut.placed(position, home, offset, ordinal);
     assert((placed is Some) == (position == 1 && home && ordinal == 0 && 0 < version <= i64::MAX

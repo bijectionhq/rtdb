@@ -20,7 +20,7 @@
     "rust/crates/fold-persisted/src/sections/catalog.rs",
     "rust/crates/format/src/catalog_time.rs",
     "rust/crates/format/src/metadata.rs",
-    "rust/crates/history/src/lineage/restore.rs",
+    "rust/crates/history/src/identity/restore.rs",
     "rust/crates/native-api/src/grpc/changes.rs",
     "rust/crates/native-api/src/transact.rs",
     "rust/crates/tx/src/family/request.rs",
@@ -191,11 +191,11 @@
     "proof::root_fields::root": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
     "proof::root_fields::root_message": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
     "proof::root_fields::covered_version": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
-    "proof::restore_fields::version": "rust/crates/history/src/lineage/restore_fields.rs",
-    "proof::restore_fields::restored": "rust/crates/history/src/lineage/restore_fields.rs",
-    "proof::restore_fields::restored_message": "rust/crates/history/src/lineage/restore_fields.rs",
-    "proof::restore_fields::scope": "rust/crates/history/src/lineage/restore_fields.rs",
-    "proof::restore_fields::scope_message": "rust/crates/history/src/lineage/restore_fields.rs",
+    "proof::restore_fields::version": "rust/crates/history/src/identity/restore_fields.rs",
+    "proof::restore_fields::restored": "rust/crates/history/src/identity/restore_fields.rs",
+    "proof::restore_fields::restored_message": "rust/crates/history/src/identity/restore_fields.rs",
+    "proof::restore_fields::scope": "rust/crates/history/src/identity/restore_fields.rs",
+    "proof::restore_fields::scope_message": "rust/crates/history/src/identity/restore_fields.rs",
     "proof::publication_fields::version": "rust/crates/catalog/src/publication_fields.rs",
     "proof::publication_fields::position": "rust/crates/catalog/src/publication_fields.rs",
     "proof::publication_fields::time": "rust/crates/catalog/src/publication_fields.rs",
@@ -2032,14 +2032,14 @@
       "defect": "An optional restore version is discarded instead of wrapped as Version.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "find": "fn version(at: Option<u64>) -> Option<Version> {\n    match at { Some(at) => Some(Version(at)), None => None }\n}",
           "replace": "fn version(at: Option<u64>) -> Option<Version> {\n    match at { Some(_) => None, None => None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "function": "version",
           "category": "postcondition not satisfied"
         }
@@ -2049,14 +2049,14 @@
       "defect": "A replay goes back to the marker of the restore before in place of the version that was asked for.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "find": "position: version(position),",
           "replace": "position: version(previous_marker),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "function": "restored",
           "category": "postcondition not satisfied"
         }
@@ -2066,14 +2066,14 @@
       "defect": "The record of a restore names the position of the root as its version.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "find": "position: Some(position.0), at: Some(at.0), root: Some(root),",
           "replace": "position: Some(at.0), at: Some(position.0), root: Some(root),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "function": "restored_message",
           "category": "postcondition not satisfied"
         }
@@ -2083,14 +2083,14 @@
       "defect": "The record of a second restore says that it is the first.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "find": "previous_marker: match previous_marker { Some(marker) => Some(marker.0), None => None },",
           "replace": "previous_marker: None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "function": "restored_message",
           "category": "postcondition not satisfied"
         }
@@ -2100,14 +2100,14 @@
       "defect": "The restore exchanges predecessor and successor epochs.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "find": "ScopeFields { database, retry_digest, predecessor_epoch, successor_epoch, pool, cell, cut_time_micros, proof }",
           "replace": "ScopeFields { database, retry_digest, predecessor_epoch: successor_epoch, successor_epoch: predecessor_epoch, pool, cell, cut_time_micros, proof }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "function": "scope",
           "category": "postcondition not satisfied"
         }
@@ -2117,14 +2117,14 @@
       "defect": "The record of a restore names its pool as the Cell.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "find": "pool: Some(pool), cell: Some(cell),",
           "replace": "pool: Some(cell), cell: Some(pool),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "function": "scope_message",
           "category": "postcondition not satisfied"
         }
@@ -2729,7 +2729,7 @@
       "defect": "The reader of a restore does not say which version it goes back to.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "file": "rust/crates/history/src/identity/restore_fields.rs",
           "find": " out.position == version_told(wire.position),",
           "replace": ""
         }

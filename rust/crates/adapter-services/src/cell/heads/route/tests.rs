@@ -1760,9 +1760,8 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     use proto::restorable_floor::Evidence;
     use rtdb_frame_evidence::frame_header::FrameCoordinates;
     use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth};
-    use rtdb_storage_encoding::coord::{Cut, TimedCut, Version};
-    use rtdb_value::timestamp::Timestamp;
+    use rtdb_history::lineage::{Birth, ForkOrigin, ForkedBirth};
+    use rtdb_storage_encoding::coord::{Cut, Version};
     use rtdb_log::sealed_frame::SealedBirth;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
@@ -1788,9 +1787,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     assert_eq!(at, Lsn(1), "a child's log starts at its own first record");
     let line = FrameCoordinates::aligned_at(Lsn(0), Version(1)).unwrap();
     let fork = ForkedBirth::new(child.0.into(), ForkOrigin::Branch {
-        from: ForkPoint {
-            cut: TimedCut { basis: Cut::new(parent.0.into_bytes(), 1), system_time: Timestamp(5) },
-        },
+        from: Cut::new(parent.0.into_bytes(), 1),
     }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
     writer.send(at, vec![evidence_record_at(writer.segment().id, b"birth", Some(Birth::Forked(fork)), line)]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(child_log.frame_batch(writer.segment(), at).await.unwrap()).unwrap();
@@ -1799,7 +1796,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     assert!(matches!(awake.head, Some(Kind::Awake(_))));
     assert_eq!(capable_head(&fixture, store, child).await, awake, "a grant hears the head of an ordinary fork unsealed");
     let floor = awake.restorable_floor.unwrap();
-    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(child).database_id, position: Some(1), time_micros: Some(5) }));
+    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(child).database_id, position: Some(1), time_micros: None }));
     let Some(Evidence::ForkBirth(proof)) = floor.evidence else { panic!("expected the child's sealed birth") };
     assert_eq!(verify_fork_birth(&proof).unwrap(), fork);
     assert_eq!(awake.birth, Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(proof.clone())) }));
@@ -2112,7 +2109,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let answered = fixture.read(reader(&["orders"]).await, &[query(successor)]).await.pop().unwrap();
     assert!(matches!(answered.head, Some(Kind::Awake(_))), "{:?}", answered.head);
     let floor = answered.restorable_floor.unwrap();
-    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(successor).database_id, position: Some(1), time_micros: Some(5) }));
+    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(successor).database_id, position: Some(1), time_micros: None }));
     let Some(Evidence::ForkBirth(evidence)) = floor.evidence else { panic!("expected signed loss birth evidence") };
     assert_eq!(verify_fork_birth(&evidence).unwrap(), loss_birth);
     });

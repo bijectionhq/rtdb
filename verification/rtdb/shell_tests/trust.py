@@ -1055,8 +1055,6 @@ class TrustShellTests(ShellCase):
             ("every cell directory answer reaches the shared unary spend",
              "self.released(run(&admitted, verbs::restore_chain(", "raw(run(&admitted, verbs::restore_chain("),
             ("every cell directory answer reaches the shared unary spend",
-             "self.released(run(&admitted, verbs::fork_filter_opening(", "raw(run(&admitted, verbs::fork_filter_opening("),
-            ("every cell directory answer reaches the shared unary spend",
              "self.released(run(&admitted, verbs::feed_position(", "raw(run(&admitted, verbs::feed_position("),
             ("every cell directory answer reaches the shared unary spend",
              "self.released(run(&admitted, verbs::pool_watch(", "raw(run(&admitted, verbs::pool_watch("),

@@ -33,33 +33,6 @@
       "paths": [
         "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],
-      "note": "The single Home writer reads the registered catalog and propagates image errors before applying its logical frontier.",
-      "require": {
-        "the selected fork version comes from the exact publication": "let \\(_, root\\) = registered\\.image\\(self\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s*hold\\(FloorHolder::ForkBirth, root\\.root_publish\\.frontier\\.0\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/floor_raise.rs"
-      ],
-      "note": "The root registration must name the pending fork's database, physical position and exact digest.",
-      "require": {
-        "a pending fork clamps the version floor at its exact registered catalog's frontier": "for \\(_, pinned\\) in head\\.meta\\.fork_pins\\(\\) \\{\\s*let registered = RegisteredRetainedRoot::require\\(\\s*self\\.store\\.as_ref\\(\\), self\\.options\\.database, logkeeper_contract::Lsn\\(pinned\\.at\\.0\\), pinned\\.root,\\s*\\)\\.await\\?;\\s*let \\(_, root\\) = registered\\.image\\(self\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s*hold\\(FloorHolder::ForkBirth, root\\.root_publish\\.frontier\\.0\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/history/src/lineage.rs"
-      ],
-      "note": "SHARD-v2 §1. The existing ForkPinned record stores the physical root LSN and digest.",
-      "require": {
-        "the pin record preserves the existing physical coordinate on disk": "pub struct ForkPinned \\{\\s*pub child: DatabaseId,\\s*pub pin: PinnedRoot,[\\s\\S]*?ForkPinnedRecord \\{ child: self\\.child\\.0, at: self\\.pin\\.at\\.0, root: self\\.pin\\.root \\}\\.encode\\(\\)[\\s\\S]*?let pin = ForkPinnedRecord::decode\\(bytes\\)[\\s\\S]*?Ok\\(Self::new\\(DatabaseId\\(pin\\.child\\), Lsn\\(pin\\.at\\), pin\\.root\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/floor_raise.rs"
-      ],
       "forbid": {
         "no raise logs the global through a bare control append that waits for nobody (SHARD-v2 A13)": "FLOOR_RAISE_SHARDED|append_home_sections|append_control_sections"
       }

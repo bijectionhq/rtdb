@@ -1566,8 +1566,7 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_root_basis_naming_the_
     let mut woken = cell.storage.writer_state(CHILD).await.unwrap();
     woken.seat_lifecycle().open_writer(Won { log: child, writer, version: won.version, root: forked, tail: Vec::new() }).await.unwrap();
     assert_eq!(super::visible_docs(&woken).await, 1);
-    assert_eq!(woken.state().forked.map(|(_, pin)| pin.root_lsn.0), Some(parked.root.through.0),
-        "the child's first record pins the parent's root");
+    assert_eq!(woken.state().forked, Some(rtdb_storage_encoding::coord::Cut::new(DATABASE.into_bytes(), fork.frontier.0)));
 }
 
 #[tokio::test]
@@ -2720,7 +2719,7 @@ async fn an_unwoken_exact_fork_records_the_time_of_its_restore_floor() {
 }
 
 #[tokio::test]
-async fn an_as_of_fork_between_writes_signs_the_recorded_time_and_reads_at_the_requested_cap() {
+async fn an_as_of_fork_signs_the_parent_version_and_reads_at_the_requested_cap() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
@@ -2740,13 +2739,13 @@ async fn an_as_of_fork_between_writes_signs_the_recorded_time_and_reads_at_the_r
     let child = wake_db(&cell, &handle, CHILD).await;
     assert_eq!(super::visible_docs(&child).await, 1);
     assert_eq!(child.head().meta.inherited_cap(first.basis.version()).unwrap().system_time, asked);
-    assert_eq!(child.state().forked.unwrap().1.cap, Some(first.system_time));
+    assert_eq!(child.state().forked, Some(first.basis));
     let child_log = handle.sibling(CHILD);
     let head = child_log.head().await.unwrap();
     let replayed = cell.storage.reader_state_at_head(child_log, head, cell.store.as_ref()).await.unwrap();
     assert_eq!(super::visible_docs(&replayed).await, 1);
     assert_eq!(replayed.head().meta.inherited_cap(first.basis.version()).unwrap().system_time, asked);
-    assert_eq!(replayed.state().forked.unwrap().1.cap, Some(first.system_time));
+    assert_eq!(replayed.state().forked, Some(first.basis));
 }
 
 #[tokio::test]

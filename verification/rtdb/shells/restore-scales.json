@@ -65,7 +65,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "fork genesis opens an empty log and states the selected version of its authenticated fold": "if\\s*!control_order::opens_fork\\(self\\.root\\.is_some\\(\\),\\s*self\\.head\\.0,\\s*lsn\\.0\\)\\s*\\|\\|\\s*meta\\.birth_edge\\(\\)\\s*!=\\s*Some\\(expected\\)\\s*\\|\\|\\s*meta\\.inherited_birth_version\\(\\)\\s*!=\\s*Some\\(fork\\.selected_version\\(\\)\\)"
+        "fork genesis opens an empty log and states the selected version of its authenticated fold": "(?s)if !control_order::opens_fork\\(self\\.root\\.is_some\\(\\), self\\.head\\.0, lsn\\.0\\)\\s+\\|\\| edge\\.predecessor != rtdb_catalog::page_names::database_id\\(Uuid::from\\(cut.database\\)\\)\\s+\\|\\| edge\\.frontier\\.0\\.checked_add\\(1\\) != Some\\(frame_version\\.0\\)\\s+\\|\\| meta\\.inherited_birth_version\\(\\) != Some\\(cut\\.version\\)"
       }
     },
     {
@@ -265,7 +265,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?if !unwritten \\{\\s+return Ok\\(None\\);\\s+\\}\\s+Ok\\(match cold \\{\\s+ColdRoot::Fork\\(fork\\) => \\{\\s+let \\(origin, catalog\\) = self\\.require_prefix\\(\\)\\?\\.pending_fork\\(\\)\\.ok_or_else\\(.*?self\\.db_log\\.set_fork_birth\\(origin\\);\\s+Some\\(rtdb_tx::log_entry::GenesisAppend::Forked \\{ catalog \\}\\).*?self\\.database\\.prepare_birth_append\\(cold, unwritten\\)\\.await\\?"
+        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?ColdRoot::Fork\\(_\\) => \\{\\s+let origin = self\\.require_prefix\\(\\)\\?\\.pending_fork\\(\\)\\.ok_or_else.*?self\\.db_log\\.set_fork_birth\\(origin\\);\\s+Some\\(rtdb_tx::log_entry::GenesisAppend::Forked\\)"
       }
     }
   ]

@@ -18,6 +18,7 @@ pub mod feed_coverage;
 pub mod history_pin;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_pin_step;
+#[path = "identity/mod.rs"]
 pub mod lineage;
 pub mod merkle;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

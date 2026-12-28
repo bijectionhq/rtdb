@@ -19,8 +19,6 @@ mod names;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SectionFamily {
     SchemaAdmitted,
-    ForkPinned,
-    ForkReleased,
     ForkMaterialized,
     Restored,
     HistoryPin,
@@ -80,7 +78,7 @@ pub enum BoundSection {
 verus! {
 
 pub open spec fn controls(family: SectionFamily) -> bool {
-    family is ForkPinned || family is ForkReleased || family is ForkMaterialized || family is HistoryPin
+    family is ForkMaterialized || family is HistoryPin
         || family is HistoryPinReleased || family is HistoryPinRequestRefused || family is HistoryPinRejected || family is HistoryWindow
         || family is HistoryFloorRaised || family is StagingRootEdit || family is TextSamplePublished
 }
@@ -101,7 +99,7 @@ pub open spec fn commits(family: SectionFamily) -> bool {
 
 /// A family that a record outside any transaction can carry without changing what a read of the database answers.
 pub open spec fn silent(family: SectionFamily) -> bool {
-    family is SchemaAdmitted || family is ForkPinned || family is ForkReleased || family is ForkMaterialized
+    family is SchemaAdmitted || family is ForkMaterialized
         || family is HistoryPin || family is HistoryPinReleased || family is HistoryPinRequestRefused || family is HistoryPinRejected
         || family is Punctured || family is CensusSnapshot || family is CatalogPublish || family is RootPublish
         || family is RootCovered || family is Removed || family is FlushCut || family is SketchesDropped
@@ -179,7 +177,7 @@ impl SectionFamily {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == controls(self)))]
     pub fn is_control(self) -> bool {
         match self {
-            Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::HistoryPin
+            Self::ForkMaterialized | Self::HistoryPin
             | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryWindow
             | Self::HistoryFloorRaised | Self::StagingRootEdit | Self::TextSamplePublished => true,
             Self::SchemaAdmitted | Self::Restored | Self::Punctured
@@ -198,7 +196,7 @@ impl SectionFamily {
         match self {
             Self::HistoryFloorRaised | Self::Punctured | Self::CatalogPublish | Self::RootPublish
             | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped => true,
-            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            Self::SchemaAdmitted | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::CensusSnapshot | Self::TxBatch
             | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
@@ -213,7 +211,7 @@ impl SectionFamily {
     pub fn masks_older_cuts(self) -> bool {
         match self {
             Self::Restored | Self::Punctured | Self::LineageMask => true,
-            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            Self::SchemaAdmitted | Self::ForkMaterialized
             | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::CensusSnapshot
             | Self::CatalogPublish | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut
@@ -230,7 +228,7 @@ impl SectionFamily {
     pub fn commits_beyond_erasure(self) -> bool {
         match self {
             Self::Restored | Self::HistoryWindow => true,
-            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            Self::SchemaAdmitted | Self::ForkMaterialized
             | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryFloorRaised | Self::Punctured | Self::CensusSnapshot | Self::CatalogPublish
             | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
@@ -248,7 +246,7 @@ impl SectionFamily {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !silent(self)))]
     pub fn changes_answers(self) -> bool {
         match self {
-            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            Self::SchemaAdmitted | Self::ForkMaterialized
             | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::StagingRootEdit => false,
@@ -264,7 +262,7 @@ impl SectionFamily {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == undecided(self)))]
     pub fn decides_nothing(self) -> bool {
         match self {
-            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            Self::SchemaAdmitted | Self::ForkMaterialized
             | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
@@ -281,7 +279,7 @@ impl SectionFamily {
     pub fn qualifies_genesis(self) -> bool {
         match self {
             Self::SchemaAdmitted | Self::CensusSnapshot => true,
-            Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::Restored | Self::HistoryPin
+            Self::ForkMaterialized | Self::Restored | Self::HistoryPin
             | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryWindow
             | Self::HistoryFloorRaised | Self::Punctured | Self::CatalogPublish
             | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
@@ -298,7 +296,7 @@ impl SectionFamily {
     pub fn stands_beside_payload(self) -> bool {
         match self {
             Self::DecisionBinding => true,
-            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            Self::SchemaAdmitted | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
@@ -315,7 +313,7 @@ impl SectionFamily {
     pub fn names_stored_objects(self) -> bool {
         match self {
             Self::CatalogPublish | Self::RootPublish => true,
-            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            Self::SchemaAdmitted | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
@@ -335,7 +333,7 @@ impl SectionFamily {
             | Self::SketchesDropped => LogWork::Flush,
             Self::HistoryPinReleased | Self::LineageMask => LogWork::Settlement,
             Self::HistoryWindow => LogWork::Deferrable,
-            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            Self::SchemaAdmitted | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryFloorRaised
             | Self::Punctured | Self::CensusSnapshot | Self::TxBatch | Self::RowAddresses
             | Self::TextWriteUpdates | Self::TextEraseCorrections
@@ -351,7 +349,7 @@ impl SectionFamily {
         match self {
             Self::TxBatch | Self::DecisionBinding | Self::SetGlobals
             | Self::OwnerCounterEdit | Self::InstantSeriesDelta => true,
-            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            Self::SchemaAdmitted | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
@@ -367,7 +365,7 @@ impl SectionFamily {
     pub fn rereads_fold(self) -> bool {
         match self {
             Self::SchemaAdmitted | Self::Restored | Self::LineageMask => true,
-            Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::HistoryPin
+            Self::ForkMaterialized | Self::HistoryPin
             | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryWindow
             | Self::HistoryFloorRaised | Self::Punctured | Self::CensusSnapshot | Self::CatalogPublish
             | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
@@ -385,7 +383,7 @@ impl SectionFamily {
             Self::StagingRootEdit => Some(BoundSection::StagingRootEdit),
             Self::RowAddresses => Some(BoundSection::RowAddresses),
             Self::DecisionBinding => Some(BoundSection::DecisionBinding),
-            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            Self::SchemaAdmitted | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered

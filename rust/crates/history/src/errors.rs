@@ -7,7 +7,6 @@ use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind};
 
 pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DUPLICATE_CLAIM: Code = Code::new("rtdb.history/duplicate-claim", Kind::Incorrect(IncorrectKind::Invalid));
-pub const FORK_PIN: Code = Code::new("rtdb/fork-pin", Kind::Fault(FaultKind::Internal));
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const FORK_RANGE: Code = Code { detail: None, name: "rtdb/fork-range", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const INVALID_ADMISSION: Code =

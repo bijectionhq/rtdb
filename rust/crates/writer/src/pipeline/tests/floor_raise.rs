@@ -149,41 +149,6 @@ async fn the_projected_floor_is_bounded_by_the_offset_heads_version() {
 }
 
 #[tokio::test]
-async fn a_replayed_fork_pin_holds_the_authenticated_version_instead_of_its_root_lsn() {
-    use rtdb_history::lineage::ForkPinned;
-    use rtdb_reclaim_ledger::collection::CollectionRecords;
-    use rtdb_storage_encoding::{coord::{DatabaseId, Lsn}, schema::Framed};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let receipt = writer.apply_transaction(&put(1, 1, "pending fork")).await.unwrap();
-    let head = writer.head();
-    let physical = Lsn(cell.committed(DATABASE).await.0);
-    let version = Version(physical.0 + 40);
-    let image = head.catalog().with_frontier(Version(version.0 - 1), physical);
-    let publication = writer.flush_read().publications().unwrap().publication();
-    let (root, image) = rtdb_fold_persisted::catalog::roots::write_root(&image, head.catalog(), physical, &publication.store).await.unwrap();
-    publication.keys.publish().await.unwrap();
-    let publish = rtdb_catalog::publish::RootPublish {
-        frontier: version, through: physical, root: root.digest,
-        chain: [0; 32], fold: image.fold_digest(physical).unwrap(), t_through: receipt.system_time,
-        reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
-    };
-    let authority = writer.authority().unwrap();
-    writer.flush_read().put_root_object(authority, publish, 0).await.unwrap();
-    CollectionRecords::new(writer.unit_store().as_ref())
-        .write_root_register(DATABASE, authority.epoch.0, [(physical.0, root.digest)], None).await.unwrap();
-
-    let child = DatabaseId::from(CHILD);
-    let record = Framed::encode(&ForkPinned::new(child, physical, root.digest)).unwrap();
-    let meta = head.meta.fold_control(&record, head.cut().basis.position()).unwrap();
-    let head = head.with_meta(Arc::new(meta));
-    assert_eq!(head.meta.fork_pin(&child.0).unwrap().at, physical);
-    assert_eq!(writer.floor_clamp(&head).await.unwrap(), Some(FloorClamp { holder: FloorHolder::ForkBirth, at: version.0 }));
-}
-
-#[tokio::test]
 async fn a_raise_refuses_reads_below_it_on_the_writer_its_followers_and_its_next_writer() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

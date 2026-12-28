@@ -47,12 +47,6 @@ message ForkCapEntry {
   optional sint64 system_time = 3;
 }
 
-message PinnedForkEntry {
-  optional bytes child = 1;
-  optional uint64 at = 2;
-  optional bytes root = 3;
-}
-
 message RestoreEntry {
   optional uint64 position = 1;
   optional sint64 cap = 2;
@@ -87,7 +81,6 @@ message LineageSnapshot {
   optional bytes succeeds_loss = 4;
   repeated AncestorEntry ancestors = 5;
   repeated ForkCapEntry caps = 6;
-  repeated PinnedForkEntry fork_pins = 7;
   repeated RestoreEntry restores = 8;
   repeated RestoreMarkEntry evicted_restore = 9;
   // Tag 11 is the bitemporal cap valid-time extension decoded from the same bytes.
@@ -102,7 +95,6 @@ message LineageSnapshot {
   // another number of entries, is refused.
   optional uint64 ancestors_count = 16;
   optional uint64 caps_count = 17;
-  optional uint64 fork_pins_count = 18;
   optional uint64 restores_count = 19;
   optional uint64 evicted_restore_count = 20;
   optional uint64 inherited_undone_count = 22;

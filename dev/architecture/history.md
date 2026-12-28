@@ -73,7 +73,9 @@ The [replacement law](../../verification/rtdb/RTDB/System/Multi/CutReplacement.l
 The [log contract](../../spec/log.allium) keeps LK-4 and X-3 protection of the reporting file separate from application pins.
 Embedded retry agreement additionally requires the same occupied comparison on a retained, ready turn.
 
-`rtdb-history` owns ordered entry sections, passive register contracts, canonical `SignedBirth` (created, forked, declared-loss), and `ForkBirthProof`, the authenticated opening of a fork's filter (schema `rtdb.history.ForkFilterOpening`), under domain-separated derived sub-salts (`salt_r` for restore openings, `salt_f` for fork-filter openings, never revealing the record salt).
+`rtdb-history` owns ordered entry sections, passive register contracts and signed database births.
+A whole-database branch identifies its parent by database ID and version.
+The registered child image supplies the storage basis for replay.
 `rtdb-history` owns the fork selection, feed pin policy and physical erasure time bounds shared by the durable fold and the portable typed engine.
 Its `row_deadline` module supplies both engines with the same slot transitions, restore reconciliation, and fired-index keys.
 The durable row-deadline slot root supports automatic expiry entries in two key orders (R69).
@@ -235,7 +237,7 @@ The local continuation also binds the database, exclusive physical and commit bo
 Only an exhausted birth or an authenticated floor above the missing predecessor closes the path.
 Rechecking retained entries uses this same verifier from the authenticated tip.
 An inventory with linked targets keeps its listed incarnation floor even for a retired cap below the database floor.
-The same history owner checks a child’s [fork opening](../../rust/crates/history/src/lineage.rs) against both the caller’s selection and the signed birth commitment.
+The same history owner checks a child’s [fork opening](../../rust/crates/history/src/identity/mod.rs) against both the caller’s selection and the signed birth commitment.
 
 The authenticated head section commits to the cut and both length-delimited lineage and erasure payloads.
 Restore compares those bytes before accepting even an individually valid empty erase register.

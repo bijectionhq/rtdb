@@ -2836,10 +2836,8 @@ class HistoryShellTests(ShellCase):
              "RecordPayload::new(plaintext, rtdb_effects::system::entropy().as_ref())"),
             ("the writer prefixes plaintext with a fresh salt",
              "entropy.fill_bytes(&mut *salt).map_err(|_| rtdb_value::errors::entropy_failed())?;", ""),
-            ("the staged filter and birth record seal under the same leaf and carry the same salt",
-             "RecordPayload::with_salt(&opening.salt, plain)", "self.payload(plain)?"),
-            ("the staged filter and birth record seal under the same leaf and carry the same salt",
-             "let sealed = payload.seal(&assigned, seal, &name)?;", "let sealed = self.seal(address, &payload).await?;"),
+            ("the write adapter seals a new payload once",
+             "let sealed = self.keys.seal(address, &payload).await?;", "let sealed = Bytes::new();"),
             ("segment puncture takes each original record with its batch",
              'view.database.db_log.puncture_frame(page, Lsn(at), segment, basis).await?;', ""),
             ("the patch encodes the redacted batch and hashes only its page bytes",
@@ -2848,27 +2846,11 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
 
-    def test_genesis_binds_the_only_catalog_to_its_signed_cut(self):
-        admission = "genesis refuses imported origins unsigned cuts and mismatched cap times"
-        for law, original, replacement in (
-            (admission, "if origin.imported_root().is_some()", "if false"),
-            (admission, "let Some(point) = from.point() else { return Err(super::unsigned_cut()); };",
-             "let point = from.point().unwrap();"),
-            (admission, "if !agrees { return Err(super::unsigned_cap()); }", ""),
-            ("genesis encodes only the checked parent catalog",
-             "Entry::new(vec![Framed::encode(&catalog)?])?", "Entry::new(vec![])?"),
-            ("genesis decodes exactly one catalog and checks it against the origin",
-             "if body.sections().len() != 1 {", "if body.sections().is_empty() {"),
-            ("the signed fork point encodes its database version and time",
-             "time: point.cut.system_time.0,", "time: 0,"),
-        ):
-            self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
-
-    def test_fork_header_rejects_an_opening_from_another_salt(self):
+    def test_branch_requires_the_signed_parent_version(self):
         self.check_rejected_replacements(
-            "frame-commitment", "the decrypted fork filter must open the header commitment",
-            "*opening.salt() == fork_salt()",
-            ("true",),
+            "frame-commitment", "a branch signs only the parent database and version",
+            "BranchRecord { database: from.database.0, version: from.version.0 }",
+            ("BranchRecord { database: from.database.0, version: 0 }",),
         )
 
     def test_public_fork_birth_does_not_append_the_selection(self):
@@ -2877,7 +2859,7 @@ class HistoryShellTests(ShellCase):
             "if Self::decode(&encoded)? != *self {", ("if false {",),
         )
         self.check_rejected_replacements(
-            "frame-commitment", "a fork header appends only the filter digest",
+            "frame-commitment", "a fork header commits the canonical birth",
             "let bytes = birth.canonical_bytes();",
             ("let mut bytes = birth.canonical_bytes();\n"
              "                if let Some(filter) = &birth.filter { bytes.extend(filter.split_bytes()?); }",),
@@ -2963,12 +2945,9 @@ class HistoryShellTests(ShellCase):
     def test_keyless_openings_carry_domain_separated_sub_salts(self):
         restore = "restore openings hash a domain-separated sub-salt, never the record salt"
         payload = "keyless payload openings carry the derived sub-salt, never the record salt"
-        staged = "a staged fork filter opens under its derived sub-salt"
         for law, original, replacement in (
             (payload, "restore_open_salt(self.salt())\n", "*self.salt()\n"),
             (payload, "let salt = self.restore_open_salt();", "let salt = *self.salt();"),
-            (payload, "fork_filter_salt(self.salt())\n", "*self.salt()\n"),
-            (staged, "salt: fork_filter_salt(&staged.salt)", "salt: staged.salt"),
             (restore, 'hash(b"rtdb/restore-open-salt/v1\\0", &[record_salt])',
              'hash(b"rtdb/fork-filter-salt/v1\\0", &[record_salt])'),
             (restore, 'Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_r,', 'Ok(hash(b"rtdb/fork-filter/v3\\0", &[salt_r,'),
@@ -3004,9 +2983,7 @@ class HistoryShellTests(ShellCase):
             ("a signed import binds a nonempty unfiltered cut from the lost database",
              "point.cut.basis.database_id(), point.cut.basis.version.0,", "point.cut.basis.database_id(), 1,"),
             ("a signed import binds a nonempty unfiltered cut from the lost database",
-             "point.cut.system_time.0, false,", "0, false,"),
-            ("a signed import binds a nonempty unfiltered cut from the lost database",
-             "point.cut.system_time.0, false,", "point.cut.system_time.0, true,"),
+             "point.cut.system_time.0,", "0,"),
             ("only the imported predecessor fixes its physical start and stream alignment",
              "self.import_cut()?.placed(", "self.import_cut().unwrap().placed("),
             ("only the imported predecessor fixes its physical start and stream alignment",
@@ -3436,11 +3413,10 @@ class HistoryShellTests(ShellCase):
         )
 
     def test_fold_meta_an_effect_cannot_step_an_extra_subfold(self):
-        release = "IndexFamily::ForkReleased(record) => self.lineage.fork_pins.release_fork(&record.child.0),"
         self.check_rejected_replacements(
-            "fold-meta", "a ForkReleased section routes only to lineage pins",
-            release, ("IndexFamily::ForkReleased(record) => { "
-                      "self.lineage.fork_pins.release_fork(&record.child.0); self.lineage.materialize(0); }",),
+            "fold-meta", "a ForkMaterialized section routes only to lineage",
+            "IndexFamily::ForkMaterialized(record) => self.lineage.materialize(record.at.0),",
+            ("IndexFamily::ForkMaterialized(record) => self.lineage.materialize(0),",),
         )
 
     def test_hosted_basis_authenticates_the_interval_and_applies_both_floors(self):

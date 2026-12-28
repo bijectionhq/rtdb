@@ -470,8 +470,8 @@ pub(super) fn birth_cut_frame(
     let cut = told_cut(cut)?;
     if !step::anchor_matches(&cut.database, &database) { return Err(Invalid::Identity.anomaly()); }
     let (frame, birth) = birth_frame(evidence, database)?;
-    let point = birth.birth.point().ok_or_else(|| Invalid::Malformed.anomaly())?.cut;
-    if !step::birth_end(cut.position, cut.time_micros, point.basis.position(), point.system_time.0) {
+    let point = birth.birth.point().ok_or_else(|| Invalid::Malformed.anomaly())?;
+    if !step::birth_end(cut.position, cut.time_micros, point.cut.basis.position(), point.time_micros()) {
         return Err(Invalid::Judge.anomaly());
     }
     Ok((frame, birth))
@@ -518,8 +518,8 @@ pub(super) fn inherited_cut_frame(
     if !step::anchor_matches(&cut.database, &database) { return Err(Invalid::Identity.anomaly()); }
     if !step::real_position(cut.position) { return Err(Invalid::Malformed.anomaly()); }
     let (frame, birth) = birth_frame(evidence, database)?;
-    let point = birth.birth.point().ok_or_else(|| Invalid::Malformed.anomaly())?.cut;
-    if !step::inherited_end(cut.position, cut.time_micros, point.basis.position(), point.system_time.0) {
+    let point = birth.birth.point().ok_or_else(|| Invalid::Malformed.anomaly())?;
+    if !step::inherited_end(cut.position, cut.time_micros, point.cut.basis.position(), point.time_micros()) {
         return Err(Invalid::Judge.anomaly());
     }
     Ok((frame, birth))
@@ -817,15 +817,17 @@ mod tests {
     #[test]
     fn only_a_real_signed_endpoint_serves_both_exact_and_inherited_reads() {
         assert!(!step::real_position(0));
-        assert!(!step::birth_end(0, Some(9), 0, 9));
-        assert!(!step::birth_end(1, Some(9), 2, 9));
-        assert!(step::inherited_end(1, None, 2, 9));
-        assert!(step::inherited_end(1, Some(5), 2, 9));
-        assert!(!step::inherited_end(3, Some(9), 2, 9));
-        assert!(!step::inherited_end(2, None, 2, 9));
-        assert!(!step::birth_end(2, Some(8), 2, 9));
-        assert!(step::inherited_end(2, Some(9), 2, 9));
-        assert!(step::birth_end(2, Some(9), 2, 9));
+        assert!(!step::birth_end(0, Some(9), 0, Some(9)));
+        assert!(!step::birth_end(1, Some(9), 2, Some(9)));
+        assert!(step::inherited_end(1, None, 2, Some(9)));
+        assert!(step::inherited_end(1, Some(5), 2, Some(9)));
+        assert!(!step::inherited_end(3, Some(9), 2, Some(9)));
+        assert!(!step::inherited_end(2, None, 2, Some(9)));
+        assert!(!step::birth_end(2, Some(8), 2, Some(9)));
+        assert!(step::inherited_end(2, Some(9), 2, Some(9)));
+        assert!(step::birth_end(2, Some(9), 2, Some(9)));
+        assert!(step::birth_end(2, None, 2, None));
+        assert!(!step::birth_end(2, Some(9), 2, None));
     }
 
     #[test]

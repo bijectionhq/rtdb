@@ -6,10 +6,10 @@ extern crate self as rtdb_value;
 pub mod sequence;
 extern crate self as rtdb_history;
 
-#[path = "../../../rust/crates/history/src/lineage/imported.rs"]
+#[path = "../../../rust/crates/history/src/identity/imported.rs"]
 mod imported;
 
-#[path = "../../../rust/crates/history/src/lineage/statement.rs"]
+#[path = "../../../rust/crates/history/src/identity/statement.rs"]
 mod statement;
 
 mod lineage {

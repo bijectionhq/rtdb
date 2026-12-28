@@ -100,7 +100,7 @@ That proof is the audience in the birth record: the account, or the key of the f
 
 | Call | Who | What proves that the caller may see the database | What another caller learns |
 |---|---|---|---|
-| `Heads`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening`, `ServingScope`, `WriterContinuation`, `ConfirmScopes`, `DatabaseEnd`, `FiredDeadlines` | Readers | Audience first, then coverage | Nothing |
+| `Heads`, `SealsAfter`, `RestoreChain`, `ServingScope`, `WriterContinuation`, `ConfirmScopes`, `DatabaseEnd`, `FiredDeadlines` | Readers | Audience first, then coverage | Nothing |
 | `WatchSession`: what they tell of a database | Readers | Audience of each database, and before each page the account behind the caller | Nothing |
 | `ArmedDeadlines` | Readers | Audience of each deadline | **Marked.** A continuation can name a time at which the pool has a deadline of somebody |
 

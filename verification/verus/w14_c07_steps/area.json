@@ -269,8 +269,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
-          "find": "position < through || (position == through && signed_time_stands",
-          "replace": "position <= through || (position == through && signed_time_stands"
+          "find": "position < through || (position == through && stated == signed",
+          "replace": "position <= through || (position == through && stated == signed"
         }
       ],
       "expect": [

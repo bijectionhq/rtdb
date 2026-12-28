@@ -3888,7 +3888,7 @@ impl Writes<'_> {
     pub(super) async fn append_genesis(
         &mut self, writer_epoch: AppendAuthority, genesis: rtdb_tx::log_entry::GenesisAppend,
     ) -> Result<()> {
-        let inherited = if matches!(genesis, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) {
+        let inherited = if matches!(genesis, rtdb_tx::log_entry::GenesisAppend::Forked) {
             self.database.require_prefix()?.transactions.head().meta.inherited_birth_admission()?
         } else {
             None

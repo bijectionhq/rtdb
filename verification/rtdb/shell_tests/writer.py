@@ -1564,7 +1564,7 @@ class WriterShellTests(ShellCase):
             ("restore-scales", "fork genesis opens an empty log and states the selected version of its authenticated fold",
              "control_order::opens_fork(self.root.is_some(), self.head.0, lsn.0)", "control_order::opens_fork(self.root.is_some(), self.head.0, frame_version.0)"),
             ("restore-scales", "fork genesis opens an empty log and states the selected version of its authenticated fold",
-             "|| meta.inherited_birth_version() != Some(fork.selected_version())", ""),
+             "|| meta.inherited_birth_version() != Some(cut.version)", ""),
             ("restore-scales", "the writer signs the inherited version of its authenticated cold birth",
              "self.require_prefix()?.pending_fork().ok_or_else", "other.pending_fork().ok_or_else"),
             ("restore-scales", "the writer signs the inherited version of its authenticated cold birth",
@@ -1581,8 +1581,8 @@ class WriterShellTests(ShellCase):
              "next(birth.image().through)?", "next(Lsn(fork.at))?"),
             ("registered-retained-roots", "cold fork replay checks the birth before opening its catalog",
              "open_fork_birth(&birth, catalogs).await?", "open_fork_birth(&other, catalogs).await?"),
-            ("registered-retained-roots", "replay rejects missing or substituted fork origins and catalogs",
-             "if entry.fork.map(|fork| (fork.origin(), fork.catalog())) != self.pending_fork {", "if false {"),
+            ("registered-retained-roots", "replay rejects missing or substituted fork origins",
+             "if entry.fork != self.pending_fork {", "if false {"),
             ("r60-birth", "a fork child's own line starts above the version of its root and its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)",
              ".chain(inherited).chain(markers).max();", ".chain(markers).max();"),
             ("r60-birth", "a fork child's own line starts above the version of its root and its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)",
@@ -3021,14 +3021,6 @@ class WriterShellTests(ShellCase):
         )
 
     def test_parent_and_shared_birth_images_have_no_staged_selection(self):
-        self.check_forbidden_replacements(
-            "fork-filter-opening", "a whole-table rebuild restores the retired filtered row path",
-            "pub async fn whole_rows_at_cut(", ("pub async fn filtered_fork_rows(",),
-        )
-        self.check_rejected_replacements(
-            "fork-filter-opening", "a fork writes its checked parent or shared catalog without a filter payload",
-            "image: catalog,", ("image: stored::BirthImage::Parent,",),
-        )
         for law, original, mutants in (
             ("the fork line starts at zero over its inherited frontier",
              "aligned_at(Lsn(0), self.frontier)", ("aligned_at(Lsn(0), Version(self.at))",)),
@@ -3812,20 +3804,8 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("floor-raise", law, original, (mutant,))
 
-    def test_pending_fork_retention_uses_the_admitted_catalog_version(self):
+    def test_registered_root_binds_the_catalog_digest(self):
         for law, original, mutants in (
-            ("a pending fork clamps the version floor at its exact registered catalog's frontier",
-             "logkeeper_contract::Lsn(pinned.at.0), pinned.root,",
-             ("logkeeper_contract::Lsn(0), pinned.root,", "logkeeper_contract::Lsn(pinned.at.0), [0; 32],")),
-            ("the selected fork version comes from the exact publication",
-             "hold(FloorHolder::ForkBirth, root.root_publish.frontier.0);",
-             ("hold(FloorHolder::ForkBirth, pinned.at.0);", "hold(FloorHolder::ForkBirth, root.through.0);")),
-            ("the selected fork version comes from the exact publication",
-             "let (_, root) = registered.image(self.store.as_ref()).await?;",
-             ("let Ok((_, root)) = registered.image(self.store.as_ref()).await else { continue };",)),
-            ("the pin record preserves the existing physical coordinate on disk",
-             "at: self.pin.at.0, root: self.pin.root }.encode()",
-             ("at: 0, root: self.pin.root }.encode()",)),
             ("a registered root opens its exact digest-bound catalog",
              "let image = object_at(store, self.database, self.through, named).await?;",
              ("let image = object_at(store, self.database, self.through, RootNamed::Catalog(self.digest)).await?;",)),
@@ -4185,7 +4165,7 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         # A cell directory read that woke its database, or bound a lifecycle route, before dispatch would refuse a
         # suspended database's evidence; one that dropped its typed writer epoch would read outside its binding.
-        for verb in ("heads", "seals_after", "restore_chain", "fork_filter_opening",
+        for verb in ("heads", "seals_after", "restore_chain",
                      "serving_scope", "confirm_scopes"):
             dispatch = (f"let backend = self.directory(&admitted, body.writer_epoch)?;\n"
                         f"        self.released(run(&admitted, verbs::{verb}(")

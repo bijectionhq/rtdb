@@ -24,7 +24,6 @@ pub struct Frozen {
     pub same_fence: bool,
     pub same_pins: bool,
     pub same_scoped: bool,
-    pub same_forks: bool,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -32,7 +31,7 @@ verus! {
 
 /// Everything that can keep the floor lower is as it was.
 pub open spec fn same_holds(frozen: Frozen) -> bool {
-    frozen.same_window && frozen.same_raise && frozen.same_fence && frozen.same_pins && frozen.same_scoped && frozen.same_forks
+    frozen.same_window && frozen.same_raise && frozen.same_fence && frozen.same_pins && frozen.same_scoped
 }
 
 /// The lowest of `readable` and the first `n` holds.
@@ -164,7 +163,7 @@ pub fn search_opening(floor: i64, opening: i64) -> bool {
 pub fn holds_stand(frozen: Frozen) -> bool {
     frozen.same_log && frozen.now >= frozen.end && frozen.same_line
         && frozen.same_window && frozen.same_raise && frozen.same_fence
-        && frozen.same_pins && frozen.same_scoped && frozen.same_forks
+        && frozen.same_pins && frozen.same_scoped
 }
 
 /// The floor for a history readable from `readable` on, under `holds` and the floor that was `raised`.

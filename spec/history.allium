@@ -474,7 +474,7 @@
 
 -- The coordinate flag 0x04 is reserved, and a frame with that flag is refused before its coordinate payload is decoded.
 -- The restore or control commitment or canonical birth follows the coordinates.
--- Base loss births and ordinary forks keep the existing Birth encoding.
+-- The branch arm of Birth carries the parent database ID and version. Loss recovery authenticates its own timed predecessor.
 -- The critical v10 extension arm carries its tag, hiding digest, and the original signed header bytes.
 -- The common digest chain spans aligned and extension frames.
 -- The writer retains the v10 aligned encoding with no critical extension fields.
@@ -746,7 +746,6 @@ entity RaisedFloor {
     -- No ordered raise passes the fence of a standing suspension. The writer refuses every raise while the database is suspended, so the caller resumes it first.
     -- The answer names the holder that clamped it from the very observation that chose the floor, including in memory.
     -- A feed pin wins an equal-position tie with a fork, and a request that does not exceed the floor has no clamp.
-    -- A pending fork's pin records a physical root identity, and its authenticated logical frontier clamps the raise.
     -- A raise to or below the floor in force changes nothing and logs nothing.
     -- A repeat or the successor writer's takeover flush finishes a recorded raise whose annex or published root is still below the raised floor.
     -- A raise past the head is refused.
@@ -1286,7 +1285,7 @@ rule RecordInPlaceRestore {
     -- The receipts stay because until a bounded key's horizon is reached the row is the only evidence that its key was used, and no cap of a restore covers a file of that table in a read or a rewrite.
     -- The restore record names no receipt, so its size and cost do not depend on how many receipts it undid.
     -- A ticket at or below the newest marker with no surviving receipt is refused ReservationRestored with MAY_HAVE_APPLIED, and a keyed retry whose receipt was undone answers as a redacted receipt (UndoneReceiptReadsAsRedacted), so an undone key is never decided afresh.
-    -- The restore record is a durable end for each session and hold claim whose target lies in (cap, marker), and never for a fork or recovery claim: a linked fork child keeps its birth cut and its fork pin.
+    -- The restore record is a durable end for each session and hold claim whose target lies in (cap, marker), and never for a fork or recovery claim: a linked fork child keeps its birth cut.
     -- A history pin's target is its feed or cursor position when it has one, else its time: it ends when that position lies above the cap, or that time after the cap's time.
     -- A scoped hold ends when its basis is a version of this database's line above the cap; a scoped hold on another line's projected basis is kept.
     -- The embedded host ends the same history pins at its restore. Each of them has a position, and it takes no scoped hold.
@@ -1337,10 +1336,10 @@ rule RecordInPlaceRestore {
     -- The parked restore publishes the cap time authenticated by that marker, including its absence when the surviving cut has no time.
     -- Forks and restores retain versions through their selected cut, ordered by system time then version.
     -- Opening a registered fork retains the selected parent version and recorded time independently of the rebased child head.
-    -- The writer signs this point even at an uncapped head, preserving an absent data time.
-    -- The first applied frame must supply that origin, child, filter commitment and catalog together.
+    -- The first frame signs the child and its terms with the parent database ID and selected version.
+    -- The registered child image supplies the physical root and any temporal cap.
+    -- Replay refuses a signed origin that differs from the registered birth.
     -- Rejection preserves the pending birth for the next replay attempt.
-    -- A fork pin addresses the parent catalog by log position and its exact inherited cut by database version.
     -- A single-stream birth bounds the inherited cut by the authenticated parent image's version, including when its pinned log position is lower.
     -- For a composed birth, the pinned image and cut are judged against the source root's version frontier and the cut's time is bounded by the line's time at the root.
     -- Both the fold head and any selected cut must belong to the registered parent and be covered by its logical frontier.
@@ -1561,15 +1560,15 @@ rule InheritedCensusMaskBindsTheAppliedPredecessor {
         fold.census_root_digest = derived.root_digest
 }
 
--- A fork genesis contains exactly one section, the catalog of the parent snapshot.
--- The signed parent cut identifies the database, version and system time.
--- A recorded cap time must equal that signed time.
+-- A whole-database branch records exactly (parent_database_id, parent_version) as its origin.
+-- Genesis admits only its qualifiers, including inherited admission and census when owed.
+-- The parent history stores no child pins and the child history carries no catalog or row selection.
 -- The child's own log starts at position one above its inherited version frontier.
 
 rule ControlEntryFoldsAtTheHead {
     -- A frame that carries no transaction folds at the head without advancing its cut: the head cut is the last transaction folded (Pass B §3.4 reading, bx-switch).
     -- Its keeper witness raises the head's witnessed lower bound, which never falls, and expires the pins it passes.
-    -- Its control sections (fork pins, their release and materialization, history pins and their release, the history window) route through the index's one section routing, stamped at the frame's version, so a history pin records the version it was logged at and a renewal names an earlier one.
+    -- Its control sections (cap materialization, history pins and their release, the history window) route through the index's one section routing, stamped at the frame's version, so a history pin records the version it was logged at and a renewal names an earlier one.
     -- Staging root edits also fold through that routing at the frame's version without moving the transaction cut.
     -- A control record that would move the transaction cut is refused.
     -- A writer checks a control record against its head by folding the very section it is about to log; a refusal leaves the head standing.
@@ -1672,7 +1671,7 @@ invariant UndoneIntervalExcluded {
 
 invariant AlignedBirth {
     -- A created or empty-loss genesis is sealed at aligned offset 0.
-    -- A fork's birth, filtered or not, seals at the offset of its root's version, because its own log begins at position zero.
+    -- A fork's birth seals at the offset of its root's version, because its own log begins at position zero.
     -- A loss successor's recorded start fixes the same offset.
     for fold in HistoryFold:
         fold.origin.database == fold.database
@@ -1690,7 +1689,6 @@ invariant AlignedBirth {
 -- Before applying the singleton over its imported image, retained and incremental replay compare the signed child,
 -- immediate predecessor, version, recorded time and commitment to the exact encoded imported root with the opened image.
 -- The imported arm requires a positive source version and forbids a filter or a fork catalog.
--- A fork's catalog, filter opening, pin, release and materialization each have one encoding: a missing, unknown, reordered or repeated field, a number that is not minimal and a digest of another width are refused.
 -- A regional opening requires an Empty predecessor at physical one, distinct from an empty loss successor.
 -- To select an imported loss restore floor the writer reopens the immutable birth object and compares its digest, predecessor, version and recorded time with the signed aligned opening.
 -- A missing object withholds that floor even if the version alone survives.
@@ -1730,7 +1728,7 @@ invariant AlignedBirth {
 -- A read as of the read floor shows each series as that commit left it, and every cut before the commit is retired. An edit with the time of the read floor does not settle the series.
 -- The head keeps the time of each retained edit commit for this, so writer, followers and roots settle a series at the same commit.
 -- When a checkpoint and its live head independently pack the same block at the same value cut, the next checkpoint reuses the projected columns and occurrence counts while applying current masks.
--- Log and transaction folds record the same ordered time, and fork filtering removes that time when the last edit of the commit disappears.
+-- Log and transaction folds record the same ordered time.
 -- A series floor without registered tables has a zero value cut, so advancing the head alone leaves its catalog header unchanged.
 -- Fork and restore cap creation and retraction versions without undoing physical removal.
 -- A bitemporal birth keeps sample starts through its inclusive valid-time cap and clips inherited change extents to that cap.

@@ -36,7 +36,7 @@ proof fn one_origin(one: ForkOrigin, other: ForkOrigin, fields: OriginFields)
     ensures one == other,
 {
     match (one, other, fields) {
-        (ForkOrigin::Branch { from: a }, ForkOrigin::Branch { from: b }, OriginFields::Branch(point)) => one_point(a, b, point),
+        (ForkOrigin::Branch { from: a }, ForkOrigin::Branch { from: b }, OriginFields::Branch(_)) => { assert(a.database.0 =~= b.database.0); },
         (ForkOrigin::SucceedsLoss { lost: a, start: x }, ForkOrigin::SucceedsLoss { lost: b, start: y }, OriginFields::Loss((_, at, _))) => {
             assert(a.0 =~= b.0);
             if let (LossStart::At(p), LossStart::At(q), Some(point)) = (x, y, at) { one_point(p, q, point); }

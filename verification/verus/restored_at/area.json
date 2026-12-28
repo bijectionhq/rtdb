@@ -2,7 +2,7 @@
   "summary": "The time that a restore goes back to. The frame of the restore signs it and the fold of its record keeps it, and both take it from one rule: a scoped restore goes back to the time of the cut that survived, any other to the cap of its record.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/restore.rs",
-    "rust/crates/history/src/lineage/restore.rs"
+    "rust/crates/history/src/identity/restore.rs"
   ],
   "flags": [
     "--no-external-by-default"

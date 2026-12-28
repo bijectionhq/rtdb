@@ -118,7 +118,7 @@ use rtdb_storage_encoding::schema::{Framed, Schema};
 use rtdb_history::{
     Entry, Register, RegisterSet, Section,
     admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory},
-    lineage::{ForkMaterialized, ForkPinned, ForkReleased, Restored, fork_pins::ForkPins},
+    lineage::{ForkMaterialized, Restored},
 };
 use crate::{
     census::{CensusFold, CensusHostRegister, LiveRows},
@@ -183,8 +183,6 @@ pub struct Head<R: RegisterSet<IndexHead>> {
 
 enum IndexFamily {
     SchemaAdmitted(SchemaAdmitted),
-    ForkPinned(ForkPinned),
-    ForkReleased(ForkReleased),
     ForkMaterialized(ForkMaterialized),
     Restored(Restored),
     HistoryPin(HistoryPin),
@@ -216,8 +214,6 @@ impl IndexFamily {
     fn decode_lineage_retention(family: SectionFamily, section: &Section) -> Result<Option<Self>> {
         match family {
             SectionFamily::SchemaAdmitted => Ok(Some(Self::SchemaAdmitted(section.decode()?))),
-            SectionFamily::ForkPinned => Ok(Some(Self::ForkPinned(section.decode()?))),
-            SectionFamily::ForkReleased => Ok(Some(Self::ForkReleased(section.decode()?))),
             SectionFamily::ForkMaterialized => Ok(Some(Self::ForkMaterialized(section.decode()?))),
             SectionFamily::Restored => Ok(Some(Self::Restored(section.decode()?))),
             SectionFamily::HistoryPin => Ok(Some(Self::HistoryPin(section.decode()?))),
@@ -302,8 +298,6 @@ pub fn require_database(database: [u8; 16], basis: Cut) -> Result<()> {
 impl IndexHead {
     const FAMILIES: &[&str] = &[
         SchemaAdmitted::NAME,
-        ForkPinned::NAME,
-        ForkReleased::NAME,
         ForkMaterialized::NAME,
         Restored::NAME,
         HistoryPin::NAME,
@@ -509,8 +503,6 @@ impl IndexHead {
 
     pub fn admitted(&self) -> &AdmittedSchemas { &self.admitted }
 
-    pub fn fork_pins(&self) -> &ForkPins { &self.lineage.fork_pins }
-
     pub fn fork_caps(&self) -> &[rtdb_catalog::ForkCap] { self.lineage.fork_caps() }
 
     pub fn fork_depth(&self) -> u32 { self.lineage.fork_depth() }
@@ -618,10 +610,6 @@ impl IndexHead {
 
     fn fold_lineage_and_window(&mut self, record: IndexFamily) -> Result<Option<IndexFamily>> {
         match record {
-            IndexFamily::ForkPinned(record) => {
-                self.lineage.fork_pins.pin_fork(record.child.0, record.pin)?;
-            }
-            IndexFamily::ForkReleased(record) => self.lineage.fork_pins.release_fork(&record.child.0),
             IndexFamily::ForkMaterialized(record) => self.lineage.materialize(record.at.0),
             IndexFamily::HistoryPinReleased(record) => self.retention.release_pin(&record.name, self.witnessed_lower()),
             IndexFamily::HistoryPinRequestRefused(record) => self.retention.refuse_request(&record.request, self.witnessed_lower()),
@@ -1431,9 +1419,7 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_history::lineage::fork_pins::PinnedRoot;
     use rtdb_storage_encoding::schema::{Framed, SchemaId};
-    use rtdb_storage_encoding::coord::DatabaseId;
 
     fn initial<R: RegisterSet<IndexHead>>(rest: R) -> Head<R> {
         Head::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, rest).unwrap()
@@ -1512,23 +1498,14 @@ mod tests {
     }
 
     #[test]
-    fn index_head_folds_lineage_pin_release_and_materialized_sections() {
+    fn index_head_folds_materialization_and_retention_sections() {
         let head = initial(());
         let inventory = crate::catalog::roots::base_inventory();
-        let child = rtdb_storage_encoding::coord::DatabaseId([2; 16]);
-        let pinned = Entry::new(vec![
-            Framed::encode(&ForkPinned::new(child, rtdb_storage_encoding::coord::Lsn(5), [3; 32])).unwrap(),
-        ]).unwrap();
-        let after_pin = head.fold(Cut::new([1; 16], 1), None, None, &pinned, &inventory).unwrap();
-        assert_eq!(after_pin.index().fork_pins().fork_pin(&child.0), Some(PinnedRoot { at: rtdb_storage_encoding::coord::Lsn(5), root: [3; 32] }));
-
-        let released = Entry::new(vec![
-            Framed::encode(&ForkReleased { child }).unwrap(),
+        let settlement = Entry::new(vec![
             Framed::encode(&ForkMaterialized { at: rtdb_storage_encoding::coord::Version(5) }).unwrap(),
         ]).unwrap();
-        let after_release = after_pin.fold(Cut::new([1; 16], 2), None, None, &released, &inventory).unwrap();
-        assert_eq!(after_release.index().fork_pins().fork_pin(&child.0), None);
-        assert!(after_release.index().fork_caps().is_empty());
+        let settled = head.fold(Cut::new([1; 16], 2), None, None, &settlement, &inventory).unwrap();
+        assert!(settled.index().fork_caps().is_empty());
 
         let retention = Entry::new(vec![
             Framed::encode(&HistoryWindow { micros: 60_000_000 }).unwrap(),
@@ -1540,7 +1517,7 @@ mod tests {
                 issuer: rtdb_storage_encoding::coord::DatabaseId([1; 16]), erase: rtdb_storage_encoding::coord::Version(2),
             }).unwrap(),
         ]).unwrap();
-        let after_retention = after_release.fold(Cut::new([1; 16], 3), None, None, &retention, &inventory).unwrap();
+        let after_retention = settled.fold(Cut::new([1; 16], 3), None, None, &retention, &inventory).unwrap();
         assert_eq!(after_retention.index().history_window(), std::time::Duration::from_micros(60_000_000));
         assert_eq!(after_retention.index().history_pin("nightly").map(|pin| pin.time), Some(Timestamp(10)));
         assert_eq!(after_retention.index().catalog().punctured().len(), 1);
@@ -1566,12 +1543,10 @@ mod tests {
         let entry = Entry::new(vec![
             Framed::encode(&admission).unwrap(),
             Framed::encode(&HistoryWindow { micros: 120_000_000 }).unwrap(),
-            Framed::encode(&ForkPinned::new(DatabaseId([2; 16]), rtdb_storage_encoding::coord::Lsn(4), [9; 32])).unwrap(),
             Framed::encode(&census).unwrap(),
         ]).unwrap();
         let folded = initial.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap();
         assert_eq!(folded.index().history_window(), std::time::Duration::from_micros(120_000_000));
-        assert_eq!(folded.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: rtdb_storage_encoding::coord::Lsn(4), root: [9; 32] }));
         assert_eq!(folded.rest().0.persisted(), census.entries.as_slice());
         let mut recounted = crate::census::CensusFold::empty();
         recounted.advance_at(Timestamp(5), Timestamp(7)).unwrap();
@@ -1581,7 +1556,6 @@ mod tests {
         let snapshots = folded.snapshots().unwrap();
         let restored = DbHead::restore(&snapshots, &inventory).unwrap();
         assert_eq!(restored.index().history_window(), folded.index().history_window());
-        assert_eq!(restored.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: rtdb_storage_encoding::coord::Lsn(4), root: [9; 32] }));
         assert_eq!(restored.index().live(), folded.index().live());
         assert_eq!(restored.rest(), folded.rest());
 
@@ -1632,7 +1606,6 @@ mod tests {
             }).unwrap();
         assert_eq!(folded.index().fork_caps(), installed.fork_caps());
         assert_eq!(folded.index().restores(), installed.restores());
-        assert_eq!(folded.index().fork_pins().fork_pin(&[2; 16]), installed.fork_pin(&[2; 16]));
         assert_eq!(folded.index().last_restore_marker(), Some(10));
         assert_eq!(folded.index().witnessed_lo(), Some(Timestamp(800)));
 
@@ -1896,7 +1869,6 @@ mod tests {
             }).unwrap();
         let index = folded.index();
         assert_eq!(index.readable_window(), installed.readable_window());
-        assert_eq!(index.fork_pin(&[2; 16]), installed.fork_pin(&[2; 16]));
         assert_eq!(index.restore_coverage(0), installed.restore_coverage(0));
         assert_eq!(index.feed_restore(3), installed.feed_restore(3));
         assert_eq!(index.check_feed_resume(5).map_err(|refusal| refusal.code), installed.check_feed_resume(5).map_err(|refusal| refusal.code));

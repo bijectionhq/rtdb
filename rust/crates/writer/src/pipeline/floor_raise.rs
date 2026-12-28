@@ -3,7 +3,7 @@
 //! history below the raised floor is refused to every read and left to collection.
 
 use rtdb_fold_persisted::{
-    durable_roots::retained::RegisteredRetainedRoot, persisted::{first_surviving_version_at_or_after, retention_version_at},
+    persisted::{first_surviving_version_at_or_after, retention_version_at},
     sections::HistoryFloorRaised,
 };
 use rtdb_history::history_pin::{HistoryPinState, HoldingPins};
@@ -107,7 +107,7 @@ impl WriterCore {
 
     /// The lowest cut still held by a live history pin, a scoped hold, a pinned read or a fork child.
     /// A time-based hold uses the surviving history, holding the cap when its time falls in an undone interval.
-    /// A pending fork holds its pinned cut and a linked child holds its birth cut.
+    /// A linked child holds its birth cut.
     pub async fn floor_clamp(&self, head: &HeadState) -> Result<Option<FloorClamp>> {
         self.floor_clamp_with_pin(head, self.pinned_floor_time()).await
     }
@@ -129,13 +129,6 @@ impl WriterCore {
         }
         if let Some(time) = pinned_floor_time {
             hold(FloorHolder::PinnedCut, retention_version_at(head, &self.buffers, time).await?.0);
-        }
-        for (_, pinned) in head.meta.fork_pins() {
-            let registered = RegisteredRetainedRoot::require(
-                self.store.as_ref(), self.options.database, rtdb_log::physical::Lsn(pinned.at.0), pinned.root,
-            ).await?;
-            let (_, root) = registered.image(self.store.as_ref()).await?;
-            hold(FloorHolder::ForkBirth, root.root_publish.frontier.0);
         }
         for at in lineage::birth_cuts(self.store.as_ref(), self.options.database).await? {
             hold(FloorHolder::ForkBirth, at);

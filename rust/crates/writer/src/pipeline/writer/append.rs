@@ -480,7 +480,7 @@ impl Authority {
             if self.next == segment.genesis.base {
                 let first = writes.first().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?;
                 // A fork's genesis opens it too: its birth root is the basis at the end of the sealed segment.
-                let fork = matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked { .. }));
+                let fork = matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked));
                 let cut = first.entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>().map_err(AttemptError::Local)?;
                 if !rtdb_tx::replay::SegmentStart::of(&segment.genesis).admits(rtdb_storage_encoding::coord::Lsn(self.next.0), fork, cut) {
                     return Err(AttemptError::BeforeAppend(order_error(

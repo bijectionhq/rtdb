@@ -14,7 +14,6 @@ use {
 use rtdb_fold_core::ancestry::Ancestor;
 use serde::{Deserialize, Serialize};
 use rtdb_catalog::ForkCap;
-use rtdb_history::lineage::fork_pins::PinnedRoot;
 
 use super::{fold_meta_step, key_bounds};
 use crate::history::{
@@ -935,11 +934,6 @@ impl DbHead {
     pub fn explain_missing_key(&self, erased: bool) -> Result<Absence> {
         crate::history::explain_missing_key(erased)
     }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.index.lineage.fork_pins.fork_pin(child) }
-
-    pub fn fork_pins(&self) -> impl Iterator<Item = ([u8; 16], PinnedRoot)> + '_ { self.index.lineage.fork_pins.fork_pins() }
 
     pub fn history_window(&self) -> Duration { self.index.retention.history_window() }
 

@@ -15,9 +15,9 @@ Production correspondence:
   `cell/src/lifecycle/acts/birth.rs` writes the record, and `desk/operations.rs::claim_attach` writes the binding.
   `ControlRecords::put_fork_disposition` refuses to replace it (`fork_step::may_follow`, Verus area `fork_step`).
 - `World.ended`: `disposal_admitted`, a tombstone followed by the disposal completion, which nothing deletes.
-- `states`: `AdmittedTerms::fork` in `history/src/lineage/statement.rs`, whose Verus contract is `may_state`. The desk
+- `states`: `AdmittedTerms::fork` in `history/src/identity/statement.rs`, whose Verus contract is `may_state`. The desk
   judges it before it writes the fork's birth.
-- `digest`: `Audience::digest` in `history/src/lineage/audience.rs`, over the audience and its explicit ceilings. Its bytes
+- `digest`: `Audience::digest` in `history/src/identity/audience.rs`, over the audience and its explicit ceilings. Its bytes
   are those of `RTDB.Cell.AudienceBytes`. A birth in its own Cell signs `NamedRecord::terms`, the digest of the access in
   the record that is written, under the salt of that record, and no caller gives it other terms. The model leaves the salt
   out: under one salt two signed digests are equal exactly if the digests are (`AudienceBytes.salted_binds`). A prepared fork's caller states the digest.

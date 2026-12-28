@@ -174,8 +174,8 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "cold fork replay checks the birth before opening its catalog": "(?s)let birth = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::require\\(\\s*catalogs\\.store\\.as_ref\\(\\), database, fork,\\s*\\)\\.await\\?;\\s+use rtdb_history::lineage::\\{ForkOrigin, ForkPoint, LossStart\\};\\s+let \\(head, cut\\) = rtdb_fold_persisted::catalog::roots::open_fork_birth\\(&birth, catalogs\\)\\.await\\?;\\s+let first_lsn = next\\(birth\\.image\\(\\)\\.through\\)\\?;\\s+let mut state = Self::over\\(head, catalogs, receipt_retention, first_lsn, None\\)\\.await\\?;\\s+let first = state\\.stream\\.version\\(first_lsn\\)\\?;\\s+state\\.transactions\\.fold_control\\(\\|head\\| head\\.with_edep_at\\(first\\)\\)\\?;\\s+let point = ForkPoint \\{ cut \\};\\s+let origin = match fork\\.cut \\{\\s+rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss \\{ lost, \\.\\. \\} =>\\s+ForkOrigin::SucceedsLoss \\{ lost: lost\\.into\\(\\), start: LossStart::At\\(point\\) \\},\\s+_ => ForkOrigin::Branch \\{ from: point \\},\\s+\\};\\s+state\\.pending_fork = Some\\(\\(ForkedBirth::new\\(database\\.into\\(\\), origin, fork\\.terms\\)\\?, ForkCatalog \\{\\s+through: rtdb_value::coord::Lsn\\(fork\\.at\\), root: fork\\.root,\\s+cap_time: fork\\.genesis_cap_time\\(\\)\\.map\\(\\|cap\\| cap\\.0\\),",
-        "replay rejects missing or substituted fork origins and catalogs": "if entry\\.fork\\.map\\(\\|fork\\| \\(fork\\.origin\\(\\), fork\\.catalog\\(\\)\\)\\) != self\\.pending_fork \\{\\s+return Err\\(invalid\\("
+        "cold fork replay checks the birth before opening its catalog": "(?s)let birth = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::require\\(\\s*catalogs\\.store\\.as_ref\\(\\), database, fork,\\s*\\)\\.await\\?;\\s+use rtdb_history::lineage::\\{ForkOrigin, ForkPoint, LossStart\\};\\s+let \\(head, cut\\) = rtdb_fold_persisted::catalog::roots::open_fork_birth\\(&birth, catalogs\\)\\.await\\?;\\s+let first_lsn = next\\(birth\\.image\\(\\)\\.through\\)\\?;\\s+let mut state = Self::over\\(head, catalogs, receipt_retention, first_lsn, None\\)\\.await\\?;\\s+let point = ForkPoint \\{ cut \\};.*?ForkOrigin::Branch \\{ from: cut\\.basis \\},\\s+\\};\\s+state\\.pending_fork = Some\\(ForkedBirth::new\\(database\\.into\\(\\), origin, fork\\.terms\\)\\?\\);",
+        "replay rejects missing or substituted fork origins": "if entry\\.fork != self\\.pending_fork \\{\\s+return Err\\(invalid\\("
       }
     },
     {
@@ -195,7 +195,9 @@
       }
     },
     {
-      "paths": ["rust/crates/typed-memory/src/memory/family.rs"],
+      "paths": [
+        "rust/crates/typed-memory/src/memory/family.rs"
+      ],
       "require": {
         "a historical fork takes its child stamp and state from the admitted parent cut": "let basis = self\\.open_retained\\(rtdb_history::basis::BasisSelector::Exact\\(rtdb_value::coord::Version\\(at\\)\\)\\)\\?;\\s+let retained = basis\\.into_coverage\\(\\);\\s+let inherited = retained\\.as_ref\\(\\)\\.time;\\s+let stamp = retention_step::child_stamp\\(inherited\\.map\\(\\|time\\| time\\.0\\), self\\.state\\.time\\.map\\(\\|time\\| time\\.0\\)\\)\\s+\\.map\\(Timestamp\\)\\.ok_or_else\\(\\|\\| invalid\\(\"Child birth time exhausted\"\\)\\)\\?;\\s+let position = rtdb_history::basis::line_start\\(1, Some\\(self\\.head\\)\\)\\s+\\.ok_or_else\\(\\|\\| invalid\\(\"Child birth position exhausted\"\\)\\)\\?;\\s+let mut child = self\\.fork_locked\\(id, at, token_key, retained, family, now\\)\\?;"
       }

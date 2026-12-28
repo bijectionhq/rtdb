@@ -6,7 +6,7 @@
     "rust/crates/frame-evidence/src/certificate.rs",
     "rust/crates/frame-evidence/src/frame_facts.rs",
     "rust/crates/frame-evidence/src/frame_header.rs",
-    "rust/crates/history/src/lineage.rs",
+    "rust/crates/history/src/identity/mod.rs",
     "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/log/src/signed_time.rs",
@@ -32,13 +32,13 @@
     "proof::placement::position": "rust/crates/frame-evidence/src/frame_header/placement.rs",
     "proof::version_line::position": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
     "proof::laws::writer_receipt": "verification/verus/codec/laws.rs",
-    "proof::imported::Imported::placed": "rust/crates/history/src/lineage/imported.rs",
+    "proof::imported::Imported::placed": "rust/crates/history/src/identity/imported.rs",
     "proof::version_line::version": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
     "proof::version_line::alignment": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
     "proof::laws::imported_position": "verification/verus/codec/laws.rs",
-    "proof::imported::checked": "rust/crates/history/src/lineage/imported.rs",
-    "proof::imported::Imported::fields": "rust/crates/history/src/lineage/imported.rs",
-    "proof::imported::Imported::agrees": "rust/crates/history/src/lineage/imported.rs",
+    "proof::imported::checked": "rust/crates/history/src/identity/imported.rs",
+    "proof::imported::Imported::fields": "rust/crates/history/src/identity/imported.rs",
+    "proof::imported::Imported::agrees": "rust/crates/history/src/identity/imported.rs",
     "proof::birth::check": "rust/crates/tx/src/replay/birth.rs",
     "proof::laws::imported_identity": "verification/verus/codec/laws.rs",
     "proof::laws::no_import_read": "verification/verus/codec/laws.rs",
@@ -81,18 +81,18 @@
     "proof::birth::Opening::root": "rust/crates/tx/src/replay/birth.rs",
     "proof::canonical::decodes_to": "rust/crates/value/src/canonical.rs",
     "proof::laws::a_sealed_record_opens_as_its_frame": "verification/verus/codec/laws.rs",
-    "proof::statement::BirthStatement::new": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::BirthStatement::bytes": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::AudienceDigest::new": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::AudienceDigest::bytes": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::AudienceSalt::new": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::AudienceSalt::bytes": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::AudienceSeed::new": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::AudienceSeed::bytes": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::AdmittedDigest::new": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::AdmittedDigest::bytes": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::AdmittedDigest::admits": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::AdmittedTerms::fork": "rust/crates/history/src/lineage/statement.rs",
+    "proof::statement::BirthStatement::new": "rust/crates/history/src/identity/statement.rs",
+    "proof::statement::BirthStatement::bytes": "rust/crates/history/src/identity/statement.rs",
+    "proof::statement::AudienceDigest::new": "rust/crates/history/src/identity/statement.rs",
+    "proof::statement::AudienceDigest::bytes": "rust/crates/history/src/identity/statement.rs",
+    "proof::statement::AudienceSalt::new": "rust/crates/history/src/identity/statement.rs",
+    "proof::statement::AudienceSalt::bytes": "rust/crates/history/src/identity/statement.rs",
+    "proof::statement::AudienceSeed::new": "rust/crates/history/src/identity/statement.rs",
+    "proof::statement::AudienceSeed::bytes": "rust/crates/history/src/identity/statement.rs",
+    "proof::statement::AdmittedDigest::new": "rust/crates/history/src/identity/statement.rs",
+    "proof::statement::AdmittedDigest::bytes": "rust/crates/history/src/identity/statement.rs",
+    "proof::statement::AdmittedDigest::admits": "rust/crates/history/src/identity/statement.rs",
+    "proof::statement::AdmittedTerms::fork": "rust/crates/history/src/identity/statement.rs",
     "proof::laws::fork_terms": "verification/verus/codec/laws.rs",
     "proof::read_back::sections_open": "verification/verus/codec/read_back.rs",
     "proof::read_back::a_record_is_read_back": "verification/verus/codec/read_back.rs"
@@ -304,14 +304,14 @@
       "defect": "Treat a later frame as the imported singleton.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": "position != 1 || !home",
           "replace": "position == 0 || !home"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "placed",
           "category": "postcondition not satisfied"
         }
@@ -321,14 +321,14 @@
       "defect": "Accept a nonzero ordinal at the imported position.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": " || ordinal != 0 { return None; }",
           "replace": " { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "placed",
           "category": "postcondition not satisfied"
         }
@@ -338,14 +338,14 @@
       "defect": "Place the birth one version below the surviving cut.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": "offset as u64 != self.version",
           "replace": "offset as u64 != self.version - 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "placed",
           "category": "postcondition not satisfied"
         }
@@ -355,12 +355,12 @@
       "defect": "Remove the Home requirement from both decision and contract. The first frame law must distinguish another stream.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": " || !home || ordinal",
           "replace": " || ordinal"
         },
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": " && home && ordinal",
           "replace": " && ordinal"
         }
@@ -394,14 +394,14 @@
       "defect": "Accept an unbound zero root in the physical constructor.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
-          "find": "if missing || filtered || !same",
-          "replace": "if filtered || !same"
+          "file": "rust/crates/history/src/identity/imported.rs",
+          "find": "if missing || !same",
+          "replace": "if !same"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -411,31 +411,14 @@
       "defect": "Accept a position-zero predecessor version.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": " || version == 0 { return Err(Invalid::Cut); }",
           "replace": " { return Err(Invalid::Cut); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
-          "function": "checked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "import_filter": {
-      "defect": "Allow filtered origin metadata to be discarded.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/lineage/imported.rs",
-          "find": "if missing || filtered || !same",
-          "replace": "if missing || !same"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -445,14 +428,14 @@
       "defect": "Allow a database to be its own predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": "if child == lost {",
           "replace": "if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -462,14 +445,14 @@
       "defect": "Change the constructor's time while preserving every other input.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": "Ok(Imported { digest, child, lost, version, time })",
           "replace": "Ok(Imported { digest, child, lost, version, time: 0 })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -479,14 +462,14 @@
       "defect": "Recover the child's name as the lost database.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": "(self.digest, self.child, self.lost, self.version, self.time)",
           "replace": "(self.digest, self.child, self.child, self.version, self.time)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "fields",
           "category": "postcondition not satisfied"
         }
@@ -620,14 +603,14 @@
       "defect": "Accept an imported image without comparing its digest.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": "self.digest == digest && ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "agrees",
           "category": "assertion failed"
         }
@@ -637,14 +620,14 @@
       "defect": "Accept an imported image without comparing its child.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": "self.child == child && ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "agrees",
           "category": "assertion failed"
         }
@@ -654,14 +637,14 @@
       "defect": "Accept an imported image without comparing its predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": " && self.lost == lost",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "agrees",
           "category": "assertion failed"
         }
@@ -671,14 +654,14 @@
       "defect": "Accept an imported image without comparing its source.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": " || !same",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -688,14 +671,14 @@
       "defect": "Ignore the recorded version when comparing the imported cut.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": "self.version == version && ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "function": "agrees",
           "category": "postcondition not satisfied"
         }
@@ -705,12 +688,12 @@
       "defect": "Drop time from decision and both agreement and selection contracts. The constructor-to-replay law must detect this.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": " && self.time == time;",
           "replace": ";"
         },
         {
-          "file": "rust/crates/history/src/lineage/imported.rs",
+          "file": "rust/crates/history/src/identity/imported.rs",
           "find": "out == (self.identity() == (digest@, child@, lost@, version, time)),",
           "replace": "out == (self.identity() == (digest@, child@, lost@, version, self.identity().4)),"
         },
@@ -1393,14 +1376,14 @@
       "defect": "A fork for its parent's audience is born under another statement.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "if inherited && !same { None }",
           "replace": "if false { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "fork",
           "category": "postcondition not satisfied"
         }
@@ -1410,14 +1393,14 @@
       "defect": "A fork for another audience is born though its caller sent no statement.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "None => if inherited {",
           "replace": "None => if true {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "fork",
           "category": "postcondition not satisfied"
         }
@@ -1427,14 +1410,14 @@
       "defect": "A fork is born with its parent's statement whatever its caller sent.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "Some(Self { statement: own, audience })",
           "replace": "Some(Self { statement: self.statement, audience })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "fork",
           "category": "postcondition not satisfied"
         }
@@ -1444,14 +1427,14 @@
       "defect": "A fork's birth signs its parent's audience though its caller sent the digest of another.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "            Some(own) => own,\n",
           "replace": "            Some(_) => self.audience,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "fork",
           "category": "postcondition not satisfied"
         }
@@ -1461,14 +1444,14 @@
       "defect": "Attach binds an audience that the birth did not sign.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "let same = bound.0 == self.0;",
           "replace": "let same = true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "admits",
           "category": "assertion failed"
         }
@@ -1478,14 +1461,14 @@
       "defect": "An unset field passes for a birth statement.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "let unset = bytes == empty;",
           "replace": "let unset = false;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -1512,14 +1495,14 @@
       "defect": "A birth statement reads as zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }
@@ -1529,14 +1512,14 @@
       "defect": "An audience digest is made zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
           "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -1546,14 +1529,14 @@
       "defect": "An audience digest reads as zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }
@@ -1563,14 +1546,14 @@
       "defect": "A salt is made zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
           "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -1580,14 +1563,14 @@
       "defect": "A salt reads as zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }
@@ -1597,14 +1580,14 @@
       "defect": "A seed is made zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
           "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -1614,14 +1597,14 @@
       "defect": "A seed reads as zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }
@@ -1631,14 +1614,14 @@
       "defect": "An admitted digest is made zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
           "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -1648,14 +1631,14 @@
       "defect": "An admitted digest reads as zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/statement.rs",
+          "file": "rust/crates/history/src/identity/statement.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }

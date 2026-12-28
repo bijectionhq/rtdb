@@ -8,7 +8,6 @@ mod lineage_step;
 use rtdb_history::basis::{RestoreLink, UndoneSpan};
 use {rtdb_storage_encoding::coord::Version, rtdb_catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
 
-use rtdb_history::lineage::fork_pins::ForkPins;
 
 use rtdb_fold_core::ancestry::Ancestor;
 
@@ -39,7 +38,6 @@ pub(crate) struct Lineage {
     /// The caps of the forks this database id descends from at a cut below their basis root, until every file they
     /// cap has been rewritten.
     pub(crate) caps: Caps,
-    pub(crate) fork_pins: ForkPins,
     /// The newest in-place restores of this database id, oldest first, at most [`super::MAX_RESTORES`].
     pub(crate) restores: Vec<Restore>,
     /// Compact restore links outliving their feed records, oldest first.
@@ -51,8 +49,7 @@ pub(crate) struct Lineage {
     /// however many receipts it undid.
     pub(crate) inherited_undone: Vec<UndoneSpan>,
     /// The newest restore of a database whose history this one continues, by the time of the birth, in that database's
-    /// positions. A filtered fork keeps it although it keeps no [`Self::inherited_undone`]: a row that it lacks can be one
-    /// that the restore undid, so its absence does not say that the row was never written.
+    /// positions.
     pub(crate) inherited_restore: Option<UndoneSpan>,
 }
 
@@ -66,7 +63,7 @@ impl Lineage {
     pub(crate) fn genesis(database_id: [u8; 16]) -> Self {
         Self {
             id: LineageId(database_id), edge: None, depth: 0, succeeds_loss: None, ancestors: Vec::new(), caps: Caps::default(),
-            fork_pins: ForkPins::default(), restores: Vec::new(), evicted_restore: Vec::new(),
+            restores: Vec::new(), evicted_restore: Vec::new(),
             inherited_undone: Vec::new(), inherited_restore: None,
         }
     }

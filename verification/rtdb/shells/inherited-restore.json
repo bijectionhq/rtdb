@@ -126,7 +126,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/lineage/restore.rs"
+        "rust/crates/history/src/identity/restore.rs"
       ],
       "require": {
         "restored section carries the two inherited proofs as distinct arms": "RestoreCutProof::ForkBirth\\(birth\\)\\s+=>\\s+RestoreProof::ForkBirth\\(birth\\.clone\\(\\)\\),\\s+RestoreCutProof::DeclaredLoss\\s+=>\\s+RestoreProof::DeclaredLoss\\(proto::RestoreLoss\\s+\\{\\}\\),[\\s\\S]*?RestoreProof::ForkBirth\\(birth\\)\\s+=>\\s+RestoreCutProof::ForkBirth\\(birth\\),\\s+RestoreProof::DeclaredLoss\\(_\\)\\s+=>\\s+RestoreCutProof::DeclaredLoss,"

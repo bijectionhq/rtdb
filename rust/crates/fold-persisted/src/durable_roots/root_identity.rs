@@ -183,41 +183,22 @@ pub(super) fn uncertified(names_bytes: bool, reads_back: bool) -> Option<Uncerti
 pub(super) enum ReadTime {
     /// All that the root covers.
     Head,
-    /// An exact cut that was recorded at `time`, read as of `cap` where the fork asked for one.
-    Exact { time: i64, cap: Option<i64> },
+    /// An exact cut read as of `cap` where the fork asked for one.
+    Exact { cap: Option<i64> },
     /// The successor of a lost fork that states no cut of its own. A shared catalog keeps the time that it was capped at.
     Loss { shared: Option<i64> },
 }
 
 /// The system time as of which the child reads its parent, if it reads less than all.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match read { ReadTime::Head => None::<i64>, ReadTime::Exact { cap, .. } => cap, ReadTime::Loss { shared } => shared },
+    out == match read { ReadTime::Head => None::<i64>, ReadTime::Exact { cap } => cap, ReadTime::Loss { shared } => shared },
 ))]
 pub(super) fn reads_as_of(read: ReadTime) -> Option<i64> {
     match read {
         ReadTime::Head => None,
-        ReadTime::Exact { cap, .. } => cap,
+        ReadTime::Exact { cap } => cap,
         ReadTime::Loss { shared } => shared,
     }
-}
-
-/// The time that the first catalog of a capped fork states: the recorded one of its cut and never the one that was asked for,
-/// which can lie after every record. The lowest time stands for a parent that recorded none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some ==> out->0 != i64::MIN,
-    match read {
-        ReadTime::Head => out is None,
-        ReadTime::Exact { time, cap } => out == if cap is Some && time != i64::MIN { Some(time) } else { None },
-        ReadTime::Loss { shared } => out == if shared == Some(i64::MIN) { None } else { shared },
-    },
-))]
-pub(super) fn genesis_cap(read: ReadTime) -> Option<i64> {
-    let recorded = match read {
-        ReadTime::Head => return None,
-        ReadTime::Exact { time, cap } => match cap { Some(_) => time, None => return None },
-        ReadTime::Loss { shared } => match shared { Some(time) => time, None => return None },
-    };
-    if recorded == i64::MIN { None } else { Some(recorded) }
 }
 
 /// Whether a database can be born with a history window: more than none and at most `most`, both in nanoseconds.
@@ -249,13 +230,5 @@ mod tests {
         assert_eq!(misfiled(Held::Birth, false, true), Some(Misfiled::Birth));
         assert_eq!(misfiled(Held::Birth, true, true), None);
         assert_eq!(misfiled(Held::Own { named: true, owned: false }, false, true), Some(Misfiled::Owner));
-    }
-
-    #[test]
-    fn a_capped_fork_states_the_recorded_time() {
-        assert_eq!(genesis_cap(ReadTime::Exact { time: 4, cap: Some(9) }), Some(4));
-        assert_eq!(genesis_cap(ReadTime::Exact { time: i64::MIN, cap: Some(9) }), None);
-        assert_eq!(genesis_cap(ReadTime::Exact { time: 4, cap: None }), None);
-        assert_eq!(genesis_cap(ReadTime::Loss { shared: Some(5) }), Some(5));
     }
 }

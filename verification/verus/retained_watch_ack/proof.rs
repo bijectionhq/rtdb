@@ -142,7 +142,7 @@ type Record = Payload<16>;
 type Sections = Payload<17>;
 type FrameCoordinates = Payload<26>;
 type FoldedWitness = Payload<27>;
-mod lineage { pub type ForkGenesis = crate::Payload<28>; }
+mod lineage { pub type ForkedBirth = crate::Payload<28>; }
 use line::WriterEpoch;
 #[path = "../../../rust/crates/log/src/segment_log/entry.rs"]
 mod entered;

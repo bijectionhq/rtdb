@@ -8,7 +8,7 @@ verus! {
 fn a_floor_is_dropped_when_any_hold_changed(frozen: Frozen)
 {
     let stands = holds_stand(frozen);
-    assert(!frozen.same_pins || !frozen.same_scoped || !frozen.same_forks || !frozen.same_fence ==> !stands);
+    assert(!frozen.same_pins || !frozen.same_scoped || !frozen.same_fence ==> !stands);
 }
 
 /// Records that only extend the log leave the projection as it is, so a busy writer can raise its floor.

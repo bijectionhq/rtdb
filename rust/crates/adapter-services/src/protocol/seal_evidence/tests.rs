@@ -300,11 +300,10 @@ pub fn created_birth_evidence(
 }
 
 pub fn birth_evidence(
-    child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>,
+    child: [u8; 16], parent: [u8; 16], position: u64,
 ) -> proto::ForkBirthEvidence {
-    use rtdb_history::lineage::{ForkOrigin, ForkPoint};
-    use rtdb_storage_encoding::coord::{Cut, TimedCut};
-    use rtdb_value::timestamp::Timestamp;
+    use rtdb_history::lineage::ForkOrigin;
+    use rtdb_storage_encoding::coord::Cut;
     use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
@@ -313,11 +312,9 @@ pub fn birth_evidence(
     let genesis = logkeeper_testkit::bind_writer(genesis);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
-            coordinates: Default::default(), digest: [3; 32],
+            coordinates: rtdb_frame_evidence::frame_header::FrameCoordinates::aligned(position as i64), digest: [3; 32],
             birth: Birth::Forked(ForkedBirth::new(DatabaseId(child), ForkOrigin::Branch {
-                from: ForkPoint {
-                    cut: TimedCut { basis: Cut::new(parent, position), system_time: time_micros.map_or(Timestamp::MIN, Timestamp) },
-                },
+                from: Cut::new(parent, position),
             }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap()),
         },
         record_leaf: [5; 32],
@@ -1213,7 +1210,7 @@ mod birth_cut {
         ForkedBirth::new(child(), ForkOrigin::SucceedsLoss { lost: DatabaseId(source), start: LossStart::At(point(source)) }, terms()).unwrap()
     }
 
-    fn branch() -> ForkedBirth { ForkedBirth::new(child(), ForkOrigin::Branch { from: point(SOURCE) }, terms()).unwrap() }
+    fn branch() -> ForkedBirth { ForkedBirth::new(child(), ForkOrigin::Branch { from: Cut::new(SOURCE, VERSION) }, terms()).unwrap() }
 
     fn import() -> ForkedBirth { ForkedBirth::imported(child(), DatabaseId(SOURCE), point(SOURCE), ROOT, terms()).unwrap() }
 
@@ -1263,11 +1260,12 @@ mod birth_cut {
         let trust = TestIdentities::new();
         for (segment, birth, offset) in [(&forked, successor(SOURCE), VERSION as i64), (&forked, branch(), VERSION as i64), (&first, import(), VERSION as i64)] {
             let evidence = evidence(&signer, segment, birth, offset, 0);
-            let opened = verify_birth_cut(&evidence, &cut(VERSION), child().0).unwrap();
+            let endpoint = proto::Cut { time_micros: birth.point().unwrap().time_micros(), ..cut(VERSION) };
+            let opened = verify_birth_cut(&evidence, &endpoint, child().0).unwrap();
             assert_eq!((opened.birth, opened.root), (birth, Some(ROOT)));
-            assert_eq!(ReplyVerifier::new("cell", child().0, &trust).birth_cut(&page(evidence.clone(), cut(VERSION))).unwrap(), opened);
-            assert!(ReplyVerifier::new("other", child().0, &trust).birth_cut(&page(evidence.clone(), cut(VERSION))).is_err());
-            assert!(crate::protocol::fields::read_provenance(&cut(VERSION), Some(&evidence), true).is_ok());
+            assert_eq!(ReplyVerifier::new("cell", child().0, &trust).birth_cut(&page(evidence.clone(), endpoint.clone())).unwrap(), opened);
+            assert!(ReplyVerifier::new("other", child().0, &trust).birth_cut(&page(evidence.clone(), endpoint.clone())).is_err());
+            assert!(crate::protocol::fields::read_provenance(&endpoint, Some(&evidence), true).is_ok());
             for at in [VERSION - 1, VERSION + 1, 1, 0] {
                 assert!(verify_birth_cut(&evidence, &cut(at), child().0).is_err(), "the record says nothing of version {at}");
                 assert!(crate::protocol::fields::read_provenance(&cut(at), Some(&evidence), true).is_err());

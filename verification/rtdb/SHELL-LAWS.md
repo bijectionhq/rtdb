@@ -145,7 +145,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`fold-meta`](shells/fold-meta.json) | 25 | 0 | - | `fold-persisted`, `history`, `storage-encoding`, `tx` |
 | [`fold-subfolds`](shells/fold-subfolds.json) | 49 | 0 | - | `catalog`, `fold-persisted`, `history`, `maintenance`, `storage-encoding`, `tx`, `typed-memory`, `writer` |
 | [`fork-discard-fence`](shells/fork-discard-fence.json) | 41 | 1 | - | `adapter-api`, `adapter-services`, `cell-registers`, `cell`, `erasure`, `frame-evidence`, `log` |
-| [`fork-filter-opening`](shells/fork-filter-opening.json) | 52 | 1 | - | `adapter-services`, `cell`, `fold-persisted`, `history`, `log`, `record-payload`, `rust/proto`, `tx`, `writer` |
 | [`format-tags`](shells/format-tags.json) | 29 | 0 | - | `blob`, `erase-ledger`, `erasure`, `format`, `log`, `query-scan`, `reclaim-ledger`, `storage-encoding`, `typed-memory`, `unit-store` |
 | [`founder-authority`](shells/founder-authority.json) | 28 | 0 | - | `cell-bridge`, `cell-records`, `cell-registers`, `cell`, `log` |
 | [`founder-database-create`](shells/founder-database-create.json) | 5 | 0 | - | `adapter-services`, `cell` |
@@ -1286,7 +1285,6 @@ The shell checks are source bindings and do not establish codec or Rust refineme
 | NEW | A configured whole-database operation requires an unrestricted reader scope and returns `Unsupported(row-visibility)` for a narrower scope. Sessions, replicas and feeds apply their admitted scope. | `authz-deny-by-default` on the right checks, scope projection and serving ports |
 | NEW | Cell heads and pool reads use the resolved birth grant, and hidden or unauthorized pool attachments answer exactly as absent. Plain Create and genesis publish an immutable creator grant with the birth. | `authz-deny-by-default` on the register projection, pool admission, heads and lifecycle |
 | REBOUND | The native receipt namespace uses raw label authority before deriving the public or scoped read projection. | `anchored-receipts` on the scoped result of session admission |
-| REBOUND | A fork-filter opening requires the feed grant or a whole child read. | `fork-filter-opening` on the configured whole-right callback and the capability path |
 | REBOUND | An unpublished fork yields no admission birth key. | `route-journal` on the resolved access state |
 | REBOUND | Opening a cursor pin requires the same write right as a named hold. | `change-feed` on the whole-right admission gate |
 | GONE BY DESIGN | The distinct `rtdb.multi/adapter-access` diagnostic for a present but unauthorized pool name exposed its existence. | `authz-deny-by-default` binds both cases to one typed Gone refusal. |
@@ -1349,7 +1347,7 @@ The shell checks are source bindings and do not establish codec or Rust refineme
 
 | Classification | Law and control | Binding |
 | --- | --- | --- |
-| REBOUND | Configured account rights and capability coverage intersect the birth audience. Tenant denial on Cell heads and pool reads uses the same Gone outcome as absence. | `authz-deny-by-default`, `fork-filter-opening`, `change-feed`, `family-member-probe` |
+| REBOUND | Configured account rights and capability coverage intersect the birth audience. Tenant denial on Cell heads and pool reads uses the same Gone outcome as absence. | `authz-deny-by-default`, `change-feed`, `family-member-probe` |
 | REBOUND | Creator and declared membership belong to the immutable birth. The lifecycle desk requires the admitted typed audience, and Create and first Attach retries bind that same audience. | `authz-deny-by-default`, `lifecycle-receipts` |
 | NEW | A feed checks the verified member, the exact birth and pool, and the operation right before retaining reader scope. | `threshold-root`, `authz-deny-by-default`, `change-feed` |
 | NEW | First Attach cannot widen the source audience and an unpublished fork remains closed to clients. | `authz-deny-by-default` |
@@ -1466,8 +1464,6 @@ No shared descriptor source changed in S3E.
 - `database-runtime` · only the authenticated opening selects the factory · `rust/crates/writer/src/runtime.rs`
 - `drop-deadline` · the control process's desk takes the deployment's stated legal erasure bound (K11) · `rust/crates/host/src/control.rs`
 - `erase-retirement` · the collector reads an archived receipt and publishes the retirement before deleting its entry · `rust/crates/erasure/src/passes/collection/erase_retirement.rs`
-- `fork-filter-opening` · custody verifies the singleton birth at the genesis position · `rust/crates/adapter-services/src/protocol/seal_evidence.rs`
-- `fork-filter-opening` · public birth evidence only copies the checked opening and seal · `rust/crates/adapter-services/src/protocol/seal_evidence.rs`
 - `hold-private-rewind` · G10 G11 a settled member's capture, a rewinding one's base included, covers its undone intervals (§2.10-H.19 G11 step 3) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
 - `hold-undone-everywhere` · G10 every settled descendant member's undone intervals are captured over its retained history at its settled cut (§2.10-H.19 G10) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
 - `hold-undone-everywhere` · G10 the issuer's undone intervals are captured as before (§2.10-H.19 G10) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
@@ -1489,7 +1485,6 @@ No shared descriptor source changed in S3E.
 - The placed fork image arm and collection wrapper are GONE-WITH-MECHANISM.
   Terminal fork bounds and reconciliation before loss release stay bound.
 - `erased-units` · opening the minting cell reads only the captured catalog · `rust/crates/adapter-services/src/data/adapter.rs`
-- `fork-filter-opening` · fork request reserves the retired filter fields and carries typed filter entries · `rust/proto/rtdb.admin.v1.proto`
 - `hold-fork-issuer-commits` · G2 a fork issues a hold as the founder does, at N = 1 (§2.10-H.19 G2) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
 - `home-unit-prefix` · Place computes the advertised prefix before encoding the optional row cell (HP-4) · `rust/crates/adapter-services/src/data/service.rs`
 - `page-successors` · a failing pass retains previous unresolved erases and every unprocessed position · `rust/crates/erasure/src/passes/erasure.rs`
@@ -1505,7 +1500,6 @@ No shared descriptor source changed in S3E.
 - `erase-follow-up-dues` · the issuer arms Home router retirement for a ledger entry naming a router model · `rust/crates/writer/src/pipeline/erasure.rs`
 - `expiry-folded-total` · compaction combines an exact count per place strictly below the floor · `rust/crates/fold-persisted/src/history/erasure.rs`
 - `fold-subfolds` · fork carries shared state at its selected cut and starts local state fresh · `rust/crates/fold-persisted/src/history/fork_child.rs`
-- `fork-filter-opening` · fork admission constructs the filter before returning the decoded order · `rust/crates/adapter-services/src/protocol/decode/cell.rs`
 - `hold-close-due` · A hold-close visit reparks a transient seat and retries only an unreachable Home · `rust/crates/cell/src/maintenance/executor.rs`
 - `hold-close-due` · a one-log hold close leaves no placed fence work · `rust/crates/cell/src/maintenance/executor.rs`
 - `home-unit-prefix` · Place publishes the prefix from the same authorized cell capture (HP-4) · `rust/crates/adapter-services/src/data/service.rs`
@@ -2126,7 +2120,7 @@ No shared descriptor source changed in S3E.
 | `retained-trust-predecessor` · final fold before promotion | ADDED BINDING | The caller owns a private candidate across residency and the last fold. A refusal drops the candidate and preserves the predecessor. |
 | `retained-trust-predecessor` · protected active trim boundary | ADDED BINDING | A new trim send, including a retry, needs a protected published basis at the end of the segment. Reconciliation may observe earlier sends. |
 | `cutover-before-open-replay`, `s3e-typed-refusals`, `shard-records` · base and admission refusals | MOVED | The admission and stream checks run before residency or any witness fold. |
-| `frame-commitment`, `frame-extension`, `fork-filter-opening`, `record-extension` · verified frame opening and refusal | MOVED | The log still verifies signed custody before releasing bytes to its caller. The ordered replay opening defers only the trust body to its predecessor-bound owner. Ordinary reads, fork opening and puncture retain full agreement and typed refusal. |
+| `frame-commitment`, `frame-extension`, `record-extension` · verified frame opening and refusal | MOVED | The log still verifies signed custody before releasing bytes to its caller. The ordered replay opening defers only the trust body to its predecessor-bound owner. Ordinary reads, fork opening and puncture retain full agreement and typed refusal. |
 | `multi-replay` · bounded retained scan and newest nomination | MOVED | Root discovery follows the bounded keeper scan. The latest exact publication and any physical predecessor basis are checked before exposing a replayed prefix. |
 | `suspension` · segment retirement respects the suspension limit | KEPT | The writer applies the same suspension read limit together with the protected replay basis bound. |
 
@@ -2602,8 +2596,8 @@ No law was loosened, nothing went GONE BY DESIGN, and none was a code regression
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
 | `append-witness` · the placed append updates the witness at the acknowledged end and checks that end | REBOUND, STRENGTHENED. | Binds `let quorum = seat.log.verifier.replication().quorum();`, both `landed.group(&witnessed, quorum, …)` calls and the `appended.stamps.keepers() < quorum` refusal in `Landed::group`. Mutants set the quorum to 1 or to the local policy's quorum, or drop the keeper-count refusal. |
-| `fork-filter-opening`, `inherited-restore` · the scoped `decode_birth` | REBOUND. | Binds `decode_birth(db, bytes, replication: Replication)` and `SealedBirth::decode_with_replication(bytes, replication)`. Mutants restore the Standard-only decoder or pin the local policy. |
-| `fork-filter-opening`, `inherited-restore` · the singleton birth frame | REBOUND. | Binds `!genesis.well_formed_with_replication(self.frame.replication)`. Mutants restore `well_formed()` or pin the local policy. |
+| `inherited-restore` · the scoped `decode_birth` | REBOUND. | Binds `decode_birth(db, bytes, replication: Replication)` and `SealedBirth::decode_with_replication(bytes, replication)`. Mutants restore the Standard-only decoder or pin the local policy. |
+| `inherited-restore` · the singleton birth frame | REBOUND. | Binds `!genesis.well_formed_with_replication(self.frame.replication)`. Mutants restore `well_formed()` or pin the local policy. |
 | `inherited-restore` · the carried fork birth decodes and verifies the original signed opening | REBOUND. | The decoded `FrameProof` carries the caller's `replication`. The mutant pins the local policy. |
 | `inherited-restore` · a parked restore exposes its authenticated marker; disposal never drops a forked genesis without a durable birth copy | REBOUND. | Binds `SealedRestore::decode_with_replication(…, log.facts(), log.verifier.replication())` and `Archive::new(…, log.verifier.replication())`. |
 | `frame-commitment` · certificate openings name their segment; the public opening verifies under the signed root; readback checks the signed opening | REBOUND. | Binds `well_formed_with_replication(replication)` with `verifies_plain_commitment_with_replication(…, replication)`, `VerifiedOpening::verify(…, replication)` and `verify_stored_frame(…, self.replication())`. Mutants pin the local policy at each site. |
@@ -2715,7 +2709,7 @@ The composed loss successor of "Revision R critical successor genesis" had no pr
 
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
-| The critical composed loss arm supplies F′ strictly above the physical position. | **GONE BY DESIGN** | `SuccessorGenesis`, `HeaderInput::SuccessorGenesis`, `RecordProtection::{successor_genesis, encode_successor_genesis}`, `ForkGenesis.composed_root` and replay's `expected_composed_birth` are deleted. The `restore-scales` rules and their `log.py` mutants go with them. |
+| The critical composed loss arm supplies F′ strictly above the physical position. | **GONE BY DESIGN** | `SuccessorGenesis`, `HeaderInput::SuccessorGenesis`, `RecordProtection::{successor_genesis, encode_successor_genesis}` and replay's `expected_composed_birth` are deleted. The `restore-scales` rules and their `log.py` mutants go with them. |
 | A signed aligned loss birth with a surviving prefix opens its own F′ above its physical position (S3E P1, R3). | **GONE BY DESIGN** | No restore chain ends at a birth. `AlignedFacts::succession_first`, `VerifiedOpening::opens_birth_of`, `Predecessor::Succession`, `ChainEnd::Succession`, `verify_succession_birth` and `RestoreChainPage.succession` (field 5, now reserved) are deleted. An imported birth's aligned offset stays checked by `rtdb-tx` `agrees_with_header` (Imported arm) and `GenesisAppend::Imported`. |
 | A restore's predecessor is a Restored opening the index resolves, or the successor's birth whose F′ it is. | **REBOUND** | `restore-scales` binds `SealHistory::predecessor` to the indexed `Restored` opening or `Unsealable`, and `floors.rs` to a predecessor strictly below the marker that names it. Mutants change the refusal or admit an equal marker (`log.py`). |
 | Only continuing frames may carry PLACED. | **RESTORED** | The decoder refuses `GENESIS \| PLACED` as a malformed header. `mark-fold` binds the variant arms; a new mutant re-admits the placed genesis arm (`history.py`). |
@@ -3032,7 +3026,7 @@ They matched the words of another repository, so each new pin broke rules whose 
 | Deleted rules | Disposition |
 | --- | --- |
 | `checkpoint-made`, `frame-commitment`, `log-calls`, `restorable-floor`, `seat-roll`, `segment-continuity`, `split-digests`, `unborn-retirement` over the source of Logkeeper | RETIRED. Logkeeper owns these laws and their proofs. RTDB states what it relies on as a contract in `rust/release/logkeeper-reliance.json`, and each release records whether Logkeeper attested it. |
-| `shells/{checkpoint-made,frame-commitment,log-calls,restorable-floor,seat-roll,seal-evidence,fork-filter-opening,fork-discard-fence}.json` | LIVE. They read the source of RTDB, how it calls the contract and what it does with each answer. |
+| `shells/{checkpoint-made,frame-commitment,log-calls,restorable-floor,seat-roll,seal-evidence,fork-discard-fence}.json` | LIVE. They read the source of RTDB, how it calls the contract and what it does with each answer. |
 | The Verus areas under `dependencies/<area>/area.json` | LIVE. A proof that mounts a contract fails to compile when the contract changes. It does not match text. |
 
 Earlier sections name the deleted files as they were at the commits that they describe.
@@ -3093,7 +3087,6 @@ The other rules of these shells were only written again for the new names.
 | `checkpoint-made` · a withdrawn writer, a recovery roll and a segment roll hand over the newest published root | MOVED. They share `newest_rooted` in `writer/src/recovery.rs`. Two new rules hold that function and the call of the segment roll. |
 | `frame-commitment` · segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base | MOVED in part. The digest of the root is checked in `reclaim-ledger/src/collection/trim.rs`, where a new rule holds it with the two planted errors for it. |
 | `fork-discard-fence` · the unborn fence is the matching receipt of the retirement derived from the child, reserved feed key and discard order | MOVED in part. The comparison of the receipts is in `log/src/scoped_head.rs`, where a new rule holds it. |
-| `fork-filter-opening` · the pool feed roundtrips the ordered split digests | CHANGED. Logkeeper's feed event no longer carries the split, so the rule reads how RTDB writes the children to the wire and reads them back. |
 | `terminal-successor` · the staged Park cut binds the database revision root position chain and annex; the private attachment verifies the same genesis, batch and cut before preparation | MOVED from `log/src/scoped_head/annex_records.rs`, which is gone, to `log/src/scoped_head/seal_preparations.rs`. |
 | `terminal-successor` · a contender cannot overwrite or borrow a different prepared Park cut | MOVED. Prepared cuts are in `log/src/scoped_head/seal_preparations.rs`. Kept evidence is in `log/src/scoped_head/kept_evidence.rs`, where a new rule holds the same promise. |
 | `r60-birth` · a fork child's replay fixes its line from its birth root's cap (SHARD-v2 R60 P1 §4) | CHANGED. The log of a child begins at position 0, so its line starts there from the cut that its birth took. |

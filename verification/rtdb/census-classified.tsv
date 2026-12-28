@@ -1785,7 +1785,6 @@ rust/crates/adapter-services/src/cell/heads/route.rs	end_or_unknown	shell	thin c
 rust/crates/adapter-services/src/cell/heads/route.rs	feed_position	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	feed_watch	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	fmt	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route.rs	fork_filter_opening	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	fork_filter_pool	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	frame_facts	shell	gives a reference to its own field
 rust/crates/adapter-services/src/cell/heads/route.rs	granted	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1801,7 +1800,6 @@ rust/crates/adapter-services/src/cell/heads/route.rs	outside_ceiling	shell	thin 
 rust/crates/adapter-services/src/cell/heads/route.rs	placed_scope	shell	puts each value in the field that names it; open callees: cell (adapter-services/src/data/adapter/publication.rs)
 rust/crates/adapter-services/src/cell/heads/route.rs	pool_watch	shell	asks for the watch of the feed and passes the call on; open callee: poll (adapter-services/src/cell/heads/route/pool_watch.rs)
 rust/crates/adapter-services/src/cell/heads/route.rs	reaches_cell	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route.rs	read_fork_filter_opening	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	readable_address	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	reads	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	refused	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -2898,7 +2896,6 @@ rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_created_birth	
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_created_birth_with_replication	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_fork_birth	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_fork_birth_with_genesis	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
-rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_fork_filter_opening	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_fork_floor	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_frame	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_frame_with_replication	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
@@ -3013,7 +3010,6 @@ rust/crates/adapter-services/src/verbs.rs	erase_status	shell	thin verb dispatch 
 rust/crates/adapter-services/src/verbs.rs	feed_position	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	floors_rose	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	fork	shell	decodes the fork, renders the authenticated child end separately from a refusal and passes each birth through lifecycle::forked
-rust/crates/adapter-services/src/verbs.rs	fork_filter_opening	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	heads	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	keep	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	list_forks	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -14296,7 +14292,6 @@ rust/crates/fold-persisted/src/durable_roots.rs	encode_empty_bare	shell	thin orc
 rust/crates/fold-persisted/src/durable_roots.rs	encode_fork_bare	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	exact	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	fork_cut	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
-rust/crates/fold-persisted/src/durable_roots.rs	genesis_cap_time	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	handed_on	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	held_root	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	image	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
@@ -15028,7 +15023,6 @@ rust/crates/fold-persisted/src/history/snapshots.rs	decode_defined	shell	thin pr
 rust/crates/fold-persisted/src/history/snapshots.rs	decode_fields	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	decode_fork_cap	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	decode_fork_edge	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
-rust/crates/fold-persisted/src/history/snapshots.rs	decode_fork_pins	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	decode_grouped_constraints	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	decode_history_access	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	decode_history_pins	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
@@ -15069,7 +15063,6 @@ rust/crates/fold-persisted/src/history/snapshots.rs	encode_defined	shell	puts ea
 rust/crates/fold-persisted/src/history/snapshots.rs	encode_fields	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/snapshots.rs	encode_fork_caps	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	encode_fork_edge	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
-rust/crates/fold-persisted/src/history/snapshots.rs	encode_fork_pins	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	encode_interval_unit	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	encode_list_kind	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	encode_logical	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
@@ -15687,8 +15680,6 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	explain_missing_key	shell	gives
 rust/crates/fold-persisted/src/meta/fold_meta.rs	feed_restore	shell	gives back what `feed_restore` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	first_surviving_version	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	fork_edge	shell	gives back what `edge` answers for its own arguments and fields
-rust/crates/fold-persisted/src/meta/fold_meta.rs	fork_pin	shell	gives back what `fork_pin` answers for its own arguments and fields
-rust/crates/fold-persisted/src/meta/fold_meta.rs	fork_pins	shell	gives back what `fork_pins` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	from	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	genesis	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	genesis_with_limits	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
@@ -20002,43 +19993,34 @@ rust/crates/history/src/history_pin.rs	settling_key	shell	Anomaly formatting, SH
 rust/crates/history/src/history_pin.rs	starting	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	starting_for	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	window_refusal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
-rust/crates/history/src/lineage.rs	decode	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	encode	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	imported_catalog	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	invalid	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
-rust/crates/history/src/lineage.rs	new	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	own_history	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
-rust/crates/history/src/lineage.rs	try_decode	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	unfit_import	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
-rust/crates/history/src/lineage.rs	unread_birth	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
-rust/crates/history/src/lineage.rs	unset_statement	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
-rust/crates/history/src/lineage.rs	unsigned_cap	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	unsigned_cut	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage/audience.rs	admits	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
-rust/crates/history/src/lineage/audience.rs	admitting	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
-rust/crates/history/src/lineage/audience.rs	digest	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
-rust/crates/history/src/lineage/audience.rs	over	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
-rust/crates/history/src/lineage/fork_pins.rs	fork_pin	shell	imbl::OrdMap persistent fork-pin map wrapper enforcing idempotent pin or conflict fault
-rust/crates/history/src/lineage/fork_pins.rs	fork_pins	shell	imbl::OrdMap persistent fork-pin map wrapper enforcing idempotent pin or conflict fault
-rust/crates/history/src/lineage/fork_pins.rs	pin_fork	shell	imbl::OrdMap persistent fork-pin map wrapper enforcing idempotent pin or conflict fault
-rust/crates/history/src/lineage/fork_pins.rs	release_fork	shell	imbl::OrdMap persistent fork-pin map wrapper enforcing idempotent pin or conflict fault
-rust/crates/history/src/lineage/restore.rs	both_stated	shell	Words the refusal of the field that both finds absent.
-rust/crates/history/src/lineage/restore.rs	check_marker_time	shell	Maps restore_step::marker_time to success or the typed invalid restore refusal.
-rust/crates/history/src/lineage/restore.rs	check_scope	shell	Maps restore_step::advances_scope to success or malformed_scope.
-rust/crates/history/src/lineage/restore.rs	decode_exact	shell	Hands digest, seal and frame of an exact cut to exact_cut.
-rust/crates/history/src/lineage/restore.rs	decode_message	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
-rust/crates/history/src/lineage/restore.rs	decode_proof	shell	Maps each wire arm of a cut proof to the record arm of the same name.
-rust/crates/history/src/lineage/restore.rs	decode_scope	shell	Takes the scope fields through whole_scope, check_scope, whole_identity and decode_proof.
-rust/crates/history/src/lineage/restore.rs	encode	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
-rust/crates/history/src/lineage/restore.rs	encode_message	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
-rust/crates/history/src/lineage/restore.rs	encode_scope	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
-rust/crates/history/src/lineage/restore.rs	exact_bytes	shell	Converts bytes to an array of the length that its type states.
-rust/crates/history/src/lineage/restore.rs	invalid	shell	Attaches INVALID_RESTORE to the supplied wording.
-rust/crates/history/src/lineage/restore.rs	malformed_scope	shell	Supplies the fixed wording for a malformed scope to invalid.
-rust/crates/history/src/lineage/restore.rs	try_decode	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
-rust/crates/history/src/lineage/restore.rs	try_from	shell	Takes the stored fields in order, each pair through both_stated, and refuses an absent one by name.
-rust/crates/history/src/lineage/statement_text.rs	from_slice	shell	hex and byte-slice parsing wrapper ending in verified BirthStatement::new
-rust/crates/history/src/lineage/statement_text.rs	try_from	shell	hex and byte-slice parsing wrapper ending in verified BirthStatement::new
+rust/crates/history/src/identity/mod.rs	encode	shell	Birth and materialization schema adapter or typed refusal
+rust/crates/history/src/identity/mod.rs	invalid	shell	Birth and materialization schema adapter or typed refusal
+rust/crates/history/src/identity/mod.rs	own_history	shell	Birth and materialization schema adapter or typed refusal
+rust/crates/history/src/identity/mod.rs	try_decode	shell	Birth and materialization schema adapter or typed refusal
+rust/crates/history/src/identity/mod.rs	unfit_import	shell	Birth and materialization schema adapter or typed refusal
+rust/crates/history/src/identity/mod.rs	unread_birth	shell	Birth and materialization schema adapter or typed refusal
+rust/crates/history/src/identity/mod.rs	unset_statement	shell	Birth and materialization schema adapter or typed refusal
+rust/crates/history/src/identity/audience.rs	admits	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
+rust/crates/history/src/identity/audience.rs	admitting	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
+rust/crates/history/src/identity/audience.rs	digest	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
+rust/crates/history/src/identity/audience.rs	over	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
+rust/crates/history/src/identity/restore.rs	both_stated	shell	Words the refusal of the field that both finds absent.
+rust/crates/history/src/identity/restore.rs	check_marker_time	shell	Maps restore_step::marker_time to success or the typed invalid restore refusal.
+rust/crates/history/src/identity/restore.rs	check_scope	shell	Maps restore_step::advances_scope to success or malformed_scope.
+rust/crates/history/src/identity/restore.rs	decode_exact	shell	Hands digest, seal and frame of an exact cut to exact_cut.
+rust/crates/history/src/identity/restore.rs	decode_message	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
+rust/crates/history/src/identity/restore.rs	decode_proof	shell	Maps each wire arm of a cut proof to the record arm of the same name.
+rust/crates/history/src/identity/restore.rs	decode_scope	shell	Takes the scope fields through whole_scope, check_scope, whole_identity and decode_proof.
+rust/crates/history/src/identity/restore.rs	encode	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
+rust/crates/history/src/identity/restore.rs	encode_message	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
+rust/crates/history/src/identity/restore.rs	encode_scope	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
+rust/crates/history/src/identity/restore.rs	exact_bytes	shell	Converts bytes to an array of the length that its type states.
+rust/crates/history/src/identity/restore.rs	invalid	shell	Attaches INVALID_RESTORE to the supplied wording.
+rust/crates/history/src/identity/restore.rs	malformed_scope	shell	Supplies the fixed wording for a malformed scope to invalid.
+rust/crates/history/src/identity/restore.rs	try_decode	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
+rust/crates/history/src/identity/restore.rs	try_from	shell	Takes the stored fields in order, each pair through both_stated, and refuses an absent one by name.
+rust/crates/history/src/identity/statement_text.rs	from_slice	shell	hex and byte-slice parsing wrapper ending in verified BirthStatement::new
+rust/crates/history/src/identity/statement_text.rs	try_from	shell	hex and byte-slice parsing wrapper ending in verified BirthStatement::new
 rust/crates/history/src/merkle.rs	collect	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
 rust/crates/history/src/merkle.rs	default	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
 rust/crates/history/src/merkle.rs	empty	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
@@ -33729,7 +33711,6 @@ rust/crates/tx/src/log_entry.rs	erases_versions	shell	thin log-entry framing and
 rust/crates/tx/src/log_entry.rs	erasure_derived_tables	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	folds_witness	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	fork_header_agrees	shell	Check empty_loss_origin before reading coordinates, open imported points and lines through the signed birth, and verify any fork salt.
-rust/crates/tx/src/log_entry.rs	forked_genesis	shell	Joins the lineage sections of a fork with its qualifiers.
 rust/crates/tx/src/log_entry.rs	frame_transaction	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	gated	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	genesis_parts	shell	Project a decoded birth into its fork, sections and imported cut, propagating a non-genesis body as invalid_genesis.
@@ -34064,7 +34045,7 @@ rust/crates/tx/src/transact.rs	written_rows	shell	collects the rows of puts and 
 rust/crates/tx/src/transact/adapter_resolve.rs	adapter_receipt_retention	shell	shortest decides; hands back the bound that it names
 rust/crates/tx/src/transact/adapter_resolve.rs	all_read	shell	asks every read, and note_miss says which miss the round refuses with
 rust/crates/tx/src/transact/adapter_resolve.rs	note_miss	shell	missed decides; keeps, passes over or returns the error
-rust/crates/tx/src/transact/adapter_resolve/erasure.rs	carrying_keys	shell	Requires inherited index rows before a nonempty seek and groups the returned posting keys by range. The fork-filter-opening law pins the prerequisite.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	carrying_keys	shell	Requires inherited index rows before a nonempty seek and groups the returned posting keys by range.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	dropped_typed_tables	shell	Filters dropped names through the definition and unit index rule
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	ended_row	shell	Decodes the row of the ended put, and gives none for any other event.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	fill_part	shell	Reads rounds of the size that rows_to_read gives and feeds each row to a part until take refuses one. reads_singly says when rows are read alone.

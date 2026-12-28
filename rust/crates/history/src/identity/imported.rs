@@ -33,17 +33,17 @@ impl Imported {
 
 /// Validate the independent wire fields before discarding the repeated source.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is Ok) == (digest@ != [0u8; 32usize]@ && !filtered && source@ == lost@ &&
+    (out is Ok) == (digest@ != [0u8; 32usize]@ && source@ == lost@ &&
         version > 0 && child@ != lost@),
     (out == Err(Invalid::Cut)) ==
-        (digest@ == [0u8; 32usize]@ || filtered || source@ != lost@ || version == 0),
+        (digest@ == [0u8; 32usize]@ || source@ != lost@ || version == 0),
     (out == Err(Invalid::SelfFork)) ==
-        (digest@ != [0u8; 32usize]@ && !filtered && source@ == lost@ &&
+        (digest@ != [0u8; 32usize]@ && source@ == lost@ &&
          version > 0 && child@ == lost@),
     out matches Ok(cut) ==> cut.identity() == (digest@, child@, lost@, version, time),
 ))]
 pub(super) fn checked(
-    digest: [u8; 32], child: [u8; 16], lost: [u8; 16], source: [u8; 16], version: u64, time: i64, filtered: bool,
+    digest: [u8; 32], child: [u8; 16], lost: [u8; 16], source: [u8; 16], version: u64, time: i64,
 ) -> Result<Imported, Invalid> {
     let empty = [0; 32];
     let missing = digest == empty;
@@ -54,7 +54,7 @@ pub(super) fn checked(
         if missing { assert(digest@ =~= empty@); }
         if same { assert(source@ =~= lost@); }
     }
-    if missing || filtered || !same || version == 0 { return Err(Invalid::Cut); }
+    if missing || !same || version == 0 { return Err(Invalid::Cut); }
     if child == lost {
         #[cfg(verus_keep_ghost)]
         proof! { assert(child@ =~= lost@); }

@@ -498,11 +498,11 @@ impl WriterCore {
             return Ok(None);
         }
         Ok(match cold {
-            ColdRoot::Fork(fork) => {
-                let (origin, catalog) = self.require_prefix()?.pending_fork().ok_or_else(||
+            ColdRoot::Fork(_) => {
+                let origin = self.require_prefix()?.pending_fork().ok_or_else(||
                     Anomaly::from_code(crate::errors::FORK_PARENT, "The registered fork cut is missing"))?;
                 self.db_log.set_fork_birth(origin);
-                Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog })
+                Some(rtdb_tx::log_entry::GenesisAppend::Forked)
             }
             ColdRoot::Empty { lost: Some(lost), terms, .. } => Some(self.prepare_empty_loss_birth(*lost, *terms)?),
             ColdRoot::Imported(imported) => Some(self.prepare_imported_birth(cold, imported)?),

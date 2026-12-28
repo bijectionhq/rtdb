@@ -20,7 +20,7 @@ mod transition_step;
 mod request_step;
 #[path = "../../../rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs"]
 mod route_feed_step;
-#[path = "../../../rust/crates/history/src/lineage/restore/restore_step.rs"]
+#[path = "../../../rust/crates/history/src/identity/restore/restore_step.rs"]
 mod restore_step;
 #[path = "../../../rust/crates/host/src/maintenance/maintenance_step.rs"]
 mod maintenance_step;

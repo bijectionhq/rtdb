@@ -15,8 +15,6 @@ macro_rules! carried_by {
 
 carried_by! {
     SchemaAdmitted => rtdb_history::admission::SchemaAdmitted,
-    ForkPinned => rtdb_history::lineage::ForkPinned,
-    ForkReleased => rtdb_history::lineage::ForkReleased,
     ForkMaterialized => rtdb_history::lineage::ForkMaterialized,
     Restored => rtdb_history::lineage::Restored,
     HistoryPin => crate::sections::HistoryPin,

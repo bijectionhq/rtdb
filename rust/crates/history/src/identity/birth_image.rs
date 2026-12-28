@@ -31,6 +31,13 @@ use rtdb_value::{
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A whole-database branch names only its parent and the version inherited from it.
+#[derive(Clone, Copy)]
+pub struct BranchRecord {
+    pub database: [u8; 16],
+    pub version: u64,
+}
+
 /// `ForkPoint`.
 #[derive(Clone, Copy)]
 pub struct PointRecord {
@@ -49,7 +56,7 @@ pub struct LossRecord {
 
 #[derive(Clone, Copy)]
 pub enum OriginRecord {
-    Branch(PointRecord),
+    Branch(BranchRecord),
     Loss(LossRecord),
 }
 
@@ -84,7 +91,7 @@ pub type PointFields = (Seq<u8>, u64, i64);
 pub type LossFields = (Seq<u8>, Option<PointFields>, Option<Seq<u8>>);
 
 pub enum OriginFields {
-    Branch(PointFields),
+    Branch((Seq<u8>, u64)),
     Loss(LossFields),
 }
 
@@ -118,6 +125,36 @@ proof fn digest_reads(digest: Option<[u8; 32]>)
 
 /// The 32 zeros that an unset field would read as.
 pub open spec fn unset(bytes: Seq<u8>) -> bool { bytes == [0u8; 32usize]@ }
+
+impl BranchRecord {
+    pub open spec fn fields(self) -> (Seq<u8>, u64) { (self.database@, self.version) }
+
+    pub open spec fn image(self) -> Seq<u8> {
+        bytes_spec(10, self.database@) + number_spec(16, self.version)
+    }
+
+    pub open spec fn parse(bytes: Seq<u8>) -> Option<(Seq<u8>, u64)> {
+        match parse_fixed(bytes, 10, 16) {
+            None => None,
+            Some((database, rest)) => match parse_number(rest, 16) {
+                Some((version, tail)) if tail.len() == 0 => Some((database, version)),
+                _ => None,
+            },
+        }
+    }
+
+    pub proof fn read_back(self)
+        ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 40,
+    {
+        let version = number_spec(16, self.version);
+        assert(self.database@.len() == 16);
+        assert(version + Seq::<u8>::empty() =~= version);
+        lemma_fixed_read(10, self.database@, version);
+        lemma_number_read(16, self.version, Seq::empty());
+        submessage::appended(10, self.database@, version);
+        varint::width(self.version);
+    }
+}
 
 impl PointRecord {
     pub open spec fn fields(self) -> PointFields {
@@ -255,7 +292,7 @@ impl OriginRecord {
             match parse_bytes(input, 18) {
                 None => None,
                 Some((point, rest)) =>
-                match PointRecord::parse(point) {
+                match BranchRecord::parse(point) {
                     None => None,
                     Some(point) => Some((OriginFields::Branch(point), rest)),
                 },
@@ -530,7 +567,7 @@ pub open spec fn point_said(point: ForkPoint, fields: PointFields) -> bool {
 /// The origin that these fields name. The root of an import stands beside it.
 pub open spec fn origin_said(origin: ForkOrigin, fields: OriginFields) -> bool {
     match (origin, fields) {
-        (ForkOrigin::Branch { from }, OriginFields::Branch(point)) => point_said(from, point),
+        (ForkOrigin::Branch { from }, OriginFields::Branch(point)) => from.database.0@ == point.0 && from.version.0 == point.1,
         (ForkOrigin::SucceedsLoss { lost, start }, OriginFields::Loss((source, at, _))) => lost.0@ == source
             && match (start, at) {
                 (LossStart::Empty, None) => true,
@@ -594,6 +631,33 @@ pub proof fn continues_by_name(origin: ForkOrigin, child: DatabaseId)
 }
 
 } // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl BranchRecord {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.image()))]
+    fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(29);
+        put_bytes(&mut out, 10, &self.database);
+        put_number(&mut out, 16, self.version);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(out@ =~= self.image()); }
+        out
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Ok(record) ==> record.image() == bytes@ && Self::parse(bytes@) == Some(record.fields()),
+        out is Err ==> Self::parse(bytes@) is None,
+    ))]
+    pub(super) fn decode(bytes: &[u8]) -> std::result::Result<Self, FieldError> {
+        let (database, rest) = take_fixed::<16>(bytes, 10)?;
+        let (version, rest) = take_number(rest, 16)?;
+        end(rest)?;
+        let out = Self { database, version };
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(out.image() =~= bytes@); }
+        Ok(out)
+    }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PointRecord {
@@ -731,7 +795,7 @@ impl OriginRecord {
     fn decode(bytes: &[u8]) -> std::result::Result<(Self, &[u8]), FieldError> {
         if has(bytes, 18) {
             let (point, rest) = take_bytes(bytes, 18)?;
-            Ok((Self::Branch(PointRecord::decode(point)?), rest))
+            Ok((Self::Branch(BranchRecord::decode(point)?), rest))
         } else {
             let (loss, rest) = take_bytes(bytes, 26)?;
             Ok((Self::Loss(LossRecord::decode(loss)?), rest))
@@ -791,7 +855,7 @@ impl ForkedRecord {
         let terms = BirthTerms { statement, audience: AudienceDigest::new(self.audience) };
         let child = DatabaseId(self.child);
         let origin = match self.origin {
-            OriginRecord::Branch(point) => ForkOrigin::Branch { from: point.point() },
+            OriginRecord::Branch(point) => ForkOrigin::Branch { from: Cut::new(point.database, point.version) },
             OriginRecord::Loss(loss) => {
                 let lost = DatabaseId(loss.lost);
                 let start = match loss.at {
@@ -859,7 +923,7 @@ impl BirthRecord {
             Birth::Forked(fork) => {
                 let (child, from, terms) = (fork.child(), fork.origin(), fork.terms());
                 let origin = match from {
-                    ForkOrigin::Branch { from } => OriginRecord::Branch(PointRecord::of(from)),
+                    ForkOrigin::Branch { from } => OriginRecord::Branch(BranchRecord { database: from.database.0, version: from.version.0 }),
                     ForkOrigin::SucceedsLoss { lost, start } => OriginRecord::Loss(LossRecord {
                         lost: lost.0,
                         at: match start { LossStart::Empty => None, LossStart::At(point) => Some(PointRecord::of(point)) },

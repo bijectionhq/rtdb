@@ -34,7 +34,7 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{Restore};
 use rtdb_log::physical::Lsn;
 use rtdb_log::{ends::FreshEnd, SegmentLogError};
-use rtdb_history::lineage::{ForkCatalog, ForkedBirth};
+use rtdb_history::lineage::ForkedBirth;
 use rtdb_storage_encoding::coord::WriterEpoch;
 use rtdb_value::walks;
 use crate::transact::{EntryBatch, PreparedAppend, ResolvedTransact, TransactState, TransactionRecord};
@@ -43,12 +43,12 @@ use rtdb_fold_persisted::live::{StagedWrite, coverage::{Cover, Covered}};
 use {
     rtdb_storage_encoding::{coord::Version, position::TransactionKey},
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
-    rtdb_storage_encoding::object::ObjectRef, rtdb_catalog::publish::{ForkEdge, RootPublish},
+    rtdb_storage_encoding::object::ObjectRef, rtdb_catalog::publish::RootPublish,
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
+use rtdb_fold_persisted::catalog::roots::Catalogs;
 
 /// The persistent read ports and the incident history of the instance replaying them.
 #[derive(Clone)]
@@ -248,9 +248,9 @@ pub struct Committed {
     /// The records applied since the image opened, and the cut they give the head. `head` and `epoch` move only with it
     /// ([`Committed::reach`]).
     standing: standing::Standing,
-    /// The parent root this database id was forked from, when its first record is `Forked`.
-    pub forked: Option<(Uuid, ForkPin)>,
-    pending_fork: Option<(ForkedBirth, ForkCatalog)>,
+    /// Parent database and version authenticated by the first frame.
+    pub forked: Option<rtdb_storage_encoding::coord::Cut>,
+    pending_fork: Option<ForkedBirth>,
     pub records: Vec<Record>,
     pub entry_sections: Vec<rtdb_history::Entry>,
     charges: charges::Charges,
@@ -669,8 +669,8 @@ struct PreparedFold {
     prepared_census: Option<PreparedCensus>,
     stream: FrameCoordinates,
     stream_fixed: bool,
-    forked: Option<(Uuid, ForkPin)>,
-    pending_fork: Option<(ForkedBirth, ForkCatalog)>,
+    forked: Option<rtdb_storage_encoding::coord::Cut>,
+    pending_fork: Option<ForkedBirth>,
     root_publishes: Option<(Option<RootPublished>, RootPublished)>,
     cut: Option<PendingCut>,
     opened_before_publish: bool,
@@ -1212,8 +1212,8 @@ impl Committed {
     /// answers their last position, which no masking record of them passes.
     pub fn last_masking(&self) -> Lsn { self.last_masking }
 
-    /// The exact origin and catalog the first frame must sign over this opened birth.
-    pub fn pending_fork(&self) -> Option<(ForkedBirth, ForkCatalog)> { self.pending_fork }
+    /// The signed origin required by the registered birth image.
+    pub fn pending_fork(&self) -> Option<ForkedBirth> { self.pending_fork }
 
     /// The state a `Cold` head's root opens to, with no record of the log applied yet: the database's position is the
     /// root's `through`, and replay continues above it. It takes only a root this build opened (`Opened`), so the state
@@ -1249,12 +1249,9 @@ impl Committed {
                 let origin = match fork.cut {
                     rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost, .. } =>
                         ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
-                    _ => ForkOrigin::Branch { from: point },
+                    _ => ForkOrigin::Branch { from: cut.basis },
                 };
-                state.pending_fork = Some((ForkedBirth::new(database.into(), origin, fork.terms)?, ForkCatalog {
-                    through: rtdb_storage_encoding::coord::Lsn(fork.at), root: fork.root,
-                    cap_time: fork.genesis_cap_time().map(|cap| cap.0),
-                }));
+                state.pending_fork = Some(ForkedBirth::new(database.into(), origin, fork.terms)?);
                 state.finish_cold_fork(fork, cold)
             }
         }
@@ -1539,13 +1536,8 @@ impl Committed {
         state.read_retained(db_log, end, decoded, checkpoint, covered, retained_end).await
     }
 
-    fn first_fork(decoded: &[Retained<DecodedEntry>], floor: Lsn) -> Option<(Uuid, ForkPin)> {
-        // A fork child with no root of its own opens from the parent root its first record pins. That record is the first
-        // of the child's own log, and the pin's position lies in the parent's.
+    fn first_fork(decoded: &[Retained<DecodedEntry>], floor: Lsn) -> Option<ForkedBirth> {
         decoded.first().filter(|first| first.at == floor && floor == Lsn(1)).and_then(|first| first.entry.entry.fork)
-            .map(|fork| (Uuid::from(fork.parent()), ForkPin {
-                root_lsn: fork.catalog().through, root: fork.catalog().root, cap: fork.catalog().cap_time.map(Timestamp), exact: None,
-            }))
     }
 
     fn select_checkpoint(
@@ -1588,14 +1580,14 @@ impl Committed {
 
     async fn open_head(
         db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
-        root: &Option<RootPublished>, forked: Option<(Uuid, ForkPin)>,
+        root: &Option<RootPublished>, forked: Option<ForkedBirth>,
         born: Option<&birth::Opening<rtdb_fold_persisted::durable_roots::Opened<rtdb_fold_persisted::durable_roots::ColdRoot>>>,
-    ) -> std::result::Result<(HeadState, Option<(ForkedBirth, ForkCatalog)>), ReplayError> {
+    ) -> std::result::Result<(HeadState, Option<ForkedBirth>), ReplayError> {
         Ok(match (root, forked) {
             (Some(root), _) => (rtdb_fold_persisted::catalog::roots::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?, None),
-            (None, Some((parent, pin))) => {
-                let birth = Self::open_fork_birth(db_log, catalogs, receipt_retention, parent, pin).await?;
+            (None, Some(origin)) => {
+                let birth = Self::open_fork_birth(db_log, catalogs, receipt_retention, origin).await?;
                 (birth.transactions.head().clone(), birth.pending_fork)
             }
             (None, None) => {
@@ -1610,18 +1602,20 @@ impl Committed {
     }
 
     async fn open_fork_birth(
-        db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, parent: Uuid, pin: ForkPin,
+        db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, origin: ForkedBirth,
     ) -> std::result::Result<Self, ReplayError> {
         let cold = rtdb_fold_persisted::durable_roots::birth_object(catalogs.store.as_ref(), db_log.database).await
             .and_then(|image| image.ok_or_else(|| invalid("A fork child has no birth root")))
             .and_then(|image| image.opened()).map_err(|error| ReplayError::failed(error, None))?;
-        if !matches!(cold.root(), rtdb_fold_persisted::durable_roots::ColdRoot::Fork(fork)
-            if fork.parent == parent && rtdb_storage_encoding::coord::Lsn(fork.at) == pin.root_lsn && fork.root == pin.root && fork.genesis_cap_time() == pin.cap)
-        {
-            return Err(ReplayError::failed(invalid("The first fork record names another birth root"), None));
+        if !matches!(cold.root(), rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_)) {
+            return Err(ReplayError::failed(invalid("The child has no registered fork birth"), None));
         }
-        Self::from_cold(db_log.database, catalogs, receipt_retention, &cold).await
-            .map_err(|error| ReplayError::failed(error, None))
+        let state = Self::from_cold(db_log.database, catalogs, receipt_retention, &cold).await
+            .map_err(|error| ReplayError::failed(error, None))?;
+        if state.pending_fork != Some(origin) {
+            return Err(ReplayError::failed(invalid("The signed fork disagrees with its registered birth"), None));
+        }
+        Ok(state)
     }
 
     async fn covered_admissions(
@@ -2410,8 +2404,8 @@ impl Committed {
         {
             return Err(invalid("A segment that continues a sealed one must open with its boundary cut"));
         }
-        if entry.fork.map(|fork| (fork.origin(), fork.catalog())) != self.pending_fork {
-            return Err(invalid("The fork genesis must match its registered parent cut and catalog"));
+        if entry.fork != self.pending_fork {
+            return Err(invalid("The fork genesis must match its registered parent cut"));
         }
         Ok(())
     }
@@ -2420,21 +2414,15 @@ impl Committed {
         &mut self, lsn: Lsn, frame_version: Version, entry: &Entry<Record>, admission: &Option<SchemaAdmitted>,
     ) -> Result<()> {
         if let Some(fork) = entry.fork {
-            let parent = Uuid::from(fork.parent());
-            let catalog = fork.catalog();
-            // The first frame stands at the version right after the one that the inherited root covers.
-            let expected = ForkEdge {
-                predecessor: rtdb_catalog::page_names::database_id(parent),
-                through: catalog.through,
-                frontier: Version(frame_version.0.checked_sub(1).ok_or_else(|| invalid("A fork genesis follows a version"))?),
-                evidence: catalog.root,
-            };
+            let cut = fork.point().ok_or_else(|| invalid("A fork requires a parent cut"))?.cut.basis;
             let meta = &self.transactions.head().meta;
+            let edge = meta.birth_edge().ok_or_else(|| invalid("A fork requires its registered birth edge"))?;
             if !control_order::opens_fork(self.root.is_some(), self.head.0, lsn.0)
-                || meta.birth_edge() != Some(expected)
-                || meta.inherited_birth_version() != Some(fork.selected_version())
+                || edge.predecessor != rtdb_catalog::page_names::database_id(Uuid::from(cut.database))
+                || edge.frontier.0.checked_add(1) != Some(frame_version.0)
+                || meta.inherited_birth_version() != Some(cut.version)
             {
-                return Err(invalid("A fork child's genesis must name its inherited catalog"));
+                return Err(invalid("A fork genesis must match its inherited version and parent"));
             }
             let inherited = meta.inherited_birth_admission()?;
             if *admission != inherited {
@@ -2445,7 +2433,7 @@ impl Committed {
                 self.transactions.rebase(self.transactions.head().clone().with_census(census))?;
             }
             self.pending_fork = None;
-            self.forked = Some((parent, ForkPin { root_lsn: catalog.through, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));
+            self.forked = Some(cut);
         }
         Ok(())
     }
@@ -2469,7 +2457,7 @@ impl Committed {
     ) -> Result<()> {
         use SectionFamily as Family;
         match family {
-            Family::SchemaAdmitted | Family::StagingRootEdit | Family::ForkPinned | Family::ForkReleased | Family::ForkMaterialized | Family::HistoryPin
+            Family::SchemaAdmitted | Family::StagingRootEdit | Family::ForkMaterialized | Family::HistoryPin
             | Family::HistoryPinReleased | Family::HistoryPinRequestRefused | Family::HistoryPinRejected | Family::HistoryWindow | Family::HistoryFloorRaised
             | Family::TextSamplePublished => self.fold_schema_control(entry, section, family, admission, frame_version),
             Family::Punctured | Family::CensusSnapshot | Family::LineageMask => self.fold_mask_section(entry, section, family, frame_version),
@@ -4006,7 +3994,7 @@ mod stream_index_tests {
             catalog::roots,
             durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, publication, put_birth_root},
         };
-        use rtdb_history::lineage::{ForkCatalog, ForkGenesis, ForkOrigin, ForkPoint, ForkedBirth};
+        use rtdb_history::lineage::{ForkOrigin, ForkedBirth};
         use rtdb_storage_encoding::coord::{Cut, Lsn as RootLsn, TimedCut};
 
         let parent = Uuid::from_u128(10);
@@ -4074,30 +4062,31 @@ mod stream_index_tests {
         let coordinates = state.stream;
         let sections = state.transactions.head().meta.inherited_birth_admission().unwrap().as_ref()
             .map(rtdb_history::Entry::single).transpose().unwrap().unwrap_or_default();
-        let entries = |version: Version, system_time: Timestamp| {
-            let cut = TimedCut { basis: Cut::new(parent.into_bytes(), version.0), system_time };
-            let origin = ForkedBirth::new(child.into(), ForkOrigin::Branch { from: ForkPoint { cut } }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-            let (genesis, _) = ForkGenesis::encode(origin, ForkCatalog { through: root_lsn, root: root.digest, cap_time: None }).unwrap();
+        let entries = |parent: Uuid, version: Version| {
+            let from = Cut::new(parent.into_bytes(), version.0);
+            let genesis = ForkedBirth::new(child.into(), ForkOrigin::Branch { from },
+                rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(
+                    rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]),
+                )).unwrap();
             Entry { epoch: WriterEpoch(2), witnessed: Vec::new(), fork: Some(genesis), coordinates, record: Record::Beacon, sections: sections.clone() }
         };
 
-        let mut shifted = entries(parent_version, system_time);
+        let mut shifted = entries(parent, parent_version);
         shifted.coordinates = FrameCoordinates::aligned(41);
         assert_eq!(state.apply(lsn, shifted, 0).await.unwrap_err().code, rtdb_frame_evidence::errors::STREAM_MISALIGNED);
-        assert_eq!(state.apply(lsn, entries(Version(7), system_time), 0).await.unwrap_err().code, rtdb_tx_contract::errors::MULTI_REPLAY);
-        for wrong in [Timestamp::MIN, Timestamp(99), Timestamp(101)] {
-            assert_eq!(state.apply(lsn, entries(parent_version, wrong), 0).await.unwrap_err().code, rtdb_tx_contract::errors::MULTI_REPLAY);
-        }
-        let mut missing = entries(parent_version, system_time);
+        assert_eq!(state.apply(lsn, entries(parent, Version(7)), 0).await.unwrap_err().code, rtdb_tx_contract::errors::MULTI_REPLAY);
+        assert_eq!(state.apply(lsn, entries(Uuid::from_u128(99), parent_version), 0).await.unwrap_err().code,
+            rtdb_tx_contract::errors::MULTI_REPLAY);
+        let mut missing = entries(parent, parent_version);
         missing.fork = None;
         assert_eq!(state.apply(lsn, missing, 0).await.unwrap_err().code, rtdb_tx_contract::errors::MULTI_REPLAY);
         for elsewhere in [Lsn(2), Lsn(8)] {
-            assert!(state.apply(elsewhere, entries(parent_version, system_time), 0).await.is_err(), "the parent's position places nothing");
+            assert!(state.apply(elsewhere, entries(parent, parent_version), 0).await.is_err(), "the parent's position places nothing");
         }
         assert_eq!(state.head, Lsn(0));
-        state.apply(lsn, entries(parent_version, system_time), 0).await.unwrap();
+        state.apply(lsn, entries(parent, parent_version), 0).await.unwrap();
         assert_eq!(state.head, lsn);
-        assert_eq!(state.forked.unwrap().1.root_lsn, root_lsn);
+        assert_eq!(state.forked, Some(Cut::new(parent.into_bytes(), parent_version.0)));
     }
 
     #[tokio::test]

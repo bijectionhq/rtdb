@@ -8,7 +8,7 @@ RESTORE-CHAIN: the client's walk of an authenticated restore chain page (374e2d8
 Production correspondence (`shells/restore-chain.json`):
 `rust/crates/adapter-services/src/protocol/seal_evidence.rs` `verify_restore_chain_page` (`Start.expected`),
 `verify_restore_chain_reply` (`Expected.unanchored`), and `ChainPage::{open, read, finish}` in
-`history/src/lineage/chain_page.rs` (`verify`, with `accepts`, `follow` and `finish` for its loop and its typed end).
+`history/src/identity/chain_page.rs` (`verify`, with `accepts`, `follow` and `finish` for its loop and its typed end).
 
 The name and page-end projection uses the authenticated `marker_version` and `previous_marker`.
 It models equality to a supplied head at those coordinates. Production compares every signed field.

@@ -8,11 +8,6 @@ mod birth;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod birth_image;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod fork_genesis;
-pub mod fork_pins;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod fork_wire;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod imported;
 pub mod restore;
 mod restore_fields;
@@ -22,27 +17,16 @@ mod statement;
 mod statement_text;
 
 pub use birth::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LinePlace, LossStart};
-pub use fork_genesis::{ForkCatalog, ForkGenesis};
 pub use imported::Imported;
 pub use audience::Audience;
 pub use statement::{AdmittedDigest, AdmittedTerms, AudienceDigest, AudienceSalt, AudienceSeed, BirthStatement, BirthTerms};
-use fork_pins::PinnedRoot;
-use fork_wire::{ForkCatalogRecord, ForkMaterializedRecord, ForkPinnedRecord, ForkReleasedRecord};
 pub use restore::{RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
 
-use sha2::{Digest, Sha256};
-use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
-use rtdb_storage_encoding::coord::{DatabaseId, Lsn, Version};
+use rtdb_storage_encoding::schema::{Schema, SchemaId};
+use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{
-    Entry,
-    schemas::{
-        BIRTH_ID, BIRTH_NAME, FORK_CATALOG_ID, FORK_CATALOG_NAME,
-        FORK_MATERIALIZED_ID, FORK_MATERIALIZED_NAME, FORK_PINNED_ID,
-        FORK_PINNED_NAME, FORK_RELEASED_ID, FORK_RELEASED_NAME,
-    },
-};
+use crate::schemas::{BIRTH_ID, BIRTH_NAME, FORK_MATERIALIZED_ID, FORK_MATERIALIZED_NAME};
 
 pub use crate::basis::interval::RestoreMark;
 
@@ -51,71 +35,6 @@ pub use crate::basis::interval::RestoreMark;
 /// earlier. Declared genesis databases are exempt. Elapsed time alone is
 /// never evidence that a specific birth ended unborn.
 pub const UNBORN_HOLD_MICROS: i64 = 7 * 24 * 60 * 60 * 1_000_000;
-
-
-impl Schema for ForkCatalog {
-    const NAME: &'static str = FORK_CATALOG_NAME;
-    const ID: SchemaId = FORK_CATALOG_ID;
-
-    fn encode(&self) -> Result<Vec<u8>> {
-        Ok(ForkCatalogRecord { through: self.through.0, root: self.root, cap_time: self.cap_time }.encode())
-    }
-
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let catalog = ForkCatalogRecord::decode(bytes)
-            .map_err(|error| invalid(format!("A fork catalog does not decode: {error}")))?;
-        Ok(Self { through: Lsn(catalog.through), root: catalog.root, cap_time: catalog.cap_time })
-    }
-}
-
-/// A sharing fork pin in the parent database.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ForkPinned {
-    pub child: DatabaseId,
-    pub pin: PinnedRoot,
-}
-
-impl ForkPinned {
-    pub const fn new(child: DatabaseId, root_lsn: Lsn, root: [u8; 32]) -> Self {
-        Self { child, pin: PinnedRoot { at: root_lsn, root } }
-    }
-}
-
-impl Schema for ForkPinned {
-    const NAME: &'static str = FORK_PINNED_NAME;
-    const ID: SchemaId = FORK_PINNED_ID;
-
-    fn encode(&self) -> Result<Vec<u8>> {
-        Ok(ForkPinnedRecord { child: self.child.0, at: self.pin.at.0, root: self.pin.root }.encode())
-    }
-
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let pin = ForkPinnedRecord::decode(bytes)
-            .map_err(|error| invalid(format!("A fork pin does not decode: {error}")))?;
-        Ok(Self::new(DatabaseId(pin.child), Lsn(pin.at), pin.root))
-    }
-}
-
-/// Releases the fork pin held for `child` once the child has its own registered root or has been disposed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ForkReleased {
-    pub child: DatabaseId,
-}
-
-impl Schema for ForkReleased {
-    const NAME: &'static str = FORK_RELEASED_NAME;
-    const ID: SchemaId = FORK_RELEASED_ID;
-
-    fn encode(&self) -> Result<Vec<u8>> {
-        Ok(ForkReleasedRecord { child: self.child.0 }.encode())
-    }
-
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let released = ForkReleasedRecord::decode(bytes)
-            .map_err(|error| invalid(format!("A fork release does not decode: {error}")))?;
-        Ok(Self { child: DatabaseId(released.child) })
-    }
-}
 
 /// Drops inherited fork caps at or below `at` once the child has rewritten every capped file.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -128,46 +47,26 @@ impl Schema for ForkMaterialized {
     const ID: SchemaId = FORK_MATERIALIZED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(ForkMaterializedRecord { at: self.at.0 }.encode())
+        let mut bytes = Vec::with_capacity(11);
+        rtdb_value::proto_field::put_number(&mut bytes, 8, self.at.0);
+        Ok(bytes)
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let materialized = ForkMaterializedRecord::decode(bytes)
-            .map_err(|error| invalid(format!("A fork materialization does not decode: {error}")))?;
-        Ok(Self { at: Version(materialized.at) })
+        use rtdb_value::proto_field::{end, take_number};
+        let malformed = |error| invalid(format!("A cap materialization does not decode: {error}"));
+        let (at, rest) = take_number(bytes, 8).map_err(malformed)?;
+        end(rest).map_err(malformed)?;
+        Ok(Self { at: Version(at) })
     }
 }
-
-impl ForkGenesis {
-    pub fn encode(origin: ForkedBirth, catalog: ForkCatalog) -> Result<(Self, Entry)> {
-        let genesis = Self::check(origin, catalog)?;
-        Ok((genesis, Entry::new(vec![Framed::encode(&catalog)?])?))
-    }
-
-    pub fn decode(origin: ForkedBirth, body: &Entry) -> Result<Self> {
-        if body.sections().len() != 1 {
-            return Err(invalid("A fork genesis requires only its parent catalog"));
-        }
-        let catalog = body.section(ForkCatalog::NAME).ok_or_else(|| invalid("A fork genesis requires its catalog"))?.decode()?;
-        Self::check(origin, catalog)
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
-fn imported_catalog() -> Anomaly { invalid("An imported genesis cannot carry a fork catalog") }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
-fn unsigned_cut() -> Anomaly { invalid("A fork catalog requires a signed parent cut") }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
-fn unsigned_cap() -> Anomaly { invalid("The fork cut time disagrees with the pinned catalog cap") }
 
 impl Birth {
-    /// Shortest canonical encoding of any valid `Birth` (`Created` with 16-byte database, small epoch, lineage policy and
+    /// Shortest canonical encoding of any valid `Birth` (`Created` with 16-byte database, small epoch and
     /// the 32-byte statement and audience digest).
     pub const MIN_CANONICAL_BYTES: usize = 24 + 2 * 34;
 
-    /// A loss has either a filter commitment or an imported root, each a 32-byte field.
+    /// A loss can carry a 32-byte imported root.
     /// Its Protobuf tags fit in one byte, as do its length prefixes except that of the whole fork, which takes two.
     /// Each point varint can take ten bytes.
     pub const MAX_CANONICAL_BYTES: usize = {
@@ -221,7 +120,7 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use prost::Message;
-    use rtdb_storage_encoding::coord::{Cut, TimedCut, WriterEpoch};
+    use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut, WriterEpoch};
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
@@ -239,7 +138,9 @@ mod tests {
                 }),
                 Birth::Forked(fork) => {
                     let origin = match fork.origin() {
-                        ForkOrigin::Branch { from } => Fork::Branch(from.into()),
+                        ForkOrigin::Branch { from } => Fork::Branch(proto::Branch {
+                            parent_database_id: Some(from.database.0.to_vec()), parent_version: Some(from.version.0),
+                        }),
                         ForkOrigin::SucceedsLoss { lost, start } => {
                             let start = match start {
                                 LossStart::Empty => Start::Empty(proto::Empty {}),
@@ -274,52 +175,6 @@ mod tests {
 
     fn terms() -> BirthTerms {
         BirthTerms { statement: BirthStatement::new([0x5a; 32]).unwrap(), audience: AudienceDigest::new([0x5c; 32]) }
-    }
-
-    /// Prost writes the same bytes, so it stays the independent reading of the `.proto` files.
-    #[test]
-    fn the_fork_records_are_the_protobuf_messages() {
-        fn same<T: Schema + PartialEq + std::fmt::Debug>(value: T, message: impl Message) {
-            let bytes = message.encode_to_vec();
-            assert_eq!(value.encode().unwrap(), bytes);
-            assert_eq!(T::try_decode(&bytes).unwrap(), value);
-        }
-        for cap_time in [None, Some(0), Some(-1), Some(i64::MIN), Some(i64::MAX)] {
-            for through in [0, 127, 128, u64::MAX] {
-                same(
-                    ForkCatalog { through: Lsn(through), root: [4; 32], cap_time },
-                    proto::ForkCatalog { through: Some(through), root: Some(vec![4; 32]), cap_time },
-                );
-            }
-        }
-        same(
-            ForkPinned::new(DatabaseId([6; 16]), Lsn(300), [7; 32]),
-            proto::ForkPinned { child: Some(vec![6; 16]), at: Some(300), root: Some(vec![7; 32]) },
-        );
-        same(ForkReleased { child: DatabaseId([8; 16]) }, proto::ForkReleased { child: Some(vec![8; 16]) });
-        same(ForkMaterialized { at: Version(0) }, proto::ForkMaterialized { at: Some(0) });
-    }
-
-    #[test]
-    fn a_fork_record_has_one_encoding() {
-        let refused = |bytes: &[u8]| ForkPinned::try_decode(bytes).unwrap_err().code == crate::errors::INVALID_BIRTH;
-        let pin = |child: &[u8], at, root: &[u8]| {
-            proto::ForkPinned { child: Some(child.to_vec()), at, root: Some(root.to_vec()) }.encode_to_vec()
-        };
-        let good = pin(&[6; 16], Some(1), &[7; 32]);
-        assert!(ForkPinned::try_decode(&good).is_ok());
-        for cut in 0..good.len() {
-            assert!(refused(&good[..cut]), "cut {cut}");
-        }
-        assert!(refused(&pin(&[6; 15], Some(1), &[7; 32])));
-        assert!(refused(&pin(&[6; 16], None, &[7; 32])));
-        assert!(refused(&pin(&[6; 16], Some(1), &[7; 33])));
-        // Protobuf reads these three as the same pin: an unknown field, a repeated field and a padded number.
-        assert!(refused(&[&good[..], &[32, 0]].concat()));
-        assert!(refused(&[&good[..], &[16, 1]].concat()));
-        assert!(refused(&[&good[..18], &[16, 129, 0], &good[20..]].concat()));
-        let child = &good[..18];
-        assert!(refused(&[&good[18..20], child, &good[20..]].concat()));
     }
 
     #[test]
@@ -369,13 +224,16 @@ mod tests {
     fn an_ordinary_child_opens_its_own_log_above_the_versions_it_inherits() {
         let line = |offset| LinePlace { home: true, offset, ordinal: 0 };
         let (child, parent) = (DatabaseId([1; 16]), DatabaseId([2; 16]));
-        let from = ForkPoint { cut: TimedCut { basis: Cut::new(parent.0, 4), system_time: Timestamp(10) } };
+        let from = Cut::new(parent.0, 4);
         let branch = ForkedBirth::new(child, ForkOrigin::Branch { from }, terms()).unwrap();
-        let catalog = ForkCatalog { through: Lsn(4), root: [4; 32], cap_time: Some(10) };
-        let (_, entry) = ForkGenesis::encode(branch, catalog).unwrap();
-        assert_eq!(entry.sections().len(), 1);
-        assert_eq!(ForkGenesis::decode(branch, &entry).unwrap().parent(), parent);
-        assert!(ForkGenesis::encode(branch, ForkCatalog { cap_time: Some(9), ..catalog }).is_err());
+        let birth = Birth::Forked(branch);
+        let wire = proto::Birth::from(birth).encode_to_vec();
+        assert_eq!(birth.canonical_bytes(), wire);
+        assert_eq!(Birth::try_decode(&wire).unwrap(), birth);
+        assert_eq!(branch.point().unwrap().time_micros(), None);
+        let mut extra = proto::Branch { parent_database_id: Some(parent.0.to_vec()), parent_version: Some(4) }.encode_to_vec();
+        extra.extend_from_slice(&[24, 20]);
+        assert!(birth_image::BranchRecord::decode(&extra).is_err());
         for (offset, opens) in [(4, true), (9, true), (3, false), (0, false), (-1, false)] {
             assert_eq!(branch.opens_line(1, line(offset)), opens, "{offset}");
         }
@@ -404,19 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn lineage_section_codecs_round_trip_and_refuse_absent_fields() {
-        let pin = ForkPinned::new(DatabaseId([7; 16]), Lsn(42), [9; 32]);
-        let encoded = proto::ForkPinned { child: Some(vec![7; 16]), at: Some(42), root: Some(vec![9; 32]) }.encode_to_vec();
-        assert_eq!(ForkPinned::try_decode(&encoded).unwrap(), pin);
-        assert_eq!(pin.encode().unwrap(), encoded);
-        assert!(ForkPinned::try_decode(&proto::ForkPinned { child: None, at: Some(1), root: Some(vec![0; 32]) }.encode_to_vec()).is_err());
-        assert!(ForkPinned::try_decode(&proto::ForkPinned { child: Some(vec![0; 16]), at: None, root: Some(vec![0; 32]) }.encode_to_vec()).is_err());
-        assert!(ForkPinned::try_decode(&proto::ForkPinned { child: Some(vec![0; 16]), at: Some(1), root: Some(vec![0; 31]) }.encode_to_vec()).is_err());
-
-        let released = ForkReleased { child: DatabaseId([8; 16]) };
-        assert_eq!(ForkReleased::try_decode(&released.encode().unwrap()).unwrap(), released);
-        assert!(ForkReleased::try_decode(&proto::ForkReleased { child: None }.encode_to_vec()).is_err());
-
+    fn materialization_requires_a_version() {
         let materialized = ForkMaterialized { at: Version(11) };
         assert_eq!(ForkMaterialized::try_decode(&materialized.encode().unwrap()).unwrap(), materialized);
         assert!(ForkMaterialized::try_decode(&proto::ForkMaterialized { at: None }.encode_to_vec()).is_err());
