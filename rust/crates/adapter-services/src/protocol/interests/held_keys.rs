@@ -186,10 +186,13 @@ impl Key for Values {
 impl Heading for Columns {
     fn repeat(&self) -> Self { Arc::clone(self) }
 
-    fn agrees(&self, other: &Self) -> bool {
-        let (one, two) = (&**self, &**other);
-        held_keys_step::same_texts(one.as_slice(), two.as_slice())
-    }
+    fn agrees(&self, other: &Self) -> bool { same_columns(self, other) }
+}
+
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures out == left.alike(other)))]
+fn same_columns(left: &Columns, other: &Columns) -> bool {
+    let (one, two) = (&**left, &**other);
+    held_keys_step::same_texts(one.as_slice(), two.as_slice())
 }
 
 #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures out == same_column(*one, *two)))]
@@ -206,43 +209,49 @@ fn is_same_column(one: &Column, two: &Column) -> bool {
 impl Heading for By {
     fn repeat(&self) -> Self { Arc::clone(self) }
 
-    #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
-    fn agrees(&self, other: &Self) -> bool {
-        let (one, two) = (&**self, &**other);
-        if one.len() != two.len() { return false; }
-        let mut at: usize = 0;
-        #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(
-            invariant
-                at <= one@.len(), one@.len() == two@.len(), one@ == self@, two@ == other@,
-                forall|i: int| 0 <= i < at ==> same_column((#[trigger] one@[i]).column, two@[i].column) && one@[i].descending == two@[i].descending,
-            decreases one@.len() - at,
-        ))]
-        while at < one.len() {
-            if one[at].descending != two[at].descending || !is_same_column(&one[at].column, &two[at].column) {
-                #[cfg(all(verus_keep_ghost, interest_keys_model))]
-                proof! { assert(!(same_column(self@[at as int].column, other@[at as int].column) && self@[at as int].descending == other@[at as int].descending)); }
-                return false;
-            }
-            at += 1;
+    fn agrees(&self, other: &Self) -> bool { same_order(self, other) }
+}
+
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures out == left.alike(other)))]
+#[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
+fn same_order(left: &By, other: &By) -> bool {
+    let (one, two) = (&**left, &**other);
+    if one.len() != two.len() { return false; }
+    let mut at: usize = 0;
+    #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(
+        invariant
+            at <= one@.len(), one@.len() == two@.len(), one@ == left@, two@ == other@,
+            forall|i: int| 0 <= i < at ==> same_column((#[trigger] one@[i]).column, two@[i].column) && one@[i].descending == two@[i].descending,
+        decreases one@.len() - at,
+    ))]
+    while at < one.len() {
+        if one[at].descending != two[at].descending || !is_same_column(&one[at].column, &two[at].column) {
+            #[cfg(all(verus_keep_ghost, interest_keys_model))]
+            proof! { assert(!(same_column(left@[at as int].column, other@[at as int].column) && left@[at as int].descending == other@[at as int].descending)); }
+            return false;
         }
-        true
+        at += 1;
     }
+    true
 }
 
 /// Two positions compare as a sort under the order lists them.
 #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_verify)]
 impl Order<JoinKey> for By {
-    #[allow(clippy::indexing_slicing, reason = "The length is asked first.")]
-    fn compare(&self, a: &JoinKey, b: &JoinKey) -> Ordering {
-        let order = &**self;
-        let descends = {
-            #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(said => ensures said == (descending(order@))(i as int)))]
-            |i: usize| -> bool { i < order.len() && order[i].descending }
-        };
-        #[cfg(all(verus_keep_ghost, interest_keys_model))]
-        proof_with! { Ghost(descending(order@)) }
-        a.compare_under(b, descends)
-    }
+    fn compare(&self, a: &JoinKey, b: &JoinKey) -> Ordering { compare_positions(self, a, b) }
+}
+
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures out == by.rank(*a, *b)))]
+#[allow(clippy::indexing_slicing, reason = "The length is asked first.")]
+fn compare_positions(by: &By, a: &JoinKey, b: &JoinKey) -> Ordering {
+    let order = &**by;
+    let descends = {
+        #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(said => ensures said == (descending(order@))(i as int)))]
+        |i: usize| -> bool { i < order.len() && order[i].descending }
+    };
+    #[cfg(all(verus_keep_ghost, interest_keys_model))]
+    proof_with! { Ghost(descending(order@)) }
+    a.compare_under(b, descends)
 }
 
 /// A copy of a declared column of the row, or nothing where its value has no order.
@@ -296,92 +305,96 @@ fn read_id(row: &Stored) -> Value {
 
 #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_verify)]
 impl Image<Columns, Values, By, JoinKey> for &Stored {
-    #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
-    fn values(&self, columns: &Columns) -> Option<Values> {
-        let row = *self;
-        let cols = &**columns;
-        let mut values: Vec<Value> = Vec::with_capacity(cols.len());
-        let mut at: usize = 0;
-        #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(
-            invariant
-                row == *self, cols@ == columns@, at <= cols@.len(), values@.len() == at,
-                btree_map_inv(&row.columns) ==> read_through(fields(*row, cols@), values@),
-            decreases cols@.len() - at,
-        ))]
-        while at < cols.len() {
-            #[cfg(all(verus_keep_ghost, interest_keys_model))]
-            proof! { assert(fields(*row, cols@)[at as int] == Some(field(*row, cols@[at as int]@))); }
-            let value = match read_field(row, &cols[at]) {
-                Some(value) => value,
-                None => {
-                    #[cfg(all(verus_keep_ghost, interest_keys_model))]
-                    proof! {
-                        if btree_map_inv(&row.columns) {
-                            let cells = fields(**self, columns@);
-                            assert(cells[at as int] == Some(field(*row, cols@[at as int]@)));
-                            assert(!has_order(cells[at as int]));
-                        }
-                        assert(self.tells(*columns, None));
-                    }
-                    return None;
-                }
-            };
-            values.push(value);
-            at += 1;
-        }
-        #[cfg(all(verus_keep_ghost, interest_keys_model))]
-        proof! {
-            if btree_map_inv(&row.columns) {
-                assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(fields(*row, cols@)[i])); }
-            }
-        }
-        Some(Arc::new(JoinKey::ordered(values)?))
-    }
+    fn values(&self, columns: &Columns) -> Option<Values> { read_values(*self, columns) }
 
-    #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
-    fn position(&self, order: &By) -> Option<JoinKey> {
-        let row = *self;
-        let ord = &**order;
-        let mut values: Vec<Value> = Vec::new();
-        let mut at: usize = 0;
-        #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(
-            invariant
-                row == *self, ord@ == order@, at <= ord@.len(), values@.len() == at,
-                btree_map_inv(&row.columns) ==> read_through(stand(*row, ord@), values@),
-            decreases ord@.len() - at,
-        ))]
-        while at < ord.len() {
-            #[cfg(all(verus_keep_ghost, interest_keys_model))]
-            proof! { assert(stand(*row, ord@)[at as int] == cell(*row, ord@[at as int].column)); }
-            let value = match read_cell(row, &ord[at].column) {
-                Some(value) => value,
-                None => {
-                    #[cfg(all(verus_keep_ghost, interest_keys_model))]
-                    proof! {
-                        if btree_map_inv(&row.columns) {
-                            let cells = stand(**self, order@);
-                            assert(cells[at as int] == cell(*row, ord@[at as int].column));
-                            assert(!has_order(cells[at as int]));
-                        }
-                        assert(self.stands_at(*order, None));
+    fn position(&self, order: &By) -> Option<JoinKey> { read_position(*self, order) }
+}
+
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures row.tells(*columns, out)))]
+#[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
+fn read_values(row: &Stored, columns: &Columns) -> Option<Values> {
+    let cols = &**columns;
+    let mut values: Vec<Value> = Vec::with_capacity(cols.len());
+    let mut at: usize = 0;
+    #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(
+        invariant
+            cols@ == columns@, at <= cols@.len(), values@.len() == at,
+            btree_map_inv(&row.columns) ==> read_through(fields(*row, cols@), values@),
+        decreases cols@.len() - at,
+    ))]
+    while at < cols.len() {
+        #[cfg(all(verus_keep_ghost, interest_keys_model))]
+        proof! { assert(fields(*row, cols@)[at as int] == Some(field(*row, cols@[at as int]@))); }
+        let value = match read_field(row, &cols[at]) {
+            Some(value) => value,
+            None => {
+                #[cfg(all(verus_keep_ghost, interest_keys_model))]
+                proof! {
+                    if btree_map_inv(&row.columns) {
+                        let cells = fields(*row, columns@);
+                        assert(cells[at as int] == Some(field(*row, cols@[at as int]@)));
+                        assert(!has_order(cells[at as int]));
                     }
-                    return None;
+                    assert(row.tells(*columns, None));
                 }
-            };
-            values.push(value);
-            at += 1;
-        }
-        #[cfg(all(verus_keep_ghost, interest_keys_model))]
-        proof! { assert(stand(*row, ord@)[at as int] == Some(Value::Id(row.key.suffix))); }
-        values.push(read_id(row));
-        #[cfg(all(verus_keep_ghost, interest_keys_model))]
-        proof! {
-            if btree_map_inv(&row.columns) {
-                assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(stand(*row, ord@)[i])); }
+                return None;
             }
-        }
-        JoinKey::ordered(values)
+        };
+        values.push(value);
+        at += 1;
     }
+    #[cfg(all(verus_keep_ghost, interest_keys_model))]
+    proof! {
+        if btree_map_inv(&row.columns) {
+            assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(fields(*row, cols@)[i])); }
+        }
+    }
+    Some(Arc::new(JoinKey::ordered(values)?))
+}
+
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures row.stands_at(*order, out)))]
+#[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
+fn read_position(row: &Stored, order: &By) -> Option<JoinKey> {
+    let ord = &**order;
+    let mut values: Vec<Value> = Vec::new();
+    let mut at: usize = 0;
+    #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(
+        invariant
+            ord@ == order@, at <= ord@.len(), values@.len() == at,
+            btree_map_inv(&row.columns) ==> read_through(stand(*row, ord@), values@),
+        decreases ord@.len() - at,
+    ))]
+    while at < ord.len() {
+        #[cfg(all(verus_keep_ghost, interest_keys_model))]
+        proof! { assert(stand(*row, ord@)[at as int] == cell(*row, ord@[at as int].column)); }
+        let value = match read_cell(row, &ord[at].column) {
+            Some(value) => value,
+            None => {
+                #[cfg(all(verus_keep_ghost, interest_keys_model))]
+                proof! {
+                    if btree_map_inv(&row.columns) {
+                        let cells = stand(*row, order@);
+                        assert(cells[at as int] == cell(*row, ord@[at as int].column));
+                        assert(!has_order(cells[at as int]));
+                    }
+                    assert(row.stands_at(*order, None));
+                }
+                return None;
+            }
+        };
+        values.push(value);
+        at += 1;
+    }
+    #[cfg(all(verus_keep_ghost, interest_keys_model))]
+    proof! { assert(stand(*row, ord@)[at as int] == Some(Value::Id(row.key.suffix))); }
+    values.push(read_id(row));
+    #[cfg(all(verus_keep_ghost, interest_keys_model))]
+    proof! {
+        if btree_map_inv(&row.columns) {
+            assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(stand(*row, ord@)[i])); }
+        }
+    }
+    JoinKey::ordered(values)
 }
 
 #[cfg(all(verus_keep_ghost, interest_keys_model))]

@@ -40,6 +40,11 @@
     "proof::held_keys::read_field": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
     "proof::held_keys::read_cell": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
     "proof::held_keys::read_id": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+    "proof::held_keys::same_columns": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+    "proof::held_keys::same_order": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+    "proof::held_keys::compare_positions": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+    "proof::held_keys::read_values": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+    "proof::held_keys::read_position": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
     "proof::held_keys::row_ids_are_ordered": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
     "proof::laws::positions_are_bounds": "verification/verus/interest_keys/laws.rs",
     "proof::laws::columns_group": "verification/verus/interest_keys/laws.rs",
@@ -138,6 +143,23 @@
         }
       ]
     },
+    "a_heading_ignores_the_other_columns": {
+      "defect": "Different columns share a posting because the left heading is compared to itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "    held_keys_step::same_texts(one.as_slice(), two.as_slice())",
+          "replace": "    let _ = two;\n    held_keys_step::same_texts(one.as_slice(), one.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "same_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "orders_of_two_directions_are_one": {
       "defect": "An order and its reverse share one tree of ranges.",
       "mutate": [
@@ -150,7 +172,7 @@
       "expect": [
         {
           "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
-          "function": "agrees",
+          "function": "same_order",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
@@ -167,7 +189,7 @@
       "expect": [
         {
           "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
-          "function": "compare",
+          "function": "compare_positions",
           "category": "unable to prove post-condition of closure"
         }
       ]
@@ -177,15 +199,49 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
-          "find": "                        assert(self.tells(*columns, None));\n                    }\n                    return None;\n                }\n            };\n            values.push(value);\n",
-          "replace": "                        assert(self.tells(*columns, None));\n                    }\n                    return None;\n                }\n            };\n            let _ = value;\n"
+          "find": "                    assert(row.tells(*columns, None));\n                }\n                return None;\n            }\n        };\n        values.push(value);\n",
+          "replace": "                    assert(row.tells(*columns, None));\n                }\n                return None;\n            }\n        };\n        let _ = value;\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
-          "function": "values",
+          "function": "read_values",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_position_omits_the_row_id": {
+      "defect": "Rows tied on every ordered column lose their final row id tie-breaker.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "    values.push(read_id(row));\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "read_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "positions_are_compared_backwards": {
+      "defect": "The index reverses both operands even though it applied the requested directions.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "    a.compare_under(b, descends)",
+          "replace": "    b.compare_under(a, descends)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "compare_positions",
+          "category": "postcondition not satisfied"
         }
       ]
     },
