@@ -10274,13 +10274,13 @@ rust/crates/database/src/replica/last_seen.rs	saw	shell	projects the two clocks 
 rust/crates/database/src/replica/last_seen.rs	within	shell	passes the suspend-aware elapsed time and period in microseconds to within_micros
 rust/crates/database/src/serving.rs	adapter_changes	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_changes_progress	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	adapter_clear_feed	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	adapter_clear_feed	shell	Rechecks the family mask or passes the current descent to own_log_tells_every_erase before requiring region authority and clearing the page.
 rust/crates/database/src/serving.rs	adapter_cut_opening	shell	passes the position to the handle; open callees: read_cut_opening (database/src/adapter.rs)
 rust/crates/database/src/serving.rs	adapter_definition	shell	reads the definition at the linearizable head
 rust/crates/database/src/serving.rs	adapter_exact_seal	shell	runs the call of the handle under the caller's cancellation; open callees: adapter_exact_seal (database/src/adapter.rs)
 rust/crates/database/src/serving.rs	adapter_feed_definition	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	adapter_feed_family_advanced	shell	inherited_unit_masks_advanced_since decides; open callees: inherited_unit_masks_advanced_since (fold-core/src/erasure/mask.rs)
-rust/crates/database/src/serving.rs	adapter_feed_family_basis	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	adapter_feed_family_advanced	shell	Forwards the captured mask to inherited_unit_masks_advanced_since on the current family masks.
+rust/crates/database/src/serving.rs	adapter_feed_family_basis	shell	Passes the applied head's descent to own_log_tells_every_erase and observes the family mask when required.
 rust/crates/database/src/serving.rs	adapter_indexed_interest	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_keyed_changes	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_live_witness	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -10348,7 +10348,6 @@ rust/crates/database/src/serving.rs	linearizable_head	shell	thin serving wrapper
 rust/crates/database/src/serving.rs	local_writer_epoch	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	new	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	operation_cancelled	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	own_log_tells_every_erase	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	pin_feed	shell	Passes the pin name, version, expiry and class to the writer with default options.
 rust/crates/database/src/serving.rs	queries	shell	lends the queries of a read, or none for a join
 rust/crates/database/src/serving.rs	raise_floor	shell	passes the requested floor to the handle

@@ -184,6 +184,15 @@ pub fn witness_cause_time_source(at: u64, observed_version: u64) -> WitnessTimeS
     }
 }
 
+/// Forks and successors of a lost database can inherit erases their own log never records.
+/// Only a history that began here can serve a feed page without checking family masks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> ancestors@.len() > 0 || succeeds_loss is Some,
+))]
+pub(crate) fn own_log_tells_every_erase<T>(ancestors: &[T], succeeds_loss: Option<[u8; 16]>) -> bool {
+    ancestors.is_empty() && succeeds_loss.is_none()
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !out <==> strict_scan || !record_answers,
 ))]
@@ -196,6 +205,17 @@ pub(crate) fn needs_answer_witness(record_answers: bool, strict_scan: bool) -> b
 ))]
 pub(crate) fn premise_reached(due: i64, judged: i64) -> bool {
     due <= judged
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_a_database_without_inherited_history_can_skip_the_family_mask() {
+    let root: &[u8] = &[];
+    let loss = Some([0; 16]);
+    assert!(own_log_tells_every_erase(root, None));
+    assert!(!own_log_tells_every_erase(root, loss));
+    assert!(!own_log_tells_every_erase(&[1], None));
+    assert!(!own_log_tells_every_erase(&[1], loss));
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

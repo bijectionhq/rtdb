@@ -37,6 +37,7 @@ use rtdb_adapter_feeds::{read::ReadAdmission, feeds::{ChangePage,
 use rtdb_history::attachment::read_bound::{ReplicaCut, ReplicaRead};
 use cut_step::{can_be_recorded, page_end_at_birth, tip_answers};
 use feed_wait::{FeedWait, Found, Window};
+use serving_step::own_log_tells_every_erase;
 
 type TypedCut = cut_step::TypedCut<bijection_effects::Tick>;
 
@@ -517,14 +518,6 @@ impl HostedDatabase {
         })).await
     }
 
-}
-
-/// The premise of a feed page that is answered without a check of masks. The database began its own history, so every erase
-/// that reaches its rows is a record of its own log, and its feed tells that erase itself. A database that took in the
-/// history of another one, as a fork or as the successor of a lost one, is also reached by erases that its log never holds.
-/// A new way to take in history must be added here.
-fn own_log_tells_every_erase(ancestors: &[rtdb_fold_core::ancestry::Ancestor], succeeds_loss: Option<[u8; 16]>) -> bool {
-    ancestors.is_empty() && succeeds_loss.is_none()
 }
 
 /// The adapter's typed reads of this attachment's database: its queries at the head or at an applied position, the

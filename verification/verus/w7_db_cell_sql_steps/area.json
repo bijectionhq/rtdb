@@ -112,6 +112,7 @@
     "proof::laws::cell_residency_drain_blocks_serving": "verification/verus/w7_db_cell_sql_steps/laws.rs",
     "proof::laws::sql_parser_position_scan_depth_sound": "verification/verus/w7_db_cell_sql_steps/laws.rs",
     "proof::serving_step::needs_answer_witness": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::serving_step::own_log_tells_every_erase": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::premise_reached": "rust/crates/database/src/serving/serving_step.rs",
     "proof::typed_step::place_read": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::place_access": "rust/crates/adapter-api/src/typed_step.rs",
@@ -120,6 +121,23 @@
     "proof::typed_step::place_operand": "rust/crates/adapter-api/src/typed_step.rs"
   },
   "controls": {
+    "fork_skips_family_mask": {
+      "defect": "A fork without a loss predecessor trusts only its own erase log.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "ancestors.is_empty() && succeeds_loss.is_none()",
+          "replace": "succeeds_loss.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "own_log_tells_every_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "parser_singleton_separator": {
       "defect": "Prefix a singleton expectation with or.",
       "mutate": [

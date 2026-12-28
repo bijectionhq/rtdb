@@ -25502,6 +25502,7 @@
         "rtdb_database::serving::serving_step::floor_raise_wakes": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::judge_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::needs_answer_witness": "rust/crates/database/src/serving/serving_step.rs",
+        "rtdb_database::serving::serving_step::own_log_tells_every_erase": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::needs_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::premise_reached": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::should_recheck_family_on_read_err": "rust/crates/database/src/serving/serving_step.rs",
@@ -25563,6 +25564,13 @@
           "find": "    record_answers && !strict_scan\n",
           "replace": "    record_answers || !strict_scan\n",
           "defect": "Reserves answer custody for a recorded physical scan."
+        },
+        "database_loss_successor_skips_family_mask": {
+          "function": "rtdb_database::serving::serving_step::own_log_tells_every_erase",
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "ancestors.is_empty() && succeeds_loss.is_none()",
+          "replace": "ancestors.is_empty()",
+          "defect": "A loss successor without a fork ancestor skips inherited erases."
         },
         "database_premise_reached": {
           "function": "rtdb_database::serving::serving_step::premise_reached",
