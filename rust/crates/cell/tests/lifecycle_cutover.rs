@@ -30,7 +30,7 @@ use rtdb_cell_registers::standing::ReceiptKey;
 use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{
     ControlRecords, HistoryPolicy,
-    LifecycleOutcome, NamedRecord, QuarantineEvidenceRecord, RestoreBasis, RestoreReceipt, RestoreStatement, RestoredCut, 
+    LifecycleOutcome, NamedRecord, QuarantineEvidenceRecord, RestoreBasis, RestoreReceipt, RestoreStatement, RestoredCut,
     ServingScope, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
