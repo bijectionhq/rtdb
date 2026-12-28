@@ -15,15 +15,23 @@ pub struct PrimaryKey {
     pub suffix: Vec<u8>,
 }
 
+/// Encode borrowed components without copying them into a temporary primary key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == row_key_spec(prefix@, suffix@),
+))]
+pub(crate) fn encode_row_key(prefix: &[u8], suffix: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    rtdb_storage_encoding::row_key::row_key_into(prefix, suffix, &mut bytes);
+    bytes
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 impl PrimaryKey {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out@ == row_key_spec(self.prefix@, self.suffix@),
     ))]
     pub fn encoded(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        rtdb_storage_encoding::row_key::row_key_into(&self.prefix, &self.suffix, &mut bytes);
-        bytes
+        encode_row_key(&self.prefix, &self.suffix)
     }
 
     /// Each prefix byte can escape to two bytes, followed by the two-byte terminator and the raw suffix.

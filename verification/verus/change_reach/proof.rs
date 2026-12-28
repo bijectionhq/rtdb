@@ -59,6 +59,7 @@ mod model_step;
 
 #[path = "../../../rust/crates/typed-model/src/model/primary_key.rs"]
 pub mod primary_key;
+pub mod model { pub(crate) use crate::primary_key::encode_row_key; }
 
 #[path = "../../../rust/crates/typed-model/src/bound/addresses.rs"]
 pub mod addresses;

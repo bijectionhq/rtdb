@@ -3,7 +3,7 @@
 use crate::key_span::after_row;
 use rtdb_storage_encoding::{
     index_key::{KeyRange, ordered_component},
-    row_key::{row_key_into, split_key},
+    row_key::split_key,
     signed_word::split_instant,
 };
 #[cfg(verus_keep_ghost)]
@@ -57,8 +57,7 @@ pub fn entry_row(key: &[u8], skip: usize) -> Option<Vec<u8>> {
         return None;
     }
     let (_, id) = rest.split_at(skip);
-    let mut row = Vec::new();
-    row_key_into(&place, id, &mut row);
+    let row = crate::model::encode_row_key(&place, id);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(id@ =~= rest@.skip(skip as int));

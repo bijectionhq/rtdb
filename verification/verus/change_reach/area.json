@@ -13,6 +13,7 @@
     "90"
   ],
   "required_functions": {
+    "proof::primary_key::encode_row_key": "rust/crates/typed-model/src/model/primary_key.rs",
     "proof::addresses::block_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
     "proof::addresses::parent_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
     "proof::keys::entry_row": "rust/crates/typed-model/src/seek/keys.rs",
@@ -51,13 +52,30 @@
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },
   "controls": {
+    "borrowed_key_loses_suffix": {
+      "defect": "Drops the opaque suffix when encoding a borrowed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "find": "row_key_into(prefix, suffix, &mut bytes)",
+          "replace": "row_key_into(prefix, &[], &mut bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "function": "encode_row_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "parent_key_swaps_identity_and_place": {
       "defect": "Swaps the bound identity and parent place.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/bound/addresses.rs",
-          "find": "row_key_into(&PARENT_PREFIX, id, &mut key);",
-          "replace": "row_key_into(id, &PARENT_PREFIX, &mut key);"
+          "find": "encode_row_key(&PARENT_PREFIX, id)",
+          "replace": "encode_row_key(id, &PARENT_PREFIX)"
         }
       ],
       "expect": [
@@ -73,8 +91,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/bound/addresses.rs",
-          "find": "row_key_into(&big_endian::encode(owner), id, &mut key);",
-          "replace": "row_key_into(&PARENT_PREFIX, id, &mut key);"
+          "find": "encode_row_key(&big_endian::encode(owner), id)",
+          "replace": "encode_row_key(&PARENT_PREFIX, id)"
         }
       ],
       "expect": [
@@ -192,8 +210,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/model/primary_key.rs",
-          "find": "row_key_into(&self.prefix, &self.suffix, &mut bytes)",
-          "replace": "row_key_into(&self.suffix, &self.prefix, &mut bytes)"
+          "find": "encode_row_key(&self.prefix, &self.suffix)",
+          "replace": "encode_row_key(&self.suffix, &self.prefix)"
         }
       ],
       "expect": [

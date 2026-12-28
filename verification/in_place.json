@@ -130344,7 +130344,8 @@
         "rtdb_typed_model::submit::incarnation::DatabaseIncarnation::bytes": "rust/crates/typed-model/src/submit/incarnation.rs",
         "rtdb_typed_model::seek::keys::entry_row": "rust/crates/typed-model/src/seek/keys.rs",
         "rtdb_typed_model::bound::addresses::parent_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
-        "rtdb_typed_model::bound::addresses::block_key_of": "rust/crates/typed-model/src/bound/addresses.rs"
+        "rtdb_typed_model::bound::addresses::block_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
+        "rtdb_typed_model::model::primary_key::encode_row_key": "rust/crates/typed-model/src/model/primary_key.rs"
       },
       "areas_only": [
         "rust/crates/typed-model/src/changes/prior_slices.rs",
@@ -134584,8 +134585,8 @@
         "primary_key_reverses_parts": {
           "function": "rtdb_typed_model::model::primary_key::PrimaryKey::encoded",
           "file": "rust/crates/typed-model/src/model/primary_key.rs",
-          "find": "row_key_into(&self.prefix, &self.suffix, &mut bytes)",
-          "replace": "row_key_into(&self.suffix, &self.prefix, &mut bytes)",
+          "find": "encode_row_key(&self.prefix, &self.suffix)",
+          "replace": "encode_row_key(&self.suffix, &self.prefix)",
           "defect": "Routes by the suffix and stores the partition as the suffix."
         },
         "primary_key_excludes_maximum": {
@@ -135185,16 +135186,23 @@
         "parent_key_swaps_identity_and_place": {
           "function": "rtdb_typed_model::bound::addresses::parent_key_of",
           "file": "rust/crates/typed-model/src/bound/addresses.rs",
-          "find": "row_key_into(&PARENT_PREFIX, id, &mut key);",
-          "replace": "row_key_into(id, &PARENT_PREFIX, &mut key);",
+          "find": "encode_row_key(&PARENT_PREFIX, id)",
+          "replace": "encode_row_key(id, &PARENT_PREFIX)",
           "defect": "Swaps the bound identity and parent place."
         },
         "block_key_uses_parent_place": {
           "function": "rtdb_typed_model::bound::addresses::block_key_of",
           "file": "rust/crates/typed-model/src/bound/addresses.rs",
-          "find": "row_key_into(&big_endian::encode(owner), id, &mut key);",
-          "replace": "row_key_into(&PARENT_PREFIX, id, &mut key);",
+          "find": "encode_row_key(&big_endian::encode(owner), id)",
+          "replace": "encode_row_key(&PARENT_PREFIX, id)",
           "defect": "Writes an owner block at the parent place."
+        },
+        "borrowed_key_loses_suffix": {
+          "function": "rtdb_typed_model::model::primary_key::encode_row_key",
+          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "find": "row_key_into(prefix, suffix, &mut bytes)",
+          "replace": "row_key_into(prefix, &[], &mut bytes)",
+          "defect": "Drops the opaque suffix when encoding a borrowed key."
         }
       }
     },

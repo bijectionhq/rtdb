@@ -98,7 +98,7 @@ impl Edit {
     }
 
     /// The address that the change feed names the edited series by, in the form of a row key.
-    pub fn row_key(&self) -> Vec<u8> { rtdb_storage_encoding::row_key::row_key(&self.place, &self.series_id) }
+    pub fn row_key(&self) -> Vec<u8> { crate::model::encode_row_key(&self.place, &self.series_id) }
 
     /// What an erase leaves of an edit of `table` that no sample needs: it says that its commit edited a series of the table.
     pub fn erased(table: TableName) -> Self {
@@ -271,6 +271,19 @@ impl<R> Reduction<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn series_and_row_addresses_agree_for_escaped_places_and_binary_ids() {
+        let edit = Edit {
+            table: TableName::new("app", "samples").unwrap(),
+            place: b"p\0q".to_vec(),
+            series_id: vec![0, 0xff],
+            op: Op::Point(1),
+            key_payload: Vec::new(),
+            label: Vec::new(),
+        };
+        assert_eq!(edit.row_key(), rtdb_storage_encoding::row_key::row_key(b"p\0q", &[0, 0xff]));
+    }
 
     #[test]
     fn staged_order_masks_old_rows_but_not_later_puts() {

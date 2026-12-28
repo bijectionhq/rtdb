@@ -29,6 +29,7 @@ mod model_w41_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod primary_key;
 pub use primary_key::PrimaryKey;
+pub(crate) use primary_key::encode_row_key;
 pub use rtdb_value::valid_time;
 pub use rtdb_value::model::{ColumnType, F32, F64, FieldType, Value, decimal_digits, decimal_scale, DECIMAL_END, MAX_DECIMAL_PRECISION};
 pub(crate) use rtdb_domain::typed_tables::table_name;
