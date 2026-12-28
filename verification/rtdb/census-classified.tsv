@@ -35804,6 +35804,15 @@ rust/crates/query/src/sections/read/answers.rs	empty_total	shell	Reads the numbe
 rust/crates/query/src/sections/read/answers.rs	empty_ranking	shell	Finishes an empty ranking through the requested window with its byte limit and captured cut.
 rust/crates/query/src/sections/read/answers.rs	requested_families	shell	Collects prefixes selected by needs_families outside primary walks, which probe their own prefixes.
 rust/crates/query/src/sections/read/answers.rs	discover_places	shell	Opens the place index under opens_places and retains decoded destinations admitted by discovered_place.
+rust/crates/query/src/sections/read/answers.rs	answer_at	shell	Checks and lowers one captured batch, prepares its index tables, reads each table and emits replies in request order.
+rust/crates/query/src/sections/read/answers.rs	scalar_seeks	shell	Passes only the scalar requests accepted by considers_seek to the ordered index planner.
+rust/crates/query/src/sections/read/answers.rs	entry_tables	shell	Collects the unit and lifetime index tables opened by the admitted plans.
+rust/crates/query/src/sections/read/answers.rs	read_table	shell	Dispatches the requests for one table through table_route to series, hidden results or section reads.
+rust/crates/query/src/sections/read/answers.rs	read_sections	shell	Discovers destinations, executes the lowered pages and shares the remaining scalar reads across the table.
+rust/crates/query/src/sections/read/answers.rs	replies	shell	Drains request slots in sequence with their captured visibility, shared schemas, work reports and expiry evidence.
+rust/crates/query/src/sections/read/answers.rs	finish	shell	Fetches a description or takes the materialized page, passing outstanding scalar work to scalar_answer.
+rust/crates/query/src/sections/read/answers.rs	reply	shell	Transfers the completed page, cloned schema, visibility and aligned evidence into TypedAnswer.
+rust/crates/query/src/sections/read/answers.rs	attach	shell	Attaches registry dependencies with the operator expiry or the earliest deadline from the shared rows.
 rust/crates/query/src/sections/read.rs	section_places	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/query/src/sections/read.rs	section_time	shell	Pairs the selected valid window, when present, with the supplied read time.
 rust/crates/query/src/sections/read.rs	sections	shell	thin forwarding shell delegating to its underlying helper or verified rule

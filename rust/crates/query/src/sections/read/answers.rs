@@ -138,7 +138,6 @@ fn bind_scan(inputs: &mut ScanPlanInputs<'_>, query: &Query, scan: Scan) {
     }
 }
 
-#[allow(clippy::indexing_slicing, reason = "Each number counts `queries`, and every list it indexes has an entry for each query, as `work` has under a clock; `table_vis` has one for each of `names`.")]
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn answer_at<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
@@ -154,122 +153,193 @@ pub(super) async fn answer_at<S: SectionSource>(
     }).collect::<Result<Vec<_>>>()?;
     let units: BTreeMap<_, _> = queries.iter().enumerate()
         .filter_map(|(number, query)| query_posting(query).map(|unit| (number, unit))).collect();
-    let (staged_additions, mut indexed, operators, mut seeks, entry_tables) = {
-        let staged_additions = validate_pages(captured, queries, &defined_per_query, cut, expiry_at, scope, names.len())?;
-        let indexed = resolve_memberships(captured, admission, queries, definitions, evaluation, scope, work).await?;
-        let operators = lower_pages(queries, &defined_per_query, &units, scope.access())?;
-        let visible_table = |name: &TableName| scope.access() != RowAccess::Hidden;
-        let remaining = queries.iter().enumerate().filter(|(number, query)| {
-            page_policy::considers_seek(
-                matches!(operators[*number], PageOperator::Scalar), query.predicate.has_membership(),
-                visible_table(&query.predicate.table),
-            )
-        });
-        let seeks = ordered_seeks(captured, remaining, definitions);
-        let mut entry_tables: BTreeSet<TableRef> = if units.is_empty() {
-            BTreeSet::new()
-        } else {
-            units.keys().map(|&number| &queries[number].predicate.table)
-                .filter(|name| visible_table(name)).map(|name| Index::Units.of(name)).collect()
-        };
-        entry_tables.extend(operators.iter().zip(queries).filter_map(|(operator, query)| {
-            matches!(operator, PageOperator::Ordered(OrderedQuery::Expiries { .. }))
-                .then(|| Index::Expires.of(&query.predicate.table))
-        }));
-        (staged_additions, indexed, operators, seeks, entry_tables)
-    };
+    let additions = validate_pages(captured, queries, &defined_per_query, cut, expiry_at, scope, names.len())?;
+    let indexed = resolve_memberships(captured, admission, queries, definitions, evaluation, scope, work).await?;
+    let operators = lower_pages(queries, &defined_per_query, &units, scope.access())?;
+    let seeks = scalar_seeks(captured, queries, &operators, definitions, scope.access());
+    let tables = entry_tables(queries, &operators, &units, scope.access());
     let scope_key = scope.read_fingerprint();
-    captured.prepare_units(&entry_tables).await?;
-    let table_vis: Vec<Option<&str>> = names.iter().map(|name| captured.visibility_column(&name.table_ref())).collect();
-    let mut rows: BTreeMap<&TableName, Vec<AdapterRow>> = BTreeMap::new();
-    let mut slots: Vec<_> = (0..queries.len()).map(|_| PageSlot::default()).collect();
-    for (table_idx, &name) in names.iter().enumerate() {
+    captured.prepare_units(&tables).await?;
+    let visibility: Vec<_> = names.iter().map(|name| captured.visibility_column(&name.table_ref())).collect();
+    let mut batch = AnswerBatch {
+        queries, defined: defined_per_query, cut, expiry_at, scope, clock, output, page_limit: &page_limit,
+        units: &units, additions, indexed, operators, seeks, work, rows: BTreeMap::new(),
+        slots: (0..queries.len()).map(|_| PageSlot::default()).collect(),
+    };
+    for (&name, &column) in names.iter().zip(&visibility) {
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
         let page_cut = SectionPageCut {
-            cut: page_evaluation(&defined.def, cut, expiry_at),
-            scope: scope_key, erasures, incarnation,
+            cut: page_evaluation(&defined.def, cut, expiry_at), scope: scope_key, erasures, incarnation,
         };
-        let visibility = table_vis[table_idx];
-        let access = scope.access();
-        let mut selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| !query.is_describe() && query.predicate.table == *name).collect();
-        match page_policy::table_route(defined.def.instant_series(), access.is_allowed()) {
+        batch.read_table(captured, admission, name, defined, column, &page_cut).await?;
+    }
+    batch.replies(captured, admission, &names, &visibility).await
+}
+
+fn scalar_seeks<S: SectionSource>(
+    source: &S, queries: &[Query], operators: &[Operator<'_>], definitions: &BTreeMap<TableName, Defined>, access: RowAccess,
+) -> BTreeMap<usize, IndexSeek> {
+    let remaining = queries.iter().zip(operators).enumerate().filter_map(|(number, (query, operator))| {
+        page_policy::considers_seek(
+            matches!(operator, PageOperator::Scalar), query.predicate.has_membership(), access.is_allowed(),
+        ).then_some((number, query))
+    });
+    ordered_seeks(source, remaining, definitions)
+}
+
+fn entry_tables(
+    queries: &[Query], operators: &[Operator<'_>], units: &BTreeMap<usize, Posting>, access: RowAccess,
+) -> BTreeSet<TableRef> {
+    let mut tables = BTreeSet::new();
+    for (number, (query, operator)) in queries.iter().zip(operators).enumerate() {
+        let table = &query.predicate.table;
+        if access.is_allowed() && units.contains_key(&number) { tables.insert(Index::Units.of(table)); }
+        if matches!(operator, PageOperator::Ordered(OrderedQuery::Expiries { .. })) {
+            tables.insert(Index::Expires.of(table));
+        }
+    }
+    tables
+}
+
+/// A single caller fills the slots table by table, then drains them in request order.
+/// The postings live in the enclosing call because the lowered operators borrow them.
+struct AnswerBatch<'a> {
+    queries: &'a [Query],
+    defined: Vec<&'a Defined>,
+    cut: Cut,
+    expiry_at: Timestamp,
+    scope: &'a ScopeFilter,
+    clock: Option<WorkClock<'a>>,
+    output: PageOutput,
+    page_limit: &'a (dyn Fn(usize) -> Option<u64> + Sync),
+    units: &'a BTreeMap<usize, Posting>,
+    additions: Vec<Vec<&'a Row>>,
+    indexed: Vec<Option<Membership>>,
+    operators: Vec<Operator<'a>>,
+    seeks: BTreeMap<usize, IndexSeek>,
+    work: &'a mut [QueryWork],
+    rows: BTreeMap<&'a TableName, Vec<AdapterRow>>,
+    slots: Vec<PageSlot>,
+}
+
+#[allow(clippy::indexing_slicing, reason = "Every batch vector has one entry for each original query number.")]
+impl<'a> AnswerBatch<'a> {
+    async fn read_table<S: SectionSource>(
+        &mut self, source: &S, budget: &mut S::Budget, name: &'a TableName, defined: &Defined,
+        visibility: Option<&str>, page_cut: &SectionPageCut,
+    ) -> Result<()> {
+        let queries = self.queries;
+        let selected: Vec<_> = queries.iter().enumerate()
+            .filter(|(_, query)| !query.is_describe() && query.predicate.table == *name).collect();
+        match page_policy::table_route(defined.def.instant_series(), self.scope.access().is_allowed()) {
             TableRoute::Series => {
-                for &(number, query) in &selected {
-                    let selection = captured.instant_selection(query, admission).await?;
-                    slots[number].series(selection, query, &page_cut, &defined.def)?;
+                for (number, query) in selected {
+                    let selection = source.instant_selection(query, budget).await?;
+                    self.slots[number].series(selection, query, page_cut, &defined.def)?;
                 }
-                continue;
             }
             TableRoute::Hidden => {
-                for &(number, query) in &selected {
-                    slots[number].hidden(query, &operators[number], &defined.def, cut, page_limit(number), work.get_mut(number))?;
+                for (number, query) in selected {
+                    self.slots[number].hidden(query, &self.operators[number], &defined.def, self.cut,
+                        (self.page_limit)(number), self.work.get_mut(number))?;
                 }
-                continue;
             }
-            TableRoute::Sections => {}
+            TableRoute::Sections => self.read_sections(source, budget, name, defined, visibility, page_cut, selected).await?,
         }
-        let families = requested_families(&selected, &indexed, &units, &operators);
-        let all_section_places = selected.iter().any(|&(number, query)| {
-            query.predicate.every_place() && opens_found_places(&operators[number])
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn read_sections<S: SectionSource>(
+        &mut self, source: &S, budget: &mut S::Budget, name: &'a TableName, defined: &Defined,
+        visibility: Option<&str>, page_cut: &SectionPageCut, mut selected: Vec<(usize, &Query)>,
+    ) -> Result<()> {
+        let families = requested_families(&selected, &self.indexed, self.units, &self.operators);
+        let every = selected.iter().any(|&(number, query)| {
+            query.predicate.every_place() && opens_found_places(&self.operators[number])
         });
-        let members = discover_places(captured, admission, name, &families, all_section_places).await?;
+        let members = discover_places(source, budget, name, &families, every).await?;
         for &(number, query) in &selected {
-            let max_page_bytes = page_limit(number);
             let read = PageRead {
-                defined, query, scope, page_cut: &page_cut, visibility, expiry_at, output, max_page_bytes,
-                destinations: indexed[number].as_ref().map(|(places, _)| places), members: &members,
-                additions: &staged_additions[number], unit: units.contains_key(&number),
+                defined, query, scope: self.scope, page_cut, visibility, expiry_at: self.expiry_at, output: self.output,
+                max_page_bytes: (self.page_limit)(number), destinations: self.indexed[number].as_ref().map(|(places, _)| places),
+                members: &members, additions: &self.additions[number], unit: self.units.contains_key(&number),
             };
-            read.execute(captured, admission, &operators[number], clock, work.get_mut(number), &mut slots[number]).await?;
+            read.execute(source, budget, &self.operators[number], self.clock, self.work.get_mut(number), &mut self.slots[number]).await?;
         }
-        selected.retain(|(number, _)| matches!(operators[*number], PageOperator::Scalar));
+        selected.retain(|(number, _)| matches!(self.operators[*number], PageOperator::Scalar));
         if !selected.is_empty() {
-            let table = ScalarTable { defined, scope, expiry_at };
-            let fetched = table.fetch(captured, admission, &selected, &indexed, &mut seeks, work, clock, &members).await?;
-            rows.insert(name, fetched);
+            let table = ScalarTable { defined, scope: self.scope, expiry_at: self.expiry_at };
+            let rows = table.fetch(source, budget, &selected, &self.indexed, &mut self.seeks, self.work, self.clock, &members).await?;
+            self.rows.insert(name, rows);
         }
+        Ok(())
     }
-    let mut answers = Vec::with_capacity(queries.len());
-    let mut schemas = BTreeMap::new();
-    for (number, query) in queries.iter().enumerate() {
-        let defined = defined_per_query[number];
-        let def = &defined.def;
-        let max_page_bytes = page_limit(number);
-        let membership = indexed[number].take();
-        let (answer, section_footprint) = if query.is_describe() {
-            let described = describe(captured, defined, cut.system_time).await?;
-            (Answer::Described(described), None)
-        } else if let Some(result) = slots[number].page.take() {
-            result
-        } else {
-            let answer = scalar_answer(
-                query, def, rows.get(&query.predicate.table).map_or(&[], Vec::as_slice), membership.as_ref(),
-                &staged_additions[number], seeks.get(&number), clock.zip(work.get_mut(number)), admission, max_page_bytes,
-            )?;
-            (answer, None)
-        };
-        if let Some(telemetry) = work.get_mut(number) { telemetry.returned(&answer); }
-        let visibility_column = names.binary_search(&&def.table).ok()
-            .map(|idx| table_vis[idx])
-            .unwrap_or_else(|| captured.visibility_column(&def.table.table_ref()))
-            .map(str::to_owned);
-        let uncovered_fields = defined.uncovered_fields.clone();
-        let row_erasure = slots[number].erasure.take();
-        let schema = answer_schema(def, queries.len(), &mut schemas, admission)?;
-        let mut answer = TypedAnswer { series_digest: slots[number].digest, def: schema, visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None, row_system_from: slots[number].system_from.take() };
-        if let Some((places, dependencies)) = membership {
-            let expiry = match slots[number].expiry {
-                MemberExpiry::Resolved(expiry) => expiry,
-                MemberExpiry::FromRows => membership_expiry(
-                    rows.get(&query.predicate.table).map_or(&[], Vec::as_slice), &places, &query.predicate, expiry_at,
-                ),
+
+    async fn replies<S: SectionSource>(
+        mut self, source: &S, budget: &mut S::Budget, names: &[&TableName], visibility: &[Option<&str>],
+    ) -> Result<Vec<TypedAnswer>> {
+        let mut answers = Vec::with_capacity(self.queries.len());
+        let mut schemas = BTreeMap::new();
+        for (number, query) in self.queries.iter().enumerate() {
+            let defined = self.defined[number];
+            let slot = &mut self.slots[number];
+            let membership = self.indexed[number].take();
+            let rows = self.rows.get(&query.predicate.table).map_or(&[][..], Vec::as_slice);
+            let page = slot.finish(source, budget, query, defined, rows, membership.as_ref(), &self.additions[number],
+                self.seeks.get(&number), self.cut, self.clock.zip(self.work.get_mut(number)), (self.page_limit)(number)).await?;
+            if let Some(report) = self.work.get_mut(number) { report.returned(&page.0); }
+            let column = match names.binary_search(&&defined.def.table) {
+                Ok(index) => visibility[index],
+                Err(_) => source.visibility_column(&defined.def.table.table_ref()),
             };
-            answer.attach_memberships(&query.predicate, places, dependencies, expiry)?;
+            let schema = answer_schema(&defined.def, self.queries.len(), &mut schemas, budget)?;
+            let mut answer = slot.reply(defined, schema, column, page);
+            slot.attach(&mut answer, membership, rows, &query.predicate, self.expiry_at)?;
+            answer.record_expiry_instant(&query.predicate, self.cut, self.expiry_at);
+            answers.push(answer);
         }
-        answer.record_expiry_instant(&query.predicate, cut, expiry_at);
-        answers.push(answer);
+        Ok(answers)
     }
-    Ok(answers)
+}
+
+impl PageSlot {
+    #[allow(clippy::too_many_arguments)]
+    async fn finish<S: SectionSource>(
+        &mut self, source: &S, budget: &mut S::Budget, query: &Query, defined: &Defined, rows: &[AdapterRow],
+        membership: Option<&Membership>, additions: &[&Row], seek: Option<&IndexSeek>, cut: Cut,
+        timed: Option<(WorkClock<'_>, &mut QueryWork)>, limit: Option<u64>,
+    ) -> Result<Page> {
+        if query.is_describe() {
+            let described = describe(source, defined, cut.system_time).await?;
+            return Ok((Answer::Described(described), None));
+        }
+        if let Some(page) = self.page.take() { return Ok(page); }
+        let answer = scalar_answer(query, &defined.def, rows, membership, additions, seek, timed, budget, limit)?;
+        Ok((answer, None))
+    }
+
+    fn reply(&mut self, defined: &Defined, schema: Arc<TableDef>, column: Option<&str>, page: Page) -> TypedAnswer {
+        let (answer, section_footprint) = page;
+        TypedAnswer {
+            series_digest: self.digest, def: schema, visibility_column: column.map(str::to_owned),
+            uncovered_fields: defined.uncovered_fields.clone(), answer, section_footprint,
+            row_erasure: self.erasure.take(), count_contributors: None, row_system_from: self.system_from.take(),
+        }
+    }
+
+    fn attach(
+        &self, answer: &mut TypedAnswer, membership: Option<Membership>, rows: &[AdapterRow], predicate: &Predicate, at: Timestamp,
+    ) -> Result<()> {
+        if let Some((places, dependencies)) = membership {
+            let expiry = match self.expiry {
+                MemberExpiry::Resolved(expiry) => expiry,
+                MemberExpiry::FromRows => membership_expiry(rows, &places, predicate, at),
+            };
+            answer.attach_memberships(predicate, places, dependencies, expiry)?;
+        }
+        Ok(())
+    }
 }
 
 type Places = BTreeSet<Vec<u8>>;
