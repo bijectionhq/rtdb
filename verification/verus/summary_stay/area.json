@@ -9,6 +9,7 @@
   "required_functions": {
     "proof::summary_stay::kept_boundary_action": "rust/crates/index-witness/src/witness/summary_stay.rs",
     "proof::summary_stay::overlap": "rust/crates/index-witness/src/witness/summary_stay.rs",
+    "proof::summary_stay::summary_window": "rust/crates/index-witness/src/witness/summary_stay.rs",
     "proof::summary_stay::stay": "rust/crates/index-witness/src/witness/summary_stay.rs",
     "proof::laws::the_folded_total_is_right_at_every_clock": "verification/verus/summary_stay/laws.rs",
     "proof::laws::a_retraction_leaves_nothing": "verification/verus/summary_stay/laws.rs",
@@ -16,6 +17,23 @@
     "proof::laws::a_kept_count_never_leaves": "verification/verus/summary_stay/laws.rs"
   },
   "controls": {
+    "a_moving_window_starts_at_the_upper_bound": {
+      "defect": "A moving total starts at the excluded upper bound and admits future rows too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "if moving { SummaryWindow::Moving(valid.from) } else { SummaryWindow::Fixed(valid) }",
+          "replace": "if moving { SummaryWindow::Moving(valid.to) } else { SummaryWindow::Fixed(valid) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "function": "summary_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_future_count_enters_immediately": {
       "defect": "A kept count changes the total before its moving window reaches the write.",
       "mutate": [

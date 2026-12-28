@@ -20581,7 +20581,7 @@ rust/crates/index-witness/src/witness.rs	membership	shell	Returns the first item
 rust/crates/index-witness/src/witness.rs	membership_destinations	shell	Collects distinct data places from a membership read, excluding the registry projections.
 rust/crates/index-witness/src/witness.rs	memberships	shell	Iterates the membership projections in footprint order.
 rust/crates/index-witness/src/witness.rs	merge_neighbours	shell	Uses allows_coalescing before asking each eligible footprint to merge neighbouring ranges.
-rust/crates/index-witness/src/witness.rs	new	shell	Constructors capture witness evidence, total inputs, partition ranges or kept counts. SummaryClock seeds its pending map through schedule and admit_kept.
+rust/crates/index-witness/src/witness.rs	new	shell	Constructors capture witness evidence, total inputs, partition ranges or kept counts. SummaryClock takes its window from summary_window and seeds its pending map through schedule and admit_kept.
 rust/crates/index-witness/src/witness.rs	next	shell	Returns the first timestamp in the ordered pending map.
 rust/crates/index-witness/src/witness.rs	ordered_member	shell	Passes the decoded value to prefixed_member for binary prefix selection.
 rust/crates/index-witness/src/witness.rs	ordered_member_value	shell	Decodes the indicated binary or ID column and applies ordered_member_len_valid to its length.

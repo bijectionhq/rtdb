@@ -14,7 +14,19 @@ pub mod error {
 pub mod footprint { pub type Footprint = crate::Payload<1>; }
 pub mod epochs { pub type TextEpochs = crate::Payload<2>; }
 type MembershipRange = Payload<3>;
-type TotalTime = Payload<4>;
+
+// The clock is copied as a whole, including the optional recheck deadline.
+#[derive(Clone, Copy)]
+pub struct TotalFrame {
+    pub live_at: timestamp::Timestamp,
+    pub moving_valid_time: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct TotalTime {
+    pub frame: TotalFrame,
+    pub recheck_at: Option<timestamp::Timestamp>,
+}
 
 mod refusal {
     use vstd::prelude::*;

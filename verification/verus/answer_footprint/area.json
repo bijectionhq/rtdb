@@ -19,6 +19,7 @@
     "proof::parts::DerivedFootprint::place_selection": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::is_place_selection": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::with_total_time": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::total_time": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::first_rows": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::first_summary": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::row_scope": "rust/crates/index-witness/src/witness/parts.rs",
@@ -45,6 +46,23 @@
     "proof::laws::kept_rows_reach_their_section_alone": "verification/verus/answer_footprint/laws.rs"
   },
   "controls": {
+    "a_restored_total_forgets_its_clock": {
+      "defect": "Reading a held total loses its captured evaluation frame and recheck deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "pub fn total_time(&self) -> Option<TotalTime> { self.total_time }",
+          "replace": "pub fn total_time(&self) -> Option<TotalTime> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "total_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_total_loses_its_clock": {
       "defect": "Attaching a total's evaluation frame and deadline clears the clock.",
       "mutate": [

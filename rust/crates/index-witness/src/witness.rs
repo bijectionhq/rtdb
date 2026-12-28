@@ -25,7 +25,7 @@ pub use parts::DerivedFootprint;
 use parts::{ProjectionFootprint, Sections, earliest};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summary_stay;
-use summary_stay::{KeptBoundaryAction, SummaryWindow, kept_boundary_action, stay};
+use summary_stay::{KeptBoundaryAction, SummaryWindow, kept_boundary_action, stay, summary_window};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_step;
 use witness_step::{ReadPlacesDecision, WitnessEncodeMode};
@@ -408,11 +408,9 @@ impl<A: Clone> DerivedFootprint<A> {
         })
     }
 
-    pub fn total_time(&self) -> Option<TotalTime> { self.total_time }
-
     /// The clock at which the summary over `section` was read at `cut`.
     pub fn summary_frame(&self, section: &SectionKey, cut: TimedCut) -> TotalFrame {
-        self.total_time.map_or_else(
+        self.total_time().map_or_else(
             || TotalFrame { live_at: self.live_at(section).unwrap_or(cut.system_time), moving_valid_time: false },
             |time| time.frame,
         )
@@ -658,7 +656,7 @@ impl SummaryClock {
         section: SectionKey, keys: Arc<Footprint>, frame: TotalFrame, valid: ValidSlice,
         slices: impl IntoIterator<Item = SignedEntry>, kept: impl IntoIterator<Item = KeptCount>,
     ) -> Self {
-        let valid = if frame.moving_valid_time { SummaryWindow::Moving(valid.from) } else { SummaryWindow::Fixed(valid) };
+        let valid = summary_window(valid, frame.moving_valid_time);
         let mut clock = Self { section, keys, start: frame.live_at, valid, pending: BTreeMap::new() };
         for entry in slices {
             clock.schedule(&entry, clock.start);
@@ -857,6 +855,29 @@ mod tests {
         assert_eq!(ranges, vec![(section, interval)]);
         let encoded = witness_encoding().serialize(&held).unwrap();
         assert!(!encoded.windows(b"private input".len()).any(|bytes| bytes == b"private input"));
+    }
+
+    #[test]
+    fn a_restored_total_uses_its_captured_frame_and_deadline() {
+        let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
+        let cut = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let valid = ValidSlice { from: 4, to: 8 };
+        for moving_valid_time in [false, true] {
+            let time = TotalTime {
+                frame: TotalFrame { live_at: Timestamp(13), moving_valid_time },
+                recheck_at: Some(Timestamp(42)),
+            };
+            let mut held = DerivedFootprint::summary(section.clone(), Vec::new(), ())
+                .with_total_time(time).with_live_at(Timestamp(17)).into_answer_ranges();
+            held.restore_live_summary(section.clone(), ()).unwrap();
+            assert_eq!(held.total_time(), Some(time));
+            let clock = held.summary_clock(cut, valid, [], []).unwrap();
+            assert_eq!(clock.start, time.frame.live_at);
+            match clock.valid {
+                SummaryWindow::Moving(at) => assert_eq!((moving_valid_time, at), (true, valid.from)),
+                SummaryWindow::Fixed(slice) => assert_eq!((moving_valid_time, slice), (false, valid)),
+            }
+        }
     }
 
     #[test]

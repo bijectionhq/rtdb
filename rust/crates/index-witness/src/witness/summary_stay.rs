@@ -18,6 +18,15 @@ pub(super) enum SummaryWindow {
     Moving(i64),
 }
 
+/// A moving instant starts at the lower bound. A fixed window keeps both bounds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    moving ==> out == SummaryWindow::Moving(valid.from),
+    !moving ==> out == SummaryWindow::Fixed(valid),
+))]
+pub(super) fn summary_window(valid: ValidSlice, moving: bool) -> SummaryWindow {
+    if moving { SummaryWindow::Moving(valid.from) } else { SummaryWindow::Fixed(valid) }
+}
+
 /// `from` is absent where the row counts already, and `until` where the clock never removes it.
 #[derive(Clone, Copy)]
 pub(super) struct Stay {

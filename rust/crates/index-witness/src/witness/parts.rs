@@ -256,6 +256,9 @@ impl<A> DerivedFootprint<A> {
         self
     }
 
+    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures out == self.clock()))]
+    pub fn total_time(&self) -> Option<TotalTime> { self.total_time }
+
     #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
         out matches Some(i) ==> first_rowed(self.parts(), i as int),
         out is None ==> none_rowed(self.parts()),

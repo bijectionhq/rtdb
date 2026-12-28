@@ -36,7 +36,8 @@ fn a_held_summary_is_live_again<A>(live: DerivedFootprint<A>, at: Ghost<int>, se
         assert(*held.parts()[at@].sections == *live.parts()[at@].sections);
         assert(held.parts()[at@].reads_as(live.parts()[at@]));
     }
-    assert(held.clock() == live.clock());
+    let restored_time = held.total_time();
+    assert(restored_time == live.clock());
 }
 
 // LAW: a matcher is never restored by a guess. Two parts with ranges over one section refuse it, and nothing changes.

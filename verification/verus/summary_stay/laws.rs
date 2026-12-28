@@ -19,12 +19,14 @@ pub(crate) open spec fn folded(stay: Option<Stay>, clock: int) -> int {
 
 // LAW: at every clock the total holds a row once where the row counts then, and not at all where it does not.
 fn the_folded_total_is_right_at_every_clock(
-    window: SummaryWindow, start: i64, bounds: Option<(ValidSlice, i64)>, written: i64, time: i64, clock: i64,
+    valid: ValidSlice, moving: bool, start: i64, bounds: Option<(ValidSlice, i64)>, written: i64, time: i64, clock: i64,
 ) {
+    let window = summary_window(valid, moving);
     let stay = stay(window, start, bounds, written, time);
     proof {
-        if time <= clock && reached(window, start as int, clock as int) {
-            let counts = counted(window, start as int, bounds, written, clock as int);
+        let expected = if moving { SummaryWindow::Moving(valid.from) } else { SummaryWindow::Fixed(valid) };
+        if time <= clock && reached(expected, start as int, clock as int) {
+            let counts = counted(expected, start as int, bounds, written, clock as int);
             assert(folded(stay, clock as int) == if counts { 1int } else { 0 });
         }
     }

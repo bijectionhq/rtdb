@@ -61875,6 +61875,7 @@
         "rtdb_index_witness::touch::touches": "rust/crates/index-witness/src/touch.rs",
         "rtdb_index_witness::witness::summary_stay::kept_boundary_action": "rust/crates/index-witness/src/witness/summary_stay.rs",
         "rtdb_index_witness::witness::summary_stay::overlap": "rust/crates/index-witness/src/witness/summary_stay.rs",
+        "rtdb_index_witness::witness::summary_stay::summary_window": "rust/crates/index-witness/src/witness/summary_stay.rs",
         "rtdb_index_witness::witness::summary_stay::stay": "rust/crates/index-witness/src/witness/summary_stay.rs",
         "rtdb_index_witness::witness::witness_step::clock_before_commit": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::clock_boundary_due": "rust/crates/index-witness/src/witness/witness_step.rs",
@@ -61923,6 +61924,12 @@
           "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
           "find": "None => KeptBoundaryAction::AdmitNow(rows),",
           "replace": "None => KeptBoundaryAction::AdmitNow(1),"
+        },
+        "a_moving_window_starts_at_the_upper_bound": {
+          "function": "rtdb_index_witness::witness::summary_stay::summary_window",
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "if moving { SummaryWindow::Moving(valid.from) } else { SummaryWindow::Fixed(valid) }",
+          "replace": "if moving { SummaryWindow::Moving(valid.to) } else { SummaryWindow::Fixed(valid) }"
         },
         "an_end_at_the_commit_is_scheduled": {
           "function": "rtdb_index_witness::witness::summary_stay::stay",
