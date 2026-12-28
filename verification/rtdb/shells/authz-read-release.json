@@ -532,6 +532,14 @@
       "forbid": {
         "a read page never leaves around the one release of a page": "\\bhandoff\\(&egress"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs"
+      ],
+      "require": {
+        "each queued pool feed page carries its own release after dues": "let\\s+renewed\\s+=\\s+tokio::select!\\s+\\{[\\s\\S]*?renewed\\s+=\\s+Renewed::within\\(principal,\\s+RENEWAL_PATIENCE,\\s+watch\\.monotonic\\.as_ref\\(\\),\\s+watch\\.wall\\.as_ref\\(\\)\\)\\s+=>\\s+renewed,[\\s\\S]*?match\\s+renewed\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\.and_then\\(\\|renewed\\|\\s+watch\\.release_feed\\(node,\\s+renewed,\\s+target_ranges\\)\\)\\s+\\{"
+      }
     }
   ]
 }

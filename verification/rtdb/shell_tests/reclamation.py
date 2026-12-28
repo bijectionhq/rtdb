@@ -48,9 +48,9 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "raw index stage deadline comparison",
-            "rtdb_index::lifecycle::stage_live_at(tx.receipt().system_time.0, stage.expires_at_micros)",
-            ("stage.expires_at_micros > tx.receipt().system_time.0",
-             "tx.receipt().system_time.0 < stage.expires_at_micros"),
+            "defined.staged.first()",
+            ("defined.staged.first().filter(|stage| stage.expires_at_micros > cut.system_time.0)",
+             "defined.staged.first().filter(|stage| cut.system_time.0 < stage.expires_at_micros)"),
         )
         self.check_forbidden_replacements(
             shell, "stage derivation reads census time",
@@ -59,13 +59,8 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "index expiry invitations read census time",
-            "stage_live_at(tx.receipt().system_time.0, stage.expires_at_micros)",
-            ("stage_live_at(tx.census_moment().0, stage.expires_at_micros)",),
-        )
-        self.check_forbidden_replacements(
-            shell, "index expiry replay reads census time",
-            "stage_live_at(receipt.system_time.0, expiry.expires_at_micros)",
-            ("stage_live_at(tx.census_moment().0, expiry.expires_at_micros)",),
+            "if let Some(stage) = staged.first() {",
+            ("if let Some(stage) = staged.first().filter(|stage| stage.is_live_at(tx.census_moment())) {",),
         )
         self.check_rejected_replacements(
             shell, "the next R127 instant uses the folded lower bound and the ordered head successor",
@@ -472,7 +467,7 @@ class ReclamationShellTests(ShellCase):
         shell = "disposal-tombstone"
         self.check_forbidden_replacements(
             shell, "no other module builds a request that changes a keeper",
-            "        let disposed = self.view.maintenance.dispose_log(&log).await?;",
+            "        let row = self.request_trim(basis, accounted).await?;",
             ("        self.port.call_member(member, SegRequest::Drop { segment: segment.id }, progress).await?;",
              "        self.port.call_member(member, SegRequest::Fence { segment: segment.id }, progress).await?;"),
         )
@@ -483,7 +478,7 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "no RTDB crate deletes a segment key",
-            "        let disposed = self.view.maintenance.dispose_log(&log).await?;",
+            "        let row = self.request_trim(basis, accounted).await?;",
             ("        self.segment_keys.delete(&key).await?;", "        self.view.segment_keys().delete(&key).await?;"),
         )
 
@@ -1575,7 +1570,7 @@ class ReclamationShellTests(ShellCase):
             "CollectionRecords::new(self.storage.store().as_ref()).witness_retirement(db, scopes, &self.time).await?;",
             ("",),
         )
-        opening = "    async fn dispose_log(&self) -> WriteResult<Disposed> {\n"
+        opening = "    pub async fn request_trim(&self, basis: &TrimBasis, accounted: &AccountedHistory) -> Result<LogRetirement> {\n"
         self.check_forbidden_replacements(
             "keyring-lease", "no RTDB crate takes a segment key", opening,
             (opening + "        let _ = self.segment_keys.get(&self.db, SegmentId(0)).await;\n",))

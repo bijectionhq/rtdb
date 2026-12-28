@@ -376,7 +376,7 @@ class TrustShellTests(ShellCase):
              "named.actor_key(realm)).any(|key| key.digest == key_digest)",
              ("named.actor_key(realm)).any(|_| true)",)),
             ("logical pool placement records the audience before publishing the name",
-             "birth_access: Some(rtdb_database::attached::TenantAccess::restricted(request.audience.clone(), request.ceilings.clone())),",
+             "birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::restricted(request.audience.clone(), request.ceilings.clone())),",
              ("birth_access: None,",)),
             ("create retry identity binds the typed audience",
              "json(h, audience)?;",
@@ -1245,8 +1245,6 @@ class TrustShellTests(ShellCase):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
 
     def test_authenticated_relay_release_mutants(self):
-        MINT = ("a relayed mint consumes the peer and ends at the carried keeper witness, its certificate credential on that "
-                "witness or thirty seconds, on monotonic clocks only")
         for law, original, mutant in (
             ("only the authenticated server of the routed data pool proves a relay",
              "self.usage == Usage::Server, peer.scope", "true, peer.scope"),
@@ -1268,7 +1266,6 @@ class TrustShellTests(ShellCase):
              "RelayPeer { fence_us: self.fence_us }", "RelayPeer { fence_us: i64::MAX }"),
             ("one sealed relay proof carries the peer certificate as a credential fence and no host clock",
              "not_after.duration_since(SystemTime::UNIX_EPOCH).ok()", "Some(not_after).and(None::<Duration>)"),
-            (MINT, "anchor.observe(monotonic)?", "RelayAnchor::sample(monotonic).observe(monotonic)?"),
             ('only a single carried witness can be spent and forwarded unchanged within the allowance of its peer',
              "service_step::single_witness(first, values.next().is_some())", "first"),
             ('only a single carried witness can be spent and forwarded unchanged within the allowance of its peer',
@@ -1491,14 +1488,14 @@ class TrustShellTests(ShellCase):
             ("a unit variant of a tagged enum drops the fields beside its tag",
              alone + "    CellWide,\n", "CellWide,\n"),
             ("a unit variant of a tagged enum drops the fields beside its tag",
-             alone + "    Expired,\n", "Expired,\n"),
+             alone + "    Done,\n", "Done,\n"),
             ("a tagged enum on one line has a unit variant",
              "pub enum PoolCeiling {\n", "pub enum PoolCeiling { Everywhere,\n"),
             ("a tagged enum accepts unknown fields",
              '#[serde(tag = "phase", rename_all = "snake_case", deny_unknown_fields)]',
              '#[serde(tag = "phase", rename_all = "snake_case")]'),
             ("an untagged enum accepts unknown fields",
-             "#[serde(untagged, deny_unknown_fields)]\nenum HeldEnrollment", "#[serde(untagged)]\nenum HeldEnrollment"),
+             "#[serde(untagged, deny_unknown_fields)]\npub(super) enum PreparedTerminal", "#[serde(untagged)]\npub(super) enum PreparedTerminal"),
             ("a geometry operation without parameters drops the ones that it is given",
              "    " + alone + "    Centroid => (", "    Centroid => ("),
         ):

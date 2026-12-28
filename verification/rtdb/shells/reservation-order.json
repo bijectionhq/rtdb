@@ -231,7 +231,7 @@
       ],
       "require": {
         "a stock requires the principal, lapse and footprint in order with no suffix": "(?s)fn read_stock.*?take_fixed\\(body, 0x0a\\)\\?;\\s*let \\(lapse, rest\\) = take_signed\\(rest, 0x18\\)\\?;\\s*let \\(footprint, rest\\) = take_bytes\\(rest, 0x22\\)\\?;\\s*end\\(rest\\)\\?;",
-        "both durable grant events strictly decode the holder, lapse and footprint": "(?s)RESERVED => \\{\\s*let \\(principal, lapse, footprint\\) = read_stock\\(body\\)\\?;.*?REDEEMED => \\{.*?let \\(principal, lapse, footprint\\) = read_stock\\(turn\\)\\?;",
+        "both durable grant events strictly decode the holder, lapse and footprint": "(?s)fn read_stock\\(body: &\\[u8\\]\\)[^{]*\\{\\s*let \\(principal, rest\\) = take_fixed\\(body, 0x0a\\)\\?;.*?RESERVED => \\{\\s*let \\(principal, lapse, footprint\\) = read_stock\\(body\\)\\?;.*?REDEEMED => \\{.*?let \\(attempt, rest\\) = take_fixed\\(rest, 0x1a\\)\\?;.*?let \\(principal, lapse, footprint\\) = read_stock\\(turn\\)\\?;",
         "writing and replay require the same positive turn fields": "(?s)positive_turn_field\\(Some\\(record.sequence\\)\\).*?positive_turn_field\\(Some\\(\\*lease_micros\\)\\).*?positive_turn_field\\(Some\\(sequence\\)\\).*?positive_turn_field\\(Some\\(lease\\)\\)"
       }
     },

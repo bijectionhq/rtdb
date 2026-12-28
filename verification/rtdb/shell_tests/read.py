@@ -1407,7 +1407,7 @@ class ReadShellTests(ShellCase):
              "through: Some(window.through.basis.position()),",
              "through: Some(target),"),
             ("a registry terminal immediately follows its affirmed prefix and requires a distinct new pin and Exact seal",
-             "follows(at.position, before.position)", "before.position < at.position"),
+             "follows(at.position, before.position.max(base))", "before.position < at.position"),
             ("a registry terminal immediately follows its affirmed prefix and requires a distinct new pin and Exact seal",
              "pin.digest == previous.digest", "false"),
             ("a registry terminal immediately follows its affirmed prefix and requires a distinct new pin and Exact seal",

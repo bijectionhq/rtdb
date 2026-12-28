@@ -19,7 +19,7 @@
       ],
       "forbid": {
         "an owner's prefetch reads the history its epochs bootstrap from, placed or not (SHARD-v2 ix-stats, R36)": "(?s)fn epoch_bootstrap_reads(?:(?!\\n    \\}\\n).)*?is_absent",
-        "an owner's prefetch reads the definitions an erase's republish needs, placed or not (SHARD-v2 ix-stats, R36)": "let erase_statistics = [^;]*shard_placement\\("
+        "an owner's prefetch reads the definitions an erase's republish needs, placed or not (SHARD-v2 ix-stats, R36)": "(?s)fn needs_erase_statistics_reads(?:(?!\\n    \\}\\n).)*?shard_placement\\(|let erase_statistics = [^;]*shard_placement\\("
       }
     },
     {

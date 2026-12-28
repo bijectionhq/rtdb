@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/query/src/sections/index_seek.rs"],
+      "paths": [
+        "rust/crates/query/src/sections/index_seek.rs"
+      ],
       "require": {
         "placed point admission receives the whole row conjunction only for eligible reads": "if !read_step::admits_point_key_query\\(placed, predicate\\.closed_partitions\\(\\)\\.is_some\\(\\), rows\\) \\{\\s*return None;\\s*\\}\\s*point_ids\\(match predicate\\.row_filter\\(\\)\\? \\{\\s*Filter::And\\(terms\\) => terms\\.as_slice\\(\\),\\s*term => std::slice::from_ref\\(term\\),\\s*\\}\\)",
         "the primary plan compares the actual first place window when no point set exists": "let points = point_ids_for\\(predicate, placed, true\\)\\.is_some\\(\\);\\s*let narrowed = if points \\{ None \\} else \\{\\s*predicate\\.partition_in\\.first\\(\\)\\.map\\(\\|place\\| place_range\\(predicate, place\\) != place_rows\\(place\\)\\)\\s*\\};\\s*read_step::restricts_primary\\(points, narrowed\\)"
@@ -22,12 +24,13 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "hosted typed binary seeks nominate live keys from bounded ranges without walking live rows (R75)": "let ordered = seeks\\.iter\\(\\)\\.all\\(\\|seek\\| seek\\.range\\.start\\(\\)\\.first\\(\\) == Some\\(\\&tag\\) \\&\\& seek\\.payload\\(\\)\\.is_some\\(\\)\\)\\s*\\&\\& self\\.snapshot\\.iter_segments\\(table\\)\\.all\\(\\|segment\\| segment\\.has_binary_keys\\(\\)\\);\\s*if ordered \\{ return Ok\\(LiveNames::Ordered\\); \\}\\s*if windowed \\{ return Err\\(row_window_exhausted\\(\\)\\); \\}[\\s\\S]*?LiveNames::Ordered => \\{\\s*let \\(lo, hi\\) = seek\\.payload\\(\\)\\.ok_or_else\\(miss\\)\\?;\\s*for segment in self\\.reader\\.snapshot\\.iter_segments\\(self\\.table\\) \\{\\s*for \\(_, iid\\) in segment\\.binary_ids\\(lo, hi\\) \\{\\s*self\\.work\\.versions = self\\.work\\.versions\\.saturating_add\\(1\\);\\s*ids\\.insert\\(iid\\);\\s*\\}\\s*\\}\\s*\\}"
+        "hosted typed binary seeks nominate live keys from bounded ranges without walking live rows (R75)": "let ordered = seeks\\.iter\\(\\)\\.all\\(\\|seek\\| seek\\.range\\.start\\(\\)\\.first\\(\\) == Some\\(\\&tag\\) \\&\\& seek\\.payload\\(\\)\\.is_some\\(\\)\\)\\s*\\&\\& self\\.snapshot\\.iter_segments\\(table\\)\\.all\\(\\|segment\\| segment\\.has_binary_keys\\(\\)\\);\\s*if ordered \\{ return Ok\\(LiveNames::Ordered\\); \\}\\s*if windowed \\{ return Err\\(row_window_exhausted\\(\\)\\); \\}[\\s\\S]*?LiveNames::Ordered => \\{\\s*let \\(lo, hi\\) = seek\\.payload\\(\\)\\.ok_or_else\\(miss\\)\\?;\\s*for segment in self\\.reader\\.snapshot\\.iter_segments\\(self\\.table\\) \\{\\s*for \\(_, iid\\) in segment\\.binary_ids\\(lo, hi\\) \\{\\s*self\\.work\\.versions = self\\.work\\.versions\\.saturating_add\\(1\\);\\s*ids\\.insert\\(iid\\);\\s*\\}\\s*\\}\\s*\\}[\\s\\S]*?LiveNames::Ordered\\s+=>\\s+\\{\\s+let\\s+\\(lo,\\s+hi\\)\\s+=\\s+seek\\.payload\\(\\)\\.ok_or_else\\(miss\\)\\?;\\s+for\\s+segment\\s+in\\s+reader\\.snapshot\\.iter_segments\\(table\\)\\s+\\{\\s+let\\s+mut\\s+keys\\s+=\\s+segment\\.binary_ids\\(lo,\\s+hi\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs", "rust/crates/query/src/sections/read.rs"
+        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "unit pages resume past the row key with a bounded index seek and point hydration (R75)": "(?s)async fn unit_page<.*?let wanted = read_w29_step::page_lookahead\\(limit\\);.*?let mut ranges = unit_ranges\\(source, \\&query\\.predicate, unit, destinations, budget\\)\\.await\\?;\\s*resume_unit_ranges\\(\\&mut ranges, unit, after\\.as_ref\\(\\)\\);.*?for mut unread in ranges \\{\\s*loop \\{\\s*let entries = source\\.keys\\(KeyIndex::Units, \\&query\\.predicate\\.table, vec!\\[unread\\.clone\\(\\)\\], Some\\(wanted\\), budget\\)\\.await\\?;\\s*let keys: BTreeSet<_> = entries\\.iter\\(\\)\\.filter_map\\(\\|entry\\| rtdb_typed_model::seek::unit_row\\(entry\\)\\)\\.collect\\(\\);\\s*let exhausted = bound_step::unit_exhausted\\(keys\\.len\\(\\), wanted\\);\\s*let keys: BTreeSet<_> = keys\\.into_iter\\(\\)\\.take\\(wanted\\)\\.collect\\(\\);\\s*let Some\\(next\\) = keys\\.last\\(\\) else \\{ break; \\};\\s*unread = key_walk::after\\(false, unread, \\&unit\\.entry\\(next\\), false\\);\\s*let hydrated = unit_point_rows\\(source, defined, \\&query\\.predicate, keys, destinations, budget\\)\\.await\\?;\\s*if !page\\.append\\(hydrated, \\&tests, project, limit, work\\.as_deref_mut\\(\\)\\)\\? \\{\\s*return Ok\\(Answer::Rows \\{ rows: page\\.rows, resume: page\\.last \\}\\);\\s*\\}\\s*if exhausted \\{ break; \\}\\s*\\}\\s*\\}\\s*Ok\\(Answer::Rows \\{ rows: page\\.rows, resume: None \\}\\).*?fn resume_unit_ranges\\(.*?if let Some\\(after\\) = after\\.and_then\\(rtdb_typed_model::query::unit_page_key\\) \\{\\s*let cursor = unit\\.entry\\(after\\);\\s*for range in ranges\\.iter_mut\\(\\) \\{ \\*range = key_walk::after\\(false, std::mem::take\\(range\\), \\&cursor, false\\); \\}\\s*ranges\\.retain\\(\\|range\\| key_walk::open\\(\\&range\\.0, \\&range\\.1\\)\\);.*?impl UnitPage.*?let next = Keyset\\(vec!\\[TypedValue::Binary\\(key\\)\\]\\);.*?self\\.last = Some\\(next\\);"
@@ -35,7 +38,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs", "rust/crates/query/src/sections/read.rs"
+        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "typed Contains Units is answered by index postings and row points outside the general row seek (R75)": "pub\\(crate\\)\\s*async\\s*fn\\s*unit_rows<S:\\s*SectionSource>\\(\\s*source:\\s*&S,\\s*defined:\\s*&Defined,\\s*predicate:\\s*&Predicate,\\s*unit:\\s*&Posting,\\s*destinations:\\s*Option<&BTreeSet<Vec<u8>>>,\\s*budget:\\s*&mut\\s*S::Budget,\\s*\\)\\s*->\\s*Result<Vec<\\(VersionId,\\s*AdapterRow\\)>>\\s*\\{\\s*let\\s*entries\\s*=\\s*source\\.keys\\(KeyIndex::Units,\\s*&predicate\\.table,\\s*vec!\\[unit\\.entries\\(\\)\\],\\s*None,\\s*budget\\)\\.await\\?;\\s*let\\s*keys:\\s*BTreeSet<_>\\s*=\\s*entries\\.iter\\(\\)\\.filter_map\\(\\|entry\\|\\s*(?:\\w+::)*unit_row\\(entry\\)\\)\\.collect\\(\\);\\s*unit_point_rows\\(source,\\s*defined,\\s*predicate,\\s*keys,\\s*destinations,\\s*budget\\)\\.await[\\s\\S]*?keys\\.map\\(\\|key\\|\\s*(?:\\w+::)*row_point\\(&key\\)\\)\\.collect\\(\\)[\\s\\S]*?source\\.rows\\(defined,\\s*ranges,\\s*RowTime::Cut,\\s*budget\\)"
@@ -43,7 +47,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query_witness.rs", "rust/crates/query/src/sections/query_witness.rs"
+        "rust/crates/typed-model/src/query_witness.rs",
+        "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
         "recorded unit answers gather their erasure dependencies by the same unit seek (R75)": "(?s)let rows = self\\.data_row_units\\(source, defined, budget\\)\\.await\\?;.*?async fn data_row_units.*?let Some\\(posting\\) = (?:\\w+::)+read::query_posting\\(&self\\.query\\) else \\{.*?let\\s*destinations\\s*=\\s*self\\.witness\\.footprint\\(\\)\\.membership_destinations\\(\\);\\s*let mut rows = (?:\\w+::)+read::unit_row_units\\(source, defined, predicate, &posting, destinations\\.as_ref\\(\\), budget\\)\\.await\\?.*?async fn admitted_data_rows.*?if let Some\\(unit\\) = (?:\\w+::)+read::query_posting\\(&self\\.query\\) \\{\\s*let\\s*destinations\\s*=\\s*self\\.witness\\.footprint\\(\\)\\.membership_destinations\\(\\);\\s*return Ok\\((?:\\w+::)+read::unit_rows\\(source, defined, predicate, &unit, destinations\\.as_ref\\(\\), budget\\)\\.await\\?"
@@ -70,7 +75,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs", "rust/crates/query/src/sections/read.rs"
+        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "the general ordered page takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)": "(?s)async fn ordered_answer<.*?scan\\.walk_ordered\\(captured,.*?async fn walk_ordered<.*?OrderedMerge::new\\(plan\\.reverse, runs\\)\\?;.*?self\\.ordered_front\\(captured, &mut ordered,.*?async fn ordered_front<.*?self\\.ordered_batch\\(ordered, wanted\\)\\?;.*?self\\.ordered_history\\(output, &candidate, histories,.*?fn ordered_batch<.*?ordered\\.next_candidate\\(\\)\\?.*?fn ordered_history\\(.*?if defined\\.def\\.valid_time\\(\\) \\{ order_slices\\(&mut versions, \\|\\(_, \\(row, _\\)\\)\\| row\\.valid\\.from\\); \\}"
@@ -78,7 +84,8 @@
     },
     {
       "paths": [
-        "rust/crates/storage-encoding/src/ordered_merge.rs", "rust/crates/query/src/sections/ordered_merge.rs"
+        "rust/crates/storage-encoding/src/ordered_merge.rs",
+        "rust/crates/query/src/sections/ordered_merge.rs"
       ],
       "require": {
         "the ordered merge emits only what its proven step selects and drains a tie before a limit applies (SHARD-v2 typed reads, R34)": "heads\\.push\\(candidate::head_seat\\(suffix,\\s+bound\\.place,\\s+range\\)\\);[\\s\\S]*?selection::arrange\\(reverse,\\s+&mut\\s+heads\\);[\\s\\S]*?pub\\s+fn\\s+next_candidate\\([\\s\\S]*?let\\s+Some\\(\\(suffix,\\s+place\\)\\)\\s+=\\s+candidate::position_of\\(self\\.heads\\.first\\(\\)\\.copied\\(\\)\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?let\\s+first\\s+=\\s+self\\.advance\\(\\)\\?;[\\s\\S]*?while\\s+candidate::tied\\(self\\.reverse,\\s+suffix,\\s+place,\\s+candidate::position_of\\(self\\.heads\\.first\\(\\)\\.copied\\(\\)\\)\\)\\s+\\{\\s+ties\\.push\\(self\\.advance\\(\\)\\?\\);\\s+\\}[\\s\\S]*?fn\\s+advance\\([\\s\\S]*?let\\s+range\\s+=\\s+candidate::range_of\\(self\\.heads\\.first\\(\\)\\.copied\\(\\)\\)\\.ok_or_else\\(disordered\\)\\?;\\s+let\\s+run\\s+=\\s+self\\.runs\\.get_mut\\(range\\)\\.ok_or_else\\(disordered\\)\\?;\\s+let\\s+next\\s+=\\s+run\\.entries\\.next\\(\\);\\s+let\\s+suffix\\s+=\\s+offered_suffix\\(next\\.as_ref\\(\\)\\.map\\(\\|entry\\|\\s+entry\\.0\\),\\s+run\\.suffix_start\\)\\?;\\s+selection::advance\\(self\\.reverse,\\s+&mut\\s+self\\.heads,\\s+suffix\\)\\.ok_or_else\\(disordered\\)\\?;\\s+std::mem::replace\\(&mut\\s+run\\.head,\\s+next\\)\\.ok_or_else\\(disordered\\)"
@@ -86,7 +93,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs", "rust/crates/query/src/sections/read.rs"
+        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)": "let\\s+partials:\\s+Vec<_>\\s+=\\s+reads\\.into_iter\\(\\)\\.map\\(\\|read\\|\\s+\\{[^}]*rtdb_index::total::partial_with_contributors\\(&read, ranges, window, frame\\.live_at\\.0, sums\\.len\\(\\)\\)",

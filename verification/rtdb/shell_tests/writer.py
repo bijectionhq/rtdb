@@ -153,7 +153,7 @@ class WriterShellTests(ShellCase):
             (read, "checked_opening((payload, body), checked)?", "checked_opening((payload, body), Ok(true))?"),
             (read, "checked)?.ok_or_else(invalid_opening)?", "checked).ok().flatten().ok_or_else(invalid_opening)?"),
             (read, "restored_control_fields(at, coordinates, sections)?", "restored_control_fields(at, coordinates, sections).ok().flatten()"),
-            ("the write adapter seals a new payload once", "seal_fork_birth(address, filter, staged, plain)", "seal_fork_birth(address, filter, &[], plain)"),
+            ("the write adapter seals a new payload once", "self.keys.seal(address, &payload).await?", "self.keys.seal(address, &self.keys.payload(plain)?).await?"),
             ("a bad opening reports the segment database and committed position", "database_id(segment.genesis.log_ref.log)", "database_id(LogId(0))"),
             (split, "kept_vote(&found.other)", "kept_vote(&found.one)"),
             (split, "other_signed = %record.votes[1].signed", "other_signed = %record.votes[0].signed"),
@@ -821,7 +821,7 @@ class WriterShellTests(ShellCase):
              "(write.predecessor(), write.tx_key(),", "(None, write.tx_key(),"),
             (stage, "\n            || !pending.owns_original(InFlight::opening)", ""),
             ("missing decision reads take precedence over any provisional append",
-             "state_step::retry_decision(misses.len(),", "state_step::retry_decision(0,"),
+             "state_step::retry_decision(misses.len(), result", "state_step::retry_decision(0, result"),
             ("the stored sample is distinct from the assigned receipt instant",
              "(frame.observed().0, frame.time().0)", "(frame.time().0, frame.time().0)"),
             ("the stored sample is distinct from the assigned receipt instant",
@@ -968,8 +968,8 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(shell, "the pool cell service never routes the reservation limit edit",
-            "(cell_paths::HEADS, CellCall::Heads),",
-            ("(cell_paths::SET_RESERVATION_LIMITS, CellCall::Heads),",))
+            "    pub heads: Option<Arc<NodeHeads>>,\n",
+            ("    pub heads: Option<Arc<NodeHeads>>,\n    pub limits: Route<{ cell_paths::SET_RESERVATION_LIMITS }>,\n",))
 
     def test_placed_append_requires_verified_origin_and_current_authority(self):
         stages = "the publication stages take each input from the sending seat and the install"
@@ -1424,7 +1424,7 @@ class WriterShellTests(ShellCase):
             ("the version line of an unborn fork is the line of its birth root",
              "ColdRoot::Fork(fork) => fork.line(),", "ColdRoot::Fork(_) => Ok(FrameCoordinates::default()),"),
             ("a birth resolves its root version from the log position and frontier",
-             "(edge.through.0, edge.frontier.0)", "(edge.through.0, edge.through.0)"),
+             ".map(|edge| (edge.through.0, edge.frontier.0))", ".map(|edge| (edge.through.0, edge.through.0))"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(
@@ -2342,7 +2342,7 @@ class WriterShellTests(ShellCase):
             (bounds, "range.through.0, after.is_some()", "range.through.0, true"),
             (renewal, "(held.time.0, held.after)", "(held.time.0, after)"),
             (renewal, "(time.0, after), held.class == class", "(time.0, after), true"),
-            (late, "let judged = meta.index().witnessed_lower();", "let judged = newest;"),
+            (late, "judged.map(|lower| lower.as_micros())", "newest.map(|lower| lower.as_micros())"),
             (late, "backup_step::is_expiry(before.0, requested.0)", "true"),
             (refusal, "meta.arms_placements(transaction_key)", "false"),
             (refusal, "self.database.require_prefix()?.transactions.head().meta.pin_request_refused(transaction_key, None)",
@@ -2384,7 +2384,7 @@ class WriterShellTests(ShellCase):
         let writer_epoch = self.authority()?;"""))
         held = """self.database.refresh().await?;
         self.database.authority()?;
-        // An arming whose fence"""
+        // A late placement contributes"""
         self.check_rejected_replacements(
             shell, "a held feed pin is confirmed only by a writer that read the log", held,
             (held.replace("self.database.authority()?;", ""), held.replace("self.database.refresh().await?;", "")))
@@ -2520,16 +2520,16 @@ class WriterShellTests(ShellCase):
              "let (principal, lapse, footprint) = read_stock(body)?;", ("let (principal, lapse, footprint) = ([0; 32], 0, Vec::new());",)),
             ('both durable grant events strictly decode the holder, lapse and footprint',
              "let (principal, lapse, footprint) = read_stock(turn)?;", ("let (principal, lapse, footprint) = ([0; 32], 0, Vec::new());",)),
+            ('writing and replay require the same positive turn fields',
+             'positive_turn_field(Some(lease))', ('Some(lease)',)),
             ('both durable grant events strictly decode the holder, lapse and footprint',
-             'lease_micros: positive_turn_field(redeemed.lease_micros)', ('lease_micros: redeemed.lease_micros',)),
+             'take_fixed(body, 0x0a)?', ('take_bytes(body, 0x0a)?',)),
             ('both durable grant events strictly decode the holder, lapse and footprint',
-             'turn.principal.as_deref().and_then(fixed::<32>)', ('turn.principal.as_deref().and_then(fixed::<16>)',)),
-            ('both durable grant events strictly decode the holder, lapse and footprint',
-             'redeemed.attempt.as_deref().and_then(fixed::<32>)', ('Some([0; 32])',)),
+             'take_fixed(rest, 0x1a)?', ('take_bytes(rest, 0x1a)?',)),
             ('writing and replay require the same positive turn fields',
              "positive_turn_field(Some(sequence))", ("Some(sequence)",)),
             ('writing and replay require the same positive turn fields',
-             'positive_turn_field(reservation.sequence)', ('reservation.sequence',)),
+             'positive_turn_field(Some(record.sequence))', ('Some(record.sequence)',)),
             ('writing and replay require the same positive turn fields',
              'positive_turn_field(Some(*lease_micros))', ('Some(*lease_micros)',)),
             ('the checkpoint preserves the exact footprint of each live dedicated grant',
@@ -4213,8 +4213,8 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "suspension", "the writer lowers a submit's branches as the wake lowers them",
-            "tx::erases_only(&self.ops)",
-            ("!self.ops.is_empty() && self.ops.iter().all(|op| matches!(op, tx::Mutation::Erase(_)))",),
+            "rtdb_query::submit::erases_only(&plan.ops)",
+            ("!plan.ops.is_empty() && plan.ops.iter().all(|op| matches!(op, tx::Mutation::Erase(_)))",),
         )
         self.check_rejected_replacements(
             "suspension", "the hosted writer orders the same transaction that the suspended wake can classify",
@@ -4374,7 +4374,8 @@ class WriterShellTests(ShellCase):
             ("the reservation lapse is exclusive at the candidate's ordered time",
              "member_step::reservation_expired(candidate.cut().system_time.0, check.lapse.map(|end| end.0))", "false"),
             ("the local decision checks the turn and judges the candidate before taking the grant",
-             "            checked.as_ref(),\n            &kernel,", "            None,\n            &kernel,"),
+             "            checked.as_ref(),\n            &kernel,\n            context,\n            None,\n            Preparation::Pinned,",
+             "            None,\n            &kernel,\n            context,\n            None,\n            Preparation::Pinned,"),
             ("the local decision checks the turn and judges the candidate before taking the grant",
              "let mut planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read)?",
              "let mut planned = stage_ordered(writer, decision, other_grant, writer_epoch, stream, family_mask_read)?"),
@@ -4409,7 +4410,7 @@ class WriterShellTests(ShellCase):
             ("a fresh Publish is prepared only under an admitted order and turn",
              "self.require_keyed_turn(&turn).map_err(Anomaly::with_prior_use_unknown)?;", ""),
             ("the single-log book considers only current-incarnation reservations",
-             "if standing::stands(sequence, live.lapse, now, incarnation)", "if live.lapse > now.0"),
+             "|(sequence, turn)| standing::stands(*sequence, turn.lapse, now, incarnation)", "|(_, turn)| turn.lapse > now.0"),
             ("a local conflict receipt follows the durable redemption append after a first-grant lookup",
              "self.writes().append_group(writer, records).await?;", "let _ = records;"),
             ("a local conflict receipt follows the durable redemption append after a first-grant lookup",
@@ -4480,7 +4481,7 @@ class WriterShellTests(ShellCase):
              "TicketStatus::Restored(mark) => Err(rtdb_tx_contract::reservation::reservation_restored(",
              ("TicketStatus::Restored(mark) => Err(rtdb_value::error::Anomaly::cut_undone(",)),
             ("a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)",
-             "TicketStatus::Succeeded(succession) => Err(rtdb_tx::transact::reservation_succeeded(succession)),",
+             "TicketStatus::Succeeded(succession) => Err(rtdb_tx_contract::reservation::reservation_succeeded(succession)),",
              ("TicketStatus::Succeeded(_) => Ok(()),",)),
             ("a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)",
              "let history = if ticket.database() == basis.database_id()", ("let history = if ticket.database() != basis.database_id()",)),

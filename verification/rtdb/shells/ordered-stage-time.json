@@ -2,7 +2,9 @@
   "enforce_forbids": true,
   "checks": [
     {
-      "paths": ["rust/crates/maintenance/src/jobs/domain/index_planning.rs"],
+      "paths": [
+        "rust/crates/maintenance/src/jobs/domain/index_planning.rs"
+      ],
       "require": {
         "section requests and job construction share the maintenance projection gate": "self\\.derived_kinds\\.sections\\(\\)\\.maintained\\(head, storage, table\\)\\.await[\\s\\S]*?async fn table_sections\\([\\s\\S]*?self\\.maintained\\(resident, storage, table\\)\\.await\\?;[\\s\\S]*?self\\.table_sections\\(db_id, root, ledger, &resident, storage, table\\)\\.await;"
       },
@@ -12,7 +14,9 @@
       }
     },
     {
-      "paths": ["rust/crates/maintenance/src/typed_projections.rs"],
+      "paths": [
+        "rust/crates/maintenance/src/typed_projections.rs"
+      ],
       "require": {
         "maintenance stages use the next R127 instant from the opened head": "let stage_time = maintenance_stage_time\\(&head\\.meta\\)\\?;\\s*self\\.maintained_for\\(head, storage, head\\.cut\\(\\), stage_time, Some\\(table\\)\\)\\.await",
         "the next R127 instant uses the folded lower bound and the ordered head successor": "let predecessor = head\\.head\\(\\)\\.system_time\\.max\\(head\\.last_restore_commit\\(\\)\\.unwrap_or\\(Timestamp::MIN\\)\\);\\s*let lower = head\\.witnessed_lo\\(\\)\\.unwrap_or\\(Timestamp::MIN\\);\\s*assign\\(None, Some\\(predecessor\\.0\\), TimeReq::Observed\\(lower\\.0\\)\\)"
@@ -23,27 +27,27 @@
       }
     },
     {
-      "paths": ["rust/crates/*/src/**/*.rs"],
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
       "forbid": {
         "raw index stage deadline comparison": "\\bexpires_at_micros\\s*(?:[<>]|==|!=)|(?:[<>]=?|==|!=)\\s*(?:[A-Za-z_]\\w*\\s*\\.\\s*)*expires_at_micros\\b"
       }
     },
     {
-      "paths": ["rust/crates/maintenance/src/typed_projections.rs"],
+      "paths": [
+        "rust/crates/maintenance/src/typed_projections.rs"
+      ],
       "require": {
         "retirement excludes current stages and every retained active definition": "(?s)fn detached_stage_identities\\([^{}]*\\{.*?if let Some\\(current\\) = current \\{\\s*(?://[^\\n]*\\n\\s*)?for stage in &current\\.staged \\{\\s*protected\\.extend\\(staged_projections\\(&current\\.def, stage\\)\\.map\\(\\|p\\| p\\.identity\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*let mut candidates = BTreeSet::new\\(\\);\\s*for defined in history \\{\\s*protected\\.extend\\(section_keys\\(&defined\\.def, 0\\)\\.map\\(\\|\\(\\.\\., key\\)\\| key\\.identity\\)\\);\\s*for stage in &defined\\.staged \\{\\s*candidates\\.extend\\(staged_projections\\(&defined\\.def, stage\\)\\.map\\(\\|p\\| p\\.identity\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*candidates\\.difference\\(&protected\\)\\.copied\\(\\)\\.collect\\(\\)\\s*\\}"
       }
     },
     {
-      "paths": ["rust/crates/writer-index/src/index_stages.rs"],
+      "paths": [
+        "rust/crates/writer-index/src/index_stages.rs"
+      ],
       "forbid": {
         "index expiry invitations read census time": "(?ms)^pub async fn arm_index_stages\\((?:(?!^\\}).)*\\b(?:census_moment\\w*|moment_time|commit_ts)\\b"
-      }
-    },
-    {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
-      "forbid": {
-        "index expiry replay reads census time": "(?ms)^    if submit\\.names_index_expiry\\(\\)(?:(?!^    \\}).)*\\b(?:census_moment\\w*|moment_time|commit_ts)\\b"
       }
     }
   ]

@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/query-operators/src/batches.rs"],
+      "paths": [
+        "rust/crates/query-operators/src/batches.rs"
+      ],
       "require": {
         "LIMIT debits actual skips and applies the slice to the same input page": "(?s)let skipped = input\\.skip_complete_pages\\(slice\\.offset\\(\\)\\)\\?;.*?if !slice\\.pass\\(skipped\\).*?if !advance_limit\\(input, &mut self\\.slice\\)\\?.*?poll_nested_batch\\(input\\.as_mut\\(\\)\\)\\.await\\?.*?let \\(start, count\\) = self\\.slice\\.take\\(batch\\.len\\);.*?return batch\\.slice\\(start, count, self\\.context\\.memory\\(\\)\\)",
         "UNION ALL drains nonempty left pages before polling the right cursor": "(?s)while let Some\\(batch\\) = left\\.next_batch\\(\\)\\.await\\? \\{\\s*if batches_step::nonempty\\(batch\\.len\\) \\{ return Ok\\(Some\\(batch\\)\\); \\}\\s*\\}\\s*\\}\\s*self\\.left = None;\\s*while let Some\\(batch\\) = self\\.right\\.next_batch\\(\\)\\.await\\? \\{\\s*if batches_step::nonempty\\(batch\\.len\\)",
@@ -11,26 +13,34 @@
       }
     },
     {
-      "paths": ["rust/crates/plan/src/physical_step.rs"],
+      "paths": [
+        "rust/crates/plan/src/physical_step.rs"
+      ],
       "require": {
         "mark and apply send their arguments to the dependent schema rule": "(?s)pub fn schema_step<.*?Operator::Mark \\{ arguments, condition, comparison, output \\} =>\\s*Dependent\\(arguments, SchemaDependent::Mark\\(condition, comparison, output\\)\\),\\s*Operator::Apply \\{ arguments, kind, output \\} => Dependent\\(arguments, SchemaDependent::Apply\\(kind, output\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/query-operators/src/runtime_schema.rs"],
+      "paths": [
+        "rust/crates/query-operators/src/runtime_schema.rs"
+      ],
       "require": {
         "dependent bindings see the original input and correlated depth addresses the innermost scope first": "(?s)match rtdb_plan::schema_step\\(physical\\.operator\\(\\)\\).*?SchemaRule::Dependent\\(arguments, rule\\) => \\{.*?let input = child\\(\\)\\?;\\s*schema_step::emit_child_step\\(inputs, &mut children, \\|second\\| \\{\\s*let runtime = dependent_relation\\(second, emitter, &input, arguments\\)\\?;\\s*let schema = dependent_schema\\(rule, &input, runtime\\.schema\\(\\), emitter\\)\\?.*?bound\\.insert\\(\\*index, expression_type\\(expr, input, emitter\\)\\?\\);.*?schema_step::dependent_scopes\\(emitter\\.outer\\.to_vec\\(\\), input\\.clone\\(\\)\\).*?parameters: &bound, outer: &scopes.*?SchemaDependent::Mark\\(condition, comparison, output\\).*?SchemaDependent::Apply\\(kind, output\\).*?schema_step::outer_scope\\(emitter\\.outer, \\*depth\\).*?\\.and_then\\(\\|schema\\| schema\\.get\\(\\*id\\)\\)",
         "runtime binary plan reuse requires both original operand types": "let planned = schema_step::binary_plan\\(expr, left_type == left\\.data_type\\(\\), \\|\\| right_type == right\\.data_type\\(\\)\\);\\s*binary_type\\(\\*op, planned, left_type, right_type\\)\\?"
       }
     },
     {
-      "paths": ["rust/crates/plan/src/side_index.rs"],
+      "paths": [
+        "rust/crates/plan/src/side_index.rs"
+      ],
       "require": {
         "projection order resolves by the first output identity and preserves both ordering flags": "(?s)expr: substitute_named\\(&sort\\.expr, expressions\\),.*?descending: sort\\.descending,.*?nulls_first: sort\\.nulls_first,.*?let source = rtdb_storage_encoding::walks::find\\(expressions\\.iter\\(\\), \\|named\\| order_source\\(id\\.0, named\\.field\\.id\\.0, &named\\.expr\\)\\);.*?crate::bound_reach::substitution_step\\(source, expr\\)\\.clone\\(\\)"
       }
     },
     {
-      "paths": ["rust/crates/sql/src/expression.rs"],
+      "paths": [
+        "rust/crates/sql/src/expression.rs"
+      ],
       "require": {
         "the comparison and its mark polarity reach both quantified inputs": "(?s)let test = step::quantified_test\\(op, negated_operator\\(op\\)\\?, \\*all\\);.*?self\\.quantified_subquery\\(left, query, test\\.0, test\\.1, input, replacements\\)\\?.*?self\\.quantified_array\\(left, right, test, input, replacements\\)\\?",
         "only a missing USER column takes the session fallback": "(?s)let column = call_step::user_column\\(\\*niladic, \\|\\| \\{\\s*let name = rtdb_plan::Identifier \\{ text: \"user\"\\.into\\(\\), quoted: false \\};\\s*input\\.scope\\(\\)\\.resolve\\(&mut self\\.state\\.columns, &mut self\\.state\\.ids, &\\[name\\]\\)\\s*\\}\\)\\?;\\s*match column \\{\\s*Some\\(column\\) => column,\\s*None => call\\(niladic_function\\(\\*niladic\\), Vec::new\\(\\)\\)\\?",
@@ -41,13 +51,17 @@
       }
     },
     {
-      "paths": ["rust/crates/sql/src/subquery.rs"],
+      "paths": [
+        "rust/crates/sql/src/subquery.rs"
+      ],
       "require": {
         "the array mark uses its selected comparison without another inversion": "(?s)fn quantified_array\\(.*?\\(comparison, all\\): \\(BinaryOp, bool\\).*?all, equality: comparison == BinaryOp::Eq,.*?if step::looks_up\\(lookup\\).*?self\\.quantified\\(needle\\.expression\\(\\), dependent, arguments, comparison, all, input\\)"
       }
     },
     {
-      "paths": ["rust/crates/sql/src/expression.rs"],
+      "paths": [
+        "rust/crates/sql/src/expression.rs"
+      ],
       "require": {
         "the exact window or aggregate occurrence precedes the expression key": "(?s)let key = step::occurrence_step\\(.*?over\\.is_some\\(\\), ReplacementKey::Window\\(expression\\.span\\), ReplacementKey::Aggregate\\(expression\\.span\\),.*?replacements\\.get\\(&key\\).*?step::replacement\\(occurrence, !replacements\\.is_empty\\(\\), \\|\\| \\{.*?replacements\\.get\\(&ReplacementKey::Expression\\(expr_key\\(self\\.state\\.source, expression\\)\\)\\)",
         "only searched CASE guards can close the following arms": "(?s)fn literal_guard\\(candidate: &Expr\\).*?Expr::Literal\\(Value::Null\\) => Some\\(false\\),.*?_ => None,.*?let \\(demand, remaining\\) = step::case_arm\\(can_reach, operand\\.is_some\\(\\), literal_guard\\(&candidate\\)\\);.*?can_reach = remaining;.*?self\\.expr_with_demand\\(result, input, replacements, demand\\)\\?.*?step::result_demand\\(can_reach, None\\)",
@@ -56,7 +70,9 @@
       }
     },
     {
-      "paths": ["rust/crates/sql/tests/scalar_trace.rs"],
+      "paths": [
+        "rust/crates/sql/tests/scalar_trace.rs"
+      ],
       "require": {
         "the result matrix distinguishes a null-only equality from nullable Boolean OR": "\\(\"SELECT NULL IN \\(1\\)\", Layout::NULL, vec!\\[Value::Null\\]\\),[\\s\\S]*?\\(\"SELECT 1 IN \\(NULL,NULL\\)\", Layout::NULLABLE_BOOL, vec!\\[Value::Null\\]\\)",
         "the result matrix checks both schema phases and the emitted field": "assert_eq!\\(Layout::of\\(field\\), executing\\);[\\s\\S]*?assert_eq!\\(trace.described, layout,[^;]*;\\s*assert_eq!\\(trace.executing, layout,",
@@ -65,61 +81,81 @@
       }
     },
     {
-      "paths": ["rust/crates/eval/src/lib.rs"],
+      "paths": [
+        "rust/crates/eval/src/lib.rs"
+      ],
       "require": {
         "the entropy control observes one membership draw and two cloned-equality draws": "\\[\\(once, true, 1\\), \\(twice, false, 2\\)\\][\\s\\S]*?assert_eq!\\(row_draws.0.load\\(Ordering::Relaxed\\), draw_count\\);[\\s\\S]*?assert_eq!\\(column_draws.0.load\\(Ordering::Relaxed\\), draw_count\\);"
       }
     },
     {
-      "paths": ["rust/crates/host/tests/wire.rs"],
+      "paths": [
+        "rust/crates/host/tests/wire.rs"
+      ],
       "require": {
         "a prepared null-only membership is described as OID 25 before bind and execute": "client\\.parse\\(\"null_in\", \"SELECT NULL IN \\(1\\) AS m\", &\\[\\]\\)\\.await;[\\s\\S]*?assert_eq!\\(tags\\(&frames\\), b\"1tT2DCZ\"\\);[\\s\\S]*?assert_eq!\\(i32::from_be_bytes\\(description\\[10\\.\\.14\\]\\.try_into\\(\\)\\.unwrap\\(\\)\\), 25\\);"
       }
     },
     {
-      "paths": ["rust/crates/pgwire/src/signature.rs"],
+      "paths": [
+        "rust/crates/pgwire/src/signature.rs"
+      ],
       "require": {
         "signature comparison refuses a Boolean execution schema against the null-only expectation": "PgSignature::admits_logical\\(&\\[PgType::Null\\], &boolean\\)\\.unwrap_err\\(\\);\\s*assert_eq!\\(err\\.code, PREPARED_QUERY_OUT_OF_DATE\\);"
       }
     },
     {
-      "paths": ["rust/crates/query-scan/src/scan_parts.rs"],
+      "paths": [
+        "rust/crates/query-scan/src/scan_parts.rs"
+      ],
       "require": {
         "only union scans accept pre-gather filtering": "pub fn try_filter[\\s\\S]*?let Self::Union\\(union\\) = self else \\{ return Ok\\(false\\);"
       }
     },
     {
-      "paths": ["rust/crates/query/src/scan.rs"],
+      "paths": [
+        "rust/crates/query/src/scan.rs"
+      ],
       "require": {
         "the declined ordered scan retains all bound predicate stages": "fn filtered[\\s\\S]*?self.parts.try_filter[\\s\\S]*?BatchFilter::admitted\\(Box::new\\(self\\), predicates, execution.expressions\\(\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/query-operators/src/expressions.rs"],
+      "paths": [
+        "rust/crates/query-operators/src/expressions.rs"
+      ],
       "require": {
         "the serial consumer selects the current batch with the complete compiled stage": "impl BatchCursor for BatchFilter[\\s\\S]*?for \\(index, program\\) in self\\.compiled\\.iter\\(\\)\\.enumerate\\(\\) \\{[\\s\\S]*?eval_program_selection_with_config\\(\\s*program,\\s*&batch,[\\s\\S]*?batch.select_predicate\\(&selection,"
       }
     },
     {
-      "paths": ["rust/crates/query-operators/src/expression_execution.rs"],
+      "paths": [
+        "rust/crates/query-operators/src/expression_execution.rs"
+      ],
       "require": {
         "vector decline retries the same bound program and original batch": "fn eval_program_selection_with_config[\\s\\S]*?try_eval_predicate_selection_with_config\\(\\s*program, batch, self, config,[\\s\\S]*?self.eval_program_selection_fallback\\(program, batch\\)"
       }
     },
     {
-      "paths": ["rust/crates/query-operators/src/vectorized_filter.rs"],
+      "paths": [
+        "rust/crates/query-operators/src/vectorized_filter.rs"
+      ],
       "require": {
         "serial selection transfers the words and grows only the shortfall": "let\\s*words\\s*=\\s*rows\\.passing\\(Definite::IsTrue\\);[^;]*?let\\s*lease\\s*=\\s*crate::sole\\(&mut\\s*reservation\\)\\?;\\s*let\\s*bound\\s*=\\s*PredicateSelection::bitmap_bound\\(len\\);\\s*if\\s*let\\s*Err\\(error\\)\\s*=\\s*lease\\.cover\\(bound\\)\\s*\\{\\s*if\\s*error\\.is_memory_exhausted\\(\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*return\\s*Err\\(error\\);\\s*\\}\\s*let\\s*bits\\s*=\\s*BooleanBuffer::new\\(Buffer::from_vec\\(words\\),\\s*0,\\s*len\\);\\s*PredicateSelection::settled\\(bits,\\s*reservation\\)\\.map\\(Some\\)"
       }
     },
     {
-      "paths": ["rust/crates/query-operators/src/vectorized_tests.rs"],
+      "paths": [
+        "rust/crates/query-operators/src/vectorized_tests.rs"
+      ],
       "require": {
         "the stock residual distinguishes a missing source, unsupported suffix and one byte shortfall": "stock_residual_transfers_its_words_or_declines_the_entire_batch[\\s\\S]*?missing source[\\s\\S]*?unsupported second conjunct[\\s\\S]*?drain_cursor\\(filter\\)[\\s\\S]*?\\[0, bound - 1, bound\\][\\s\\S]*?\\[0, 63, 64\\][\\s\\S]*?ResourceExhausted"
       }
     },
     {
-      "paths": ["verification/rtdb/RTDB/Query/ScalarTrace.lean"],
+      "paths": [
+        "verification/rtdb/RTDB/Query/ScalarTrace.lean"
+      ],
       "require": {
         "the oracle records a row frontier and a column-major counterexample": "observe \\(firstRoot \\+\\+ division \\+\\+ overflow\\) =[\\s\\S]*?observe \\(firstRoot \\+\\+ overflow \\+\\+ division\\) ≠ observe \\(firstRoot \\+\\+ division \\+\\+ overflow\\)"
       }
@@ -135,7 +171,8 @@
         "rust/crates/value/src/**/*.rs",
         "rust/crates/query-operators/src/**/*.rs",
         "rust/crates/sql-indexes/src/**/*.rs",
-        "rust/crates/cell-membership/src/**/*.rs"
+        "rust/crates/cell-membership/src/**/*.rs",
+        "rust/crates/storage-encoding/src/**/*.rs"
       ],
       "forbid": {
         "a stored or compared float comes from the platform's math library": "\\.(?:ln|ln_1p|log|log2|log10|exp|exp2|exp_m1|powf|sin|cos|tan|sin_cos|asin|acos|atan|atan2|sinh|cosh|tanh|asinh|acosh|atanh|hypot|cbrt)\\(|\\bf(?:32|64)::(?:ln|ln_1p|log|log2|log10|exp|exp2|exp_m1|powf|sin|cos|tan|sin_cos|asin|acos|atan|atan2|sinh|cosh|tanh|asinh|acosh|atanh|hypot|cbrt)\\b"

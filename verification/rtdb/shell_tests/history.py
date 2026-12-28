@@ -237,7 +237,7 @@ class HistoryShellTests(ShellCase):
              "Ok(!self.is_disposed(database).await?\n            && self.read_disposal_completion", "Ok(self.read_disposal_completion"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-        head = "    pub(super) async fn birth_deadline_roots(\n"
+        head = "pub(super) async fn evaluate_rows(\n"
         for law, call in (
             ("an object is deleted by the listed modules", "store.retire_ungated(name)"),
             ("a key is destroyed or punctured by the listed modules", "keys.destroy_generation(name)"),
@@ -246,7 +246,7 @@ class HistoryShellTests(ShellCase):
             ("a log segment is dropped by the listed modules", "log.dispose(&given_up, &children)"),
             ("a store tag is made of plain text only where a peer told it", "Tag::told_by_peer(key, text)"),
         ):
-            self.check_forbidden_replacements(shell, law, head, (f"    fn unlisted() {{ {call}; }}\n" + head,))
+            self.check_forbidden_replacements(shell, law, head, (f"fn unlisted() {{ {call}; }}\n" + head,))
 
     def test_copy_opening_mutants(self):
         for law, original, mutant in (
@@ -392,8 +392,8 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(shell, "routing cannot reconstruct a numeric cell from a durable anchor prefix (HP-3)",
-            ".filter(|unit| unit.anchor().cell_number() == point.cell)",
-            (".filter(|unit| Cell::At(unit.anchor().cell_number()) == Cell::At(point.cell))",))
+            "pub struct BirthRoot {\n",
+            ("fn routed(unit: &Unit) -> Cell { Cell::At(unit.anchor().cell_number()) }\npub struct BirthRoot {\n",))
         self.check_forbidden_replacements(shell, "unit identity carries no retired Home or numeric cell routing",
             "digest.update(unit);",
             ("digest.update(unit_prefix_number(unit));", "digest.update(HOME_UNIT_PREFIX);"))
@@ -809,8 +809,8 @@ class HistoryShellTests(ShellCase):
              "if !needs_sidecar(set.len()) { return Ok(None); }",
              ("",)),
             ('a fingerprint is the first eight bytes of the unit digest (K11)',
-             'let [a, b, c, d, e, f, g, h, ..] = *digest;',
-             ('let [.., a, b, c, d, e, f, g, h] = *digest;',)),
+             'spec_u64_from_le_bytes(digest@.take(8))',
+             ('spec_u64_from_le_bytes(digest@.skip(24))',)),
             ('a unit set is written with its file, never added to a live file by a derived publication (K11)',
              'if record.kind() != crate::derived::entity_history::DESCRIPTOR.id.as_str()',
              ('if false', 'if record.kind() == crate::derived::entity_history::DESCRIPTOR.id.as_str()')),
@@ -2588,7 +2588,7 @@ class HistoryShellTests(ShellCase):
             ("clock", "FrameClock", "FrameClock::Untimed"),
             ("restore_commitment", "Option<RestoreCommitment>", "None"),
             ("fence_time", "FenceTime", "FenceTime::Skip"),
-            ("birth", "Option<crate::lineage::Birth>", "None"),
+            ("birth", "Option<rtdb_history::lineage::Birth>", "None"),
         ):
             before = f"fn {projection}(&self, frame: &VerifiedOpening) -> Result<{answer}> {{\n        let header = &frame.opening().header;\n"
             self.check_rejected_replacements(
@@ -2597,7 +2597,7 @@ class HistoryShellTests(ShellCase):
             )
         self.check_forbidden_replacements(
             "frame-facts", "evidence services obtain frame facts through the installed interpreter",
-            "log.facts().clock(&frame)?", ("frame.opening().header.system_time()",),
+            "read_proof(point).ok_or(SealRefused::Malformed)?", ("frame.opening().header.system_time()",),
         )
         self.check_forbidden_replacements(
             "frame-facts", "a version comes from a log position only through the frame coordinates",
@@ -2914,8 +2914,8 @@ class HistoryShellTests(ShellCase):
              '        if !within_frontier(at, receipt) || erasures.hides(event) { continue; }\n        if let Some(slot)'),
             ('    let order = oldest_first(&held);\n    let mut changes',
              '    let order = oldest_first(&held[1..]);\n    let mut changes'),
-            ('        let admission = admission.cloned();\n',
-             '        let admission = admission.cloned();\n        if !visible { continue; }\n'),
+            ('        let receipt = writer_change_key(table, event.header());\n        if !request.retains_event',
+             '        let receipt = writer_change_key(table, event.header());\n        if hidden { continue; }\n        if !request.retains_event'),
         ):
             self.check_rejected_replacements("sealed-changes", 'a row history gives one touch for each version its page keeps', original, (replacement,))
         for original, replacement in (

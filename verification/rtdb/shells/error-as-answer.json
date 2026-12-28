@@ -34,7 +34,7 @@
         "rust/crates/cell/src/lifecycle/seats/restore.rs"
       ],
       "forbid": {
-        "a refusal that finds nothing is not a yes or a no": "(?<!is_retired_unborn\\(&refusal\\) => Ok\\(true\\),\\n            Ok\\(_\\) \\| )Err\\([^)]*\\bRefusal::NotFound\\b[^)]*\\)\\s*=>\\s*(?:\\{\\s*)?(?:return\\s+)?(?:Ok\\(\\s*)?(?:true|false)\\b"
+        "a refusal that finds nothing is not a yes or a no": "(?<!is_retired_unborn\\(&refusal\\) => Ok\\(true\\),\\n            Ok\\(_\\) \\| )Err\\([^)]*\\bCause::NotFound\\b[^)]*\\)\\s*=>\\s*(?:\\{\\s*)?(?:return\\s+)?(?:Ok\\(\\s*)?(?:true|false)\\b"
       }
     },
     {

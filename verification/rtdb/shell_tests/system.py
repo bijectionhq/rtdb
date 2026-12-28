@@ -1099,7 +1099,7 @@ class SystemShellTests(ShellCase):
 
     def test_client_admission_contract_mutants(self):
         for law, original, mutant in (
-            ('a birth that a retry rebound is a definite refusal after handoff',
+            ('the authority-refusal responses are definite after handoff',
              " | Reason::RetryBirthRebound(_)\n        | Reason::EraseStagingHeld(_)",
              "\n        | Reason::EraseStagingHeld(_)"),
         ):
@@ -1111,8 +1111,6 @@ class SystemShellTests(ShellCase):
              "const DOMAIN: SigningDomain = SigningDomain::Answer;", "const DOMAIN: SigningDomain = SigningDomain::MemberRead;"),
             ("the member read signing domain keeps its version",
              '"rtdb.data.v1/member-read/v2"', '"rtdb.data.v1/member-read/v1"'),
-            ("descendant probes sign the same admitted actor as family pages",
-             "            account,\n", "            account: None,\n"),
         ):
             self.check_rejected_replacements("authz-member-actor", law, original, (mutant,))
 

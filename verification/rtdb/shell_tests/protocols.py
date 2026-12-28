@@ -361,7 +361,7 @@ class ProtocolsShellTests(ShellCase):
     def test_ffi_tenant_fixture_comment_mutant(self):
         self.check_forbidden_replacements(
             "ffi-tenant-fixtures", "the FFI fixtures do not use the retired open fallback",
-            "Attaching a fresh name creates a database whose birth grants tenant access to the local root account.",
+            "The catalog name the node attached this database under.",
             ("Each node fixture explicitly opens its unprovisioned test attachments.",),
         )
 
@@ -468,11 +468,11 @@ class ProtocolsShellTests(ShellCase):
              'self.admit(&admitted, DatabaseAdminAction::Delete { database }).map_err(before)?',
              "(self.0.lifecycle.clone().unwrap(), fallback_actor)"),
             ("both lifecycle verbs settle under the same current exact actor",
-             "self.api.require_current_administrator(actor).await?;\n        response\n    }\n\n    async fn delete_database",
-             "response\n    }\n\n    async fn delete_database"),
+             "self.api.require_current_administrator(actor).await?;\n        response\n    }\n\n    async fn delete_name",
+             "response\n    }\n\n    async fn delete_name"),
             ("both lifecycle verbs settle under the same current exact actor",
-             "self.api.require_current_administrator(actor).await?;\n        response\n    }\n}",
-             "response\n    }\n}"),
+             "self.api.require_current_administrator(actor).await?;\n        response\n    }\n\n    async fn fork_database",
+             "response\n    }\n\n    async fn fork_database"),
             ("database authority compares typed actors and keeps the creator verb separate",
              "matches!(action, rtdb_adapter_services::admin::database::DatabaseAdminAction::Create { .. }) && self.creators.contains(actor)",
              "self.creators.contains(actor)"),

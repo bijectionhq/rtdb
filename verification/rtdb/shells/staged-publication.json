@@ -234,7 +234,7 @@
         "scoped erasure closes the whole publication of each erased part in one edit": "(?s)closing\\.insert\\(receipt_key\\.to_vec\\(\\)\\);\\s*\\}\\s*let \\(_, edit\\) = self\\.close_publications\\(root, closing, position, decided_at, StagingDisposition::Erased\\)\\.await\\?;\\s*Ok\\(Some\\(StagingRootEdit::new\\(predecessor\\.clone\\(\\), edit\\.next\\)\\)\\)"
       },
       "forbid": {
-        "scoped erasure opens no staged body while preparing removal": "(?s)pub\\(crate\\) async fn settle_erased_units\\((?:(?!\\n    \\}).)*?(?:open_body|read_body)\\("
+        "scoped erasure opens no staged body while preparing removal": "(?s)pub(?:\\(crate\\))? async fn settle_erased_units\\((?:(?!\\n    \\}).)*?(?:open_body|read_body)\\("
       }
     },
     {

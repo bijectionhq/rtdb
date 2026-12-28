@@ -2210,7 +2210,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a process that waits to enter takes no work",
              'if self.opened.is_some() && !self.entered.load(Ordering::Acquire) { mark_draining(&mut role, true); }', ''),
             ("a process that may not enter tells it as an incident and ends",
-             'let _ = tokio::time::timeout(self.config.ttl, self.withdraw()).await;\n                    return Err(error);', 'continue;'),
+             'let _ = rtdb_net::timeout(self.monotonic.as_ref(), self.config.ttl, self.withdraw()).await;\n                    return Err(error);', 'continue;'),
             ("a process that runs has entered",
              'if !self.enter(&cancellation).await? { return Ok(()); }', 'let _ = self.enter(&cancellation).await;'),
             ('a node replays its served log only after the records of its pool name that log',
@@ -2232,7 +2232,7 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(
             shell, "a rendered cell allow cannot write wildcard head prefixes",
-            '"Action": ["s3:GetObject"], "Resource": ${jsonencode(["${log_registers}/head/*"])}',
+            '"Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/self/*"])}',
             ('"Action": ["s3:PutObject"], "Resource": ${jsonencode(["${log_registers}/head/*"])}',),
         )
 
@@ -3947,7 +3947,7 @@ class ControlPlaneShellTests(ShellCase):
         shell = "region-answer"
         self.check_forbidden_replacements(
             shell, "only a database's own handle says that it was opened at no head register",
-            "let region = self.logs.of(&pool).await?.require_region()?;",
+            "let (mut pool, mut left) = (through.clone(), MORE_LOOKS);",
             ("let region = rtdb_log::DatabaseLog::require_region(None)?;",),
         )
         for law, original, mutant in (
@@ -3958,8 +3958,8 @@ class ControlPlaneShellTests(ShellCase):
              "        read_capture::admit_local_write(head, &self.writes, storage).await.map(Some)",
              "        crate::delivery::cleared::Cleared::checked(head, region)"),
             ("the region's evidence is asked for only beside a mask check",
-             "self.view.handle().clear_family(&basis, Some(report), page).await",
-             "self.view.handle().require_region().map(|region| (page, region))"),
+             "let (mut pool, mut left) = (through.clone(), MORE_LOOKS);",
+             "let region = self.logs.of(through).await?.require_region()?;"),
         ):
             self.check_forbidden_replacements(shell, law, original, (mutant,))
         for law, original, mutants in (

@@ -750,17 +750,17 @@ class TransactionShellTests(ShellCase):
             ("if component.weight.0 == 0.0 { continue; }\n            footprints.push(page.footprint.clone());",),
         )
         self.check_rejected_replacements(
-            "derived-read-footprint", law,
+            "derived-read-footprint", law + " (its part 2)",
             ".map(|(left, right)| left.combine(right))",
             (".map(|(left, _)| left)", ".map(|(_, right)| right)"),
         )
         self.check_rejected_replacements(
-            "derived-read-footprint", law,
+            "derived-read-footprint", law + " (its part 2)",
             "footprints.iter().map(|footprint| footprint.derived.clone())",
             ("footprints.iter().take(2).map(|footprint| footprint.derived.clone())",),
         )
         self.check_rejected_replacements(
-            "derived-read-footprint", law, "if self.shares_fuse_selection() {",
+            "derived-read-footprint", law + " (its part 2)", "if self.shares_fuse_selection() {",
             ("if true {",),
         )
 
@@ -871,9 +871,9 @@ class TransactionShellTests(ShellCase):
             ("the batch checks every lowered operator before reading sections", "operator.check_order(query)?;", ("",)),
             (groups, "if page_policy::aggregate_stops(self.complete, self.examined, SECTION_PAGE_WORK) {",
              ("if self.examined == SECTION_PAGE_WORK {",)),
-            (held, "serialize_into(&mut recipe, &(operands, summary))", ("serialize_into(&mut recipe, &operands)",)),
-            (held, "check_erasure(&self.erasure, self.witness.cut().basis.version())?;", ("",)),
-            (held, "if held.recipe != recipe_digest(recipe)", ("if false",)),
+            (held + " (its part 2)", "serialize_into(&mut recipe, &(operands, summary))", ("serialize_into(&mut recipe, &operands)",)),
+            (held + " (its part 2)", "check_erasure(&self.erasure, self.witness.cut().basis.version())?;", ("",)),
+            (held + " (its part 2)", "if held.recipe != recipe_digest(recipe)", ("if false",)),
             (restore, "Self::OrderedRanges(key) => key.same(section),", ("Self::OrderedRanges(_) => true,",)),
             (restore, "projection.sections = Arc::new(Sections::Summary(section, summary));", ("let _ = summary;",)),
         ):
@@ -1442,7 +1442,7 @@ class TransactionShellTests(ShellCase):
             ("same-cut writes at a corrected place join the source evidence before publication",
              "join_erase(&mut text_publication, &target.key, &place, changes);", ("",)),
             ("the erase of the same decision gets the changes of the place that it corrects, for both engines",
-             "edit.changes = changes;", ("",)),
+             "join_erase(publication, &target.key, &place, changes);", ("",)),
             ("rare and mixed document frequencies include exactly the admitted posting contributions",
              "if mode.admits(label) { df += 1; }", ("df += 1;",)),
             ("SQL reads rare document frequencies from admitted postings at the pinned place",
@@ -2642,7 +2642,7 @@ class TransactionShellTests(ShellCase):
         )
         for law, original, replacement in (
             (renewal, "if self.database.authority()?.epoch.0 != root.epoch { return Err(no_writer()); }", ""),
-            (renewal, "if !self.has_upload_lease_margin(root.upload_expires).await? { return Err(late_job()); }\n        let descent",
+            (renewal, "if !self.has_upload_lease_margin(root.upload_expires).await? { return Err(rtdb_maintenance::late_publication()); }\n        let descent",
              "let descent"),
             (renewal, "        self.upload_lease_expires().await\n    }\n\n    /// Reports this database's `Collect`",
              "        Ok(root.upload_expires + 1)\n    }\n\n    /// Reports this database's `Collect`"),
@@ -3358,12 +3358,12 @@ class TransactionShellTests(ShellCase):
              "if places.is_empty() { return Ok(()); }",
              ("if places.is_empty() || meta.placed() { return Ok(()); }",)),
             (f"an owner's prefetch reads the history its epochs bootstrap from, placed or not ({r36})",
-             "        let registry = cells::definitions();\n        let mut definitions = derive::registry_definitions(",
+             "        let (definitions, replaced) = epoch_definitions_with_tx_puts(tx, reads)?;",
              ("        if self.head.meta.shard_placement().is_absent() { return Ok(BTreeSet::new()); }\n"
-              "        let registry = cells::definitions();\n        let mut definitions = derive::registry_definitions(",)),
+              "        let (definitions, replaced) = epoch_definitions_with_tx_puts(tx, reads)?;",)),
             (f"an owner's prefetch reads the definitions an erase's republish needs, placed or not ({r36})",
-             "let erase_statistics = tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect))",
-             ("let erase_statistics = self.head.meta.shard_placement().is_absent() && tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect))",)),
+             "        tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect))",
+             ("        self.head.meta.shard_placement().is_absent() && tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect))",)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
@@ -4463,7 +4463,7 @@ class TransactionShellTests(ShellCase):
             (pages, "next, charge: bytes })", ("next, charge: 0 })",)),
             (pages + " (its part 2)", "if framed(&frames) != Some(page.charge) { return Err(AnswerReadToken::invalid()); }", ("",)),
             ("hosted count redemption authenticates both tokens charges custody and checks their binding",
-             "&request.witness.recipe).await?;", ("&request.witness.sealed).await?;",)),
+             "budget.charge(body.saturating_mul(4) as u64)\n        }).await", ("Ok(())\n        }).await",)),
             ("hosted count redemption checks erasure before the shared scoped page",
              "head.fold().check_answer_erasure(observation.erasure(), observation.witness().cut().basis.version())?;", ("",)),
             ("a redemption is admitted under its recording and answers with the counted page of its contributors",
@@ -4548,7 +4548,7 @@ class TransactionShellTests(ShellCase):
         for law, original, replacement in (
             ("temporal ranked replay loads all admitted predecessor slices",
              "iid: *iid, from: Timestamp::MIN }", "iid: *iid, from: self.clock }"),
-            ("signed ranked continuations compare the valid start ahead of physical origin",
+            ("signed ranked continuations compare the valid start ahead of physical origin (its part 2)",
              ".then_with(|| row.valid.from.cmp(&position.valid_from))", ""),
             ("signed ranked continuations compare the valid start ahead of physical origin",
              "(valid_from, version, ordinal)", "(version, ordinal, valid_from)"),
@@ -4583,7 +4583,7 @@ class TransactionShellTests(ShellCase):
 
     def test_typed_page_comparator_and_cut_intents(self):
         for law, original, replacement in (
-            ("ranked window order and position exclusion share the full comparator",
+            ("ranked window order and position exclusion share the full comparator (its part 2)",
              "may_enter(&self.page, |last| compare(last).is_lt())", "may_enter(&self.page, |last| compare(last).is_le())"),
             ("duplicate full positions refuse through the first excluded key before cursor selection",
              "Ended::Repeated => return Err(", "Ended::Repeated => drop("),
@@ -4627,7 +4627,7 @@ class TransactionShellTests(ShellCase):
              "bounded_read_page(page, MAX_MESSAGE_BYTES as u64)", "bounded_read_page(page, u64::MAX)"),
             ("Sealed delivery validates the clock before bounding the page",
              "bounded_read_page(page, crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES as u64)", "bounded_read_page(page, u64::MAX)"),
-            ("ranked window order and position exclusion share the full comparator",
+            ("ranked window order and position exclusion share the full comparator (its part 2)",
              "After::Version(position) => compare(position),",
              "After::Version(position) => self.order.compare_prefix(score, table, &row.key.suffix, &row.key.prefix, position),"),
             ("typed continuation batches keep agreement and ranked staleness as distinct decisions",
@@ -4669,7 +4669,7 @@ class TransactionShellTests(ShellCase):
              "reader_w48_step::batch_room(seek.wanted, result.counted, SEEK_HISTORY_BATCH, spent.then_some(search))",
              "reader_w48_step::batch_room(seek.wanted, result.counted, usize::MAX, spent.then_some(search))"),
             ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
-             "if let Some(unit) = crate::read::query_posting(&self.query)", "if let Some(unit) = None"),
+             "if let Some(unit) = rtdb_typed_model::read::query_posting(&self.query)", "if let Some(unit) = None"),
             ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
              "let Some(posting) = rtdb_typed_model::read::query_posting(&self.query) else {", "let Some(posting) = None::<seek::Posting> else {"),
         ):
@@ -5265,11 +5265,11 @@ class TransactionShellTests(ShellCase):
         shell = "embedded-reservation"
         for law, original, replacement in (
             ("only a turn whose footprint the decision changes blocks a reserved attempt",
-             "rival.footprint.iter().any(|footprint| footprint.changed(changes, delta))", "true"),
+             "rival.footprint.iter().any(|footprint| changed(footprint, changes, delta))", "true"),
             ("a guard matches its signed dependency",
-             "reservation_step::row_conflict(self.image_touch(change))", "false"),
+             "touch::row_conflict(image_touch(held, change))", "false"),
             ("a guard matches its signed dependency",
-             "reservation_step::posting_read(at.map(|instant| instant.0), expires)", "true"),
+             "touch::posting_read(at.map(|instant| instant.0), expires)", "true"),
             ("a guard matches its signed dependency",
              "dependency.matcher(Use::Unchanged).commit(delta, read) == Effect::Recheck", "false"),
             ("the serving order boundary preserves the lapsed turn's expiry kind",
@@ -5303,9 +5303,9 @@ class TransactionShellTests(ShellCase):
     def test_r94_placed_global_guard_ordinal(self):
         self.check_rejected_replacements(
             "global-expectation", "the placed judge preserves the complete request guard ordinal (R94)",
-            "Some(index)\n    }\n\n\n    fn generation_floor",
-            ("self.view.meta().shard_placement().is_absent().then_some(index)\n    }\n\n\n    fn generation_floor",
-             "Some(0)\n    }\n\n\n    fn generation_floor"),
+            "Some(index)\n    }\n\n    fn head(",
+            ("self.view.meta().shard_placement().is_absent().then_some(index)\n    }\n\n    fn head(",
+             "Some(0)\n    }\n\n    fn head("),
         )
 
     def test_r94_atomic_publication_globals(self):
@@ -5358,7 +5358,7 @@ class TransactionShellTests(ShellCase):
              "let mut key = ordered_component(place);\n    for value in values {",
              ("let mut key = Vec::new();\n    for value in values {",
               "let mut key = ordered_component(place);\n    for value in values.into_iter().skip(1) {")),
-            ("equality seeks and row postings use the same tuple before the row identity (R87 §5)",
+            ("equality seeks and row postings use the same tuple before the row identity (R87 §5) (its part 2)",
              "let mut key = ordered_tuple_key(&row.key.prefix, values)?;",
              ("let mut key = ordered_component(&row.key.prefix);",)),
             ("unique counts seek the same tuple as equality reads (R87 §5)",

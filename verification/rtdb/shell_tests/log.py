@@ -451,7 +451,7 @@ class LogShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             "error-as-answer", "a refusal that finds nothing is not a yes or a no",
-            "Err(Cause::NotFound) => return Ok(LossRead::NoHead),",
+            "Err(Cause::NotFound) => return Ok(OwnHead::Absent),",
             ("Err(Cause::NotFound) => return Ok(false),", "Err(Cause::NotFound | Cause::Lapsed) => true,"),
         )
         # A read that failed or timed out, of a register whose absence settles a birth.
@@ -463,9 +463,9 @@ class LogShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             "error-as-answer", "a stored field that is missing is not read as a value",
-            "    store_epoch: u64,\n    generation: NonZeroU64,",
-            ("    #[serde(default)]\n    store_epoch: u64,\n    generation: NonZeroU64,",
-             "    #[serde(default = \"first_epoch\")]\n    store_epoch: u64,\n    generation: NonZeroU64,"),
+            "    database: Uuid,\n    erase: u64,",
+            ("    database: Uuid,\n    #[serde(default)]\n    erase: u64,",
+             "    database: Uuid,\n    #[serde(default = \"no_erase\")]\n    erase: u64,"),
         )
 
     def test_a_failed_read_proves_nothing_unless_the_error_is_listed(self):
@@ -842,12 +842,12 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
         for law, original, replacement in (
             ("no production caller asks Logkeeper to destroy a part of a log past the checked calls of the log crate",
-             "log.trim_through(basis, accounted, through).await",
+             "self.request_trim(basis, accounted).await?",
              "log.maintenance.trim_through(&name, through, basis.named()).await"),
             ("no production caller asks Logkeeper to destroy a part of a log past the checked calls of the log crate",
-             "log.shred_through(basis, accounted, through).await?", "log.maintenance.shred_through(&name, through).await?"),
+             "self.request_trim(basis, accounted).await?", "log.maintenance.shred_through(&name, through).await?"),
             ("no production caller asks Logkeeper to destroy a part of a log past the checked calls of the log crate",
-             "log.dispose(given_up, children).await", "log.maintenance.dispose_log(&name).await"),
+             "self.request_trim(basis, accounted).await?", "log.maintenance.dispose_log(&name).await"),
         ):
             self.check_forbidden_replacements("restorable-floor", law, original, (replacement,))
 
