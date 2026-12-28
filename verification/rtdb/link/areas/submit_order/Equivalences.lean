@@ -19,6 +19,14 @@ theorem link_edit_width (removed : Nat) (put : Bool) :
 #print axioms Submission.coincident_shift_returns
 #print axioms Submission.every_removal_precedes_the_put
 
+theorem link_unary_fields (keys : Nat) (basis timed replayed erasure : Bool) :
+    unary_fields keys basis timed replayed erasure ↔
+      Submission.unaryFields keys basis timed replayed erasure := by
+  simp [unary_fields, Submission.unaryFields]
+
+#print axioms link_unary_fields
+#print axioms Submission.unary_excludes_replay
+
 theorem link_erase_scope_present (keys : Nat) :
     erase_scope_present keys ↔ Submission.eraseScopePresent keys := by
   simp [erase_scope_present, Submission.eraseScopePresent]

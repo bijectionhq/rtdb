@@ -1,5 +1,12 @@
 [
   {
+    "name": "unary_accepts_replay",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "!timed && !replayed && !erasure",
+    "replace": "!timed && !erasure",
+    "theorem": "link_unary_fields"
+  },
+  {
     "name": "erase_allows_an_empty_scope",
     "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "find": "out == (keys > 0)",

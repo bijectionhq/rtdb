@@ -312,6 +312,7 @@
         "rtdb_adapter_api::typed::changes::changes_step::transition_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::comparison_step::operator": "rust/crates/adapter-api/src/typed/comparison_step.rs",
         "rtdb_adapter_api::typed::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+        "rtdb_adapter_api::typed::encode::encode_step::nearest_rows": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -380,6 +381,7 @@
         "rtdb_adapter_api::typed::submit_stream::submit_stream_w40_step::is_bound": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
         "rtdb_adapter_api::typed::submit_stream::submit_stream_w40_step::is_early": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
         "rtdb_adapter_api::typed::submit_stream::submit_stream_w40_step::proves_refusal": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+        "rtdb_adapter_api::typed::submit_stream_step::unary_fields": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
         "rtdb_adapter_api::typed::submit_stream_step::can_validate": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
         "rtdb_adapter_api::typed::submit_stream_step::decision": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
         "rtdb_adapter_api::typed::submit_stream_step::exceptional_refusal": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
@@ -462,6 +464,20 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "adapter_nearest_rows": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::nearest_rows",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "!continued && limit != 0 && limit <= maximum",
+          "replace": "!continued && limit != 0",
+          "defect": "An oversized left selection reaches the nearest join."
+        },
+        "adapter_unary_fields": {
+          "function": "rtdb_adapter_api::typed::submit_stream_step::unary_fields",
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "basis || timed || replayed || erasure",
+          "replace": "basis || timed || erasure",
+          "defect": "A unary outcome admits a replay marker."
+        },
         "adapter_erase_scope_present": {
           "function": "rtdb_adapter_api::typed::append::append_step::erase_scope_present",
           "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",

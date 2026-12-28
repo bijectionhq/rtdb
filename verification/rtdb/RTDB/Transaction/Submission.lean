@@ -22,6 +22,13 @@ theorem every_removal_precedes_the_put {index removed : Nat} (old : index < remo
 def leaseCovers (attached reserved : Nat) : Prop :=
   ∀ stable : Nat, stable + attached + 99 ≤ stable + reserved + 99
 
+def unaryFields (keys : Nat) (basis timed replayed erasure : Bool) : Prop :=
+  keys = 0 ∧ basis = false ∧ timed = false ∧ replayed = false ∧ erasure = false
+
+theorem unary_excludes_replay {keys : Nat} {basis timed replayed erasure : Bool}
+    (accepted : unaryFields keys basis timed replayed erasure) : replayed = false :=
+  accepted.2.2.2.1
+
 def eraseScopePresent (keys : Nat) : Prop := 0 < keys
 
 theorem erase_names_a_key {α : Type} {keys : List α} (accepted : eraseScopePresent keys.length) :

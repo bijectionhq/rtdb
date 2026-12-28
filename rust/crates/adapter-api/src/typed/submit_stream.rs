@@ -66,8 +66,10 @@ impl Exchange {
     /// Admit a unary transaction receipt. Publish progress only after the terminal answer agrees.
     pub fn receipt(self, mut receipt: crate::v1::Receipt, mut progress: impl FnMut(u64, SpeculativeGeneration)) -> Result<Terminal, Failure> {
         let publication = receipt.publication.take().as_ref().map(|notice| self.notice(None, false, notice)).transpose()?;
-        if !receipt.key.is_empty() || receipt.basis.is_some() || receipt.system_time_micros != 0
-            || receipt.replayed || receipt.erasure.is_some() {
+        if !step::unary_fields(
+            receipt.key.len(), receipt.basis.is_some(), receipt.system_time_micros != 0,
+            receipt.replayed, receipt.erasure.is_some(),
+        ) {
             return Err(Failure::Malformed);
         }
         let reply = receipt;
@@ -171,6 +173,17 @@ fn is_complete(proof: &proto::RecordedRefusalEvidence) -> bool {
 mod tests {
     use super::*;
     use proto::{Cut, refusal::outside_window::Side};
+
+    #[test]
+    fn unary_receipt_excludes_each_structured_field() {
+        use step::unary_fields;
+        assert!(unary_fields(0, false, false, false, false));
+        assert!(!unary_fields(1, false, false, false, false));
+        assert!(!unary_fields(0, true, false, false, false));
+        assert!(!unary_fields(0, false, true, false, false));
+        assert!(!unary_fields(0, false, false, true, false));
+        assert!(!unary_fields(0, false, false, false, true));
+    }
 
     const DATABASE: [u8; 16] = [3; 16];
 

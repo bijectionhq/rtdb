@@ -6,6 +6,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A nearest join owns the continuation of its bounded left selection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (1 <= limit && limit <= maximum && !continued)
+))]
+pub(super) fn nearest_rows(limit: u32, maximum: u32, continued: bool) -> bool {
+    !continued && limit != 0 && limit <= maximum
+}
+
 /// Whether a query can go out with the sealed position of an earlier page.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

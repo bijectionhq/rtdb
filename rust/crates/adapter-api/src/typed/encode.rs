@@ -441,18 +441,23 @@ fn join_right_to_wire(right: &JoinRight) -> Result<proto::query::spatial_join::R
 
 /// Keep the row order distinct from text queries and reject nested compositions before encoding.
 fn nearest_left_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::nearest_join::Left, Status> {
-    use proto::query::{Shape as Wire, nearest_join::Left};
+    use proto::query::nearest_join::Left;
     match shape {
-        Shape::Rows { project, order, limit, after: None } if (1..=rtdb_typed_model::query::JOIN_LEFT_ROWS).contains(limit) =>
-            return Ok(Left::Text(proto::query::Text {
+        Shape::Rows { project, order, limit, after }
+            if encode_step::nearest_rows(*limit, rtdb_typed_model::query::JOIN_LEFT_ROWS, after.is_some()) =>
+            Ok(Left::Text(proto::query::Text {
                 index: super::JOIN_ROWS.into(),
                 query: serde_json::to_string(order).map_err(|_| invalid("invalid nearest row order"))?,
                 project: Some(projection_to_wire(project)), limit: *limit, after: None,
             })),
-        Shape::Text { index, .. } if index == super::JOIN_ROWS => return Err(invalid("reserved nearest row tag")),
-        Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => {}
-        _ => return Err(invalid("a nearest left page requires ordered rows or a single ranking without a cursor")),
+        Shape::Text { index, .. } if index == super::JOIN_ROWS => Err(invalid("reserved nearest row tag")),
+        Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => nearest_rank_to_wire(query, shape),
+        _ => Err(invalid("a nearest left page requires ordered rows or a single ranking without a cursor")),
     }
+}
+
+fn nearest_rank_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::nearest_join::Left, Status> {
+    use proto::query::{Shape as Wire, nearest_join::Left};
     let ranked = Query { predicate: query.predicate.clone(), shape: shape.clone(), staged: Default::default(), section_after: None };
     match ranked_shape(&ranked)? {
         Some(Wire::Text(text)) => Ok(Left::Text(text)),
@@ -649,6 +654,17 @@ fn data_query(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nearest_ordered_rows_are_bounded_and_unpaged() {
+        use encode_step::nearest_rows;
+        use rtdb_typed_model::query::JOIN_LEFT_ROWS as MAX;
+        assert!(!nearest_rows(0, MAX, false));
+        assert!(nearest_rows(1, MAX, false));
+        assert!(nearest_rows(MAX, MAX, false));
+        assert!(!nearest_rows(MAX + 1, MAX, false));
+        assert!(!nearest_rows(MAX, MAX, true));
+    }
 
     #[test]
     fn only_answer_guards_carry_recipes_and_globals_stay_local() {

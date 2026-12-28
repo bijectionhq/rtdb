@@ -4,6 +4,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A unary transaction carries its result in the outcome alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (keys == 0 && !basis && !timed && !replayed && !erasure)
+))]
+// lean-link: submit_order = RTDB.Transaction.Submission.unaryFields
+pub(super) fn unary_fields(keys: usize, basis: bool, timed: bool, replayed: bool, erasure: bool) -> bool {
+    !(keys != 0 || basis || timed || replayed || erasure)
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: submit_order = RTDB.Transaction.Submission.progressFloor

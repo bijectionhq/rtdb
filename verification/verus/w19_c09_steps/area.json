@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::encode_step::nearest_rows": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::keyset_bound_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -66,6 +67,23 @@
     "proof::join_key_step::gather_failures_step": "rust/crates/query-operators/src/join_key/join_key_step.rs"
   },
   "controls": {
+    "adapter_nearest_rows": {
+      "defect": "An oversized left selection reaches the nearest join.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "!continued && limit != 0 && limit <= maximum",
+          "replace": "!continued && limit != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "nearest_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "adapter_keyset_omits_zero_side": {
       "defect": "Omit the required zero tag on a strictly-after keyset bound.",
       "mutate": [

@@ -690,7 +690,8 @@ rust/crates/adapter-api/src/typed/encode.rs	keyset_bound_to_wire	shell	Projects 
 rust/crates/adapter-api/src/typed/encode.rs	measure_to_wire	shell	one wire form for each measure
 rust/crates/adapter-api/src/typed/encode.rs	membership_range_to_wire	shell	maps the two optional endpoints through membership_tuple_to_wire
 rust/crates/adapter-api/src/typed/encode.rs	membership_tuple_to_wire	shell	maps each tuple element through value_to_wire
-rust/crates/adapter-api/src/typed/encode.rs	nearest_left_to_wire	shell	Encodes a single left ranking or bounded ordered selection in the v1 envelope.
+rust/crates/adapter-api/src/typed/encode.rs	nearest_left_to_wire	shell	Dispatches bounded nearest_rows and single rankings to their encoders while reserving the ordered row tag.
+rust/crates/adapter-api/src/typed/encode.rs	nearest_rank_to_wire	shell	Projects ranked_shape into the three single-ranking variants of a nearest left input.
 rust/crates/adapter-api/src/typed/encode.rs	nearness_to_wire	shell	packs the exact marker or supplied recall value into the vector oneof
 rust/crates/adapter-api/src/typed/encode.rs	order_to_wire	shell	copies each column and sort direction into a protobuf order key
 rust/crates/adapter-api/src/typed/encode.rs	predicate_to_wire	shell	passes the encoded table, places, families, time and filter to guarded_message
@@ -897,7 +898,7 @@ rust/crates/adapter-api/src/typed/submit_stream.rs	is_complete	shell	proves_refu
 rust/crates/adapter-api/src/typed/submit_stream.rs	is_decision	shell	says for each outcome whether it is a decision, by its digest for an applied one
 rust/crates/adapter-api/src/typed/submit_stream.rs	new	shell	Reads the database, generation and window, rejecting the zero database with same_database.
 rust/crates/adapter-api/src/typed/submit_stream.rs	notice	shell	reads the generation; progress_decision decides
-rust/crates/adapter-api/src/typed/submit_stream.rs	receipt	shell	Passes the publication to notice and the reply to same_database, fields_fit and terminal before delivering progress.
+rust/crates/adapter-api/src/typed/submit_stream.rs	receipt	shell	Checks the envelope through unary_fields, same_database, fields_fit and terminal before delivering progress.
 rust/crates/adapter-api/src/typed/submit_stream.rs	refusal	shell	Decodes the reason and status_effect, projects publication and cut into refusal_follows and passes the evidence to is_bound and recorded_cut.
 rust/crates/adapter-api/src/typed/submit_stream.rs	settled_cut	shell	can_validate and applied_fits decide which answer has a cut; hands an erased one on
 rust/crates/adapter-api/src/typed/submit_stream.rs	terminal	shell	Routes refusals separately and checks other cuts with same_database, terminal_consistent and cut_fits.

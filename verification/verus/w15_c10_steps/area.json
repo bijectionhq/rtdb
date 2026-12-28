@@ -45,6 +45,7 @@
     "proof::storage_id_step::low_word": "rust/crates/storage-encoding/src/id/id_step.rs",
     "proof::storage_id_step::keys_alike": "rust/crates/storage-encoding/src/id/id_step.rs",
     "proof::id_step::uuid_bytes": "rust/crates/value/src/id/id_step.rs",
+    "proof::submit_stream_step::unary_fields": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "proof::submit_stream_step::can_validate": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "proof::submit_stream_step::decision": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "proof::submit_stream_step::exceptional_refusal": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
@@ -109,6 +110,23 @@
     "proof::laws::disclosed_tables_are_unrestricted": "verification/verus/w15_c10_steps/laws.rs"
   },
   "controls": {
+    "adapter_unary_fields": {
+      "defect": "A unary outcome admits a replay marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "basis || timed || replayed || erasure",
+          "replace": "basis || timed || erasure"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "unary_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "submission_requires_timed_evidence": {
       "defect": "A late refusal without a time settles a live key.",
       "mutate": [
