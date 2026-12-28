@@ -96,5 +96,12 @@
     "find": "storage_ok && !held_back",
     "replace": "storage_ok",
     "theorem": "link_maintenance_completed"
+  },
+  {
+    "name": "ignore_pending_answer",
+    "file": "rust/crates/sim/src/link.rs",
+    "find": "delivered && ready",
+    "replace": "delivered",
+    "theorem": "link_caller_answer"
   }
 ]

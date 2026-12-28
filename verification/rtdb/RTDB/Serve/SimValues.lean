@@ -62,6 +62,14 @@ theorem restart_reachable (cut succeeded live : Bool)
 def answered (requestLost answerLost : Bool) : Prop :=
   requestLost = false ∧ answerLost = false
 
+def callerAnswer (delivered ready : Bool) : Prop :=
+  ready = true ∧ delivered = true
+
+theorem caller_answer_iff (requestLost answerLost ready delivered : Bool)
+    (route : delivered = true ↔ answered requestLost answerLost) :
+    callerAnswer delivered ready ↔ ready = true ∧ requestLost = false ∧ answerLost = false := by
+  simp only [callerAnswer, route, answered]
+
 def executes (connected requestLost : Bool) : Prop :=
   requestLost = false ∧ connected = true
 

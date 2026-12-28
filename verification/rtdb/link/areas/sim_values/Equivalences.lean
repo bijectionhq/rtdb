@@ -33,6 +33,10 @@ theorem link_reply_visible (requestLost answerLost : Bool) :
     reply_visible requestLost answerLost ↔ answered requestLost answerLost := by
   cases requestLost <;> cases answerLost <;> simp [reply_visible, answered]
 
+theorem link_caller_answer (delivered ready : Bool) :
+    caller_answer delivered ready ↔ callerAnswer delivered ready := by
+  cases delivered <;> cases ready <;> simp [caller_answer, callerAnswer]
+
 theorem link_due_spec (now deadline : Nat) :
     due_spec now deadline ↔ due now deadline := by
   rfl

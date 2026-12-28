@@ -34,6 +34,11 @@ pub open spec fn executes_request(connected: bool, request_lost: bool) -> bool {
 pub open spec fn reply_visible(request_lost: bool, answer_lost: bool) -> bool {
     !request_lost && !answer_lost
 }
+
+// lean-link: sim_values = RTDB.Serve.SimValues.callerAnswer
+pub open spec fn caller_answer(delivered: bool, ready: bool) -> bool {
+    delivered && ready
+}
 }
 
 /// A disabled fault must leave the next draw for the next enabled fault.
@@ -186,11 +191,21 @@ pub(crate) fn observed(call: Call, reply: Reply, version: Option<u64>) -> Effect
     EffectKind::Called { call, end, version }
 }
 
+/// An executed call that is still pending leaves the same uncertainty as a lost reply.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if reply == Reply::Deliver { Ok(done) } else { Err(Lost::Unanswered) },
+    ensures
+        out.is_ok() <==> caller_answer(reply == Reply::Deliver, done.is_some()),
+        match out {
+            Ok(value) => done == Some(value),
+            Err(lost) => lost == Lost::Unanswered,
+        },
 ))]
-pub(crate) fn deliver<T>(reply: Reply, done: T) -> Result<T, Lost> {
-    match reply { Reply::Discard => Err(Lost::Unanswered), Reply::Deliver => Ok(done) }
+pub(crate) fn deliver<T>(reply: Reply, done: Option<T>) -> Result<T, Lost> {
+    match (reply, done) {
+        (Reply::Deliver, Some(value)) => Ok(value),
+        (Reply::Deliver, None) => Err(Lost::Unanswered),
+        (Reply::Discard, _) => Err(Lost::Unanswered),
+    }
 }
 
 /// Only a missing answer can arrive on a subsequent call. There is no background build.
@@ -199,14 +214,6 @@ pub(crate) fn deliver<T>(reply: Reply, done: T) -> Result<T, Lost> {
 ))]
 pub(crate) fn retry_after_pause(awaited: Awaited) -> bool {
     match awaited { Awaited::Answer => true, Awaited::Build => false }
-}
-
-/// A dropped pending call leaves the same uncertainty as a lost reply.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match answer { Some(value) => Ok(value), None => Err(Lost::Unanswered) },
-))]
-pub(crate) fn immediate<T>(answer: Option<T>) -> Result<T, Lost> {
-    match answer { Some(value) => Ok(value), None => Err(Lost::Unanswered) }
 }
 
 #[cfg(test)]
@@ -244,12 +251,16 @@ mod tests {
         assert_eq!(route(true, true), Err(Lost::Unanswered));
         assert_eq!(route(true, false), Err(Lost::Unanswered));
         assert_eq!(route(false, true), Ok(Reply::Discard));
-        assert_eq!(deliver(Reply::Discard, 7), Err(Lost::Unanswered));
         assert_eq!(route(false, false), Ok(Reply::Deliver));
-        assert_eq!(deliver(Reply::Deliver, 7), Ok(7));
-        assert_eq!(immediate(Some(7)), Ok(7));
-        assert_eq!(immediate(None::<u8>), Err(Lost::Unanswered));
         assert!(prior_use_unknown(Lost::Unanswered));
+    }
+
+    #[test]
+    fn only_a_ready_delivered_answer_reaches_the_caller() {
+        assert_eq!(deliver(Reply::Deliver, Some(7)), Ok(7));
+        assert_eq!(deliver(Reply::Discard, Some(7)), Err(Lost::Unanswered));
+        assert_eq!(deliver::<u8>(Reply::Deliver, None), Err(Lost::Unanswered));
+        assert_eq!(deliver::<u8>(Reply::Discard, None), Err(Lost::Unanswered));
     }
 
     #[test]

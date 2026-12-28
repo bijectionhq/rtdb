@@ -144,7 +144,7 @@ impl Machine {
     }
 
     /// One call over the link. `work` never waits, and it is over when this returns.
-    pub(crate) fn call<T>(&self, call: Call, work: impl FnOnce(&EmbeddedDatabase) -> T) -> Result<T, Lost> {
+    pub(crate) fn call<T>(&self, call: Call, work: impl FnOnce(&EmbeddedDatabase) -> Option<T>) -> Result<T, Lost> {
         let mut state = self.state.lock();
         let state = &mut *state;
         self.clock.advance(self.call_time);

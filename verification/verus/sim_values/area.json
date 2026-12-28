@@ -26,7 +26,6 @@
     "proof::link::route": "rust/crates/sim/src/link.rs",
     "proof::link::observed": "rust/crates/sim/src/link.rs",
     "proof::link::deliver": "rust/crates/sim/src/link.rs",
-    "proof::link::immediate": "rust/crates/sim/src/link.rs",
     "proof::clock_step::due": "rust/crates/sim/src/clock/step.rs",
     "proof::clock_step::registration": "rust/crates/sim/src/clock/step.rs",
     "proof::clock_step::add_micros": "rust/crates/sim/src/clock/step.rs",
@@ -324,31 +323,14 @@
       "mutate": [
         {
           "file": "rust/crates/sim/src/link.rs",
-          "find": "Reply::Discard => Err(Lost::Unanswered)",
-          "replace": "Reply::Discard => Ok(done)"
+          "find": "(Reply::Discard, _) => Err(Lost::Unanswered)",
+          "replace": "(Reply::Discard, Some(value)) => Ok(value), (Reply::Discard, None) => Err(Lost::Unanswered)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/sim/src/link.rs",
           "function": "deliver",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "sim_immediate": {
-      "defect": "Claims a pending call never arrived.",
-      "mutate": [
-        {
-          "file": "rust/crates/sim/src/link.rs",
-          "find": "match answer { Some(value) => Ok(value), None => Err(Lost::Unanswered) }\n}",
-          "replace": "match answer { Some(value) => Ok(value), None => Err(Lost::Unreachable) }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/sim/src/link.rs",
-          "function": "immediate",
           "category": "postcondition not satisfied"
         }
       ]
@@ -927,6 +909,40 @@
         {
           "file": "rust/crates/sim/src/trace.rs",
           "function": "tend_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_pending": {
+      "defect": "Claims a pending call never arrived.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "(Reply::Deliver, None) => Err(Lost::Unanswered)",
+          "replace": "(Reply::Deliver, None) => Err(Lost::Unreachable)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "deliver",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_ready": {
+      "defect": "Loses a ready answer on an intact reply path.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "(Reply::Deliver, Some(value)) => Ok(value)",
+          "replace": "(Reply::Deliver, Some(value)) => Err(Lost::Unanswered)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "deliver",
           "category": "postcondition not satisfied"
         }
       ]

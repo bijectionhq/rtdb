@@ -31098,7 +31098,7 @@ rust/crates/sim/src/database.rs	tend	shell	Calls embedded maintenance on a live 
 rust/crates/sim/src/database.rs	worked	shell	Invokes work once on the selected session and reads its head afterward, leaving the version absent on a head read error.
 rust/crates/sim/src/handle.rs	apply_schema	shell	Delegates the schema protocol to the client API with this handle as database and host.
 rust/crates/sim/src/handle.rs	arrow_page	shell	Forwards one analytical page and its cursor through ask under the Read trace tag.
-rust/crates/sim/src/handle.rs	ask	shell	Attaches caller authority, performs the machine call and resolves a pending answer through link::immediate.
+rust/crates/sim/src/handle.rs	ask	shell	Attaches caller authority to the session and propagates the machine call result after link::deliver resolves pending and lost replies.
 rust/crates/sim/src/handle.rs	changes	shell	Subscribes before looking, marks the observed turn before each follow call and waits on the watch receiver between pending looks.
 rust/crates/sim/src/handle.rs	draw	shell	Forwards schema request naming to the machine's caller entropy stream.
 rust/crates/sim/src/handle.rs	from	shell	Uses link::prior_use_unknown for both conversions, marking only an uncertain anomaly and wrapping it as Unknown or a definite failure as NotApplied.

@@ -52,8 +52,7 @@ impl SimHandle {
     fn seat(&self, session: &EmbeddedDatabase) -> EmbeddedDatabase { session.with_authority(self.principal, self.scope.clone()) }
 
     fn ask<T, E: From<Lost>>(&self, call: Call, work: impl FnOnce(&EmbeddedDatabase) -> Option<Result<T, E>>) -> Result<T, E> {
-        let answer = self.machine.call(call, |session| work(&self.seat(session)))?;
-        link::immediate(answer)?
+        self.machine.call(call, |session| work(&self.seat(session)))?
     }
 }
 
