@@ -91,3 +91,48 @@ pub(crate) fn admission(same_database: bool, same_epoch: bool, same_generation: 
         Admission::Rolled
     }
 }
+
+/// Only a nonempty packet from one database can name a final log position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if one_database && first > 0 && count > 0 && first + count - 1 <= u64::MAX {
+        Some((first + count - 1) as u64)
+    } else { None },
+))]
+pub(crate) fn packet_last(first: u64, count: u64, one_database: bool) -> Option<u64> {
+    if !one_database || count == 0 { None } else { batch_position(first, count - 1) }
+}
+
+/// Both the acknowledgement and the verified proof must end at this packet's database and position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_database && through == last))]
+pub(crate) fn packet_cursor(last: u64, through: u64, same_database: bool) -> bool {
+    last == through && same_database
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if first <= at <= last { Some((at - first) as u64) } else { None },
+))]
+pub(crate) fn packet_offset(first: u64, last: u64, at: u64) -> Option<u64> {
+    if at < first || at > last { None } else { Some(at - first) }
+}
+
+/// Counts and payload lengths occupy exactly four bytes on the wire.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if size <= u32::MAX { Some(size as u32) } else { None },
+))]
+pub(crate) fn packet_size(size: usize) -> Option<u32> {
+    if size > u32::MAX as usize { None } else { Some(size as u32) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> length <= remaining))]
+pub(crate) fn payload_fits(length: usize, remaining: usize) -> bool {
+    length <= remaining
+}
+
+/// The first eight bytes name the version, leaving the segment in network byte order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ =~= id@.subrange(8, 24)))]
+pub(crate) fn segment_bytes(id: &[u8; 24]) -> [u8; 16] {
+    [
+        id[8], id[9], id[10], id[11], id[12], id[13], id[14], id[15],
+        id[16], id[17], id[18], id[19], id[20], id[21], id[22], id[23],
+    ]
+}

@@ -86405,7 +86405,13 @@
         "rtdb_log::refusal_step::StorageRefusal::code": "rust/crates/log/src/refusal_step.rs",
         "rtdb_log::refusal_step::StorageRefusal::anomaly": "rust/crates/log/src/refusal_step.rs",
         "rtdb_log::refusal_step::MutationError::of": "rust/crates/log/src/refusal_step.rs",
-        "rtdb_log::refusal_step::MutationError::anomaly": "rust/crates/log/src/refusal_step.rs"
+        "rtdb_log::refusal_step::MutationError::anomaly": "rust/crates/log/src/refusal_step.rs",
+        "rtdb_log::adapter_step::packet_last": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::packet_cursor": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::packet_offset": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::packet_size": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::payload_fits": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::segment_bytes": "rust/crates/log/src/adapter_step.rs"
       },
       "controls": {
         "w40-c05-log_address-name-of": {
@@ -86526,6 +86532,48 @@
           "find": "            WriteError::Unknown => Self::Unknown,\n        ",
           "replace": "            WriteError::Unknown => Self::Refused(StorageRefusal::Transient),\n        ",
           "defect": "A write without a known outcome is taken for one that did nothing."
+        },
+        "log_mixed_packet": {
+          "function": "rtdb_log::adapter_step::packet_last",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "!one_database || count == 0",
+          "replace": "count == 0",
+          "defect": "Accepts a packet spanning multiple databases."
+        },
+        "log_foreign_cursor": {
+          "function": "rtdb_log::adapter_step::packet_cursor",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "last == through && same_database",
+          "replace": "last == through",
+          "defect": "Accepts a cursor at the same position in another database."
+        },
+        "log_missing_last": {
+          "function": "rtdb_log::adapter_step::packet_offset",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "at < first || at > last",
+          "replace": "at < first || at >= last",
+          "defect": "Drops the last frame of every packet."
+        },
+        "log_rejects_max_packet_size": {
+          "function": "rtdb_log::adapter_step::packet_size",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "size > u32::MAX as usize",
+          "replace": "size >= u32::MAX as usize",
+          "defect": "Rejects the largest representable packet count or length."
+        },
+        "log_short_payload": {
+          "function": "rtdb_log::adapter_step::payload_fits",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    length <= remaining\n",
+          "replace": "    length >= remaining\n",
+          "defect": "Accepts a payload longer than the remaining bytes."
+        },
+        "log_version_in_segment": {
+          "function": "rtdb_log::adapter_step::segment_bytes",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "id[8], id[9],",
+          "replace": "id[7], id[9],",
+          "defect": "Includes a version byte in the segment identity."
         }
       }
     },

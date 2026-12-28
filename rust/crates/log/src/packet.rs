@@ -23,16 +23,17 @@ pub struct CommittedPacket {
 impl CommittedPacket {
     pub fn new(first: Lsn, frames: Vec<Frame>, proof: CommitProof) -> Result<Self, StorageRefusal> {
         let database = frames.first().ok_or(StorageRefusal::Invalid)?.cut.database;
-        if first.0 == 0 || frames.iter().any(|frame| frame.cut.database != database) { return Err(StorageRefusal::Invalid); }
-        let last = u64::try_from(frames.len() - 1).ok()
-            .and_then(|index| adapter_step::batch_position(first.0, index)).ok_or(StorageRefusal::Invalid)?;
+        let count = u64::try_from(frames.len()).map_err(|_| StorageRefusal::Invalid)?;
+        let one_database = frames.iter().all(|frame| frame.cut.database == database);
+        let last = adapter_step::packet_last(first.0, count, one_database).ok_or(StorageRefusal::Invalid)?;
         Ok(Self { database, first, last: Lsn(last), frames, proof })
     }
 
     /// The packet that `append` acknowledged. The frames are the ones that were sent.
     pub fn acknowledged(append: &VerifiedAppend, frames: Vec<Frame>) -> Result<Self, StorageRefusal> {
         let packet = Self::new(append.at(), frames, append.proof().clone())?;
-        if packet.last != append.cursor().through() || packet.database() != append.cursor().database() {
+        let cursor = append.cursor();
+        if !adapter_step::packet_cursor(packet.last.0, cursor.through().0, packet.database == cursor.database()) {
             return Err(StorageRefusal::Invalid);
         }
         Ok(packet)
@@ -45,27 +46,30 @@ impl CommittedPacket {
     pub fn proof(&self) -> &CommitProof { &self.proof }
 
     pub fn frame(&self, at: Lsn) -> Option<&Frame> {
-        self.frames.get(usize::try_from(at.0.checked_sub(self.first.0)?).ok()?)
+        let offset = adapter_step::packet_offset(self.first.0, self.last.0, at.0)?;
+        self.frames.get(usize::try_from(offset).ok()?)
     }
 
     /// Asks the log whether exactly these frames were committed at these positions.
     pub fn verify(&self, log: &dyn RtdbLog) -> Result<LogCursor, StorageRefusal> {
         let batch = AppendBatch::new(self.first, &self.frames)?;
         let cursor = log.verify_payloads(&batch, &self.proof)?;
-        if cursor.through() != self.last || cursor.database() != self.database() { return Err(StorageRefusal::IntegrityFault); }
+        if !adapter_step::packet_cursor(self.last.0, cursor.through().0, self.database == cursor.database()) {
+            return Err(StorageRefusal::IntegrityFault);
+        }
         Ok(cursor)
     }
 
     pub fn encode(&self) -> Result<Bytes, StorageRefusal> {
         let batch = AppendBatch::new(self.first, &self.frames)?;
-        let count = u32::try_from(batch.payloads.len()).map_err(|_| StorageRefusal::Invalid)?;
+        let count = adapter_step::packet_size(batch.payloads.len()).ok_or(StorageRefusal::Invalid)?;
         let mut bytes = BytesMut::new();
         bytes.put_slice(FORMAT);
         bytes.put_slice(&batch.database.0);
         bytes.put_u64(self.first.0);
         bytes.put_u32(count);
         for payload in &batch.payloads {
-            bytes.put_u32(u32::try_from(payload.len()).map_err(|_| StorageRefusal::Invalid)?);
+            bytes.put_u32(adapter_step::packet_size(payload.len()).ok_or(StorageRefusal::Invalid)?);
             bytes.put_slice(payload);
         }
         bytes.put_u32(self.proof.kind as u32);
@@ -76,7 +80,9 @@ impl CommittedPacket {
     /// The frames share the memory of `bytes`.
     pub fn decode(mut bytes: Bytes) -> Result<Self, StorageRefusal> {
         const FIXED: usize = FORMAT.len() + 16 + 8 + 4;
-        if bytes.len() < FIXED || !bytes.starts_with(FORMAT) { return Err(StorageRefusal::IntegrityFault); }
+        if !adapter_step::frame_held(bytes.len(), FIXED, bytes.starts_with(FORMAT)) {
+            return Err(StorageRefusal::IntegrityFault);
+        }
         bytes.advance(FORMAT.len());
         let mut database = [0; 16];
         bytes.copy_to_slice(&mut database);
@@ -85,7 +91,7 @@ impl CommittedPacket {
         for index in 0..u64::from(count) {
             let at = adapter_step::batch_position(first, index).ok_or(StorageRefusal::IntegrityFault)?;
             let length = usize::try_from(bytes.try_get_u32().map_err(damaged)?).map_err(|_| StorageRefusal::IntegrityFault)?;
-            if length > bytes.len() { return Err(StorageRefusal::IntegrityFault); }
+            if !adapter_step::payload_fits(length, bytes.len()) { return Err(StorageRefusal::IntegrityFault); }
             frames.push(Frame::decode(database, Lsn(at), bytes.split_to(length))?);
         }
         let kind = bytes.try_get_u32().map_err(damaged)?;

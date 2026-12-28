@@ -1,8 +1,9 @@
 {
-  "summary": "Which scope, read, proof, frame, batch, park and append the log adapter admits.",
+  "summary": "Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits.",
   "caller_sources": [
     "rust/crates/log/src/frame.rs",
     "rust/crates/log/src/lib.rs",
+    "rust/crates/log/src/packet.rs",
     "rust/crates/log/src/proof.rs",
     "rust/crates/log/src/writer.rs"
   ],
@@ -25,7 +26,13 @@
     "proof::adapter_step::batch_position": "rust/crates/log/src/adapter_step.rs",
     "proof::adapter_step::parkable": "rust/crates/log/src/adapter_step.rs",
     "proof::adapter_step::parked_as_asked": "rust/crates/log/src/adapter_step.rs",
-    "proof::adapter_step::admission": "rust/crates/log/src/adapter_step.rs"
+    "proof::adapter_step::admission": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::packet_last": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::packet_cursor": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::packet_offset": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::packet_size": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::payload_fits": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::segment_bytes": "rust/crates/log/src/adapter_step.rs"
   },
   "controls": {
     "log_foreign_owner_served": {
@@ -228,6 +235,108 @@
         {
           "file": "verification/verus/log_adapter_steps/laws.rs",
           "function": "a_foreign_batch_never_rolls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_mixed_packet": {
+      "defect": "Accepts a packet spanning multiple databases.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "!one_database || count == 0",
+          "replace": "count == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "packet_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_foreign_cursor": {
+      "defect": "Accepts a cursor at the same position in another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "last == through && same_database",
+          "replace": "last == through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "packet_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_missing_last": {
+      "defect": "Drops the last frame of every packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "at < first || at > last",
+          "replace": "at < first || at >= last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "packet_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_rejects_max_packet_size": {
+      "defect": "Rejects the largest representable packet count or length.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "size > u32::MAX as usize",
+          "replace": "size >= u32::MAX as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "packet_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_short_payload": {
+      "defect": "Accepts a payload longer than the remaining bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    length <= remaining\n",
+          "replace": "    length >= remaining\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "payload_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_version_in_segment": {
+      "defect": "Includes a version byte in the segment identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "id[8], id[9],",
+          "replace": "id[7], id[9],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "segment_bytes",
           "category": "postcondition not satisfied"
         }
       ]
