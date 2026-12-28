@@ -12436,3 +12436,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - fix(gates): record current operator, query and recovery cutovers (unverified)
   - [ ] Rebuild the affected wire bindings, check the edited persistence snapshot against the schemas and verify the remaining guard and directory proof selections.
     Reconcile the census-register retirement with the descriptor review.
+
+- refactor(keys): classify lineage secret failures at the key home boundary (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-keys lost_lineage_is_distinct` and `cargo test --locked -p rtdb-unit-store birth_records`.
+    Check that the key-home errors retain their existing code and refusal category.

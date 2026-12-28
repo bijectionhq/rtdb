@@ -11,7 +11,7 @@ use rtdb_recovery_proof::replaced::{
     CertifiedControl, CheckedDestruction, ControlStatements, DestroyedRegion, ReplacedRegion, ReplacedRegions,
     SignedDestroyedRegion,
 };
-use rtdb_keys::{DataKey, keyrings::{LineageKey, LineageSecrets}, lineage::LineageSecret, names::LineageId};
+use rtdb_keys::{DataKey, keyrings::{LineageKey, LineageSecrets, lineage_error}, lineage::LineageSecret, names::LineageId};
 use rtdb_blob::error::Error as StorageError;
 use crate::passthrough::{Passthrough, Register};
 use rtdb_blob::key::ObjectKey;
@@ -352,9 +352,9 @@ impl StorageKeys {
         let id = LineageId(founder.into_bytes());
         // Recovery must adopt the original key before opening shared storage.
         if read_replaced(&self.store, founder).await?.is_none() {
-            self.keys.create(id).await.map_err(|error| key_home_error(founder, error))?;
+            self.keys.create(id).await.map_err(|error| lineage_error(founder, error))?;
         }
-        let secret = self.keys.lineage_secret(id).await.map_err(|error| key_home_error(founder, error))?;
+        let secret = self.keys.lineage_secret(id).await.map_err(|error| lineage_error(founder, error))?;
         let mut key = DataKey::new([0; 32]);
         key.copy_from_slice(secret.as_bytes());
         Ok(key)
@@ -362,19 +362,19 @@ impl StorageKeys {
 
     async fn destroy(&self, condemned: CondemnedFamily) -> Result<()> {
         let founder = condemned.founder().uuid();
-        self.keys.delete(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
+        self.keys.delete(LineageId(founder.into_bytes())).await.map_err(|error| lineage_error(founder, error))
     }
 
     pub async fn adopt(&self, key: &LineageKey) -> Result<()> {
-        self.keys.adopt_recovered(key).await.map_err(|error| key_home_error(key.founder(), error))
+        self.keys.adopt_recovered(key).await.map_err(|error| lineage_error(key.founder(), error))
     }
 
     pub async fn holds(&self, founder: Uuid) -> Result<bool> {
-        self.keys.held(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
+        self.keys.held(LineageId(founder.into_bytes())).await.map_err(|error| lineage_error(founder, error))
     }
 
     async fn destroyed(&self, founder: Uuid) -> Result<bool> {
-        self.keys.retired(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
+        self.keys.retired(LineageId(founder.into_bytes())).await.map_err(|error| lineage_error(founder, error))
     }
 }
 
@@ -392,18 +392,6 @@ struct DatabaseSecret {
 impl LineageSecret for DatabaseSecret {
     fn lineage_secret(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<DataKey>> + Send + '_>> {
         Box::pin(self.storage.secret(self.database))
-    }
-}
-
-fn key_home_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
-    match error {
-        keyhome::Error::Denied { operation, object } => Anomaly::from_code(
-            rtdb_blob::error::PERMISSION_DENIED, format!("The key home denied {} of {object}", operation.name()),
-        ),
-        keyhome::Error::Punctured => Anomaly::from_code(rtdb_keys::errors::LINEAGE_DESTROYED,
-            format!("The fork family of {founder} was destroyed with its last member")),
-        keyhome::Error::Unavailable(_) | keyhome::Error::Unsettled(_) | keyhome::Error::Busy(_) | keyhome::Error::Conflict => Anomaly::from_code(rtdb_keys::errors::KEY_HOME, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
-        error => Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
     }
 }
 

@@ -14,6 +14,7 @@ use std::{
 };
 
 use bijection_effects::{Entropy, Monotonic};
+use rtdb_value::error::Anomaly;
 use uuid::Uuid;
 pub use logkeeper_primitives::{L_KEY, Key32};
 
@@ -90,6 +91,19 @@ impl LineageKey {
 impl std::fmt::Debug for LineageKey {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("LineageKey").field("founder", &self.founder).finish_non_exhaustive()
+    }
+}
+
+/// A key-home refusal while opening, checking or retiring a fork family's secret.
+pub fn lineage_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
+    match error {
+        keyhome::Error::Denied { operation, object } => Anomaly::from_code(
+            rtdb_blob::error::PERMISSION_DENIED, format!("The key home denied {} of {object}", operation.name()),
+        ),
+        keyhome::Error::Punctured => Anomaly::from_code(crate::errors::LINEAGE_DESTROYED,
+            format!("The fork family of {founder} was destroyed with its last member")),
+        keyhome::Error::Unavailable(_) | keyhome::Error::Unsettled(_) | keyhome::Error::Busy(_) | keyhome::Error::Conflict => Anomaly::from_code(crate::errors::KEY_HOME, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
+        error => Anomaly::from_code(crate::errors::KEY_HOME_FAULT, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
     }
 }
 
@@ -1340,6 +1354,13 @@ mod tests {
     use tokio::sync::Notify;
 
     use super::*;
+
+    #[test]
+    fn lost_lineage_is_distinct_from_a_key_home_conflict() {
+        let founder = uuid::Uuid::from_u128(17);
+        assert_eq!(super::lineage_error(founder, keyhome::Error::Punctured).code.name, crate::errors::LINEAGE_DESTROYED.name);
+        assert_eq!(super::lineage_error(founder, keyhome::Error::Conflict).code.name, crate::errors::KEY_HOME.name);
+    }
 
     #[test]
     fn key_home_refusals_keep_their_decision_through_key_error() {
