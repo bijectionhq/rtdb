@@ -364,6 +364,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_session_omits_its_write_requirement": {
+      "defect": "A session that only reads is projected as needing no Write right.",
+      "mutate": [
+        {
+          "file": "verification/verus/write_rights/laws.rs",
+          "find": "write: used.writes || path is Session,",
+          "replace": "write: used.writes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/write_rights/laws.rs",
+          "function": "a_grant_admits_what_the_write_needs",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

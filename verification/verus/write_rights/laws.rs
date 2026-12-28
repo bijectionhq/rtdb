@@ -6,6 +6,23 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Project what a grant must hold onto the three rights in the transaction law.
+// lean-link: write_rights
+pub struct WriteNeeds {
+    pub erase: bool,
+    pub write: bool,
+    pub read: bool,
+}
+
+// lean-link: write_rights = RTDB.Transaction.WriteRights.needs
+pub open spec fn needs(path: WritePath, used: WriteUse) -> WriteNeeds {
+    WriteNeeds {
+        erase: used.erases,
+        write: used.writes || path is Session,
+        read: used.reads || (path is Native && !used.erases && !used.writes),
+    }
+}
+
 fn a_write_needs_the_right_of_all_that_it_does(held: RightSet, path: WritePath, used: WriteUse) {
     let needed = RightSet::of_write(path, used);
     assert(held.covers(needed) ==> {
@@ -103,12 +120,13 @@ fn an_open_write_covers_all_but_an_erase(held: RightSet, used: WriteUse)
 pub(crate) fn a_grant_admits_what_the_write_needs(held: RightSet, path: WritePath, used: WriteUse) {
     let needed = RightSet::of_write(path, used);
     let answer = held.grant(needed);
-    assert(answer is Whole <==> {
-        &&& needed.mask() != 0
-        &&& used.erases ==> held.holds(Right::Erase)
-        &&& used.writes || path is Session ==> held.holds(Right::Write)
-        &&& used.reads || (path is Native && !used.erases && !used.writes) ==> held.holds(Right::Read)
+    let ghost asked = needs(path, used);
+    assert(held.covers(needed) <==> {
+        &&& asked.erase ==> held.holds(Right::Erase)
+        &&& asked.write ==> held.holds(Right::Write)
+        &&& asked.read ==> held.holds(Right::Read)
     });
+    assert(answer is Whole <==> needed.mask() != 0 && held.covers(needed));
 }
 
 /// A right alone admits its own work and no other: who may only read can neither write nor erase, who may only write learns
