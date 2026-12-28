@@ -16,7 +16,9 @@
       ],
       "require": {
         "a certificate's role is the one that its names state": "let role = pool_role::stated\\(scope\\.pool\\.kind\\(\\), named, access\\.map\\(role_access\\)\\)\\s*\\.ok_or_else\\(",
-        "an issued certificate states the access of its role": "pool_role::access\\(subject\\.role\\)\\.map\\(\\|access\\| San::Role\\(role_san\\(access\\)\\)\\),"
+        "an issued certificate states the access of its role": "pool_role::access\\(subject\\.role\\)\\.map\\(\\|access\\| San::Role\\(role_san\\(access\\)\\)\\),",
+        "the Logkeeper role preserves issued access": "fn role_san\\(access: Access\\) -> RoleSan \\{\\s*match access \\{\\s*Access::Writer => RoleSan::Writer,\\s*Access::Reader => RoleSan::Reader,\\s*Access::Keeper => RoleSan::Keeper,\\s*\\}\\s*\\}",
+        "the decoded access preserves the Logkeeper role": "fn role_access\\(role: RoleSan\\) -> Access \\{\\s*match role \\{\\s*RoleSan::Writer => Access::Writer,\\s*RoleSan::Reader => Access::Reader,\\s*RoleSan::Keeper => Access::Keeper,\\s*\\}\\s*\\}"
       }
     },
     {

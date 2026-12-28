@@ -20668,6 +20668,9 @@ rust/crates/identity/src/trust.rs	server_verifier	shell	hands the admission to t
 rust/crates/identity/src/trust.rs	stated_issuer	shell	last_place picks the certificate; prints its issuer
 rust/crates/identity/src/trust.rs	validate	shell	checks_client picks the verifier and is_valid_until ends the chain
 rust/crates/identity/src/trust.rs	verify	shell	validate and certified decide; open callees: validate (this file), leaf (identity/src/certificate.rs)
+rust/crates/identity/src/urn.rs	logkeeper	shell	Constructs the stateless Logkeeper subject codec.
+rust/crates/identity/src/urn.rs	role_access	shell	Copies each Logkeeper SAN variant into the same access variant. The certificate-role shell rule binds all three pairs.
+rust/crates/identity/src/urn.rs	role_san	shell	Copies each access variant into the same Logkeeper SAN variant. The certificate-role shell rule binds all three pairs.
 rust/crates/index-witness/src/footprint.rs	commit	shell	footprint_step::left_band and rechecks decide; gathers what the commit wrote
 rust/crates/index-witness/src/footprint.rs	contains_candidate	shell	Passes the key to Spans::contains on the candidate ranges and returns its membership result unchanged.
 rust/crates/index-witness/src/footprint.rs	containing_place	shell	Decodes the lower bound’s place prefix and passes the enclosure result and prefix range to holding_place.
