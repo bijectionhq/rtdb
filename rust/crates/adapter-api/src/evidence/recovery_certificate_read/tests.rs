@@ -68,6 +68,23 @@ fn read_attestation_has_the_relayed_canonical_payload() {
 }
 
 #[test]
+fn live_coverage_accepts_exactly_the_two_certified_regions() {
+    let cell = CellName::try_from("c".to_owned()).unwrap();
+    let pool = PoolName::try_from("p".to_owned()).unwrap();
+    let request = context(&cell, &pool);
+    let signer = PoolSigner::new(1, &[7; 32]);
+    let mut read = response();
+    seal_projection(&mut read, request, &signer).unwrap();
+    for region in ["a", "b"] {
+        let projection = live_coverage(&read, request, &signer.slot(), region).unwrap();
+        assert_eq!(projection.regional_keys().collect::<Vec<_>>(), [("a", 5), ("b", 6)]);
+    }
+    for region in ["", "A", "ab", "c"] {
+        assert!(live_coverage(&read, request, &signer.slot(), region).is_err());
+    }
+}
+
+#[test]
 fn read_attestation_binds_the_route_challenge_and_both_history_coordinates() {
     let cell = CellName::try_from("c".to_owned()).unwrap();
     let pool = PoolName::try_from("p".to_owned()).unwrap();

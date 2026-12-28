@@ -125,6 +125,7 @@
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::are_numbered": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::attested_time": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::bucket_holds": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+        "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::covers_region": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::has_evidence": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::has_items": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::is_witnessed": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
@@ -2731,6 +2732,13 @@
           "find": "!no_database && !no_founder",
           "replace": "!no_database",
           "defect": "Takes a head without a founder."
+        },
+        "w19_c04_certificate_covers_region": {
+          "function": "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::covers_region",
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "region == first || region == second",
+          "replace": "region == first",
+          "defect": "Deny coverage to the second certified region."
         },
         "w19_c04_certificate_regions_ascend": {
           "function": "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::regions_ascend",

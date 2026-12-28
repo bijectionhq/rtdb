@@ -78,6 +78,7 @@
     "proof::certificate_step::is_witnessed": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::names_parties": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::names_bucket": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::covers_region": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::regions_ascend": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::are_numbered": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::attested_time": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
@@ -1222,6 +1223,23 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
           "function": "names_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_covers_region": {
+      "defect": "Deny coverage to the second certified region.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "region == first || region == second",
+          "replace": "region == first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "covers_region",
           "category": "postcondition not satisfied"
         }
       ]

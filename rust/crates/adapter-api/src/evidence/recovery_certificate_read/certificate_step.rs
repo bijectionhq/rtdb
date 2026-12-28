@@ -114,6 +114,14 @@ pub(super) fn regions_ascend(first: usize, ordered: bool) -> bool {
     first != 0 && ordered
 }
 
+/// Either certified key can supply this region's coverage.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (region@ == first@ || region@ == second@),
+))]
+pub(super) fn covers_region(first: &str, second: &str, region: &str) -> bool {
+    region == first || region == second
+}
+
 /// Whether each number of a head that counts from one is set: the format epoch, the keys of both regions and the escrow.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> (epoch == 0 || first == 0 || second == 0 || escrow == 0),

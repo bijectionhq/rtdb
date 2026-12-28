@@ -124,7 +124,8 @@ pub fn live_coverage(
 ) -> Result<RecoveryProjection> {
     verify(read, context, slot)?;
     let certified = Certified::from_head(read.certified_head.as_ref().ok_or_else(invalid)?).ok_or_else(invalid)?;
-    if !certified.regional_keys.iter().any(|key| key.region == region) { return Err(invalid()); }
+    let [first, second] = &certified.regional_keys;
+    if !certificate_step::covers_region(&first.region, &second.region, region) { return Err(invalid()); }
     Ok(RecoveryProjection {
         certified, witnessed: read.witnessed_now_micros,
         digest: Sha256::digest(&read.sealed_certificate).into(),
