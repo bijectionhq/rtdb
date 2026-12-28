@@ -1467,26 +1467,32 @@ fn joined_after(shape: Option<&proto::query::Shape>) -> Option<&proto::query::Jo
     }
 }
 
-/// Whether a query goes on from an earlier page at the cut of that page.
+fn query_cursor(query: &proto::Query) -> step::CursorSource<&proto::RankedCursor, &proto::query::JoinCursor, &proto::SectionCursor> {
+    use proto::query::Shape;
+    let shape = query.shape.as_ref();
+    let paged = matches!(shape, Some(Shape::Rows(_) | Shape::StrictScan(_) | Shape::Count(_) | Shape::CountContributors(_) | Shape::Aggregate(_)));
+    step::cursor_source(ranked_after(shape), joined_after(shape), query.section_after.as_ref(), paged)
+}
+
+/// Even a malformed continuation is an attempt to resume a page.
 pub fn continues(queries: &[proto::Query]) -> bool {
-    queries.iter().any(|q| q.section_after.is_some() || ranked_after(q.shape.as_ref()).is_some() || joined_after(q.shape.as_ref()).is_some())
+    queries.iter().any(|q| !matches!(query_cursor(q), step::CursorSource::Start))
 }
 
 const CUT_AGREEMENT: &str = "a cursor must agree with the exact cut of the read";
 
 /// Resolves the exact cut named by the continuations without changing the encoded request.
 pub fn typed_read_cursor_cut(request: &crate::v1::QueryRequest) -> Result<Option<Cut>, Status> {
-    use proto::query::Shape;
+    use step::CursorSource;
     let at = ReadAt::from_wire(request.selector.as_ref())?;
     let mut cuts = CursorCuts::default();
     for query in &request.queries {
-        let intent = match (ranked_after(query.shape.as_ref()), joined_after(query.shape.as_ref()), &query.section_after) {
-            (Some(after), None, None) => CursorCut::Ranked(ranked_cursor(after)?.cut),
-            (None, Some(after), None) => CursorCut::Ranked(join_cursor(after)?.cut),
-            (None, None, Some(after)) if matches!(query.shape, Some(Shape::Rows(_) | Shape::StrictScan(_) | Shape::Count(_) | Shape::CountContributors(_) | Shape::Aggregate(_))) =>
-                CursorCut::Section(SealedSectionCursor::from_wire(after)?.cut()),
-            (None, None, None) => continue,
-            _ => return Err(invalid("the section cursor must accompany a section-paged query")),
+        let intent = match query_cursor(query) {
+            CursorSource::Ranked(after) => CursorCut::Ranked(ranked_cursor(after)?.cut),
+            CursorSource::Joined(after) => CursorCut::Ranked(join_cursor(after)?.cut),
+            CursorSource::Section(after) => CursorCut::Section(SealedSectionCursor::from_wire(after)?.cut()),
+            CursorSource::Start => continue,
+            CursorSource::Invalid => return Err(invalid("the section cursor must accompany a section-paged query")),
         };
         cuts.include(intent, request.named_database()).map_err(|_| invalid(CUT_AGREEMENT))?;
     }
@@ -1772,6 +1778,25 @@ mod tests {
             let refusal = proto::Refusal::decode(invalid.details()).unwrap();
             assert!(matches!(refusal.reason(), Some(proto::Reason::InvalidRequest(_))));
         }
+    }
+
+    #[test]
+    fn conflicting_or_misplaced_cursors_are_resume_attempts_but_never_select_a_cut() {
+        let mut request = crate::v1::QueryRequest { queries: vec![proto::Query::default()], ..Default::default() };
+        assert!(!continues(&request.queries));
+        assert_eq!(typed_read_cursor_cut(&request).unwrap(), None);
+        request.queries[0].section_after = Some(proto::SectionCursor {
+            cut: Some(proto::Cut { database_id: Bytes::from_static(&[2; 16]), position: Some(17), time_micros: None }),
+            token: vec![1].into(),
+        });
+        assert!(continues(&request.queries));
+        assert!(typed_read_cursor_cut(&request).is_err());
+        request.queries[0].shape = Some(proto::query::Shape::Text(proto::query::Text {
+            after: Some(proto::RankedCursor::default()), ..Default::default()
+        }));
+        assert!(matches!(query_cursor(&request.queries[0]), step::CursorSource::Invalid));
+        assert!(continues(&request.queries));
+        assert!(typed_read_cursor_cut(&request).is_err());
     }
 
     #[test]

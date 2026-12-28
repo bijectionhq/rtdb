@@ -419,14 +419,14 @@ rust/crates/adapter-api/src/status/verdict.rs	reports_fork_state	shell	Passes th
 rust/crates/adapter-api/src/typed.rs	at_least	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	change_projection	shell	builds the projection that typed_step::change_projection_kind names
 rust/crates/adapter-api/src/typed.rs	change_selection	shell	bounds each selected key and routes a place set to its index
-rust/crates/adapter-api/src/typed.rs	check_cursor_cut_selector	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	check_cursor_cut_selector	shell	Returns the shared cut for Head, delegates exact agreement to CursorCuts::require_exact preserving ranked staleness, and refuses other selectors with a cursor.
 rust/crates/adapter-api/src/typed.rs	check_index_options	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	column	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	column_type	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	column_type_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	composite_column_type_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	composite_value_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	continues	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	continues	shell	Counts every cursor_source result except Start as a resume attempt, including conflicting inputs.
 rust/crates/adapter-api/src/typed.rs	correlated_origin	shell	Parses the relation code and passes its canonical spelling and remaining byte count to spatial_origin.
 rust/crates/adapter-api/src/typed.rs	coverage	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	coverage_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -487,7 +487,7 @@ rust/crates/adapter-api/src/typed.rs	invalid_membership_intervals	shell	thin wir
 rust/crates/adapter-api/src/typed.rs	join_cursor	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	join_left_cursor	shell	Decodes a ranked position or canonical tagged protobuf keyset.
 rust/crates/adapter-api/src/typed.rs	join_right	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	joined_after	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	joined_after	shell	Borrows the outer cursor of either wire join shape.
 rust/crates/adapter-api/src/typed.rs	key_source	shell	Projects the IN source and checks interval_scan_step before decoding the ordered bounds.
 rust/crates/adapter-api/src/typed.rs	keyset	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	keyset_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -505,8 +505,9 @@ rust/crates/adapter-api/src/typed.rs	primary_key	shell	Passes the wire bytes to 
 rust/crates/adapter-api/src/typed.rs	projection	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	queries	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	query	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	query_cursor	shell	Projects ranked, joined and section positions and the section-paged shape tag into cursor_source.
 rust/crates/adapter-api/src/typed.rs	query_staged_parts	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	ranked_after	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	ranked_after	shell	Borrows the continuation of a text, vector, spatial or fused ranking.
 rust/crates/adapter-api/src/typed.rs	ranked_cursor	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	ranked_cursor_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	said	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -528,7 +529,7 @@ rust/crates/adapter-api/src/typed.rs	table_to_wire	shell	thin wire-codec wrapper
 rust/crates/adapter-api/src/typed.rs	text_shape	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	try_from	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	typed_read_cursor_cut	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	typed_read_cursor_cut	shell	Decodes the single position chosen by cursor_source and folds each cut through CursorCuts::include before checking the selector.
 rust/crates/adapter-api/src/typed.rs	typed_row	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	valid_select	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	value	shell	thin wire-codec wrapper delegating pure validation to typed_step

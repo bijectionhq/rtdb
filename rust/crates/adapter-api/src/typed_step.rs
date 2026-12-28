@@ -244,6 +244,38 @@ pub fn section_cursor_allowed(has_section_after: bool, supported: bool) -> bool 
     !has_section_after || supported
 }
 
+/// The one position a query asks to continue, before decoding its cut.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum CursorSource<R, J, S> {
+    Start,
+    Ranked(R),
+    Joined(J),
+    Section(S),
+    Invalid,
+}
+
+/// A section position needs a section-paged shape. Two positions never cancel or override each other.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Start <==> (ranked is None && joined is None && section is None),
+    out is Ranked <==> (ranked is Some && joined is None && section is None),
+    out is Joined <==> (ranked is None && joined is Some && section is None),
+    out is Section <==> (ranked is None && joined is None && section is Some && paged),
+    out matches CursorSource::Ranked(r) ==> ranked == Some(r),
+    out matches CursorSource::Joined(j) ==> joined == Some(j),
+    out matches CursorSource::Section(s) ==> section == Some(s),
+))]
+pub(crate) fn cursor_source<R, J, S>(
+    ranked: Option<R>, joined: Option<J>, section: Option<S>, paged: bool,
+) -> CursorSource<R, J, S> {
+    match (ranked, joined, section) {
+        (None, None, None) => CursorSource::Start,
+        (Some(r), None, None) => CursorSource::Ranked(r),
+        (None, Some(j), None) => CursorSource::Joined(j),
+        (None, None, Some(s)) if paged => CursorSource::Section(s),
+        _ => CursorSource::Invalid,
+    }
+}
+
 /// Whether a ranked cursor's score and `(id, place)` key lengths satisfy protocol bounds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

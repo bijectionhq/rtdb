@@ -38,6 +38,7 @@
     "proof::adapter_changes_step::batch_time_source": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
     "proof::adapter_changes_step::owner_time_fallback": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
     "proof::adapter_changes_step::erased_label_reader_may_have_read": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+    "proof::typed_step::cursor_source": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::spatial_origin": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::stage_failure_shape": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
@@ -116,6 +117,57 @@
     "proof::serving_step::premise_reached": "rust/crates/database/src/serving/serving_step.rs"
   },
   "controls": {
+    "adapter_section_on_unpaged_shape": {
+      "defect": "An unpaged query resumes from a section position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "(None, None, Some(s)) if paged => CursorSource::Section(s),",
+          "replace": "(None, None, Some(s)) => CursorSource::Section(s),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "cursor_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_ranked_masks_section": {
+      "defect": "A ranking hides a conflicting section cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "(Some(r), None, None) => CursorSource::Ranked(r),",
+          "replace": "(Some(r), None, _) => CursorSource::Ranked(r),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "cursor_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_joined_starts_over": {
+      "defect": "A continued join starts over and bypasses cut agreement.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "(None, Some(j), None) => CursorSource::Joined(j),",
+          "replace": "(None, Some(_), None) => CursorSource::Start,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "cursor_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "adapter_spatial_origin": {
       "defect": "A noncanonical relation tag can alias the canonical spatial origin.",
       "mutate": [

@@ -447,6 +447,7 @@
         "rtdb_adapter_api::typed::work::work_step::required": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::strategy_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::supports_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed_step::cursor_source": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::spatial_origin": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::change_projection_kind": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
@@ -467,6 +468,27 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "adapter_section_on_unpaged_shape": {
+          "function": "rtdb_adapter_api::typed_step::cursor_source",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "(None, None, Some(s)) if paged => CursorSource::Section(s),",
+          "replace": "(None, None, Some(s)) => CursorSource::Section(s),",
+          "defect": "An unpaged query resumes from a section position."
+        },
+        "adapter_ranked_masks_section": {
+          "function": "rtdb_adapter_api::typed_step::cursor_source",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "(Some(r), None, None) => CursorSource::Ranked(r),",
+          "replace": "(Some(r), None, _) => CursorSource::Ranked(r),",
+          "defect": "A ranking hides a conflicting section cursor."
+        },
+        "adapter_joined_starts_over": {
+          "function": "rtdb_adapter_api::typed_step::cursor_source",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "(None, Some(j), None) => CursorSource::Joined(j),",
+          "replace": "(None, Some(_), None) => CursorSource::Start,",
+          "defect": "A continued join starts over and bypasses cut agreement."
+        },
         "adapter_spatial_origin": {
           "function": "rtdb_adapter_api::typed_step::spatial_origin",
           "file": "rust/crates/adapter-api/src/typed_step.rs",
