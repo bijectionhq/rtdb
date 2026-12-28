@@ -1,7 +1,7 @@
 {
   "summary": "An explicit TLS server name must match the full admitted HTTP host under ASCII case folding.",
   "caller_sources": [
-    "rust/crates/outbound/src/http_client.rs"
+    "rust/crates/outbound/src/infrastructure.rs"
   ],
   "flags": [
     "--edition",

@@ -24560,7 +24560,6 @@ rust/crates/outbound/src/http_client.rs	execute	shell	Checks security, construct
 rust/crates/outbound/src/http_client.rs	fmt	shell	Renders the authentication variant and Basic user name without credentials.
 rust/crates/outbound/src/http_client.rs	for_origin	shell	Clones the pooled client returned by infrastructure URL admission.
 rust/crates/outbound/src/http_client.rs	json	shell	Serializes JSON into a response and translates serializer errors.
-rust/crates/outbound/src/http_client.rs	pool	shell	Checks the destination grant and delegates TLS identity to http_client_w47_step::admits_server_name before wiring the origin dialer.
 rust/crates/outbound/src/http_client.rs	request_uri	shell	Parses the origin-form path and query with a root path for an absent target.
 rust/crates/outbound/src/http_client.rs	send_metadata	shell	Uses the typed metadata grant and drives the non-pooled HTTP connection and bounded read under one timeout.
 rust/crates/outbound/src/http_client.rs	set_authority	shell	Parses the admitted HTTP authority into the Host header.
@@ -24569,12 +24568,13 @@ rust/crates/outbound/src/http_client.rs	validate_external_security	shell	Uses sc
 rust/crates/outbound/src/infrastructure.rs	address	shell	Builds the fixed socket for the selected metadata service.
 rust/crates/outbound/src/infrastructure.rs	admit_metadata	shell	Checks that the typed target belongs to the configured metadata service.
 rust/crates/outbound/src/infrastructure.rs	admit_url	shell	Parses and checks the host and looks up the configured pool by same_origin.
-rust/crates/outbound/src/infrastructure.rs	bind	shell	Passes the injected network, endpoint origin, security and configured host grant to http_client::pool.
+rust/crates/outbound/src/infrastructure.rs	bind	shell	Passes the injected network, endpoint origin, security and configured host grant to pool.
 rust/crates/outbound/src/infrastructure.rs	check_host	shell	Applies the configured host policy to the destination.
 rust/crates/outbound/src/infrastructure.rs	configured	shell	States the egress policy of a configured host: that host alone, with private, loopback and plaintext access
 rust/crates/outbound/src/infrastructure.rs	connect_metadata	shell	Dials the fixed service address with the supplied timeout.
 rust/crates/outbound/src/infrastructure.rs	metadata	shell	Uses metadata_path_valid and constructs a target from the configured service socket.
 rust/crates/outbound/src/infrastructure.rs	new	shell	Validates endpoint trust via infrastructure_security_admitted or builds the pools after rejecting duplicate origins.
+rust/crates/outbound/src/infrastructure.rs	pool	shell	Checks the destination grant, delegates the TLS identity to http_client_w47_step::admits_server_name, and binds the client to the exact host and port with a dialer that resolves through dial_resolved.
 rust/crates/outbound/src/refresh.rs	from	shell	Projects the optional provider expiry into microseconds for refresh_step::lifetime.
 rust/crates/outbound/src/refresh.rs	get_or_refresh	shell	Holds the refresh lock across the provider call and delegates hits, replacement and fallback to refresh_step.
 rust/crates/outbound/src/refresh.rs	micros	shell	Projects the duration into microseconds for refresh_step::margin_micros to saturate.
