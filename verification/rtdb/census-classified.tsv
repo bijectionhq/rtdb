@@ -34579,6 +34579,7 @@ rust/crates/typed-engine/src/count_contributors.rs	measure	shell	Projects the se
 rust/crates/typed-engine/src/count_contributors.rs	page	shell	binds the admitted replay to scoped fragment bounds and hands its selected occurrences to finish_page
 rust/crates/typed-engine/src/count_contributors.rs	past	shell	applies the exclusive position comparison when the request resumes
 rust/crates/typed-engine/src/count_contributors.rs	place_ranges	shell	Builds place key ranges and seeks them with owed_ranges before sorting.
+rust/crates/typed-engine/src/count_contributors.rs	primary	shell	Passes the selected row’s key prefix, suffix and valid start to step::primary_key.
 rust/crates/typed-engine/src/count_contributors.rs	query_at	shell	Checks the authenticated witness and compares the echoed query components before restoring the count shape.
 rust/crates/typed-engine/src/count_contributors.rs	read	shell	routes visible reads to unit replay or place walks and attaches staged rows without a committed occurrence
 rust/crates/typed-engine/src/count_contributors.rs	rebind_cursor	shell	Binds scoped labels to an aggregate index and refreshes the cursor context.
@@ -35097,6 +35098,7 @@ rust/crates/typed-engine/src/operators/maintained/ranked_state.rs	snapshot_answe
 rust/crates/typed-engine/src/operators/maintained/ranked_state.rs	snapshot_bytes_checked	shell	dispatches to the byte count of the operator that is held
 rust/crates/typed-engine/src/operators/maintained/ranked_state.rs	spatial_bytes	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-engine/src/operators/maintained/ranked_state.rs	spatial_changes	shell	told decides for each event; an image that is not known asks for a refill
+rust/crates/typed-engine/src/operators/maintained/ranked_state.rs	spatial_departures	shell	Maps each supplied prior image to a TopKChange::Delete with the spatial key in (id, place) order from the suffix and prefix.
 rust/crates/typed-engine/src/operators/maintained/ranked_state.rs	spatial_inner	shell	requires a spatial seed with a version and gives its rows to the operator
 rust/crates/typed-engine/src/operators/maintained/ranked_state.rs	spatial_put	shell	contradicts_absence of the verified ranked_state_w29_step decides over the prior row; the predicate and the score decide between an upsert and a delete
 rust/crates/typed-engine/src/operators/maintained/ranked_state.rs	spatial_seed	shell	builds the empty seed of a spatial leg
@@ -36233,6 +36235,7 @@ rust/crates/typed-engine/src/query_witness.rs	is_ordered_page	shell	thin recorde
 rust/crates/typed-engine/src/query_witness.rs	is_ranked_or_fuse_shape	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	is_spatial_shape	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	logical_position	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	new	shell	Projects a row for replay, borrowing the primary key prefix as place and suffix as id and wrapping the columns in ProjectedColumns.
 rust/crates/typed-engine/src/query_witness.rs	observed	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	open_recorded	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	reads_ordered_candidates	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
