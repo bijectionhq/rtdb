@@ -94,24 +94,6 @@ pub enum DeleteProof {
     Superseded,
 }
 
-/// A successful read-back supplies no comparison for absence, or the
-/// exact (tag, write identity) comparison for a present object.
-/// A failed read supplies no settlement at all.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match predecessor {
-        None => DeleteProof::Absent,
-        Some(true) => DeleteProof::Resend,
-        Some(false) => DeleteProof::Superseded,
-    }
-))]
-pub(super) fn settle_tagged_delete(predecessor: Option<bool>) -> DeleteProof {
-    match predecessor {
-        None => DeleteProof::Absent,
-        Some(true) => DeleteProof::Resend,
-        Some(false) => DeleteProof::Superseded,
-    }
-}
-
 /// What a reading that found `S` says of a tagged delete without an answer.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -316,21 +298,22 @@ pub(super) fn settled_landing<L>(proven: Proof, shown: Option<L>) -> SettledLand
     }
 }
 
-/// Classifies a fresh read-back of a register against a prepared tagged delete.
+/// A successful read supplies the observed write identity, tag comparison and record together.
+/// Only the exact target can still be deleted by a resend.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match shown {
     None => out is Absent,
-    Some(record) => match proven {
-        DeleteProof::Resend => out == DeleteStanding::Pending(record),
-        DeleteProof::Absent | DeleteProof::Superseded => out == DeleteStanding::Superseded(record),
+    Some((held, same_tag, record)) => if held == target && same_tag {
+        out == DeleteStanding::Pending(record)
+    } else {
+        out == DeleteStanding::Superseded(record)
     },
 }))]
-pub(super) fn delete_proved<S>(proven: DeleteProof, shown: Option<S>) -> DeleteStanding<S> {
-    match shown {
-        None => DeleteStanding::Absent,
-        Some(record) => match proven {
-            DeleteProof::Resend => DeleteStanding::Pending(record),
-            DeleteProof::Absent | DeleteProof::Superseded => DeleteStanding::Superseded(record),
-        },
+pub(super) fn settle_tagged_delete<S>(target: u128, shown: Option<(u128, bool, S)>) -> DeleteStanding<S> {
+    let Some((held, same_tag, record)) = shown else { return DeleteStanding::Absent };
+    if same_record(same_tag, same_write_id(held, target)) {
+        DeleteStanding::Pending(record)
+    } else {
+        DeleteStanding::Superseded(record)
     }
 }
 

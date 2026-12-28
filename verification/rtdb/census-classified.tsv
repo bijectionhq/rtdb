@@ -32455,7 +32455,7 @@ rust/crates/store/src/register.rs	serialize	shell	passes the inner value to serd
 rust/crates/store/src/register.rs	settle	shell	reads register back preserving doubt via unread and delegates to PreparedWrite::settle_observed
 rust/crates/store/src/register.rs	settle_delete	shell	reads register back preserving doubt via unread and delegates to PreparedDelete::settle_observed
 rust/crates/store/src/register.rs	settle_identified	shell	passes UUIDs and the provider tag comparison to answer_step::write_evidence and forwards its evidence and family discipline to rtdb_blob::mutation::settle_tagged_mutation
-rust/crates/store/src/register.rs	settle_observed	shell	delegates write/delete read-back settlement to verified answer_step::proved and delete_proved
+rust/crates/store/src/register.rs	settle_observed	shell	passes the write verdict and record to proved or the delete target and observed identity, tag comparison and record to settle_tagged_delete
 rust/crates/store/src/register.rs	settle_unknown_offer	shell	reads back an unanswered offer and classifies landing via settle_identified and settled_landing
 rust/crates/store/src/register.rs	settled_landing	shell	delegates to verified answer_step::settled_landing
 rust/crates/store/src/register.rs	tagged	shell	projects WriteSettlement to rtdb_blob::mutation::TaggedSettlement

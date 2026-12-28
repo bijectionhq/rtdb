@@ -1540,7 +1540,7 @@ The table says what is registered. A run record says what passed.
 | [`region_end`](../verus/region_end/area.json) | 2 | 5 | `rust/crates/query/src/sections/query/region_end.rs` |
 | [`region_pass`](../verus/region_pass/area.json) | 23 | 23 | `rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs` |
 | [`regional_succession`](../verus/regional_succession/area.json) | 2 | 2 | `rust/crates/recovery-proof/src/succession_step.rs` |
-| [`register_answer`](../verus/register_answer/area.json) | 21 | 23 | `rust/crates/store/src/register/answer_step.rs` |
+| [`register_answer`](../verus/register_answer/area.json) | 21 | 24 | `rust/crates/store/src/register/answer_step.rs` |
 | [`register_exchange`](../verus/register_exchange/area.json) | 13 | 15 | `rust/crates/store/src/register/exchange.rs` |
 | [`register_key`](../verus/register_key/area.json) | 13 | 11 | `rust/crates/register-schema/src/register/key_step.rs` |
 | [`register_rights`](../verus/register_rights/area.json) | 17 | 19 | `rust/crates/iam/src/policy_step.rs`, `rust/crates/iam/src/right_step.rs` |

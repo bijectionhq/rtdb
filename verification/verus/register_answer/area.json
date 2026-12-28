@@ -24,14 +24,14 @@
     "proof::answer_step::delete_reply_answer": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::settled_landing": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::settle_tagged_delete": "rust/crates/store/src/register/answer_step.rs",
-    "proof::answer_step::delete_proved": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::format_matches": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::is_non_nil_bytes": "rust/crates/store/src/register/answer_step.rs",
     "proof::laws::a_refusal_is_told_only_where_nothing_was_written": "verification/verus/register_answer/laws.rs",
     "proof::laws::a_lost_answer_stays_unknown": "verification/verus/register_answer/laws.rs",
     "proof::laws::a_reading_tells_no_more_than_it_shows": "verification/verus/register_answer/laws.rs",
     "proof::laws::an_equal_tag_is_not_the_same_record": "verification/verus/register_answer/laws.rs",
-    "proof::laws::answer_helpers_preserve_doubt_and_identity": "verification/verus/register_answer/laws.rs"
+    "proof::laws::answer_helpers_preserve_doubt_and_identity": "verification/verus/register_answer/laws.rs",
+    "proof::laws::a_delete_retries_only_the_observed_write": "verification/verus/register_answer/laws.rs"
   },
   "controls": {
     "a_lost_answer_leaves_no_doubt": {
@@ -323,23 +323,6 @@
         }
       ]
     },
-    "superseded_delete_treated_as_pending": {
-      "defect": "A superseded tagged delete is treated as pending for resend.",
-      "mutate": [
-        {
-          "file": "rust/crates/store/src/register/answer_step.rs",
-          "find": "            DeleteProof::Absent | DeleteProof::Superseded => DeleteStanding::Superseded(record),",
-          "replace": "            DeleteProof::Absent | DeleteProof::Superseded => DeleteStanding::Pending(record),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/store/src/register/answer_step.rs",
-          "function": "delete_proved",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "wrong_format_accepted": {
       "defect": "An envelope with a mismatched format version is accepted.",
       "mutate": [
@@ -374,13 +357,13 @@
         }
       ]
     },
-    "resend_superseded_delete": {
-      "defect": "Resends a delete after a different predecessor took its place.",
+    "delete_ignores_changed_tag": {
+      "defect": "Resend a delete after the provider tag changed.",
       "mutate": [
         {
           "file": "rust/crates/store/src/register/answer_step.rs",
-          "find": "Some(false) => DeleteProof::Superseded,\n    }\n}",
-          "replace": "Some(false) => DeleteProof::Resend,\n    }\n}"
+          "find": "if same_record(same_tag, same_write_id(held, target)) {",
+          "replace": "if same_write_id(held, target) {"
         }
       ],
       "expect": [
@@ -391,13 +374,30 @@
         }
       ]
     },
-    "resends_absent_delete": {
-      "defect": "Resends a tagged delete after the predecessor has disappeared.",
+    "delete_ignores_changed_write": {
+      "defect": "Resend a delete after a new write reused the target tag.",
       "mutate": [
         {
           "file": "rust/crates/store/src/register/answer_step.rs",
-          "find": "pub(super) fn settle_tagged_delete(predecessor: Option<bool>) -> DeleteProof {\n    match predecessor {\n        None => DeleteProof::Absent,",
-          "replace": "pub(super) fn settle_tagged_delete(predecessor: Option<bool>) -> DeleteProof {\n    match predecessor {\n        None => DeleteProof::Resend,"
+          "find": "if same_record(same_tag, same_write_id(held, target)) {",
+          "replace": "if same_tag {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "settle_tagged_delete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delete_loses_present_reading": {
+      "defect": "Report absence when the target has been superseded.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "        DeleteStanding::Superseded(record)\n    }",
+          "replace": "        DeleteStanding::Absent\n    }"
         }
       ],
       "expect": [
@@ -409,12 +409,12 @@
       ]
     },
     "supersedes_matching_delete": {
-      "defect": "Treats a matching predecessor as a superseding write.",
+      "defect": "Treat an exact match as a superseding write.",
       "mutate": [
         {
           "file": "rust/crates/store/src/register/answer_step.rs",
-          "find": "Some(true) => DeleteProof::Resend,\n        Some(false) => DeleteProof::Superseded,\n    }\n}",
-          "replace": "Some(true) => DeleteProof::Superseded,\n        Some(false) => DeleteProof::Superseded,\n    }\n}"
+          "find": "        DeleteStanding::Pending(record)\n    }",
+          "replace": "        DeleteStanding::Superseded(record)\n    }"
         }
       ],
       "expect": [
@@ -422,6 +422,23 @@
           "file": "rust/crates/store/src/register/answer_step.rs",
           "function": "settle_tagged_delete",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delete_contract_forgets_pending_record": {
+      "defect": "Allow a pending delete to carry a different reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "out == DeleteStanding::Pending(record)",
+          "replace": "out is Pending"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "function": "a_delete_retries_only_the_observed_write",
+          "category": "assertion failed"
         }
       ]
     }

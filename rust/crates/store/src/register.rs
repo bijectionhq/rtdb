@@ -44,7 +44,7 @@ mod tag;
 pub use answer_step::DeleteProof;
 use answer_step::{
     Answer, DeleteDone, DeleteReply, DeleteStanding, Proof, SendKind, SettledLanding, Standing, Told, WriteEvidence,
-    cas_reply_answer, delete_proved, delete_reply_answer, is_non_nil_bytes, proved, same_record, same_write_id,
+    cas_reply_answer, delete_reply_answer, is_non_nil_bytes, proved, same_write_id,
     settle_tagged_delete, settled_landing as answer_settled_landing, told, unwritten_answer, write_decision, write_evidence,
 };
 pub(crate) use answer_step::format_matches;
@@ -395,12 +395,10 @@ impl PreparedDelete {
     /// to the register delete rule, preserving the observed [`Identified<T>`]
     /// payload when present.
     pub fn settle_observed<T>(&self, observed: Option<Identified<T>>) -> DeleteSettlement<T> {
-        let same = observed.as_ref().map(|current| {
-            let same_write = same_write_id(current.write.0.as_u128(), self.target_write.0.as_u128());
-            same_record(current.tag == self.target_tag, same_write)
+        let shown = observed.map(|current| {
+            (current.write.0.as_u128(), current.tag == self.target_tag, current)
         });
-        let proof = settle_tagged_delete(same);
-        match delete_proved(proof, observed) {
+        match settle_tagged_delete(self.target_write.0.as_u128(), shown) {
             DeleteStanding::Pending(current) => DeleteSettlement::Pending(current),
             DeleteStanding::Absent => DeleteSettlement::Absent,
             DeleteStanding::Superseded(current) => DeleteSettlement::Superseded(current),
@@ -1706,15 +1704,23 @@ mod tests {
         assert_eq!(superseded.tagged(), TaggedSettlement::Superseded);
         assert_eq!(superseded.decision(), None);
 
-        // PreparedDelete keys on exact (tag, write), so a recreated object with a fresh WriteId
-        // (even under an aliased tag) settles Superseded, never Pending/Resend.
         let delete = cas_reg.prepare_delete(&prev).unwrap();
-        assert_eq!(delete.settle_observed(Some(prev.clone())), DeleteSettlement::Pending(prev.clone()));
-        assert_eq!(delete.settle_observed::<Counter>(None), DeleteSettlement::Absent);
-        let aliased_recreate = Identified { value: Counter { n: 1 }, tag: prev.tag.clone(), write: other.write };
-        let del_superseded = delete.settle_observed(Some(aliased_recreate.clone()));
-        assert_eq!(del_superseded, DeleteSettlement::Superseded(aliased_recreate));
-        assert_eq!(del_superseded.law(), DeleteProof::Superseded);
+        let pending = delete.settle_observed(Some(prev.clone()));
+        assert_eq!(pending, DeleteSettlement::Pending(prev.clone()));
+        assert_eq!(pending.law(), DeleteProof::Resend);
+        let absent = delete.settle_observed::<Counter>(None);
+        assert_eq!(absent, DeleteSettlement::Absent);
+        assert_eq!(absent.law(), DeleteProof::Absent);
+        let high_bit = WriteId::from_uuid(uuid::Uuid::from_u128((1u128 << 127) | 1)).unwrap();
+        for current in [
+            Identified { tag: at(&cas_key, "changed"), ..prev.clone() },
+            Identified { write: high_bit, ..prev.clone() },
+            rival_same_payload,
+        ] {
+            let superseded = delete.settle_observed(Some(current.clone()));
+            assert_eq!(superseded, DeleteSettlement::Superseded(current));
+            assert_eq!(superseded.law(), DeleteProof::Superseded);
+        }
     }
 
     #[test]

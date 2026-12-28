@@ -85,6 +85,21 @@ theorem delete_projection_exact (p q : Option Bool) :
       | true => exact delete_resend_iff.mp h
   · exact congrArg settleTaggedDelete
 
+/-- The scalar verdict of a prepared delete after a successful read.
+A present reading gives its write identity and whether its tag matches the target. -/
+def deleteReadback (target : Nat) (shown : Option (Nat × Bool)) : DeleteProof :=
+  settleTaggedDelete (shown.map fun (held, sameTag) => decide (held = target) && sameTag)
+
+theorem delete_target_iff (target : Nat) (shown : Option (Nat × Bool)) :
+    deleteReadback target shown = .resend ↔ shown = some (target, true) := by
+  unfold deleteReadback
+  rw [delete_resend_iff]
+  cases shown with
+  | none => simp
+  | some pair =>
+    rcases pair with ⟨held, sameTag⟩
+    cases sameTag <;> simp
+
 /-- The stored bytes of one root-register write. -/
 structure Stored (V : Type) where
   write : Nat

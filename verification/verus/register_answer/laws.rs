@@ -50,11 +50,26 @@ fn an_equal_tag_is_not_the_same_record(same_tag: bool, proposed: u128, previous:
     assert(evidence is Other <==> !same && held != proposed);
 }
 
-/// REGISTER-ANSWER-5: send classification, delete settlement, exchange landing, envelope format checks, and non-nil
+/// REGISTER-ANSWER-4: a tagged delete and a replacement recognize the same predecessor.
+/// The delete keeps the complete reading even when the target has been superseded.
+fn a_delete_retries_only_the_observed_write<S>(target: u128, proposed: u128, held: u128, same_tag: bool, record: S)
+    requires proposed != target,
+{
+    let evidence = write_evidence(proposed, Some(held), Some((target, same_tag)));
+    let present = settle_tagged_delete(target, Some((held, same_tag, record)));
+    assert(present is Pending <==> evidence is Predecessor);
+    assert(present is Superseded <==> held != target || !same_tag);
+    assert(present matches DeleteStanding::Pending(saved) ==> saved == record);
+    assert(present matches DeleteStanding::Superseded(saved) ==> saved == record);
+    let absent = settle_tagged_delete::<S>(target, None);
+    assert(absent is Absent);
+}
+
+/// REGISTER-ANSWER-5: send classification, exchange landing, envelope format checks, and non-nil
 /// write identity checks agree with their specifications.
 fn answer_helpers_preserve_doubt_and_identity(
     unknown_write: bool, err: u64, tag: Option<u64>, del_reply: DeleteReply,
-    proof: Proof, del_proof: DeleteProof, shown: Option<u64>,
+    proof: Proof, shown: Option<u64>,
     found_fmt: u32, expected_fmt: u32, id: &[u8; 16],
 ) {
     let ans = unwritten_answer::<u64, u64>(unknown_write, err);
@@ -73,9 +88,6 @@ fn answer_helpers_preserve_doubt_and_identity(
     assert((decision == Some(true) && shown is Some) <==> land is Landed);
     assert(decision == Some(false) <==> land is NotLanded);
     assert(decision is None ==> land is Unknown);
-    let del_standing = delete_proved(del_proof, shown);
-    assert(del_standing is Absent <==> shown is None);
-    assert(del_standing is Pending ==> shown is Some && del_proof is Resend);
     let fmt_ok = format_matches(found_fmt, expected_fmt);
     assert(fmt_ok <==> found_fmt == expected_fmt);
     let non_nil = is_non_nil_bytes(id);

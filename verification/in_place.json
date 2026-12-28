@@ -108959,7 +108959,6 @@
         "rtdb_store::register::answer_step::Answer::is_missing": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::Answer::send_kind": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::cas_reply_answer": "rust/crates/store/src/register/answer_step.rs",
-        "rtdb_store::register::answer_step::delete_proved": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::delete_reply_answer": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::format_matches": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::is_non_nil_bytes": "rust/crates/store/src/register/answer_step.rs",
@@ -109002,6 +109001,20 @@
           "find": "if same_record(same_tag, same_write_id(held, previous)) {",
           "replace": "if same_write_id(held, previous) {",
           "defect": "Treat a replacement as pending under a different provider tag."
+        },
+        "delete_ignores_changed_tag": {
+          "function": "rtdb_store::register::answer_step::settle_tagged_delete",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "if same_record(same_tag, same_write_id(held, target)) {",
+          "replace": "if same_write_id(held, target) {",
+          "defect": "Resend a delete after the provider tag changed."
+        },
+        "delete_ignores_changed_write": {
+          "function": "rtdb_store::register::answer_step::settle_tagged_delete",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "if same_record(same_tag, same_write_id(held, target)) {",
+          "replace": "if same_tag {",
+          "defect": "Resend a delete after a new write reused the target tag."
         },
         "lost_write_reported_as_applied": {
           "function": "rtdb_store::register::answer_step::write_decision",
