@@ -33053,6 +33053,13 @@ rust/crates/token-issuer/src/token_keys.rs	write	shell	Names the object of a tok
 rust/crates/trust/src/access.rs	ceiling	shell	constructs the constant default assignment RootCeiling from verified RightSet
 rust/crates/trust/src/access.rs	registration	shell	builds RootTransition::Register for ASSIGNMENT_ROOT using RootId::try_from
 rust/crates/trust/src/access.rs	try_from	shell	base64-decodes SPKI bytes and delegates to PublicKey::from_spki
+rust/crates/trust/src/acl.rs	admits	shell	Projects explicit pool membership or an unrestricted ceiling for pool_allowed.
+rust/crates/trust/src/acl.rs	decision_visibility	shell	Projects the read scope and RightSet::contains(Write) into DecisionScope.
+rust/crates/trust/src/acl.rs	held	shell	Pairs signed rights and access with the caller's birth gates for RoleRights.
+rust/crates/trust/src/acl.rs	only	shell	Constructs the singleton pool ceiling.
+rust/crates/trust/src/acl.rs	reach	shell	Projects the coverage variant to its lifecycle reach.
+rust/crates/trust/src/acl.rs	reader_scope	shell	Maps RightSet::contains(Read) to the database or denied scope.
+rust/crates/trust/src/acl.rs	try_from	shell	Sorts pool names and submits count and strict order to pool_set_valid.
 rust/crates/trust/src/actor.rs	administrator_principal	shell	hashes actor digest with Sha256 and formats hex
 rust/crates/trust/src/actor.rs	authority_revocation	shell	projects PermitOrigin and delegates to verified actor::layout::of_authority
 rust/crates/trust/src/actor.rs	configured_grant	shell	projects LabelCoverage and delegates to verified actor::layout::of_grant

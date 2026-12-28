@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_storage_encoding;
 
 extern crate self as rtdb_scalar;
 
@@ -20,7 +21,8 @@ pub mod key_range;
 #[path = "../../../rust/crates/trust/src/rights/set.rs"]
 mod set;
 mod rights { pub use crate::set::{Right, RightSet}; }
-
+#[path = "../../../rust/crates/trust/src/acl/coverage.rs"]
+mod coverage;
 
 mod laws;
 

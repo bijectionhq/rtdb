@@ -167,11 +167,7 @@ impl DatabaseSession {
     /// Whether the role can cover the database `id` under some birth key. An id is never used again, so this is all that can
     /// be compared once disposal has deleted the birth record.
     pub fn may_cover_database(&self, id: [u8; 16]) -> bool {
-        let covered = match &self.role.coverage {
-            Coverage::Database { id: covered, .. } => Some(covered),
-            Coverage::Cell | Coverage::KeyRanges { .. } => None,
-        };
-        covered.is_none_or(|value| *value == id)
+        self.role.coverage.may_cover_database(id)
     }
 
     /// Whether an order under this role may bind the new name `name`. Names belong to the whole cell, so a role over one

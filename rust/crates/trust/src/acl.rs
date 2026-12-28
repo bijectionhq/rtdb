@@ -1,12 +1,15 @@
 //! Database and table policy values. No credential decoding or issuer selection.
 use rtdb_domain::{names::{CellName, PoolName}, scope::{DecisionScope, ScopeFilter, RowWrites}};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::key_range::{KeyRange, MAX_KEY_RANGE_BYTES}};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_crypto::KeyDigest;
 use serde::{Deserialize, Serialize};
 use crate::{access::{Access, RoleRights}, rights::{Right, RightSet}};
 
 pub const MAX_TOKEN_BYTES: usize = 2048;
-pub const MAX_COVERAGE_RANGES: usize = 16;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod coverage;
+pub use coverage::{AccessTarget, Coverage, MAX_COVERAGE_RANGES};
 
 impl RightSet {
     pub fn reader_scope(self) -> ScopeFilter {
@@ -19,26 +22,7 @@ impl RightSet {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Coverage {
-    /// Every database of the cell, in whichever of its pools serves it, and every pool-wide target.
-    #[serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone")]
-    Cell,
-    KeyRanges { ranges: Vec<KeyRange> },
-    Database { id: [u8; 16], birth_key: Vec<u8> },
-}
-
 impl Coverage {
-    pub fn valid(&self) -> bool {
-        match self {
-            Self::Cell => true,
-            Self::KeyRanges { ranges } => !ranges.is_empty() && ranges.len() <= MAX_COVERAGE_RANGES,
-            Self::Database { id, birth_key } => *id != [0; 16] && !birth_key.is_empty()
-                && birth_key.len() <= MAX_KEY_RANGE_BYTES,
-        }
-    }
-
     pub(crate) fn reach(&self) -> crate::access::Reach {
         match self {
             Self::Cell => crate::access::Reach::Cell,
@@ -46,33 +30,6 @@ impl Coverage {
             Self::Database { .. } => crate::access::Reach::Database,
         }
     }
-
-    pub fn admits(&self, target: AccessTarget<'_>) -> bool {
-        match (self, target) {
-            (Self::Cell, _) => true,
-            (Self::KeyRanges { ranges }, AccessTarget::Feed(asked)) =>
-                asked.iter().all(|key| ranges.iter().any(|range| range.covers(key))),
-            (Self::KeyRanges { ranges }, AccessTarget::Database { birth_key, .. } | AccessTarget::FeedOf { birth_key, .. }) =>
-                ranges.iter().any(|range| range.contains(birth_key)),
-            (Self::Database { id, birth_key, .. }, AccessTarget::Database { id: asked, birth_key: key, .. }
-                | AccessTarget::FeedOf { id: asked, birth_key: key }) =>
-                *id == asked && birth_key == key,
-            _ => false,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum AccessTarget<'a> {
-    /// A pool-wide act at the pool that serves it.
-    Pool,
-    /// A cell-wide read any pool of the cell serves: the cell's route register and its journal, which name every
-    /// database of the cell. Only whole-cell coverage admits it.
-    Cell,
-    Feed(&'a [KeyRange]),
-    Database { id: [u8; 16], birth_key: &'a [u8] },
-    /// One database's changes delivered by a pool feed: covered as the database is, admitted to feed rights.
-    FeedOf { id: [u8; 16], birth_key: &'a [u8] },
 }
 
 /// A separate ceiling on logical serving pools, independent of database and feed coverage.
@@ -93,7 +50,7 @@ impl TryFrom<Vec<PoolName>> for NonemptyPools {
 
     fn try_from(mut pools: Vec<PoolName>) -> Result<Self> {
         pools.sort_unstable();
-        if pools.is_empty() || !pools.is_sorted_by(|left, right| left < right) {
+        if !coverage::pool_set_valid(pools.len(), pools.is_sorted_by(|left, right| left < right)) {
             return Err(crate::session::invalid_grant());
         }
         Ok(Self(pools))
@@ -114,10 +71,10 @@ impl PoolCeiling {
     }
 
     pub fn admits(&self, pool: &PoolName) -> bool {
-        match self {
-            Self::CellWide => true,
-            Self::Pools { pools } => pools.0.contains(pool),
-        }
+        coverage::pool_allowed(match self {
+            Self::CellWide => None,
+            Self::Pools { pools } => Some(pools.0.contains(pool)),
+        })
     }
 }
 
@@ -139,5 +96,33 @@ impl DatabaseRole {
     /// when evaluating a database role.
     pub(crate) fn held(&self, gated: RightSet) -> RoleRights {
         RoleRights { signed: self.rights, access: self.access, gated }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_storage_encoding::key_range::KeyRange;
+
+    #[test]
+    fn each_feed_range_needs_a_single_covering_range() {
+        let range = |start, end| KeyRange::bounded(vec![start], vec![end]).unwrap();
+        let coverage = Coverage::KeyRanges { ranges: vec![range(1, 4), range(4, 8)] };
+        assert!(coverage.admits(AccessTarget::Feed(&[])));
+        assert!(coverage.admits(AccessTarget::Feed(&[range(2, 4), range(4, 7)])));
+        assert!(!coverage.admits(AccessTarget::Feed(&[range(2, 4), range(3, 5)])));
+        assert!(coverage.admits(AccessTarget::FeedOf { id: [1; 16], birth_key: &[4] }));
+        assert!(!coverage.admits(AccessTarget::Database { id: [1; 16], birth_key: &[8] }));
+    }
+
+    #[test]
+    fn disposal_uses_only_the_id_but_reads_require_the_exact_birth() {
+        let coverage = Coverage::Database { id: [1; 16], birth_key: vec![2] };
+        assert!(coverage.valid());
+        assert!(coverage.may_cover_database([1; 16]));
+        assert!(!coverage.may_cover_database([2; 16]));
+        assert!(coverage.admits(AccessTarget::Database { id: [1; 16], birth_key: &[2] }));
+        assert!(!coverage.admits(AccessTarget::FeedOf { id: [1; 16], birth_key: &[3] }));
+        assert!(!coverage.admits(AccessTarget::Feed(&[])));
     }
 }

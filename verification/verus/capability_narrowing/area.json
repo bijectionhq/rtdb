@@ -1,5 +1,5 @@
 {
-  "summary": "What a capability admits. A leaf admits no database, no key range and no target that some link above it does not admit, holds no right and no access bit that some link above it lacks, and ends no later than any of them. It ends at most five minutes after it is admitted. The leaf of a pool signer hangs on the root itself, covers one database and ends within thirty seconds. The laws are over a chain of any length. The shell keeps the signatures, the parent digest, the equal cell, root and version, and the comparison of the pools and of the label sets.",
+  "summary": "Database roles cover exact births, individual keys in half-open ranges or feeds whose every requested range fits a signed range. Explicit pool sets must be nonempty and strictly ordered.",
   "caller_sources": [
     "rust/crates/trust/src/acl.rs"
   ],
@@ -25,7 +25,15 @@
     "proof::key_range::KeyRange::covers": "rust/crates/storage-encoding/src/key_range.rs",
     "proof::key_range::a_spanned_key_is_held": "rust/crates/storage-encoding/src/key_range.rs",
     "proof::set::RightSet::covered_holds": "rust/crates/trust/src/rights/set.rs",
-    "proof::laws::spans_chain": "verification/verus/capability_narrowing/laws.rs"
+    "proof::laws::spans_chain": "verification/verus/capability_narrowing/laws.rs",
+    "proof::coverage::covers_range": "rust/crates/trust/src/acl/coverage.rs",
+    "proof::coverage::covers_feed": "rust/crates/trust/src/acl/coverage.rs",
+    "proof::coverage::covers_birth": "rust/crates/trust/src/acl/coverage.rs",
+    "proof::coverage::Coverage::valid": "rust/crates/trust/src/acl/coverage.rs",
+    "proof::coverage::Coverage::admits": "rust/crates/trust/src/acl/coverage.rs",
+    "proof::coverage::Coverage::may_cover_database": "rust/crates/trust/src/acl/coverage.rs",
+    "proof::coverage::pool_set_valid": "rust/crates/trust/src/acl/coverage.rs",
+    "proof::coverage::pool_allowed": "rust/crates/trust/src/acl/coverage.rs"
   },
   "controls": {
     "key_range_compares_in_reverse": {
@@ -459,6 +467,142 @@
         {
           "file": "rust/crates/scalar/src/key_bounds.rs",
           "function": "order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_coverage_covers_range": {
+      "defect": "Rejects a requested range even when one signed range spans it.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "assert(ranges@[i as int].spans(*asked)); }\n            return true;",
+          "replace": "assert(ranges@[i as int].spans(*asked)); }\n            return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "function": "covers_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_coverage_covers_feed": {
+      "defect": "Accepts a feed containing an uncovered range.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "            return false;\n        }\n        i += 1;\n    }\n    true",
+          "replace": "            return true;\n        }\n        i += 1;\n    }\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "function": "covers_feed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_coverage_covers_birth": {
+      "defect": "Rejects a key held by a signed range.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "assert(ranges@[i as int].holds(key@)); }\n            return true;",
+          "replace": "assert(ranges@[i as int].holds(key@)); }\n            return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "function": "covers_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_coverage_valid": {
+      "defect": "Accepts an empty range list.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "!ranges.is_empty() && ranges.len() <= MAX_COVERAGE_RANGES",
+          "replace": "ranges.len() <= MAX_COVERAGE_RANGES"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "function": "valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_coverage_admits": {
+      "defect": "Accepts a different birth with the same database id.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": " && matches!(compare(birth_key.as_slice(), key), Ordering::Equal),",
+          "replace": ","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_coverage_may_cover_database": {
+      "defect": "Allows disposal of another database under a single database role.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "Self::Database { id, .. } => matches!(compare(id, &asked), Ordering::Equal),",
+          "replace": "Self::Database { .. } => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "function": "may_cover_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_coverage_pool_set_valid": {
+      "defect": "Allows duplicate pools.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "    count != 0 && strict\n",
+          "replace": "    count != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "function": "pool_set_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_coverage_pool_allowed": {
+      "defect": "Allows a pool outside a signed list.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "        Some(member) => member,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "function": "pool_allowed",
           "category": "postcondition not satisfied"
         }
       ]

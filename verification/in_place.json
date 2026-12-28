@@ -109698,7 +109698,15 @@
         "rtdb_trust::policy::decision::installs_issuer": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::join_versions": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::stream_valid": "rust/crates/trust/src/policy/decision.rs",
-        "rtdb_trust::policy::decision::agreement": "rust/crates/trust/src/policy/decision.rs"
+        "rtdb_trust::policy::decision::agreement": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::acl::coverage::covers_range": "rust/crates/trust/src/acl/coverage.rs",
+        "rtdb_trust::acl::coverage::covers_feed": "rust/crates/trust/src/acl/coverage.rs",
+        "rtdb_trust::acl::coverage::covers_birth": "rust/crates/trust/src/acl/coverage.rs",
+        "rtdb_trust::acl::coverage::Coverage::valid": "rust/crates/trust/src/acl/coverage.rs",
+        "rtdb_trust::acl::coverage::Coverage::admits": "rust/crates/trust/src/acl/coverage.rs",
+        "rtdb_trust::acl::coverage::Coverage::may_cover_database": "rust/crates/trust/src/acl/coverage.rs",
+        "rtdb_trust::acl::coverage::pool_set_valid": "rust/crates/trust/src/acl/coverage.rs",
+        "rtdb_trust::acl::coverage::pool_allowed": "rust/crates/trust/src/acl/coverage.rs"
       },
       "controls": {
         "access_bits_unknown_bit_accepted": {
@@ -109892,6 +109900,62 @@
           "file": "rust/crates/trust/src/authorization/decision.rs",
           "find": "    !needs_export || admits_copy_export\n}",
           "replace": "    !needs_export\n}"
+        },
+        "trust_coverage_covers_range": {
+          "function": "rtdb_trust::acl::coverage::covers_range",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "assert(ranges@[i as int].spans(*asked)); }\n            return true;",
+          "replace": "assert(ranges@[i as int].spans(*asked)); }\n            return false;",
+          "defect": "Rejects a requested range even when one signed range spans it."
+        },
+        "trust_coverage_covers_feed": {
+          "function": "rtdb_trust::acl::coverage::covers_feed",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "            return false;\n        }\n        i += 1;\n    }\n    true",
+          "replace": "            return true;\n        }\n        i += 1;\n    }\n    true",
+          "defect": "Accepts a feed containing an uncovered range."
+        },
+        "trust_coverage_covers_birth": {
+          "function": "rtdb_trust::acl::coverage::covers_birth",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "assert(ranges@[i as int].holds(key@)); }\n            return true;",
+          "replace": "assert(ranges@[i as int].holds(key@)); }\n            return false;",
+          "defect": "Rejects a key held by a signed range."
+        },
+        "trust_coverage_valid": {
+          "function": "rtdb_trust::acl::coverage::Coverage::valid",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "!ranges.is_empty() && ranges.len() <= MAX_COVERAGE_RANGES",
+          "replace": "ranges.len() <= MAX_COVERAGE_RANGES",
+          "defect": "Accepts an empty range list."
+        },
+        "trust_coverage_admits": {
+          "function": "rtdb_trust::acl::coverage::Coverage::admits",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": " && matches!(compare(birth_key.as_slice(), key), Ordering::Equal),",
+          "replace": ",",
+          "defect": "Accepts a different birth with the same database id."
+        },
+        "trust_coverage_may_cover_database": {
+          "function": "rtdb_trust::acl::coverage::Coverage::may_cover_database",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "Self::Database { id, .. } => matches!(compare(id, &asked), Ordering::Equal),",
+          "replace": "Self::Database { .. } => true,",
+          "defect": "Allows disposal of another database under a single database role."
+        },
+        "trust_coverage_pool_set_valid": {
+          "function": "rtdb_trust::acl::coverage::pool_set_valid",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "    count != 0 && strict\n",
+          "replace": "    count != 0\n",
+          "defect": "Allows duplicate pools."
+        },
+        "trust_coverage_pool_allowed": {
+          "function": "rtdb_trust::acl::coverage::pool_allowed",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "        Some(member) => member,",
+          "replace": "        Some(_) => true,",
+          "defect": "Allows a pool outside a signed list."
         }
       },
       "areas_only": [
