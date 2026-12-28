@@ -37147,6 +37147,7 @@
         "rtdb_fold_persisted::snapshot::snapshot_step::saturating_mul_usize": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
         "rtdb_fold_persisted::snapshot::snapshot_step::snapshot_contains_table": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
         "rtdb_fold_persisted::snapshot::snapshot_step::staged_shape": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+        "rtdb_fold_persisted::snapshot::snapshot_step::overlay_has_rows": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
         "rtdb_fold_persisted::snapshot::snapshot_step::staged_write_applies_to_section": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
         "rtdb_fold_persisted::snapshot::snapshot_step::transaction_time_visible": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
         "rtdb_fold_persisted::snapshot::snapshot_step::with_masks_noop": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
@@ -44463,7 +44464,7 @@
         "w8_snapshot_private_overlay_emits_on_empty": {
           "function": "rtdb_fold_persisted::snapshot::snapshot_step::private_overlay_emits_none",
           "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
-          "find": "    is_private && row_count > 0\n}",
+          "find": "    is_private && overlay_has_rows(row_count)\n}",
           "replace": "    is_private\n}"
         },
         "w8_snapshot_reads_past_root_ignores_cap": {
@@ -44490,11 +44491,35 @@
           "find": "    } else if len == 1 {\n        StagedShape::Single",
           "replace": "    } else if len == 1 {\n        StagedShape::Coalesced"
         },
-        "w8_snapshot_staged_write_ignores_generation": {
+        "w8_snapshot_overlay_has_rows": {
+          "function": "rtdb_fold_persisted::snapshot::snapshot_step::overlay_has_rows",
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    count > 0\n}",
+          "replace": "    count > 1\n}"
+        },
+        "w8_snapshot_staged_write_applies_to_section_boundary": {
           "function": "rtdb_fold_persisted::snapshot::snapshot_step::staged_write_applies_to_section",
           "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
-          "find": "    has_rows && !predates_generation\n}",
-          "replace": "    has_rows\n}"
+          "find": "Some(at) => at >= generation,",
+          "replace": "Some(at) => at > generation,"
+        },
+        "w8_snapshot_staged_write_applies_to_section_history": {
+          "function": "rtdb_fold_persisted::snapshot::snapshot_step::staged_write_applies_to_section",
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "Some(at) => at >= generation,",
+          "replace": "Some(_) => true,"
+        },
+        "w8_snapshot_staged_write_applies_to_section_unknown": {
+          "function": "rtdb_fold_persisted::snapshot::snapshot_step::staged_write_applies_to_section",
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "Some(at) => at >= generation,\n            None => true,",
+          "replace": "Some(at) => at >= generation,\n            None => false,"
+        },
+        "w8_snapshot_staged_write_applies_to_section_empty": {
+          "function": "rtdb_fold_persisted::snapshot::snapshot_step::staged_write_applies_to_section",
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "None | Some(0) => false,",
+          "replace": "None => false,"
         },
         "w8_snapshot_tx_time_visible_ignores_cap": {
           "function": "rtdb_fold_persisted::snapshot::snapshot_step::transaction_time_visible",

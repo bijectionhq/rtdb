@@ -10,7 +10,7 @@ use crate::snapshot::read_caps::{check_time, Change, OutOfHistory, ReadCaps};
 use crate::snapshot::snapshot_step;
 
 use {
-    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableIids, TableRef}, timestamp::Timestamp, coord::Version, position::TransactionKey},
+    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableIids, TableRef}, timestamp::Timestamp, coord::Version, position::{TransactionKey, same_tx_basis}},
     rtdb_keys::lineage::LineageKeys,
 };
 
@@ -49,9 +49,9 @@ impl LayeredTable {
         };
         private.into_iter().chain(
             staged.iter().filter(move |write| {
-                let has_rows = write.tables().get(&key.table).is_some_and(|w| w.row_count() > 0);
-                let predates = u64::try_from(write.tx_key().tx_id.0).is_ok_and(|at| at < key.generation);
-                snapshot_step::staged_write_applies_to_section(has_rows, predates)
+                let rows = write.tables().get(&key.table).map(|w| w.row_count());
+                let position = write.tx_key().version().map(|version| version.0);
+                snapshot_step::staged_write_applies_to_section(rows, position, key.generation)
             }).map(move |write| write.index().get(key).map(Vec::as_slice)),
         )
     }
@@ -452,7 +452,7 @@ impl Snapshot {
     }
 
     pub(crate) fn overlay_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a LiveTable> {
-        self.visible.layers(table).map(|layer| layer.rows.as_ref()).filter(|segment| segment.row_count() > 0)
+        self.visible.layers(table).map(|layer| layer.rows.as_ref()).filter(|segment| snapshot_step::overlay_has_rows(segment.row_count()))
     }
 
     pub(crate) fn index_overlays<'a>(&'a self, key: &'a rtdb_index::section::SectionKey)
@@ -482,7 +482,7 @@ impl Snapshot {
     }
 
     /// Clock for current row visibility, independent of the cap on stored versions.
-    pub fn expiry_time(&self) -> Option<Timestamp> { self.expiry_floor.max(self.transaction_time()) }
+    pub fn expiry_time(&self) -> Option<Timestamp> { crate::meta::clock::latest(self.expiry_floor, self.transaction_time()) }
 
     pub fn system_time_cap(&self) -> Option<Timestamp> { self.visible.caps.time }
 
@@ -771,7 +771,7 @@ impl Snapshot {
             if segments.keys().any(|table| visible.table_catalog.entry(table).is_none()) {
                 visible.table_catalog = Arc::new(visible.table_catalog.with_entries_for(segments.keys().cloned())?);
             }
-            if let Ok(position) = u64::try_from(tx_key.tx_id.0) {
+            if let Some(Version(position)) = tx_key.version() {
                 visible.staged_times.insert(position, tx_key.system_time);
             }
             visible.basis = Some(tx_key);
@@ -788,7 +788,7 @@ impl Snapshot {
 
     fn check_write_predecessors(mut expected: Option<TransactionKey>, writes: &[&StagedWrite]) -> bool {
         for write in writes {
-            if write.predecessor() != expected {
+            if !same_tx_basis(write.predecessor(), expected) {
                 return false;
             }
             expected = Some(write.tx_key());
@@ -886,7 +886,7 @@ impl Snapshot {
     }
 
     fn record_staged_write_meta(visible: &mut VisibleState, write: &StagedWrite) -> Result<TransactionKey> {
-        if write.predecessor() != visible.basis {
+        if !same_tx_basis(write.predecessor(), visible.basis) {
             return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "Staged overlay does not follow the snapshot basis"));
         }
         if write.registers_tables(&visible.table_catalog) {
@@ -902,7 +902,7 @@ impl Snapshot {
     }
 
     fn stage_single_write(visible: &mut VisibleState, write: &Arc<StagedWrite>) -> Result<()> {
-        if write.predecessor() != visible.basis {
+        if !same_tx_basis(write.predecessor(), visible.basis) {
             return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "Staged overlay does not follow the snapshot basis"));
         }
         let source = LayerSource::Staged(Arc::from([Arc::clone(write)]));
@@ -1008,6 +1008,39 @@ fn schema_sources_bound<'a>(
 
 #[cfg(test)]
 #[test]
+fn overlay_coverage_keeps_unpositioned_rows_and_the_generation_boundary() {
+    use snapshot_step::{overlay_has_rows, staged_write_applies_to_section as applies};
+
+    assert!(!overlay_has_rows(0));
+    assert!(overlay_has_rows(1));
+    assert!(!applies(None, None, 4));
+    assert!(!applies(Some(0), Some(4), 4));
+    assert!(!applies(Some(1), Some(3), 4));
+    assert!(applies(Some(1), Some(4), 4));
+    assert!(applies(Some(1), Some(5), 4));
+    assert!(applies(Some(1), None, u64::MAX));
+}
+
+#[cfg(test)]
+#[test]
+fn hiding_a_transaction_preserves_the_expiry_floor() {
+    let tx = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
+    let snapshot = Snapshot::new(
+        Arc::new(TrieCatalog::default()),
+        Arc::new(TableCatalog::default()),
+        Arc::new(LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    assert_eq!(snapshot.expiry_time(), None);
+    let own = snapshot.with_transaction_segments(tx, &BTreeMap::new()).unwrap();
+    assert_eq!(own.clone().with_expiry_floor(Some(Timestamp(12))).expiry_time(), Some(Timestamp(12)));
+    let own = own.with_expiry_floor(Some(Timestamp(8)));
+    assert_eq!(own.expiry_time(), Some(Timestamp(10)));
+    assert_eq!(own.with_system_time_cap(Some(Timestamp(9))).unwrap().expiry_time(), Some(Timestamp(8)));
+}
+
+#[cfg(test)]
+#[test]
 fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     #[derive(Default)]
     struct Memo;
@@ -1061,6 +1094,11 @@ fn with_staged_coalesced_matches_sequential_staging() {
         prev = Some(tx_key);
     }
 
+    let first = writes[0].tx_key();
+    let second = [writes[1].as_ref()];
+    assert!(Snapshot::check_write_predecessors(Some(first), &second));
+    assert!(!Snapshot::check_write_predecessors(Some(TransactionKey { system_time: Timestamp(11), ..first }), &second));
+    assert!(!Snapshot::check_write_predecessors(Some(TransactionKey { tx_id: TxId(0), ..first }), &second));
     let coalesced = base.with_staged(&writes).unwrap();
     assert_eq!(coalesced.max_layers(), 1, "multi-write with_staged coalesces into one LiveTable layer");
     let mut sequential = base.clone();

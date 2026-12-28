@@ -73,6 +73,7 @@
     "proof::snapshot_step::saturating_mul_usize": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::snapshot_step::snapshot_contains_table": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::snapshot_step::staged_shape": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::overlay_has_rows": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::snapshot_step::staged_write_applies_to_section": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::snapshot_step::transaction_time_visible": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::snapshot_step::with_masks_noop": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
@@ -1059,7 +1060,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
-          "find": "    is_private && row_count > 0\n}",
+          "find": "    is_private && overlay_has_rows(row_count)\n}",
           "replace": "    is_private\n}"
         }
       ],
@@ -1139,13 +1140,81 @@
         }
       ]
     },
-    "w8_snapshot_staged_write_ignores_generation": {
-      "defect": "Applies staged writes from generations prior to section_generation.",
+    "w8_snapshot_overlay_has_rows": {
+      "defect": "Row scans omit the only row of a single-row overlay.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
-          "find": "    has_rows && !predates_generation\n}",
-          "replace": "    has_rows\n}"
+          "find": "    count > 0\n}",
+          "replace": "    count > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "overlay_has_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_staged_write_applies_to_section_boundary": {
+      "defect": "Coverage ignores a write at the first position of the section.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "Some(at) => at >= generation,",
+          "replace": "Some(at) => at > generation,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "staged_write_applies_to_section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_staged_write_applies_to_section_history": {
+      "defect": "An older write counts against a section created after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "Some(at) => at >= generation,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "staged_write_applies_to_section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_staged_write_applies_to_section_unknown": {
+      "defect": "A write with rows and no log position escapes the coverage check.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "Some(at) => at >= generation,\n            None => true,",
+          "replace": "Some(at) => at >= generation,\n            None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "staged_write_applies_to_section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_staged_write_applies_to_section_empty": {
+      "defect": "A staged table with no rows requires an index projection.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "None | Some(0) => false,",
+          "replace": "None => false,"
         }
       ],
       "expect": [

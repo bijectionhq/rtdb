@@ -17008,7 +17008,7 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	admits_index_version	shell	R
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	applied_segments	shell	gives back what `table_segments` answers for its own arguments and fields
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	check_patches_held	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	check_system_time_cap	shell	check_time decides; names its refusal
-rust/crates/fold-persisted/src/snapshot/snapshot.rs	check_write_predecessors	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	check_write_predecessors	shell	Walks the supplied writes in order and asks same_tx_basis about the initial basis and each adjacent pair.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	closes_one	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	cold_archive	shell	gives back what `cold_archive` answers for its own arguments and fields
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	column_declarations	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
@@ -17020,14 +17020,14 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	contains_table	shell	thin sn
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	covers_overlay_sections	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	declared_columns	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	declared_table_schema_allocation_bound	shell	gives back what `schema_sources_bound`, `column_declarations` answer for its own arguments and fields
-rust/crates/fold-persisted/src/snapshot/snapshot.rs	expiry_time	shell	Takes the later of the expiry floor and the transaction time visible under the snapshot cap.
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	expiry_time	shell	Passes the expiry floor and visible transaction time to clock::latest, which orders absent clocks below every timestamp.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	explains	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	find_index_declaration	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	has_canonical_entity_iids	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	has_overlays	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	id_iids	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	index_declarations	shell	gives back what `index_declarations` answers for its own arguments and fields
-rust/crates/fold-persisted/src/snapshot/snapshot.rs	index_overlays	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	index_overlays	shell	Feeds each private row count or staged table count, log position and generation to snapshot_step and retains missing index projections.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	inherited_cold_cap	shell	gives back what `inherited_file_cap` answers for its own arguments and fields
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	iter_segments	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	layers	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
@@ -17039,13 +17039,13 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	memo	shell	gives back what `
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	mutate_visible	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	new	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	none	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
-rust/crates/fold-persisted/src/snapshot/snapshot.rs	overlay_segments	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	overlay_segments	shell	Filters the layered tables with overlay_has_rows before handing them to the row scan.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	placement	shell	2 functions of this name, each: gives back what `placement` answers for its own arguments and fields
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	primary_key	shell	Borrows the pinned table definition’s primary key or an empty slice when the history or table is absent.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	private_write_basis	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	project_masks	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	reads_past_root	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
-rust/crates/fold-persisted/src/snapshot/snapshot.rs	record_staged_write_meta	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	record_staged_write_meta	shell	Checks same_tx_basis before registering tables, converting the signed position and recording the new basis, staged time and cap.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	records_transaction	shell	gives back what `records_transaction` answers for its own arguments and fields
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	register_writes_in_catalog	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	remasked	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
@@ -17056,13 +17056,13 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	schema_allocation_bound	shel
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	schema_sources_bound	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	segments	shell	gives back what `iter_segments` answers for its own arguments and fields
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	stage_coalesced_writes	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
-rust/crates/fold-persisted/src/snapshot/snapshot.rs	stage_single_write	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	stage_single_write	shell	Checks same_tx_basis before staging the segments and hands the metadata to record_staged_write_meta.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	staged_batch	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	table_index_declarations	shell	gives back what `table_index_declarations` answers for its own arguments and fields
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	table_names	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	table_schema_allocation_bound	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	tables	shell	gives back what `table_names` answers for its own arguments and fields
-rust/crates/fold-persisted/src/snapshot/snapshot.rs	transaction_time	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	transaction_time	shell	Returns the open transaction clock only when transaction_time_visible admits it under the cap.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	trie_entries	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	trie_entries_covering	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	whole_masks	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
@@ -17081,7 +17081,7 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_staged	shell	thin snaps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_system_time_cap	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_transaction_index_changes	shell	gives back what `with_index_changes` answers for its own arguments and fields
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_transaction_placements	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
-rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_transaction_segments	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_transaction_segments	shell	Installs private layers and the transaction clock, and records the staged time at the position supplied by TransactionKey::version.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	without_masks	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/typed_cell.rs	end_of	shell	Reads the end cell, where an absent or null one is no end, and passes any other to told_end.
 rust/crates/fold-persisted/src/typed_cell.rs	micros	shell	Rescales an instant to microseconds through ticks. Any other cell is none.

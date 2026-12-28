@@ -10,17 +10,17 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(super) open spec fn bound(t: Option<Timestamp>) -> int {
+    pub(crate) open spec fn bound(t: Option<Timestamp>) -> int {
         match t { Some(time) => time.0 as int, None => i64::MIN - 1 }
     }
 
-    pub(super) open spec fn micros(t: Option<Timestamp>) -> Option<i64> {
+    pub(crate) open spec fn micros(t: Option<Timestamp>) -> Option<i64> {
         match t { Some(time) => Some(time.0), None => None }
     }
 
     /// The later of two clocks, where a missing one is below every tick (Lean `History.Time.later`).
     // lean-link: batch_clock = RTDB.Core.History.Time.later
-    pub(super) open spec fn later(left: Option<i64>, right: Option<i64>) -> Option<i64> {
+    pub(crate) open spec fn later(left: Option<i64>, right: Option<i64>) -> Option<i64> {
         match left {
             None => right,
             Some(a) => match right {
@@ -45,7 +45,7 @@ verus! {
         out == left || out == right,
         micros(out) == later(micros(left), micros(right)),
 ))]
-fn latest(left: Option<Timestamp>, right: Option<Timestamp>) -> Option<Timestamp> {
+pub(crate) fn latest(left: Option<Timestamp>, right: Option<Timestamp>) -> Option<Timestamp> {
     match (left, right) {
         (Some(a), Some(b)) if a.0 >= b.0 => left,
         (_, Some(_)) => right,

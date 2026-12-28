@@ -181,15 +181,21 @@ fn snapshot_overlay_and_mask_invariants_hold(a: usize, b: usize, rows: u32, gene
     assert(mi2 is ProjectAndInstall);
     let po = snapshot_step::private_overlay_emits_none(true, 0);
     assert(!po);
-    let sw0 = snapshot_step::staged_write_applies_to_section(false, false);
+    let sw0 = snapshot_step::staged_write_applies_to_section(Some(0), None, generation);
     assert(!sw0);
-    let sw1 = snapshot_step::staged_write_applies_to_section(true, true);
+    let sw1 = snapshot_step::staged_write_applies_to_section(Some(1), Some(0), 1);
     assert(!sw1);
     let tv = snapshot_step::transaction_time_visible(None, None);
     assert(!tv);
     let sum = snapshot_step::saturating_add_usize(a, b);
     assert(sum >= a && sum >= b);
-    let _ = (rows, generation);
+    let at_boundary = snapshot_step::staged_write_applies_to_section(Some(1), Some(generation), generation);
+    assert(at_boundary);
+    let unknown = snapshot_step::staged_write_applies_to_section(Some(1), None, generation);
+    assert(unknown);
+    let scans = snapshot_step::overlay_has_rows(rows);
+    let marker = snapshot_step::private_overlay_emits_none(true, rows);
+    assert(scans == marker);
 }
 
 } // verus!

@@ -13,23 +13,37 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Row scans and private index overlays skip the same empty layers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> count != 0,
+))]
+pub fn overlay_has_rows(count: u32) -> bool {
+    count > 0
+}
+
 /// Whether a private overlay layer emits an unindexed `None` marker for side-index overlays.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (is_private && row_count > 0u32),
 ))]
 pub fn private_overlay_emits_none(is_private: bool, row_count: u32) -> bool {
-    is_private && row_count > 0
+    is_private && overlay_has_rows(row_count)
 }
 
-/// Whether a staged write's rows for a table apply to a side-index section of the current generation.
+/// A write without a log position cannot be known to predate the section.
+/// Keep its rows in the coverage check even when the write has no index projection.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (has_rows && !predates_generation),
+    ensures
+        out <==> (rows matches Some(count) && count > 0)
+            && !(position matches Some(at) && at < generation),
 ))]
-pub fn staged_write_applies_to_section(
-    has_rows: bool,
-    predates_generation: bool,
-) -> bool {
-    has_rows && !predates_generation
+pub fn staged_write_applies_to_section(rows: Option<usize>, position: Option<u64>, generation: u64) -> bool {
+    match rows {
+        None | Some(0) => false,
+        Some(_) => match position {
+            Some(at) => at >= generation,
+            None => true,
+        },
+    }
 }
 
 /// Whether a snapshot contains a table across its catalog, applied live segments, or overlays.

@@ -20,6 +20,7 @@
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
     "rust/crates/value/src/coord.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
+    "rust/crates/fold-persisted/src/snapshot/snapshot.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
     "rust/crates/fold-persisted/src/index.rs",
