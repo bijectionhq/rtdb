@@ -180,7 +180,6 @@ These parts are premises that the contracts do not check:
 - `SeatedLog::require_settlement` checks the seat and its packets outside Verus. `PacketsHeldNow` records the database, epoch and end that it checked.
 - `acknowledged::bind` and the fields of `acknowledged::Cut` are open to the crate. That a `Settled` comes from a log's acknowledgement rests on the one production caller, `submitted::bind_settled`.
 - `PacksKept::confirmed` takes any `OwnedNow` of the same group. That it is a second one, read after the packs were kept, is the caller's order.
-- `Answer::projected` takes any `Cut`. Its one caller passes the cut that the caller's labels may see.
 - `AppendAuthority::prepare` copies the stream offset from the prefix it appends to. `submitted::bind_settled` checks that offset against each frame's granted version, so a wrong offset acknowledges nothing.
 - `AcknowledgedEnd::of` reads the writer's applied state and its ancestors outside Verus.
 - `Replayed` names the database of the head that the replay opened. That each folded record came from the log of that database is a premise.

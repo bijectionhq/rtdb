@@ -153,16 +153,6 @@ impl Answer {
         if !receipt.replayed && acknowledged.covers(receipt.basis) { Ok(Self(receipt)) } else { Err(receipt) }
     }
 
-    /// The same answer at the version its caller may see: a label scope moves nothing else.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out.receipt_value() == (Receipt { basis, ..self.receipt_value() }),
-    ))]
-    pub(crate) fn projected(self, basis: rtdb_storage_encoding::coord::Cut) -> Self {
-        let mut receipt = self.0;
-        receipt.basis = basis;
-        Self(receipt)
-    }
-
     /// Ends the answer's custody: the receipt goes to its caller.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.receipt_value()))]
     pub(crate) fn into_receipt(self) -> Receipt { self.0 }

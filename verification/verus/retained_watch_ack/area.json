@@ -96,7 +96,6 @@
     "proof::publish_order::Released::interval": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::answer::Answer::acknowledged": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::Answer::unappended": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-    "proof::answer::Answer::projected": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::Answer::into_receipt": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::AcknowledgedEnd::holds": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::AcknowledgedEnd::awaits": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
@@ -5295,23 +5294,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
           "function": "start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "answer_projected_omits_receipt_basis_basis": {
-      "defect": "`projected` omits `receipt.basis = basis`.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-          "find": "receipt.basis = basis;",
-          "replace": ";"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-          "function": "projected",
           "category": "postcondition not satisfied"
         }
       ]
