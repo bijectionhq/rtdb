@@ -355,12 +355,6 @@ The wire and the stored formats still say `visibility` for the tag column, `labe
 
 A configured role grants database access or names the tables readable by typed requests.
 Table grants require explicit predicates for all referenced tables and confer no database-wide rights.
-### Rights before a target is selected
-
-`Principal::holdings` returns the configured account policy or the principal's capability.
-A configured principal bound to a cell must pass the cell check first.
-Each call still checks authority for its own target.
-
 ### Original receipt disclosure
 
 The pool node rechecks the principal's tenant admission and write authority against the original birth.
