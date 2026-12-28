@@ -1073,6 +1073,26 @@ fn table_digests(rows: &BTreeMap<TableRef, TableRows>) -> Vec<[u8; 32]> {
     }).collect()
 }
 
+fn require_issued_entry(issued: Issued<'_>, written: &Entry) -> Result<()> {
+    if !crate::operations::same(issued.time, issued.ordinals, written.t_e, &written.erase_ordinals) {
+        return Err(corrupt("The sealed erase differs from its committed time or operation ordinals"));
+    }
+    if !limits::same_request(issued.requested_at.map(|time| time.0), written.requested_at.map(|time| time.0)) {
+        return Err(corrupt("The sealed erase differs from the time its committed record says it was asked for"));
+    }
+    if !limits::subjects_step(
+        closes_the_record(&each_once(issued.units), &written.units),
+        same_resolutions(&each_once(issued.resolves), &written.resolves),
+    ) {
+        return Err(corrupt("The sealed erase differs from the units or the family erases of its committed record"));
+    }
+    let part = |(db, at)| (u128::from_be_bytes(db), at);
+    if !limits::same_continuation(issued.rows_owed, written.rows_owed, issued.part_of.map(part), written.part_of.map(part)) {
+        return Err(corrupt("The sealed erase and its committed record differ in what later entries name"));
+    }
+    Ok(())
+}
+
 /// Publishes the keys of a written entry and answers its number in the ledger. Refused where the entry or a page of it says
 /// anything else than the record: a descendant reads nothing but them, so a row they lack would come back there. The pages are
 /// read as a descendant reads them, and only what they say counts. So a program that splits, orders or encodes pages in
@@ -1081,19 +1101,7 @@ async fn publish_entry_keys(
     units: &UnitStore, domain: &str, issuer: Uuid, position: u64, issued: Issued<'_>,
 ) -> Result<u64> {
     let written = entry(units, domain, issuer, position).await?;
-    if !crate::operations::same(issued.time, issued.ordinals, written.t_e, &written.erase_ordinals) {
-        return Err(corrupt("The sealed erase differs from its committed time or operation ordinals"));
-    }
-    if !limits::same_request(issued.requested_at.map(|time| time.0), written.requested_at.map(|time| time.0)) {
-        return Err(corrupt("The sealed erase differs from the time its committed record says it was asked for"));
-    }
-    if !closes_the_record(&each_once(issued.units), &written.units) || !same_resolutions(&each_once(issued.resolves), &written.resolves) {
-        return Err(corrupt("The sealed erase differs from the units or the family erases of its committed record"));
-    }
-    let part = |(db, at)| (u128::from_be_bytes(db), at);
-    if !limits::same_continuation(issued.rows_owed, written.rows_owed, issued.part_of.map(part), written.part_of.map(part)) {
-        return Err(corrupt("The sealed erase and its committed record differ in what later entries name"));
-    }
+    require_issued_entry(issued, &written)?;
     let mut keys = vec![entry_key(domain, issuer, position)?];
     let mut standing: BTreeMap<TableRef, TableRows> = BTreeMap::new();
     for (index, (table, pages)) in written.tables.iter().enumerate() {
@@ -2270,32 +2278,38 @@ impl ErasureReader {
         &self, ledgers: &LedgerMark, current: &LineageErasures,
     ) -> Result<Option<Arc<LineageErasures>>> {
         let Some(marks) = &self.marks else { return Ok(None); };
-        let domain = marks.domain.as_str();
-        let store = self.store.as_ref();
         let mut delta = LineageErasures::default();
         let mut moved = false;
         for (db, newest) in &ledgers.0 {
             let db = Uuid::from_bytes(*db);
             if db == self.own { continue; }
-            let mut mark = marks.fresh(db).await?;
-            if newest.is_some() { mark = marks.whole_over_a_told_erase(db, mark).await?; }
-            let (retired, positions) = retained_positions(store, domain, db).await?;
-            if limits::past_capture(retirement::through(retired), *newest) {
-                return Err(retirement::erase_retired());
-            }
-            let (mark, positions) = marks.whole(store, db, mark, retired, positions).await?;
-            if limits::past_capture(mark.erase, *newest) {
-                moved = true;
-                for position in committed_prefix(positions, db, mark, retired)?.into_iter().filter(|position| limits::past_capture(Some(*position), *newest)) {
-                    let (entry, subjects) = subjects(store, domain, db, position).await?;
-                    entry.read_into(&mut delta, db, position, &subjects)?;
-                }
-            }
+            moved |= self.remask_ancestor(marks, db, *newest, &mut delta).await?;
         }
         if !moved { return Ok(None); }
         let mut remasked = current.clone();
         remasked.extend_inherited(&delta);
         Ok(Some(Arc::new(remasked)))
+    }
+
+    async fn remask_ancestor(
+        &self, marks: &MaskingMarks, db: Uuid, newest: Option<u64>, delta: &mut LineageErasures,
+    ) -> Result<bool> {
+        let domain = marks.domain.as_str();
+        let store = self.store.as_ref();
+        let mut mark = marks.fresh(db).await?;
+        if newest.is_some() { mark = marks.whole_over_a_told_erase(db, mark).await?; }
+        let (retired, positions) = retained_positions(store, domain, db).await?;
+        if limits::past_capture(retirement::through(retired), newest) {
+            return Err(retirement::erase_retired());
+        }
+        let (mark, positions) = marks.whole(store, db, mark, retired, positions).await?;
+        if !limits::past_capture(mark.erase, newest) { return Ok(false); }
+        let prefix = committed_prefix(positions, db, mark, retired)?;
+        for position in prefix.into_iter().filter(|position| limits::past_capture(Some(*position), newest)) {
+            let (entry, subjects) = subjects(store, domain, db, position).await?;
+            entry.read_into(delta, db, position, &subjects)?;
+        }
+        Ok(true)
     }
 }
 
@@ -2310,25 +2324,31 @@ pub fn closes_one(
 ) -> Result<bool> {
     let mut waits = false;
     for unit in units {
-        match masks.closes(&unit) {
+        let answer = match masks.closes(&unit) {
             Closes::Closed => return Ok(true),
             Closes::Open => continue,
-            Closes::Ask => {}
-        }
-        let Some(runs) = masks.runs_to_ask(&unit) else {
-            waits = true;
-            continue;
+            Closes::Ask => ask_runs(masks, own, &unit),
         };
-        for runs in runs {
-            let answer = own.map_or_else(|| runs.ask(&unit), |own| own.ask(&runs, &unit));
-            match crate::closed_units::own::include_answer(waits, answer) {
-                Some(true) => return Ok(true),
-                Some(false) => waits = false,
-                None => waits = true,
-            }
+        match crate::closed_units::own::include_answer(waits, answer) {
+            Some(true) => return Ok(true),
+            Some(false) => waits = false,
+            None => waits = true,
         }
     }
     if waits { Err(unit_not_known()) } else { Ok(false) }
+}
+
+fn ask_runs(masks: &LineageErasures, own: Option<&OwnAnswers>, unit: &[u8; 32]) -> Option<bool> {
+    let mut waits = false;
+    for runs in masks.runs_to_ask(unit)? {
+        let answer = own.map_or_else(|| runs.ask(unit), |own| own.ask(&runs, unit));
+        match crate::closed_units::own::include_answer(waits, answer) {
+            Some(true) => return Some(true),
+            Some(false) => waits = false,
+            None => waits = true,
+        }
+    }
+    if waits { None } else { Some(false) }
 }
 
 /// The refusal of a write whose unit has to be looked for. It is the same for a closed unit and for one that a filter admitted by

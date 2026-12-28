@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::limits::subjects_step": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
     "proof::limits::LedgerRoom::of": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
     "proof::limits::removal_due": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
     "proof::limits::cache_matches_chain": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
@@ -23,6 +24,23 @@
     "proof::limits::same_continuation": "rust/crates/erase-ledger/src/erase_ledger/limits.rs"
   },
   "controls": {
+    "erase_resolution_agreement": {
+      "defect": "Publish the entry keys although family resolutions disagree.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    units && resolutions\n}",
+          "replace": "    units\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "subjects_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_full_ledger_has_room": {
       "defect": "A ledger past its limit only fills up.",
       "mutate": [

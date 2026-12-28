@@ -140,6 +140,14 @@ pub(super) fn past_capture(candidate: Option<u64>, captured: Option<u64>) -> boo
     }
 }
 
+/// Both the closed units and the family resolutions must match before publishing keys.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (units && resolutions),
+))]
+pub(super) fn subjects_step(units: bool, resolutions: bool) -> bool {
+    units && resolutions
+}
+
 #[cfg(test)]
 #[test]
 fn remasking_reads_only_the_suffix_after_capture() {

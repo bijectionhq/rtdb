@@ -29214,6 +29214,7 @@
         "rtdb_erase_ledger::closed_units::runs::next_run": "rust/crates/erase-ledger/src/closed_units/runs.rs",
         "rtdb_erase_ledger::closed_units::runs::reaches": "rust/crates/erase-ledger/src/closed_units/runs.rs",
         "rtdb_erase_ledger::closed_units::runs::retry_was_overtaken": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+        "rtdb_erase_ledger::erase_ledger::limits::subjects_step": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::LedgerRoom::of": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::cache_matches_chain": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::inherited_range_valid": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
@@ -29328,6 +29329,13 @@
         "rtdb_erase_ledger::settled::roots::is_same": "rust/crates/erase-ledger/src/settled/roots.rs"
       },
       "controls": {
+        "erase_resolution_agreement": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::subjects_step",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    units && resolutions\n}",
+          "replace": "    units\n}",
+          "defect": "Publish the entry keys although family resolutions disagree."
+        },
         "answer_holds_without_units": {
           "function": "rtdb_erase_ledger::carried::answer::holds_at",
           "file": "rust/crates/erase-ledger/src/carried/answer.rs",
