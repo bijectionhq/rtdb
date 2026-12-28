@@ -8100,6 +8100,7 @@ rust/crates/seal/src/frames.rs	small_crates_rules	verus	keep	r-w1-core	Pure deci
 rust/crates/seal/src/key_source.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 rust/crates/seal/src/place.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 rust/crates/seal/src/record.rs	small_crates_rules	verus	keep	r-w1-core	Pure decision steps carved from log release evidence, head-look, delivery, seal, crypto, and pool-feed (small_crates_rules)	inferred	active
+rust/crates/served/src/served.rs	w14_c06_steps	verus	keep	r-w1-core	The served log checks the writer before fenced replay and bounds the waits for silence.	inferred	active
 rust/crates/served/src/served.rs	w45_a15_steps	verus	keep	r-w1-core	W45-A15: Served incident identity on replay and the four-draw limit for process signing keys. (w45_a15_steps)	inferred	active
 rust/crates/served/src/served/breaks.rs	served_break	verus	keep	r-w1-core	Whether the served log works	design	active
 rust/crates/served/src/served/journal.rs	w37_c08_steps	verus	keep	r-w1-core	W37-C08: Pure decisions for a reader's segment keys, the pages of a served log and the effect of a refusal. (w37_c08_steps)	inferred	active
