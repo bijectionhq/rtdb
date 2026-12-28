@@ -6,6 +6,10 @@ use serde_json::{Value, json};
 
 use super::{Facts, acts::Act};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod witness_step;
+use witness_step::{Partner, Table, TableScope, WriteScope, partner_write, table_scope};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WitnessFacts {
     /// Serving table, then recovery replica.
@@ -58,14 +62,18 @@ fn document(facts: Option<&Facts>) -> String {
     };
     let get = Act::GetItem.right();
     let put = Act::PutItem.right();
-    let table = |arn: &str, roles: &str| format!(r#"[
+    let table = |TableScope { arn, roles }: TableScope<'_>| format!(r#"[
     {{"Sid":"WitnessRegistersForCellRoles","Effect":"Allow","Principal":"*","Action":["{get}","{put}"],"Resource":{arn},"Condition":{{"ArnLike":{{"aws:PrincipalArn":[{home}]}}}}}},
     {{"Sid":"DenyWitnessWritesOutsideCellRoles","Effect":"Deny","Principal":"*","Action":["{put}"],"Resource":{arn},"Condition":{{"ArnNotLike":{{"aws:PrincipalArn":{roles}}}}}}},
     {{"Sid":"DenyWitnessReadsOutsideCellRolesAndPartners","Effect":"Deny","Principal":"*","Action":["{get}"],"Resource":{arn},"Condition":{{"ArnNotLike":{{"aws:PrincipalArn":{roles}}}}}}},
     {{"Sid":"DenyWitnessOtherDataOperations","Effect":"Deny","Principal":"*","Action":["dynamodb:BatchGetItem","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:UpdateItem","dynamodb:Query","dynamodb:Scan","dynamodb:TransactGetItems","dynamodb:TransactWriteItems","dynamodb:PartiQLDelete","dynamodb:PartiQLInsert","dynamodb:PartiQLSelect","dynamodb:PartiQLUpdate","dynamodb:ImportTable","dynamodb:RestoreTableToPointInTime","dynamodb:UpdateTimeToLive"],"Resource":{arn}}}
   ]"#);
-    let primary = table(&serving, &local);
-    let secondary = table(&replica, &all);
+    let primary = table(table_scope(Table::Serving, &serving, &replica, &local, &all));
+    let secondary = table(table_scope(Table::Replica, &serving, &replica, &local, &all));
+    let control = partner_write(Partner::Control, &controls, &nodes, &cell, &exposures);
+    let node = partner_write(Partner::Node, &controls, &nodes, &cell, &exposures);
+    let WriteScope { roles: control_roles, key: fence, allow: allow_fence, deny: deny_fence } = control;
+    let WriteScope { roles: node_roles, key: exposure, allow: allow_exposure, deny: deny_exposure } = node;
     let read = format!(r#"{{"Sid":"ReadSourceWitnessReplica","Effect":"Allow","Action":["{get}"],"Resource":{replica}}}"#);
     format!(r#"{{
   "node": [
@@ -79,18 +87,18 @@ fn document(facts: Option<&Facts>) -> String {
   ],
   "partners": [
     {{"Sid":"WitnessReadsForRecoveryPartners","Effect":"Allow","Principal":"*","Action":["{get}"],"Resource":{replica},"Condition":{{"ArnLike":{{"aws:PrincipalArn":{partners}}}}}}},
-    {{"Sid":"WitnessLossFenceForRecoveryPartnerControls","Effect":"Allow","Principal":"*","Action":["{put}"],"Resource":{replica},"Condition":{{"ArnLike":{{"aws:PrincipalArn":{controls}}},"ForAllValues:StringEquals":{{"dynamodb:LeadingKeys":["{cell}"]}}}}}},
-    {{"Sid":"DenyRecoveryPartnerControlsOtherWitnessItems","Effect":"Deny","Principal":"*","Action":["{put}"],"Resource":{replica},"Condition":{{"ArnLike":{{"aws:PrincipalArn":{controls}}},"ForAnyValue:StringNotEquals":{{"dynamodb:LeadingKeys":["{cell}"]}}}}}},
-    {{"Sid":"WitnessExposuresForRecoveryPartnerNodes","Effect":"Allow","Principal":"*","Action":["{put}"],"Resource":{replica},"Condition":{{"ArnLike":{{"aws:PrincipalArn":{nodes}}},"ForAllValues:StringLike":{{"dynamodb:LeadingKeys":["{exposures}"]}}}}}},
-    {{"Sid":"DenyRecoveryPartnerNodesOtherWitnessItems","Effect":"Deny","Principal":"*","Action":["{put}"],"Resource":{replica},"Condition":{{"ArnLike":{{"aws:PrincipalArn":{nodes}}},"ForAnyValue:StringNotLike":{{"dynamodb:LeadingKeys":["{exposures}"]}}}}}}
+    {{"Sid":"WitnessLossFenceForRecoveryPartnerControls","Effect":"Allow","Principal":"*","Action":["{put}"],"Resource":{replica},"Condition":{{"ArnLike":{{"aws:PrincipalArn":{control_roles}}},"{allow_fence}":{{"dynamodb:LeadingKeys":["{fence}"]}}}}}},
+    {{"Sid":"DenyRecoveryPartnerControlsOtherWitnessItems","Effect":"Deny","Principal":"*","Action":["{put}"],"Resource":{replica},"Condition":{{"ArnLike":{{"aws:PrincipalArn":{control_roles}}},"{deny_fence}":{{"dynamodb:LeadingKeys":["{fence}"]}}}}}},
+    {{"Sid":"WitnessExposuresForRecoveryPartnerNodes","Effect":"Allow","Principal":"*","Action":["{put}"],"Resource":{replica},"Condition":{{"ArnLike":{{"aws:PrincipalArn":{node_roles}}},"{allow_exposure}":{{"dynamodb:LeadingKeys":["{exposure}"]}}}}}},
+    {{"Sid":"DenyRecoveryPartnerNodesOtherWitnessItems","Effect":"Deny","Principal":"*","Action":["{put}"],"Resource":{replica},"Condition":{{"ArnLike":{{"aws:PrincipalArn":{node_roles}}},"{deny_exposure}":{{"dynamodb:LeadingKeys":["{exposure}"]}}}}}}
   ],
   "source_control": [
     {read},
-    {{"Sid":"FenceSourceWitnessRecord","Effect":"Allow","Action":["{put}"],"Resource":{replica},"Condition":{{"ForAllValues:StringEquals":{{"dynamodb:LeadingKeys":["{cell}"]}}}}}}
+    {{"Sid":"FenceSourceWitnessRecord","Effect":"Allow","Action":["{put}"],"Resource":{replica},"Condition":{{"{allow_fence}":{{"dynamodb:LeadingKeys":["{fence}"]}}}}}}
   ],
   "source_node": [
     {read},
-    {{"Sid":"RegisterSourceRestoreExposures","Effect":"Allow","Action":["{put}"],"Resource":{replica},"Condition":{{"ForAllValues:StringLike":{{"dynamodb:LeadingKeys":["{exposures}"]}}}}}}
+    {{"Sid":"RegisterSourceRestoreExposures","Effect":"Allow","Action":["{put}"],"Resource":{replica},"Condition":{{"{allow_exposure}":{{"dynamodb:LeadingKeys":["{exposure}"]}}}}}}
   ]
 }}"#)
 }
@@ -118,6 +126,26 @@ mod tests {
     }
 
     #[test]
+    fn only_the_replica_exempts_partners_from_table_denials() {
+        let mut deployment = facts(None);
+        deployment.witness.member_role = Some("member".into());
+        let policy = concrete(&deployment);
+        let home = &deployment.witness.home_role;
+        for (table, roles) in [
+            ("serving", json!([home, "member"])),
+            ("replica", json!([home, "member", "control", "node"])),
+        ] {
+            let statements = policy[table].as_array().unwrap();
+            for sid in ["DenyWitnessWritesOutsideCellRoles", "DenyWitnessReadsOutsideCellRolesAndPartners"] {
+                let denial = statement(statements, sid);
+                assert_eq!(denial["Effect"], "Deny");
+                assert_eq!(denial["Resource"], table);
+                assert_eq!(denial["Condition"]["ArnNotLike"]["aws:PrincipalArn"], roles);
+            }
+        }
+    }
+
+    #[test]
     fn both_sides_grant_only_the_source_record_or_its_exposure_subtree() {
         let mut deployment = facts(None);
         deployment.cell = CellName::try_from("cell-09z".to_owned()).unwrap();
@@ -138,6 +166,8 @@ mod tests {
             assert_eq!(policy[role][0]["Action"], json!([Act::GetItem.right()]));
             assert_eq!(grant["Effect"], "Allow");
             assert_eq!(denial["Effect"], "Deny");
+            let principals = if role == "source_control" { json!(["control"]) } else { json!(["node"]) };
+            assert_eq!(grant["Condition"]["ArnLike"]["aws:PrincipalArn"], principals);
             assert_eq!(grant["Condition"]["ArnLike"], denial["Condition"]["ArnLike"]);
             for (write, test) in [(identity, operator), (&grant, operator), (&denial, inverse)] {
                 assert_eq!(write["Action"], json!([Act::PutItem.right()]));

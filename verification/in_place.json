@@ -60202,7 +60202,9 @@
         "rtdb_iam::right_step::grant": "rust/crates/iam/src/right_step.rs",
         "rtdb_iam::right_step::may_list": "rust/crates/iam/src/right_step.rs",
         "rtdb_iam::right_step::scope_of": "rust/crates/iam/src/right_step.rs",
-        "rtdb_iam::right_step::shields": "rust/crates/iam/src/right_step.rs"
+        "rtdb_iam::right_step::shields": "rust/crates/iam/src/right_step.rs",
+        "rtdb_iam::witness::witness_step::table_scope": "rust/crates/iam/src/witness/witness_step.rs",
+        "rtdb_iam::witness::witness_step::partner_write": "rust/crates/iam/src/witness/witness_step.rs"
       },
       "controls": {
         "object_arn_prefix": {
@@ -60373,6 +60375,20 @@
           "file": "rust/crates/iam/src/acts/acts_w43_step.rs",
           "find": "Self::DeleteObjectVersion => \"s3:DeleteObjectVersion\",",
           "replace": "Self::DeleteObjectVersion => \"s3:DeleteObject\","
+        },
+        "iam-witness-serving": {
+          "function": "rtdb_iam::witness::witness_step::table_scope",
+          "file": "rust/crates/iam/src/witness/witness_step.rs",
+          "find": "Table::Serving => TableScope { arn: serving, roles: local },",
+          "replace": "Table::Serving => TableScope { arn: serving, roles: all },",
+          "defect": "Exempt recovery partners from the serving table denials."
+        },
+        "iam-witness-leading-key": {
+          "function": "rtdb_iam::witness::witness_step::partner_write",
+          "file": "rust/crates/iam/src/witness/witness_step.rs",
+          "find": "roles: nodes, key: exposures,",
+          "replace": "roles: nodes, key: cell,",
+          "defect": "Give partner nodes the cell fence key instead of the exposure subtree."
         }
       }
     },

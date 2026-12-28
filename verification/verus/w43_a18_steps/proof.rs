@@ -5,6 +5,8 @@ mod acts;
 use acts::Act;
 #[path = "../../../rust/crates/iam/src/acts/acts_w43_step.rs"]
 mod acts_w43_step;
+#[path = "../../../rust/crates/iam/src/witness/witness_step.rs"]
+mod witness_step;
 
 #[path = "../../../rust/crates/storage-encoding/src/column_type.rs"]
 mod column_type;

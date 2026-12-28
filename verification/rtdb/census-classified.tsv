@@ -20373,6 +20373,10 @@ rust/crates/iam/src/register_access.rs	issuer	shell	Emits point reads of the two
 rust/crates/iam/src/register_access.rs	keeper	shell	constructs the keeper list and point-read grants for pool bindings
 rust/crates/iam/src/register_access.rs	resource	shell	Projects the register family, reach and selection into a policy resource.
 rust/crates/iam/src/register_access.rs	worker	shell	Builds the worker read statement for its pool and domain media.
+rust/crates/iam/src/witness.rs	alphabet	shell	Builds the Terraform lookup from bytes accepted by CellName and encoded by ordered_hex::hex_bytes.
+rust/crates/iam/src/witness.rs	concrete	shell	Parses the JSON that document renders with deployment facts.
+rust/crates/iam/src/witness.rs	document	shell	Binds facts or Terraform expressions and renders the table_scope and partner_write decisions using WitnessKey paths and Act rights.
+rust/crates/iam/src/witness.rs	terraform_template	shell	Embeds the cell alphabet and symbolic witness document in the Terraform expression.
 rust/crates/identity-aws/src/accounts.rs	aws_account_id	shell	Uses accounts_w44_step::is_account_number before parsing the domain account ID.
 rust/crates/identity-aws/src/accounts.rs	current	shell	one read; decode_account decides what the bytes hold
 rust/crates/identity-aws/src/ec2.rs	placed_zone	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step

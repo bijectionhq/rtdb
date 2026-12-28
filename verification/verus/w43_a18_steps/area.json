@@ -1,7 +1,8 @@
 {
-  "summary": "AWS requests use their declared rights and Arrow dictionary keys and run ends retain their exact integer widths.",
+  "summary": "AWS requests use their declared rights, witness policies pair partner roles with their leading keys, and Arrow dictionary keys and run ends retain their exact integer widths.",
   "caller_sources": [
     "rust/crates/iam/src/acts.rs",
+    "rust/crates/iam/src/witness.rs",
     "rust/crates/storage-encoding/src/column_type.rs"
   ],
   "flags": [
@@ -17,7 +18,9 @@
     "proof::column_type_w43_step::runs": "rust/crates/storage-encoding/src/column_type/column_type_w43_step.rs",
     "proof::laws::multipart_writes_need_the_create_right": "verification/verus/w43_a18_steps/laws.rs",
     "proof::laws::run_ends_are_dictionary_keys": "verification/verus/w43_a18_steps/laws.rs",
-    "proof::laws::unsigned_keys_cannot_end_runs": "verification/verus/w43_a18_steps/laws.rs"
+    "proof::laws::unsigned_keys_cannot_end_runs": "verification/verus/w43_a18_steps/laws.rs",
+    "proof::witness_step::table_scope": "rust/crates/iam/src/witness/witness_step.rs",
+    "proof::witness_step::partner_write": "rust/crates/iam/src/witness/witness_step.rs"
   },
   "controls": {
     "w43-a18-iam-right": {
@@ -67,6 +70,40 @@
         {
           "file": "rust/crates/storage-encoding/src/column_type/column_type_w43_step.rs",
           "function": "runs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "iam-witness-serving": {
+      "defect": "Exempt recovery partners from the serving table denials.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/witness/witness_step.rs",
+          "find": "Table::Serving => TableScope { arn: serving, roles: local },",
+          "replace": "Table::Serving => TableScope { arn: serving, roles: all },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/witness/witness_step.rs",
+          "function": "table_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "iam-witness-leading-key": {
+      "defect": "Give partner nodes the cell fence key instead of the exposure subtree.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/witness/witness_step.rs",
+          "find": "roles: nodes, key: exposures,",
+          "replace": "roles: nodes, key: cell,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/witness/witness_step.rs",
+          "function": "partner_write",
           "category": "postcondition not satisfied"
         }
       ]
