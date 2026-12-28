@@ -347,7 +347,7 @@ QUARANTINE_REASON = 'Only log adapters and test assemblies may use their designa
 
 
 def engine_package(name):
-    return name == 'logkeeper' or name.startswith('logkeeper-')
+    return name in {'logkeeper', 'bijection-primitives'} or name.startswith('logkeeper-')
 
 
 def quarantined(src, dst, kind):
@@ -460,7 +460,7 @@ def own_feature_toggle(src, dep):
 
 def from_logkeeper(dep):
     return (dep['name'] in SHARED_FOUNDATION or dep['name'] == 'keyhome' or engine_package(dep['name'])
-            or '/bijectionhq/logkeeper' in (dep.get('source') or ''))
+            or re.search(r'/bijectionhq/logkeeper(?:\.git)?(?:[?#]|$)', dep.get('source') or '', re.I) is not None)
 
 
 def stream_problems(packages):
@@ -482,8 +482,14 @@ def stream_problems(packages):
     return problems
 
 
+def unlisted_upstream(dep):
+    name = dep['name']
+    return (from_logkeeper(dep) and name not in SHARED_FOUNDATION
+            and name != 'keyhome' and not engine_package(name))
+
+
 def inversions(packages):
-    return {(dep['kind'] or 'normal', src, dep['name'])
+    return quarantined_edges(packages) | {(dep['kind'] or 'normal', src, dep['name'])
             for src, package in packages.items() if src in MAP
             for dep in package['dependencies']
             if (dep['name'] in packages and dep['name'] in MAP
@@ -611,7 +617,8 @@ def forbidden_edges(packages, meta=None):
 def quarantined_edges(packages):
     return {(dep['kind'] or 'normal', src, dep['name'])
             for src, package in packages.items()
-            for dep in package['dependencies'] if quarantined(src, dep['name'], dep['kind'] or 'normal')}
+            for dep in package['dependencies']
+            if unlisted_upstream(dep) or quarantined(src, dep['name'], dep['kind'] or 'normal')}
 
 
 def module_uses(packages, repo):
@@ -758,12 +765,13 @@ def describe(entry):
 
 
 def check(packages, found, allowed):
+    quarantine = quarantined_edges(packages)
     problems = [f'unmapped crate {n}: assign it a layer in ideal.py' for n in sorted(set(packages) - MAP.keys())]
     problems += [f'mapped crate {n} is absent from the workspace' for n in sorted(MAP.keys() - set(packages))]
     problems += [f'forbidden {describe(e)}' + (f': {reason}' if (reason := outright_reason(e)) else '')
                  for e in sorted(found - allowed.keys())]
     problems += [f'{describe(e)} is forbidden outright: remove it from inversions.allow'
-                 for e in sorted(allowed) if outright_reason(e)]
+                 for e in sorted(allowed) if outright_reason(e) or e in quarantine]
     problems += [f'{describe(e)} is no longer a violation: remove it from the target and inversions.allow'
                  for e in sorted(allowed.keys() - found)]
     return problems
@@ -877,7 +885,7 @@ def resolved_metadata():
 def check_main(meta):
     packages = workspace(meta)
     allowed = read_allow(ALLOW)
-    found = inversions(packages) | forbidden_edges(packages, meta) | quarantined_edges(packages) | path_inversions(packages, REPO) | build_script_escapes(packages, REPO) | module_uses(packages, REPO)
+    found = inversions(packages) | forbidden_edges(packages, meta) | path_inversions(packages, REPO) | build_script_escapes(packages, REPO) | module_uses(packages, REPO)
     import third_party  # it reads the deciding crates of `purity`, which imports this module
     target = TARGET.read_text()
     locked = tomllib.loads((REPO / 'Cargo.lock').read_text())['package']
