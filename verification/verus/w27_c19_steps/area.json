@@ -5,6 +5,7 @@
     "rust/crates/pool-feed/src/lib.rs",
     "rust/crates/columnar/src/hash/family.rs",
     "rust/crates/maintenance/src/walk.rs",
+    "rust/crates/storage-encoding/src/temporal_text.rs",
     "rust/crates/storage-encoding/src/temporal_text/iso_interval.rs"
   ],
   "flags": [
