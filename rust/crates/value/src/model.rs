@@ -1,6 +1,8 @@
 //! Typed cell values and their column declarations.
 use serde::{Deserialize, Serialize};
 use std::{cmp::Ordering, collections::BTreeMap};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod charge;
@@ -209,54 +211,87 @@ impl Value {
             _ => {}
         }
     }
+}
 
+/// A leaf contributes its two byte counts directly. Containers lend their children to the caller's fold.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+enum Payload<'a> {
+    Leaf { heap: usize, charged: usize },
+    List(&'a [Value]),
+    Struct(&'a BTreeMap<String, Value>),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Value {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Null)))]
     pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> scale <= MAX_DECIMAL_PRECISION && -DECIMAL_END < unscaled < DECIMAL_END,
+        out matches Some(value) ==> value == Value::Decimal { scale: scale as u8, unscaled },
+    ))]
     pub fn decimal(unscaled: i128, scale: u32) -> Option<Self> {
-        decimal_scale(unscaled, scale).map(|scale| Self::Decimal { scale, unscaled })
+        Some(Self::Decimal { scale: decimal_scale(unscaled, scale)?, unscaled })
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match *self {
+            Value::Null => out == Payload::Leaf { heap: 0, charged: 0 },
+            Value::Bool(_) => out == Payload::Leaf { heap: 0, charged: 1 },
+            Value::Int64(_) | Value::Float64(_) | Value::Timestamp(_) => out == Payload::Leaf { heap: 0, charged: 8 },
+            Value::Point { .. } => out == Payload::Leaf { heap: 0, charged: 16 },
+            Value::Decimal { .. } => out == Payload::Leaf { heap: 0, charged: 17 },
+            Value::Utf8(text) => out matches Payload::Leaf { heap, charged }
+                && heap == vstd::utf8::encode_utf8(text@).len() && charged == heap,
+            Value::Binary(data) | Value::Id(data) | Value::Geometry(data) => out matches Payload::Leaf { heap, charged }
+                && heap == data@.len() && charged == heap,
+            Value::Vector(items) => out matches Payload::Leaf { heap, charged }
+                && heap == charge::capped(items@.len() * vstd::layout::size_of::<F32>() as int)
+                && charged == charge::capped(4 * items@.len() as int),
+            Value::List(items) => out matches Payload::List(children) && children@ == items@,
+            Value::Struct(fields) => out matches Payload::Struct(children) && *children == fields,
+        },
+    ))]
+    fn payload(&self) -> Payload<'_> {
+        match self {
+            Self::Null => Payload::Leaf { heap: 0, charged: 0 },
+            Self::Bool(_) => Payload::Leaf { heap: 0, charged: charge::BOOL },
+            Self::Int64(_) | Self::Float64(_) | Self::Timestamp(_) => Payload::Leaf { heap: 0, charged: charge::WORD },
+            Self::Point { .. } => Payload::Leaf { heap: 0, charged: charge::POINT },
+            Self::Decimal { .. } => Payload::Leaf { heap: 0, charged: charge::DECIMAL },
+            Self::Utf8(text) => Payload::Leaf { heap: text.len(), charged: text.len() },
+            Self::Binary(data) | Self::Id(data) | Self::Geometry(data) => Payload::Leaf { heap: data.len(), charged: data.len() },
+            Self::Vector(items) => Payload::Leaf {
+                heap: items.len().saturating_mul(size_of::<F32>()),
+                charged: charge::vector(items.len()),
+            },
+            Self::List(items) => Payload::List(items.as_slice()),
+            Self::Struct(fields) => Payload::Struct(fields),
+        }
+    }
+}
+
+impl Value {
     /// The bytes this value holds in memory beyond its own slot, as a clone of it allocates them.
     pub fn heap_bytes(&self) -> usize {
-        match self {
-            Self::Null | Self::Bool(_) | Self::Int64(_) | Self::Float64(_) | Self::Timestamp(_) | Self::Point { .. }
-            | Self::Decimal { .. } => 0,
-            Self::Utf8(text) => text.len(),
-            Self::Binary(bytes) | Self::Id(bytes) | Self::Geometry(bytes) => bytes.len(),
-            Self::Vector(items) => items.len().saturating_mul(size_of::<F32>()),
-            Self::List(items) => items.iter().fold(0, |bytes, item| bytes.saturating_add(item.held_bytes())),
-            Self::Struct(fields) => fields_bytes(fields),
+        match self.payload() {
+            Payload::Leaf { heap, .. } => heap,
+            Payload::List(items) => items.iter().fold(0, |bytes, item| charge::plus(bytes, item.held_bytes())),
+            Payload::Struct(fields) => fields_bytes(fields),
         }
     }
 
     /// The bytes this value holds in memory, its own slot included. [`Self::charged_bytes`] measures an envelope instead.
-    pub fn held_bytes(&self) -> usize { size_of::<Self>().saturating_add(self.heap_bytes()) }
+    pub fn held_bytes(&self) -> usize { charge::plus(size_of::<Self>(), self.heap_bytes()) }
 
     /// The value bytes a submit's envelope charges for this value: its payload at its fixed width, a struct's field
     /// names with their values, and nothing for `Null`.
     pub fn charged_bytes(&self) -> usize {
-        if let Some(fixed) = self.fixed_charged_bytes() {
-            return fixed;
-        }
-        match self {
-            Self::Utf8(text) => text.len(),
-            Self::Binary(bytes) | Self::Id(bytes) | Self::Geometry(bytes) => bytes.len(),
-            Self::Vector(items) => charge::vector(items.len()),
-            Self::List(items) => items.iter().fold(0, |bytes, item| charge::plus(bytes, item.charged_bytes())),
-            Self::Struct(fields) => fields.iter()
+        match self.payload() {
+            Payload::Leaf { charged, .. } => charged,
+            Payload::List(items) => items.iter().fold(0, |bytes, item| charge::plus(bytes, item.charged_bytes())),
+            Payload::Struct(fields) => fields.iter()
                 .fold(0, |bytes, (name, value)| charge::named(bytes, name.len(), value.charged_bytes())),
-            _ => 0,
-        }
-    }
-
-    fn fixed_charged_bytes(&self) -> Option<usize> {
-        match self {
-            Self::Null => Some(0),
-            Self::Bool(_) => Some(charge::BOOL),
-            Self::Int64(_) | Self::Float64(_) | Self::Timestamp(_) => Some(charge::WORD),
-            Self::Point { .. } => Some(charge::POINT),
-            Self::Decimal { .. } => Some(charge::DECIMAL),
-            _ => None,
         }
     }
 }
@@ -290,9 +325,15 @@ pub struct FieldType {
     pub nullable: bool,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ColumnType {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> 1 <= precision <= MAX_DECIMAL_PRECISION && scale <= precision,
+        out matches Some(column) ==> column == ColumnType::Decimal { precision: precision as u8, scale: scale as u8 },
+    ))]
     pub fn decimal(precision: u32, scale: u32) -> Option<Self> {
-        decimal_digits(precision, scale).map(|(precision, scale)| Self::Decimal { precision, scale })
+        let (precision, scale) = decimal_digits(precision, scale)?;
+        Some(Self::Decimal { precision, scale })
     }
 }
 
@@ -308,14 +349,47 @@ fn normalize_f32s(values: &mut [F32]) {
 
 /// An upper bound on the bytes one `BTreeMap` entry occupies beyond its heap payload. Every node but the root is at
 /// least 5/11 full, which costs under 2.7 slots an entry with the interior nodes and their edges included.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 3 * vstd::layout::size_of::<(K, V)>() <= usize::MAX,
+    ensures out == 3 * vstd::layout::size_of::<(K, V)>(),
+))]
 pub const fn entry_bytes<K, V>() -> usize { 3 * size_of::<(K, V)>() }
 
 /// The bytes a lowered row holds: its entries, field names and values.
 pub fn fields_bytes(fields: &BTreeMap<String, Value>) -> usize {
-    fields.iter().fold(0, |bytes, (name, value)| bytes.saturating_add(field_bytes(name, value)))
+    fields.iter().fold(0, |bytes, (name, value)| charge::plus(bytes, field_bytes(name, value)))
 }
 
 /// The bytes one named field holds in a row.
 pub fn field_bytes(name: &str, value: &Value) -> usize {
-    entry_bytes::<String, Value>().saturating_add(name.len()).saturating_add(value.heap_bytes())
+    charge::named(entry_bytes::<String, Value>(), name.len(), value.heap_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decimal_constructors_keep_the_admitted_digits_and_coefficient() {
+        assert_eq!(ColumnType::decimal(38, 7), Some(ColumnType::Decimal { precision: 38, scale: 7 }));
+        assert_eq!(ColumnType::decimal(7, 8), None);
+        assert_eq!(Value::decimal(1 - DECIMAL_END, 38), Some(Value::Decimal { unscaled: 1 - DECIMAL_END, scale: 38 }));
+        assert_eq!(Value::decimal(-DECIMAL_END, 38), None);
+        assert_eq!(Value::decimal(0, 39), None);
+    }
+
+    #[test]
+    fn nested_values_charge_names_and_payloads_but_hold_slots_too() {
+        assert!(Value::Null.is_null());
+        assert!(!Value::Bool(false).is_null());
+        let list = Value::List(vec![
+            Value::Null, Value::Bool(false), Value::Decimal { scale: 2, unscaled: 42 },
+            Value::Utf8("é".into()), Value::Vector(vec![F32(1.0), F32(-0.0)]),
+        ]);
+        let value = Value::Struct(BTreeMap::from([("λ".into(), list)]));
+        let heap = 3 * size_of::<(String, Value)>() + 2 + 5 * size_of::<Value>() + 2 + 2 * size_of::<F32>();
+        assert_eq!(value.heap_bytes(), heap);
+        assert_eq!(value.held_bytes(), size_of::<Value>() + heap);
+        assert_eq!(value.charged_bytes(), 2 + 1 + 17 + 2 + 8);
+    }
 }

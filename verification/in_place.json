@@ -117911,7 +117911,8 @@
       "in_part": [
         "rust/crates/value/src/error/after_apply.rs",
         "rust/crates/value/src/error/public.rs",
-        "rust/crates/value/src/error/write_end.rs"
+        "rust/crates/value/src/error/write_end.rs",
+        "rust/crates/value/src/model.rs"
       ],
       "left_out": {
         "rust/crates/value/src/codec.rs": 2
@@ -118150,6 +118151,11 @@
         "rtdb_value::database::identity::DatabaseId::partial_cmp": "rust/crates/value/src/database/order.rs",
         "rtdb_value::valid_time::contains": "rust/crates/value/src/valid_time.rs",
         "rtdb_value::valid_time::overlaps": "rust/crates/value/src/valid_time.rs",
+        "rtdb_value::model::Value::is_null": "rust/crates/value/src/model.rs",
+        "rtdb_value::model::Value::decimal": "rust/crates/value/src/model.rs",
+        "rtdb_value::model::ColumnType::decimal": "rust/crates/value/src/model.rs",
+        "rtdb_value::model::Value::payload": "rust/crates/value/src/model.rs",
+        "rtdb_value::model::entry_bytes": "rust/crates/value/src/model.rs",
         "rtdb_value::model::charge::named": "rust/crates/value/src/model/charge.rs",
         "rtdb_value::model::charge::plus": "rust/crates/value/src/model/charge.rs",
         "rtdb_value::model::charge::vector": "rust/crates/value/src/model/charge.rs",
@@ -119001,6 +119007,42 @@
           "file": "rust/crates/value/src/valid_time.rs",
           "find": "from: if self.from < end { end } else { self.from }, to: self.to",
           "replace": "from: self.from, to: self.to"
+        },
+        "value_null_accepts_boolean": {
+          "function": "rtdb_value::model::Value::is_null",
+          "file": "rust/crates/value/src/model.rs",
+          "find": "matches!(self, Self::Null)",
+          "replace": "matches!(self, Self::Null | Self::Bool(_))"
+        },
+        "value_decimal_forgets_coefficient": {
+          "function": "rtdb_value::model::Value::decimal",
+          "file": "rust/crates/value/src/model.rs",
+          "find": "scale: decimal_scale(unscaled, scale)?, unscaled",
+          "replace": "scale: decimal_scale(unscaled, scale)?, unscaled: 0"
+        },
+        "column_decimal_swaps_digits_and_scale": {
+          "function": "rtdb_value::model::ColumnType::decimal",
+          "file": "rust/crates/value/src/model.rs",
+          "find": "Some(Self::Decimal { precision, scale })",
+          "replace": "Some(Self::Decimal { precision: scale, scale: precision })"
+        },
+        "decimal_charge_excludes_scale": {
+          "function": "rtdb_value::model::Value::payload",
+          "file": "rust/crates/value/src/model.rs",
+          "find": "charged: charge::DECIMAL",
+          "replace": "charged: charge::POINT"
+        },
+        "vector_heap_counts_elements": {
+          "function": "rtdb_value::model::Value::payload",
+          "file": "rust/crates/value/src/model.rs",
+          "find": "heap: items.len().saturating_mul(size_of::<F32>())",
+          "replace": "heap: items.len()"
+        },
+        "map_entry_omits_slot": {
+          "function": "rtdb_value::model::entry_bytes",
+          "file": "rust/crates/value/src/model.rs",
+          "find": "3 * size_of::<(K, V)>()",
+          "replace": "2 * size_of::<(K, V)>()"
         },
         "column_charge_omits_its_name": {
           "function": "rtdb_value::model::charge::named",
