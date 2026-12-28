@@ -8,7 +8,7 @@ use crate::Tag;
 use std::time::Duration;
 
 use bytes::Bytes;
-use logkeeper_primitives::{Attempt, ImmutableSettlement, MutationSends, Sent, settle_immutable};
+use crate::mutation::{Attempt, ImmutableSettlement, MutationSends, Sent, settle_immutable};
 use crate::upload::{StagedUploadSettlement, settle_staged_upload};
 use rtdb_storage_encoding::position::PhysicalObjectVersion;
 

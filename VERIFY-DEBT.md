@@ -12628,6 +12628,11 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Qualify directory barriers on Apple, Linux and Windows, interrupted staging and CAS, local key paths shared with the keeper, pagination and directory reopen.
     Refresh code generation and proof coverage, then run the applicable Verus, Lean, TLA+, shell and mutation checks.
 
+- [ ] refactor(storage): own budgets, settlement dates and mutation decisions (Wave 37 Lane 5, unverified)
+  - [ ] Reconcile lockfiles and run targeted builds, type checks, tests and lints for storage-encoding, history, blob, keys, store and reclaim-ledger.
+    Exercise admission overflow, linear charges, empty and pre-epoch records, interrupted sends and conditional write readback.
+    Regenerate the census and run Verus, Lean, TLA+, shell, link, mutation, crate graph and code generation checks for the local rules and their callers.
+
 - [ ] dev(crate-graph): enforce the Band 2 Logkeeper boundary (Wave 37 Lane 5, unverified)
   - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
     Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.

@@ -13,7 +13,7 @@ verify = true
 default = []
 owned = ["dep:half"]
 arrow = ["owned", "dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:base64"]
-verus = ["logkeeper-primitives/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
 arrow-array = { workspace = true, optional = true }
@@ -26,7 +26,6 @@ half = { workspace = true, optional = true }
 imbl.workspace = true
 indexmap.workspace = true
 libm = "=0.2.16"
-logkeeper-primitives.workspace = true
 num-bigint.workspace = true
 num-rational.workspace = true
 num-traits.workspace = true

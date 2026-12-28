@@ -491,14 +491,14 @@ async fn prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_hono
     assert!(attempt.in_doubt());
     let pending_co = create_only.settle(&attempt).await.unwrap();
     assert_eq!(pending_co, WriteSettlement::Pending(None));
-    assert_eq!(pending_co.law_outcome(), logkeeper_primitives::Verdict::Pending);
+    assert_eq!(pending_co.decision(), None);
 
     create_only.create(&co_key, &1).await.unwrap().applied().unwrap();
     let winner = create_only.read_identified(&co_key).await.unwrap().unwrap();
     assert_ne!(winner.write, attempt.write_id());
     let lost_co = create_only.settle(&attempt).await.unwrap();
     assert_eq!(lost_co, WriteSettlement::NotApplied(Some(winner)));
-    assert_eq!(lost_co.law_outcome(), logkeeper_primitives::Verdict::Decided(logkeeper_primitives::CasDecision::Lost));
+    assert_eq!(lost_co.decision(), Some(CasOutcome::Conflict));
 
     // CreateOnly retry of the exact same PreparedWrite after an absent Pending observation succeeds
     // under single-send If-None-Match: * atomicity, and Present(w) settles Applied (Won).
@@ -510,7 +510,7 @@ async fn prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_hono
     faulty.push_fault(WriteFault::LandedThenUnknown);
     assert_eq!(create_only.send(&mut retry_attempt).await.unwrap(), SendOutcome::Unknown);
     let landed_co = create_only.settle(&retry_attempt).await.unwrap();
-    assert_eq!(landed_co.law_outcome(), logkeeper_primitives::Verdict::Decided(logkeeper_primitives::CasDecision::Won));
+    assert_eq!(landed_co.decision(), Some(CasOutcome::Applied(())));
     assert!(matches!(landed_co, WriteSettlement::Applied(current) if current.write == retry_attempt.write_id()));
 }
 
@@ -547,8 +547,8 @@ async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed
     assert_ne!(observed_w3.write, w1.write_id(), "control: fresh WriteId separates w3 from w1");
     let settled_aba = reg.settle(&w1).await.unwrap();
     assert_eq!(settled_aba, WriteSettlement::Unknown(Some(observed_w3)));
-    assert_eq!(settled_aba.tagged(), logkeeper_primitives::TaggedSettlement::Superseded);
-    assert_eq!(settled_aba.law_outcome(), logkeeper_primitives::Verdict::Pending);
+    assert_eq!(settled_aba.tagged(), rtdb_blob::mutation::TaggedSettlement::Superseded);
+    assert_eq!(settled_aba.decision(), None);
 
     // Pair 2 (delete -> recreate): conditional delete of w is in doubt; peer recreates key with
     // identical payload 77 under a fresh WriteId w''. Late resend hits Conflict -> must stay

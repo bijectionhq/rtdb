@@ -1,11 +1,6 @@
 //! The catalog's Budget shape (Logkeeper `Logkeeper.Budget`) as RTDB's one admission rule for every internal limit: a
 //! holder asks a charge beside what is already held, and it is admitted exactly when the sum stays within the limit.
 //!
-//! The shared admission rule (`logkeeper_primitives`, Verus area `budget`: each function ensures the Lean
-//! `(Budget.slots limit).admit held ask`, with `slots_admit_iff`, `slots_admit_one`, `admit_antitone` and
-//! `quotas_compose` proved over it) is named here as `rtdb_domain::lapse` names the WitnessedTime rules, so every RTDB crate
-//! reaches it through its foundation dependency. There is no RTDB copy.
-//!
 //! - A count or a byte total under a limit is `Budget.slots limit`: [`budget_admits`] decides `admit held ask`,
 //!   [`slot_admits`] the one-slot case, and [`count_admits`] and [`count_admits_one`] the same over `usize` counts.
 //! - A class partition (the pin register's `PinLimits`) is `Budget.classes`: beside a register whose every class fits, a
@@ -30,30 +25,124 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub use logkeeper_primitives::{BoundedVec, Budget, ByteBudget, Fuel, budget_admits, count_admits, count_admits_one, slot_admits};
-
-// Foreign contracts logkeeper-count-admits-one and logkeeper-count-admits. Only the standalone proof
-// harness needs the models. Cargo always calls the pinned Logkeeper rules.
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+use std::{collections::VecDeque, marker::PhantomData};
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: pin_charge = Logkeeper.Budget.slots
 pub open spec fn count_admits_one_spec(held: usize, limit: usize) -> bool {
     held as int + 1 <= limit as int
 }
-
-pub fn count_admits_one(held: usize, limit: usize) -> (out: bool)
-    ensures out == count_admits_one_spec(held, limit),
-{
-    held < limit
 }
 
-pub fn count_admits(held: usize, ask: usize, limit: usize) -> (out: bool)
-    ensures out == (held + ask <= limit),
-{
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == count_admits_one_spec(held, limit)))]
+pub fn count_admits_one(held: usize, limit: usize) -> bool { held < limit }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held + ask <= limit)))]
+pub fn count_admits(held: usize, ask: usize, limit: usize) -> bool {
     ask <= limit && held <= limit - ask
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held + ask <= limit)))]
+pub fn budget_admits(held: u64, ask: u64, limit: u64) -> bool {
+    held <= limit && ask <= limit - held
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held < limit)))]
+pub fn slot_admits(held: u64, limit: u64) -> bool { held < limit }
+
+#[derive(Debug)]
+pub struct Budget<Unit> {
+    limit: u64,
+    remaining: u64,
+    unit: PhantomData<Unit>,
+}
+
+#[derive(Debug)]
+pub enum Bytes {}
+#[derive(Debug)]
+pub enum Turns {}
+
+pub type ByteBudget = Budget<Bytes>;
+pub type Fuel = Budget<Turns>;
+
+impl<Unit> Budget<Unit> {
+    pub fn new(limit: u64) -> Self { Self { limit, remaining: limit, unit: PhantomData } }
+    pub fn spent(&self) -> u64 { self.limit - self.remaining }
+    pub fn left(&self) -> u64 { self.remaining }
+    pub fn limit(&self) -> u64 { self.limit }
+    pub fn admits(&self, ask: u64) -> bool { ask <= self.remaining }
+
+    pub fn spend(&mut self, ask: u64) -> bool {
+        let Some(left) = self.remaining.checked_sub(ask) else { return false };
+        self.remaining = left;
+        true
+    }
+
+    pub fn carve(&mut self, share: u64) -> Option<Self> {
+        self.spend(share).then(|| Self::new(share))
+    }
+}
+
+impl Budget<Turns> {
+    pub fn burn(&mut self) -> bool { self.spend(1) }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoundedVec<T, const N: usize>(VecDeque<T>);
+
+impl<T, const N: usize> Default for BoundedVec<T, N> {
+    fn default() -> Self { Self::new() }
+}
+
+impl<T, const N: usize> BoundedVec<T, N> {
+    pub fn new() -> Self { Self(VecDeque::new()) }
+    pub fn len(&self) -> usize { self.0.len() }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator { self.0.iter() }
+    pub fn back_mut(&mut self) -> Option<&mut T> { self.0.back_mut() }
+    pub fn pop_front(&mut self) -> Option<T> { self.0.pop_front() }
+    pub fn retain(&mut self, keep: impl Fn(&T) -> bool) { self.0.retain(keep); }
+
+    pub fn push(&mut self, item: T) -> Result<(), T> {
+        if !count_admits_one(self.len(), N) { return Err(item); }
+        self.0.push_back(item);
+        Ok(())
+    }
+
+    pub fn push_evicting(&mut self, item: T) -> Option<T> {
+        if N == 0 { return Some(item); }
+        let evicted = if self.len() == N { self.pop_front() } else { None };
+        self.0.push_back(item);
+        evicted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn carving_reserves_capacity_and_failed_spends_leave_it_unchanged() {
+        let mut budget = ByteBudget::new(u64::MAX);
+        let mut part = budget.carve(u64::MAX - 1).unwrap();
+        assert!(!budget.spend(2));
+        assert!(budget.spend(1));
+        assert!(part.spend(u64::MAX - 1));
+        assert_eq!((budget.left(), part.left()), (0, 0));
+        assert!(!budget_admits(u64::MAX, 1, u64::MAX));
+        assert!(!count_admits(usize::MAX, 1, usize::MAX));
+    }
+
+    #[test]
+    fn bounded_queues_preserve_order_and_return_every_displaced_value() {
+        let mut queue = BoundedVec::<_, 1>::new();
+        assert_eq!(queue.push(1), Ok(()));
+        assert_eq!(queue.push(2), Err(2));
+        assert_eq!(queue.push_evicting(3), Some(1));
+        assert_eq!(queue.pop_front(), Some(3));
+        assert_eq!(BoundedVec::<_, 0>::new().push_evicting(4), Some(4));
+    }
 }

@@ -12,13 +12,12 @@ verify = true
 [features]
 # Generate the reference messages only for wire parity tests.
 proto-tests = ["dep:prost-build", "dep:prost-types", "dep:prost"]
-verus = ["logkeeper-law/verus", "rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-scalar.workspace = true
 rtdb-domain.workspace = true
 imbl.workspace = true
-logkeeper-law.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true

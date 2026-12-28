@@ -14,7 +14,7 @@ use std::{
 };
 
 use {keyhome::{Change, Error, Held, Result}, logkeeper_primitives::Key32};
-use logkeeper_primitives::{MutationSends, Sent};
+use rtdb_blob::mutation::{MutationSends, Sent};
 use bijection_effects::Entropy;
 use rtdb_blob::{Dated, ReadSince};
 use rtdb_reclaim::{NameEvidence, RingClaims, RingEnded, RingKept};

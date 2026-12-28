@@ -19,6 +19,7 @@ pub mod io_lane;
 pub mod io_region;
 pub mod key;
 pub mod memory;
+pub mod mutation;
 pub mod namespace;
 pub mod object;
 pub mod probe;
