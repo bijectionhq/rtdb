@@ -11017,24 +11017,21 @@ rust/crates/embedded/src/session.rs	first_page	shell	reads on until page_end end
 rust/crates/embedded/src/session.rs	followed	shell	takes a snapshot under the lock and looks for the first page in it
 rust/crates/embedded/src/session.rs	fresh_id	shell	Draws eight bytes under the database lock and decodes the pin ID in little-endian order.
 rust/crates/embedded/src/session.rs	from	shell	Wraps the supplied I/O error in DriveError::Storage.
-rust/crates/embedded/src/session.rs	fund	shell	a join has no bound here but its own account
 rust/crates/embedded/src/session.rs	head	shell	Reads the simulator’s current cut under the database lock.
 rust/crates/embedded/src/session.rs	held	shell	runs one look under the lock
 rust/crates/embedded/src/session.rs	history_pins	shell	Returns the same shared handle as a PinStore under its existing authority.
 rust/crates/embedded/src/session.rs	id	shell	Reads the database ID captured at bind time from the shared handle.
 rust/crates/embedded/src/session.rs	is_erase_pending	shell	Queries the database under the lock and maps storage errors.
-rust/crates/embedded/src/session.rs	join	shell	Holds the database at the requested cut for a join read. For change pages, appends event groups according to session_w40_step::continues_commit.
+rust/crates/embedded/src/session.rs	join	shell	Extends the last change group when session_w40_step::continues_commit says it continues the same commit, otherwise appends a group.
 rust/crates/embedded/src/session.rs	keep_up	shell	keeps the database up under its lock and wakes who follows it
 rust/crates/embedded/src/session.rs	looked_up	shell	reads under the lock at the cut that session_step names, and only a recorded read wakes followers
 rust/crates/embedded/src/session.rs	lookup	shell	Checks the log and follows the snapshot’s retry_route under one turn. Only a retained key goes to submit.
 rust/crates/embedded/src/session.rs	open	shell	Passes the local key configuration and unrestricted owner scope to open_local.
 rust/crates/embedded/src/session.rs	open_local	shell	Opens the standalone directory and binds the supplied principal and scope.
 rust/crates/embedded/src/session.rs	open_memory	shell	Opens the simulated database and binds the supplied principal and scope.
-rust/crates/embedded/src/session.rs	page	shell	reads one page of a join while it holds the database
-rust/crates/embedded/src/session.rs	pause	shell	nobody else runs, and an index is whole once its preparation is decided
+rust/crates/embedded/src/session.rs	pause	shell	Returns false to the schema host because embedded index preparation does not wait for another turn.
 rust/crates/embedded/src/session.rs	place	shell	Translates Read and Durable one for one, forwards the pin under the session principal and returns the recorded cut.
 rust/crates/embedded/src/session.rs	principal	shell	Returns the principal digest bound to this handle.
-rust/crates/embedded/src/session.rs	query_join	shell	one call of join
 rust/crates/embedded/src/session.rs	raise_floor	shell	runs one turn that raises the floor
 rust/crates/embedded/src/session.rs	read	shell	Delegates to read_bounded with the full host allocation.
 rust/crates/embedded/src/session.rs	read_bounded	shell	Pairs each answer with its optional query dependency and encodes continuations for the client.
