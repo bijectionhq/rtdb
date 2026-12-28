@@ -25315,6 +25315,7 @@
         "rtdb_database::replica::replica_step::wait_cut_ready": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::serving::cut_step::TypedCut::exact": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::TypedCut::of_replica": "rust/crates/database/src/serving/cut_step.rs",
+        "rtdb_database::serving::cut_step::TypedCut::requested": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::can_be_recorded": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::page_end_at_birth": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::tip_answers": "rust/crates/database/src/serving/cut_step.rs",
@@ -25384,6 +25385,18 @@
           "file": "rust/crates/database/src/head_choice.rs",
           "find": "    equal\n}",
           "replace": "    !equal\n}"
+        },
+        "database_request_discards_named_cut": {
+          "function": "rtdb_database::serving::cut_step::TypedCut::requested",
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "Some(position) => Self::Exact(position),",
+          "replace": "Some(_) => Self::Head,"
+        },
+        "database_page_repeats_completed_birth": {
+          "function": "rtdb_database::serving::cut_step::page_end_at_birth",
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "if after < born || (after == born && within_commit)",
+          "replace": "if after <= born"
         },
         "database_audit_reporter": {
           "function": "rtdb_database::adapter::adapter_step::audit_reporter",

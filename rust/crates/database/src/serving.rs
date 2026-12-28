@@ -530,7 +530,7 @@ impl HostedDatabase {
     pub async fn adapter_read(
         &self, queries: Vec<rtdb_typed_model::query::Query>, at: Option<u64>, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed_engine::read::ReadReport>,
     ) -> Result<(rtdb_adapter_feeds::feeds::AdapterRows, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>)> {
-        let at = at.map_or(TypedCut::Head, TypedCut::Exact);
+        let at = TypedCut::requested(at);
         self.typed_read(queries, at, evidence, scope, cancellation, work.into(), false, None).await.map(CommittedRead::into_answer)
     }
 
@@ -553,7 +553,7 @@ impl HostedDatabase {
         max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        let at = at.map_or(TypedCut::Head, TypedCut::Exact);
+        let at = TypedCut::requested(at);
         self.typed_read_with_versions(queries.into(), at, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_versions, record_answers).await
     }
 

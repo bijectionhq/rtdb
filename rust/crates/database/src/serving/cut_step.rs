@@ -44,6 +44,19 @@ impl<U> TypedCut<U> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<U: Copy> TypedCut<U> {
+    /// An omitted position asks for the confirmed head. Even position zero names an exact cut.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.holds() == at,
+        out is Head <==> at is None,
+        out is Exact <==> at is Some,
+    ))]
+    pub(super) fn requested(at: Option<u64>) -> Self {
+        match at {
+            Some(position) => Self::Exact(position),
+            None => Self::Head,
+        }
+    }
+
     /// The cut of a read that a followed replica may serve.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.holds() == Some(match read.bound() {
@@ -80,7 +93,7 @@ impl<U: Copy> TypedCut<U> {
 /// of evidence opens each side of that cut, so no page has changes of both. `within_commit`: the page goes on inside the
 /// commit at `after`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(end) ==> born == Some(end) && after <= end,
+    out matches Some(end) ==> born == Some(end) && (after < end || (after == end && within_commit)),
     out is None ==> (born matches Some(born) ==> born <= after && !(within_commit && after == born)),
 ))]
 pub(super) fn page_end_at_birth(born: Option<u64>, after: u64, within_commit: bool) -> Option<u64> {
@@ -108,6 +121,14 @@ pub(super) fn tip_answers(held: Option<u64>, covers: u64) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_named_zero_is_distinct_from_the_confirmed_head() {
+        assert_eq!(TypedCut::<()>::requested(None), TypedCut::Head);
+        for position in [0, 1, u64::MAX] {
+            assert_eq!(TypedCut::<()>::requested(Some(position)), TypedCut::Exact(position));
+        }
+    }
 
     #[test]
     fn a_read_at_a_position_answers_there_and_nowhere_else() {

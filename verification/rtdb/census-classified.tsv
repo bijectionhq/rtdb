@@ -10220,10 +10220,10 @@ rust/crates/database/src/serving.rs	adapter_feed_family_basis	shell	Passes the a
 rust/crates/database/src/serving.rs	adapter_indexed_interest	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_keyed_changes	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_live_witness	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	adapter_read	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	adapter_read	shell	Passes the position to TypedCut::requested and projects the answer and delivery from the typed read.
 rust/crates/database/src/serving.rs	adapter_read_at_least_columnar_bounded	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_read_columnar	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	adapter_read_columnar_bounded	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	adapter_read_columnar_bounded	shell	Passes the position to TypedCut::requested and forwards the columnar limits and expected versions to the typed read.
 rust/crates/database/src/serving.rs	adapter_read_index	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_read_replica	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_read_replica_bounded	shell	thin serving wrapper delegating pure decisions to serving_step

@@ -1713,7 +1713,7 @@ The table says what is registered. A run record says what passed.
 | [`served_claim`](../verus/served_claim/area.json) | 5 | 3 | `rust/crates/log/src/segment_log/served_step.rs` |
 | [`served_exit`](../verus/served_exit/area.json) | 11 | 12 | `rust/crates/cell-custody/src/logkeeper_logs/give_up.rs`, `rust/crates/cell-registers/src/probe/pace.rs`, `rust/crates/cell-registers/src/records/exit_limit.rs` |
 | [`served_settling`](../verus/served_settling/area.json) | 2 | 3 | `rust/crates/cell-custody/src/logkeeper_logs/settling.rs` |
-| [`serving_cut`](../verus/serving_cut/area.json) | 10 | 6 | `rust/crates/database/src/serving/cut_step.rs` |
+| [`serving_cut`](../verus/serving_cut/area.json) | 11 | 8 | `rust/crates/database/src/serving/cut_step.rs` |
 | [`session_access`](../verus/session_access/area.json) | 7 | 9 | `rust/crates/session/src/txn/access_step.rs` |
 | [`session_floor`](../verus/session_floor/area.json) | 4 | 5 | `rust/crates/session/src/portable/floor_step.rs` |
 | [`session_told`](../verus/session_told/area.json) | 2 | 2 | `rust/crates/lang/src/told.rs` |

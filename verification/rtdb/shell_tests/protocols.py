@@ -2811,10 +2811,8 @@ class ProtocolsShellTests(ShellCase):
     def test_a_certified_replica_read_applies_admission_and_answers_at_its_exact_cut(self):
         law = "a certified replica read admits the live floor and family closure and must apply and select its exact cut"
         for original, replacements in (
-            (("} else { None };\n"
-              "            let (admission, captured_head) = self.admit_cut(at).await?;"),
-             (("} else { None };\n"
-               "            let (admission, captured_head) = unchecked;"),)),
+            ("let (admission, captured_head) = self.admit_cut(at).await?;",
+             ("let (admission, captured_head) = unchecked;",)),
             ("                let exact = at.selected(&head)?;\n                let cut =",
              ("                let exact = None;\n                let cut =",)),
         ):

@@ -11,6 +11,7 @@
   ],
   "required_functions": {
     "proof::cut_step::TypedCut::of_replica": "rust/crates/database/src/serving/cut_step.rs",
+    "proof::cut_step::TypedCut::requested": "rust/crates/database/src/serving/cut_step.rs",
     "proof::cut_step::TypedCut::exact": "rust/crates/database/src/serving/cut_step.rs",
     "proof::cut_step::page_end_at_birth": "rust/crates/database/src/serving/cut_step.rs",
     "proof::cut_step::can_be_recorded": "rust/crates/database/src/serving/cut_step.rs",
@@ -22,6 +23,40 @@
     "proof::laws::a_held_tip_signs_what_it_answers_for": "verification/verus/serving_cut/laws.rs"
   },
   "controls": {
+    "database_request_discards_named_cut": {
+      "defect": "A read at an explicit position takes the confirmed head instead.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "Some(position) => Self::Exact(position),",
+          "replace": "Some(_) => Self::Head,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "function": "requested",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "database_page_repeats_completed_birth": {
+      "defect": "A page that completed the birth commit remains capped at that commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "if after < born || (after == born && within_commit)",
+          "replace": "if after <= born"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "function": "page_end_at_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_certified_read_answers_at_the_head": {
       "defect": "A replica answers a read at a cut that the writer certified from its own newer head.",
       "mutate": [
