@@ -7,7 +7,7 @@ use rtdb_typed_model::{
     changes::{ChangeCursor, ChangeLimits, Changes}, model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     submit::{Evidence, Mutation, PutRow, Submit, Term},
 };
-use rtdb_typed_engine::interest::PlaceFamilyRows;
+use rtdb_typed_engine::interest::PrefixRows;
 use rtdb_typed_memory::durable::LocalDatabase;
 use {rtdb_value::{coord::{DatabaseId, LogId, Version}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 
@@ -42,7 +42,7 @@ fn main() -> io::Result<()> {
     }
     drop(db);
     let db = LocalDatabase::open(Directory::new(&dir), id, key, || Timestamp(3))?;
-    let rows = PlaceFamilyRows::new(table, b"one".to_vec()).unwrap();
+    let rows = PrefixRows::new(table, b"one".to_vec()).unwrap();
     let page = db.snapshot()?.changes(
         ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), rows.selection(), &ScopeFilter::Unrestricted,
     ).unwrap();

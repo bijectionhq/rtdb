@@ -23,9 +23,9 @@
     "proof::reach::place_begins": "rust/crates/typed-model/src/seek/reach.rs",
     "proof::reach::unit_ranges": "rust/crates/typed-model/src/seek/reach.rs",
     "proof::reach::changed_after": "rust/crates/typed-model/src/seek/reach.rs",
-    "proof::reach::family_entries": "rust/crates/typed-model/src/seek/reach.rs",
+    "proof::reach::prefix_entries": "rust/crates/typed-model/src/seek/reach.rs",
     "proof::reach::stamps_sort": "rust/crates/typed-model/src/seek/reach.rs",
-    "proof::reach::member_begins": "rust/crates/typed-model/src/seek/reach.rs",
+    "proof::reach::prefix_begins": "rust/crates/typed-model/src/seek/reach.rs",
     "proof::laws::a_guards_ranges_hold_every_later_change": "verification/verus/change_reach/laws.rs",
     "proof::row_postings::owned": "rust/crates/typed-model/src/seek/row_postings.rs",
     "proof::row_postings::expires_key": "rust/crates/typed-model/src/seek/row_postings.rs",
@@ -185,14 +185,14 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/seek/reach.rs",
-          "find": "    hi.push(1);\n",
-          "replace": "    hi.push(0);\n"
+          "find": "    encoded.truncate(encoded.len().saturating_sub(2));\n",
+          "replace": "    encoded.truncate(encoded.len().saturating_sub(1));\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-model/src/seek/reach.rs",
-          "function": "family_entries",
+          "function": "prefix_entries",
           "category": "assertion failed"
         }
       ]

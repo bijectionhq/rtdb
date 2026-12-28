@@ -5081,7 +5081,7 @@ class TransactionShellTests(ShellCase):
             ("read.local_sections, speculative.is_some(), counted, aggregate,", "true, speculative.is_some(), counted, aggregate,"),
             ("read.local_sections, speculative.is_some(), counted, aggregate,", "false, speculative.is_some(), counted, aggregate,"),
             ("|(selection, _)| !selection.every_place()", "|_| true"),
-            ("|(selection, _)| !selection.every_place()", "|(selection, _)| !selection.places.is_empty()"),
+            ("|(selection, _)| !selection.every_place()", "|(selection, _)| !selection.partition_in.is_empty()"),
             ("indexed_members, exact_destinations, placed_summary,", "indexed_members, exact_destinations, false,"),
             ("adapter_step::missing_carrier(indexed_members, placed_summary, complete, witness.is_some(), recordable)",
              "adapter_step::missing_carrier(indexed_members, false, false, witness.is_some(), recordable)"),
@@ -5230,7 +5230,7 @@ class TransactionShellTests(ShellCase):
         law = "signed comparison uses the current members from every sealed registry dependency"
         for original, replacement in (
             ("members.extend(places);", "let _ = places;"),
-            ("Some(places) => places,\n            None => {", "Some(_) => query.predicate.places.clone(),\n            None => {"),
+            ("Some(places) => places,\n            None => {", "Some(_) => query.predicate.partition_in.clone(),\n            None => {"),
             ("membership, rows.iter(), scope.for_table(label.is_some()), label,", "membership, rows.iter(), RowAccess::All, label,"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))

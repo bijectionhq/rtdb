@@ -99,7 +99,7 @@ async fn stored(database: &MemoryDatabase) -> Result<Option<Option<Position>>, I
     if known.entries.iter().all(|(_, version)| version.is_none()) { return Ok(None); }
     let query = Query {
         predicate: Predicate {
-            table: table(), places: [ROW.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+            table: table(), partition_in: [ROW.to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
         },
         shape: Shape::Rows { project: Projection::All, order: Vec::new(), limit: 1, after: None },
         staged: Default::default(), section_after: None,

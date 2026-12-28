@@ -36,7 +36,7 @@ fn row(place: &[u8], number: u32, ordinal: i64, body: &str, valid: Option<(i64, 
 
 fn pages(places: &[&[u8]], reverse: bool, limit: u32, kept: bool) -> Query {
     let mut query = text();
-    query.predicate.places = places.iter().map(|place| place.to_vec()).collect();
+    query.predicate.partition_in = places.iter().map(|place| place.to_vec()).collect();
     query.predicate.filter = kept.then(|| Filter::Compare {
         column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("keep".into()),
     });
@@ -61,7 +61,7 @@ fn walk(db: &MemoryDatabase, mut query: Query, sizes: &[usize]) -> (usize, usize
             source.in_steps = Some(source::InSteps { keys, taken: Default::default() });
             let mut budget = source::Budget::new(usize::MAX);
             let agrees = complete(answer.replays(
-                &ServingRanked(&source), answer.witness().cut(), defined, &query.predicate.places, &mut budget, RowAccess::All,
+                &ServingRanked(&source), answer.witness().cut(), defined, &query.predicate.partition_in, &mut budget, RowAccess::All,
             )).unwrap();
             assert!(agrees, "{keys} keys a step: {query:?}");
             taken += source.in_steps.unwrap().taken.load(Ordering::Relaxed);

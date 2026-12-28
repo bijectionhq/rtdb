@@ -1521,7 +1521,7 @@ mod tests {
         let table = TableName::new("app", "items").unwrap();
         let queries = [Query {
             predicate: Predicate {
-                table: table.clone(), places: [b"one".to_vec()].into(), families: Default::default(),
+                table: table.clone(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None,
             },
             shape: Shape::Count, staged: Default::default(), section_after: None,

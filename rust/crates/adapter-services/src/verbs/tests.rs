@@ -648,7 +648,7 @@ fn items_selection() -> proto::Selection {
 fn items_predicate(places: &[&'static [u8]]) -> proto::Predicate {
     proto::Predicate {
         table: Some(items()),
-        places: places.iter().map(|place| Bytes::from_static(place)).collect(),
+        partition_in: places.iter().map(|place| Bytes::from_static(place)).collect(),
         ..Default::default()
     }
 }
@@ -941,8 +941,8 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         }
         let selection = WitnessSelection {
             table: TableName::new("app", "items").unwrap(),
-            places: std::collections::BTreeSet::from([b"home".to_vec()]),
-            families: std::collections::BTreeSet::new(), valid: ValidSelect::All,
+            partition_in: std::collections::BTreeSet::from([b"home".to_vec()]),
+            partition_prefixes: std::collections::BTreeSet::new(), valid: ValidSelect::All,
         };
         let cut = TimedCut { basis: Cut::new(DATABASE, 1), system_time: Timestamp(10) };
         let evidence = WitnessEvidence::new(
@@ -1175,7 +1175,7 @@ fn unregister(commands: &FeedCommands, id: u64) {
 }
 
 fn at_home() -> proto::Selection {
-    proto::Selection { places: vec![Bytes::from_static(b"home")], ..items_selection() }
+    proto::Selection { partition_in: vec![Bytes::from_static(b"home")], ..items_selection() }
 }
 
 async fn next_outcome(replies: &mut FeedReplies) -> proto::changes_reply::Outcome {
@@ -1392,7 +1392,7 @@ async fn a_feed_holds_far_more_than_sixty_four_interests_and_matches_each_by_pla
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 24);
     for id in 0..1000u64 {
         let place = if id % 100 == 0 { Bytes::from_static(b"home") } else { Bytes::copy_from_slice(&id.to_be_bytes()) };
-        register(&commands, id, proto::Selection { places: vec![place], ..items_selection() });
+        register(&commands, id, proto::Selection { partition_in: vec![place], ..items_selection() });
     }
     for id in 0..1000u64 {
         assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id, after: 0, lapses_at_micros: None, after_event: None }));
@@ -1757,12 +1757,12 @@ async fn a_selection_registration_uses_the_byte_envelope_and_keeps_the_feed_open
     let backend = FeedBackend::at(0);
     let (commands, mut replies) = open_feed(&backend, feed_open(0), CHANGE_FEED_BYTES);
     let mut wide = at_home();
-    wide.places.extend((0..100u32).map(|place| Bytes::copy_from_slice(&place.to_be_bytes())));
+    wide.partition_in.extend((0..100u32).map(|place| Bytes::copy_from_slice(&place.to_be_bytes())));
     register(&commands, 1, wide.clone());
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
 
     let places = READ_ENVELOPE_BYTES / rtdb_typed_model::model::MAX_KEY_BYTES;
-    wide.places = vec![Bytes::from(vec![b'p'; rtdb_typed_model::model::MAX_KEY_BYTES]); places];
+    wide.partition_in = vec![Bytes::from(vec![b'p'; rtdb_typed_model::model::MAX_KEY_BYTES]); places];
     register(&commands, 2, wide);
     let Outcome::InterestRefused(refused) = next_outcome(&mut replies).await else { panic!("expected a refusal") };
     assert_eq!(refused.id, 2);
@@ -1841,7 +1841,7 @@ fn append_envelope_bounds_wide_predicate_guards() {
     let guard = |count: u32| proto::Guard {
         guard: Some(proto::guard::Guard::Absent(proto::Predicate {
             table: Some(items()),
-            places: (0..count).map(|id| {
+            partition_in: (0..count).map(|id| {
                 let mut place = vec![b'p'; rtdb_typed_model::model::MAX_KEY_BYTES];
                 place[..4].copy_from_slice(&id.to_be_bytes());
                 Bytes::from(place)

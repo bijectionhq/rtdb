@@ -322,7 +322,7 @@ impl AnswerComparison<'_, '_> {
         let query = answer.query();
         let mut memberships = answer.witness().footprint().memberships().peekable();
         let members = if memberships.peek().is_some() {
-            let mut members = query.predicate.places.clone();
+            let mut members = query.predicate.partition_in.clone();
             let mut registry_rows = BTreeMap::new();
             let mut registry_replay = rtdb_typed_engine::read::RegistryReplay::for_ranges(answer.witness().footprint().memberships());
             for membership in memberships {
@@ -449,8 +449,8 @@ fn registry_place_rows<'a>(
         std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
         std::collections::btree_map::Entry::Vacant(slot) => {
             let registry_predicate = Predicate {
-                table: name, places: BTreeSet::from([place.to_vec()]),
-                families: BTreeSet::new(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+                table: name, partition_in: BTreeSet::from([place.to_vec()]),
+                partition_prefixes: BTreeSet::new(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
             };
             slot.insert(sought_rows(view, registry, &registry_predicate)?)
         }
@@ -1132,7 +1132,7 @@ fn membership_commits(
     let generation = standing_generation(view, table);
     if !has_sections(defined, generation, memberships) { return ended(vec![None]); }
     let predicate = Predicate {
-        table: name.clone(), places: memberships.iter().map(|membership| membership.place.clone()).collect(), families: BTreeSet::new(),
+        table: name.clone(), partition_in: memberships.iter().map(|membership| membership.place.clone()).collect(), partition_prefixes: BTreeSet::new(),
         valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
     };
     let mut erases = inherited_erases(view, table, &predicate, at.basis.version());

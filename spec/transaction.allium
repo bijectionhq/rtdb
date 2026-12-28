@@ -1489,6 +1489,7 @@ rule FailSessionTransaction {
 value TypedPredicate {
     -- A family selects every place whose bytes up to the member separator are the family.
     -- None of either selects every place of the table.
+    -- A guard over binary partition prefixes seeks every key with that prefix, including embedded zero bytes.
     -- An exact-destination KeyIn contributes its distinct literal places and its residual as an ordinary predicate guard.
     -- Indexed KeyIn guards resolve the distinct member destinations from the guarded reader's scoped, masked registries.
     -- Absent selects at the ordered predecessor and evaluates the data residual at the assigned commit time.

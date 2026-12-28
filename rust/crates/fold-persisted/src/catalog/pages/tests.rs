@@ -613,7 +613,7 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     }).await?;
     assert_eq!(row.value, first_value);
     let fold = Query {
-        predicate: Predicate { table: name.clone(), places: [vec![1]].into(), families: Default::default(),
+        predicate: Predicate { table: name.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
             valid: ValidSelect::Overlaps(ValidTime { from: -10, to: Some(0) }), filter: None },
         shape: Shape::InstantSeries {
             reduction: Some(Reduction {
@@ -675,7 +675,7 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     let cold = reopened.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
     assert!(cold.instant_series().encode_standalone()?.len() < 16_384);
     let query = |direction| Query {
-        predicate: Predicate { table: name.clone(), places: [vec![1]].into(), families: Default::default(),
+        predicate: Predicate { table: name.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
             valid: ValidSelect::All, filter: None },
         shape: Shape::InstantSeries { reduction: None, direction, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
         staged: Default::default(), section_after: None,
@@ -2793,7 +2793,7 @@ async fn one_series_update_reuses_radix_subtrees_and_matches_a_cold_writer() -> 
     manifest.materialize(Version(2), row, |_| Ok(())).await?;
     assert_eq!(row.value, payload);
     let query = Query {
-        predicate: Predicate { table: name, places: [vec![1]].into(), families: Default::default(),
+        predicate: Predicate { table: name, partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
             valid: ValidSelect::All, filter: None },
         shape: Shape::InstantSeries { reduction: None, direction: SeriesDirection::Ascending,
             ids: [vec![9]].into(), prefix: None, limit: 1, after: None },

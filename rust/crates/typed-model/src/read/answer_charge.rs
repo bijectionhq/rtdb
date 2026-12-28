@@ -191,7 +191,7 @@ mod tests {
     fn footprint<D>(derived: D) -> ReadFootprint<D> {
         ReadFootprint {
             table: TableName::new("app", "places").unwrap(),
-            places: [vec![1, 2]].into(), families: [vec![3]].into(),
+            partition_in: [vec![1, 2]].into(), partition_prefixes: [vec![3]].into(),
             derived: Some(derived), text_statistics_partition_limit: false,
             text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         }

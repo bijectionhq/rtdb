@@ -57,7 +57,7 @@ fn texts(page: &ReadPage) -> Vec<String> {
 fn notes() -> ReadRequest {
     let query = Query {
         predicate: Predicate {
-            table: table(), places: [KEY_PREFIX.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+            table: table(), partition_in: [KEY_PREFIX.to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
         },
         shape: Shape::Rows { project: Projection::All, order: vec![], limit: 100, after: None },
         staged: Default::default(), section_after: None,
@@ -67,7 +67,7 @@ fn notes() -> ReadRequest {
 
 fn selection() -> Selection {
     Selection {
-        table: table(), places: [KEY_PREFIX.to_vec()].into(), families: Default::default(), filter: None, projection: ChangeProjection::Full,
+        table: table(), partition_in: [KEY_PREFIX.to_vec()].into(), partition_prefixes: Default::default(), filter: None, projection: ChangeProjection::Full,
     }
 }
 

@@ -479,8 +479,8 @@ mod tests {
         let reopened = InstantSeriesManifest::decode_standalone(&manifest.encode_standalone()?)?;
         let address = (old.place.clone(), old.series_id.clone());
         let mut query = Query {
-            predicate: Predicate { table: old.table.clone(), places: [old.place.clone()].into(),
-                families: Default::default(), valid: ValidSelect::All, filter: None },
+            predicate: Predicate { table: old.table.clone(), partition_in: [old.place.clone()].into(),
+                partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None },
             shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [old.series_id.clone()].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
@@ -528,7 +528,7 @@ mod tests {
             tx(4, vec![Edit { op: Op::Point(40), ..first.clone() }, put(5, 5)]),
         ])?;
         let query = Query {
-            predicate: Predicate { table: first.table.clone(), places: [vec![1]].into(), families: Default::default(),
+            predicate: Predicate { table: first.table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None },
             shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
@@ -610,7 +610,7 @@ mod tests {
         let reopened = DbHead::restore(&packed.snapshots()?, &crate::catalog::roots::base_inventory())?;
         let image = reopened.instant_series();
         let mut query = Query {
-            predicate: Predicate { table: old.table.clone(), places: [vec![1]].into(), families: Default::default(),
+            predicate: Predicate { table: old.table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None },
             shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
@@ -949,7 +949,7 @@ mod tests {
         let edit = put(-5, 1);
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
         let mut query = Query {
-            predicate: Predicate { table: edit.table.clone(), places: [vec![1]].into(), families: Default::default(),
+            predicate: Predicate { table: edit.table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None },
             shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
@@ -1036,7 +1036,7 @@ mod tests {
         let first = put(-10, 1);
         let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
         let query = Query {
-            predicate: Predicate { table: first.table.clone(), places: [vec![1]].into(), families: Default::default(),
+            predicate: Predicate { table: first.table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None },
             shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
@@ -1261,7 +1261,7 @@ mod tests {
         let mut large = put(100, 3);
         if let Op::Put(row) = &mut large.op { row.value = vec![8; 65536]; }
         let query = Query {
-            predicate: Predicate { table: large.table.clone(), places: [vec![1]].into(), families: Default::default(),
+            predicate: Predicate { table: large.table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None },
             shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
@@ -1340,7 +1340,7 @@ mod tests {
         let mut large = put(100, 1);
         if let Op::Put(row) = &mut large.op { row.value = vec![8; 65536]; }
         let query = Query {
-            predicate: Predicate { table: large.table.clone(), places: [vec![1]].into(), families: Default::default(),
+            predicate: Predicate { table: large.table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None },
             shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,

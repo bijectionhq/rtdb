@@ -535,8 +535,8 @@ fn valid_select_of(valid: proto::ValidSelect) -> Result<ValidSelect> {
 fn predicate(predicate: &Predicate) -> proto::Predicate {
     kept_fields::guarded_message(SelectorRow {
         table: table(&predicate.table),
-        places: set(&predicate.places),
-        families: set(&predicate.families),
+        partition_in: set(&predicate.partition_in),
+        partition_prefixes: set(&predicate.partition_prefixes),
         valid: valid_select(predicate.valid),
         filter: predicate.filter.as_ref().map(filter),
     })
@@ -546,8 +546,8 @@ fn predicate_of(predicate: Option<proto::Predicate>) -> Result<Predicate> {
     let predicate = kept_fields::guarded(required(predicate, "a predicate")?);
     Ok(Predicate {
         table: table_name_of(predicate.table)?,
-        places: set_of(predicate.places, "a predicate's places")?,
-        families: set_of(predicate.families, "a predicate's place families")?,
+        partition_in: set_of(predicate.partition_in, "a predicate's places")?,
+        partition_prefixes: set_of(predicate.partition_prefixes, "a predicate's place families")?,
         valid: valid_select_of(required(predicate.valid, "a predicate's valid time")?)?,
         filter: predicate.filter.map(filter_of).transpose()?,
     })
@@ -1337,8 +1337,8 @@ mod tests {
     fn predicate() -> Predicate {
         Predicate {
             table: notes(),
-            places: [b"p".to_vec(), b"q".to_vec()].into(),
-            families: [b"f".to_vec()].into(),
+            partition_in: [b"p".to_vec(), b"q".to_vec()].into(),
+            partition_prefixes: [b"f".to_vec()].into(),
             valid: ValidSelect::Overlaps(ValidTime { from: 1, to: Some(9) }),
             filter: Some(Filter::Not(Box::new(Filter::And(vec![
                 Filter::Compare { column: Column::Field("n".into()), op: Compare::Ge, value: Value::Float64(F64(-0.0)) },

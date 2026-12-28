@@ -198,8 +198,8 @@ fn put(id: &[u8], owner: &str) -> Mutation {
 fn owner_is(owner: &str) -> Predicate {
     Predicate {
         table: table(),
-        places: [b"home".to_vec()].into(),
-        families: Default::default(),
+        partition_in: [b"home".to_vec()].into(),
+        partition_prefixes: Default::default(),
         valid: ValidSelect::All,
         filter: Some(Filter::Compare { column: Column::Field("owner".to_owned()), op: Compare::Eq, value: Value::Utf8(owner.to_owned()) }),
     }
@@ -538,7 +538,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
     let mut view = View { definitions: [(parts.table.clone(), Defined::fresh(parts.clone()))].into(), ..View::default() };
     view.rows.insert((parts.table.clone(), row.key()), vec![row]);
     let part_in = |parts_named: &[&[u8]]| Predicate {
-        table: parts.table.clone(), places: [b"home".to_vec()].into(), families: Default::default(), valid: ValidSelect::All,
+        table: parts.table.clone(), partition_in: [b"home".to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All,
         filter: Some(Filter::In { column: Column::Field("part".to_owned()), values: parts_named.iter().map(|part| Value::Binary(part.to_vec())).collect() }),
     };
     let mut batch = submit(Vec::new());
@@ -918,7 +918,7 @@ fn a_restricted_guard_hears_an_erase_only_at_places_that_its_caller_reads() {
         let mut view = defined();
         view.label_columns.insert(table(), column.to_owned());
         view.changes.insert(table(), TableChanges { redacted: Some(Version(4)), ..TableChanges::default() });
-        let predicate = Predicate { places: places.iter().map(|place| place.to_vec()).collect(), ..id_is(b"k9") };
+        let predicate = Predicate { partition_in: places.iter().map(|place| place.to_vec()).collect(), ..id_is(b"k9") };
         batch.guards = vec![Guard::Unchanged { predicate, since: 3 }];
         let write = [b"home".to_vec(), b"away".to_vec()].into();
         let visibility = ScopeFilter::scoped(ScopeGrant { read: [read.to_vec()].into(), write }).for_decision();
@@ -1333,7 +1333,7 @@ fn a_retract_tombstones_only_live_intersections() {
 #[test]
 fn a_program_generation_is_an_ordinary_row_scoped_unchanged_guard() {
     let predicate = Predicate {
-        table: table(), places: [b"home".to_vec()].into(), families: BTreeSet::new(),
+        table: table(), partition_in: [b"home".to_vec()].into(), partition_prefixes: BTreeSet::new(),
         valid: ValidSelect::All,
         filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"program".to_vec()) }),
     };

@@ -67,7 +67,7 @@ async fn named_row(last: u8) -> Result<BoundedSeats> {
 fn witness(owner: &TransactState) -> WitnessEvidence<WitnessSelection, SummaryWitness> {
     let count = Query {
         predicate: Predicate {
-            table: table(), places: [b"home".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+            table: table(), partition_in: [b"home".to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
         },
         shape: Shape::Count, staged: Default::default(), section_after: None,
     };
@@ -93,7 +93,7 @@ fn witnessed(key: u8, witness: &WitnessEvidence<WitnessSelection, SummaryWitness
 fn unchanged(since: u64) -> Guard {
     Guard::Unchanged {
         predicate: Predicate {
-            table: table(), places: [b"home".to_vec()].into(), families: Default::default(), valid: ValidSelect::All,
+            table: table(), partition_in: [b"home".to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All,
             filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Typed::Id(ID.to_vec()) }),
         },
         since,
@@ -313,7 +313,7 @@ async fn a_sql_claim_from_before_an_erase_by_unit_fails_and_one_since_it_holds()
 #[tokio::test]
 async fn a_guard_that_no_row_matches_reads_only_what_stands_of_the_rows_that_an_index_names() -> Result<()> {
     let absent = |filter: Option<Filter>| Guard::Absent { predicate: Predicate {
-        table: table(), places: [b"home".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter,
+        table: table(), partition_in: [b"home".to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter,
     } };
     let carries = |at| Some(Filter::Contains { column: Column::Units, value: Typed::Binary(unit(at)) });
     let ends_before = |end| Some(Filter::Compare { column: Column::Expires, op: Compare::Lt, value: Typed::Timestamp(end) });

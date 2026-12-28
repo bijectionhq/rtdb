@@ -270,7 +270,7 @@ mod tests {
 
     fn cursor(after: u64) -> Cursor {
         let selection = Selection {
-            table: TableName::new("app", "notes").unwrap(), places: Default::default(), families: Default::default(), filter: None,
+            table: TableName::new("app", "notes").unwrap(), partition_in: Default::default(), partition_prefixes: Default::default(), filter: None,
             projection: ChangeProjection::Full,
         };
         Cursor { id: ID, follow: Follow { selection, after: Version(after), limit_commits: 0 }, window: FeedWindow::new(after, std::num::NonZeroUsize::MIN) }

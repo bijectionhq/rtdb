@@ -21,7 +21,7 @@ impl KeyedSelection {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A keyed feed requires an exact typed place"));
         }
-        let rows = Selection { table, places: BTreeSet::from([place]), families: BTreeSet::new(), filter: None, projection: if ids_only { ChangeProjection::Ids } else { ChangeProjection::Full } };
+        let rows = Selection { table, partition_in: BTreeSet::from([place]), partition_prefixes: BTreeSet::new(), filter: None, projection: if ids_only { ChangeProjection::Ids } else { ChangeProjection::Full } };
         Ok(Self { rows, range })
     }
 

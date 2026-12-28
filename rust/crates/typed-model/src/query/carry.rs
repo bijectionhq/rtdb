@@ -8,7 +8,7 @@ impl<D> ReadFootprint<D> {
             count_contributor_digest, aggregate_contributor_digest,
         } = self;
         ReadFootprint {
-            table, places, families, derived: witness.map(derived), text_statistics_partition_limit, text_scores_may_be_sampled,
+            table, partition_in: places, partition_prefixes: families, derived: witness.map(derived), text_statistics_partition_limit, text_scores_may_be_sampled,
             count_contributor_digest, aggregate_contributor_digest,
         }
     }

@@ -96,9 +96,9 @@ impl Footprint {
 
     /// A plain predicate can narrow its reach only on one exact place.
     pub fn read(&mut self, predicate: &Predicate) {
-        let single = submission_step::single_place(predicate.places.len(), !predicate.families.is_empty(), predicate.has_membership());
+        let single = submission_step::single_place(predicate.partition_in.len(), !predicate.partition_prefixes.is_empty(), predicate.has_membership());
         let id = predicate.point_id();
-        match (reach_step::read_reach(single, id.is_some()), id, predicate.places.first()) {
+        match (reach_step::read_reach(single, id.is_some()), id, predicate.partition_in.first()) {
             (Reach::Selection, ..) => self.observe(predicate),
             (Reach::Row, Some(id), Some(place)) => self.write(predicate.table.table_ref(), place, id),
             (Reach::Row | Reach::Table, ..) => self.table(predicate.table.table_ref()),
@@ -152,7 +152,7 @@ pub(crate) mod tests {
 
     fn absent(table: &str, id: Option<u8>) -> Guard {
         Guard::Absent { predicate: Predicate {
-            table: TableName::new("app", table).unwrap(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All,
+            table: TableName::new("app", table).unwrap(), partition_in: [b"one".to_vec()].into(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: id.map(|id| Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![id]) }),
         } }
     }
@@ -174,7 +174,7 @@ pub(crate) mod tests {
     #[test]
     fn one_exact_place_plus_a_family_cannot_narrow_to_a_point() {
         let mut guard = absent("a", Some(1));
-        if let Guard::Absent { predicate } = &mut guard { predicate.families.insert(b"members".to_vec()); }
+        if let Guard::Absent { predicate } = &mut guard { predicate.partition_prefixes.insert(b"members".to_vec()); }
         assert!(meet(request(vec![guard], vec![]), request(vec![], vec![delete("a", 2)])));
     }
 

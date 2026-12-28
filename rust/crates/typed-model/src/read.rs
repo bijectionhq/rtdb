@@ -61,7 +61,7 @@ impl From<Read> for Query {
         match read {
             Read::Query(query) => query,
             Read::Describe { table } => Self {
-                predicate: Predicate { table, places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
+                predicate: Predicate { table, partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None },
                 shape: Shape::Describe,
                 staged: Default::default(),
                 section_after: None,

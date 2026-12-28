@@ -337,7 +337,7 @@ fn flight_status_preserves_a_proxied_refusal_without_inferring_it_from_the_messa
 
 #[test]
 fn the_summary_precedes_every_present_join_fusion_or_section_footprint() {
-    let stated = |n: u8| Some(wire::ReadFootprint { places: vec![Bytes::from(vec![n])], ..Default::default() });
+    let stated = |n: u8| Some(wire::ReadFootprint { partition_in: vec![Bytes::from(vec![n])], ..Default::default() });
     let rows = |n| Rows { footprint: stated(n), ..Default::default() };
     let component = |n| wire::answer::fused::Component { footprint: stated(n), ..Default::default() };
     let answer = |arm| wire::Answer { summary_footprint: stated(1), answer: Some(arm), ..Default::default() };

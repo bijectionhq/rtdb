@@ -45,7 +45,7 @@ use std::{
 };
 
 use rtdb_typed_model::interest::{IndexedSelection, Selection};
-use rtdb_typed_engine::interest::PlaceFamilyRows;
+use rtdb_typed_engine::interest::PrefixRows;
 use rtdb_typed_model::changes::KeyedSelection;
 use rtdb_budget::memory::MemoryReservation;
 use bijection_effects::WallTime;
@@ -118,7 +118,7 @@ struct Registered {
 
 pub enum Target {
     Selection(Selection),
-    LatestRows(PlaceFamilyRows),
+    LatestRows(PrefixRows),
     Witnessed(WatchedWitness),
     Keyed(KeyedSelection),
 }
@@ -345,11 +345,11 @@ impl<A> InterestIndex<A> {
         }
         let entry = self.authorities.get_mut(&handle).expect("the interest authority was admitted");
         let shape = target.selection().map(|selection| {
-            let total = interests_step::selection_shape_places_total(selection.places.len(), selection.families.len());
+            let total = interests_step::selection_shape_places_total(selection.partition_in.len(), selection.partition_prefixes.len());
             let shape = Shape::of(selection.filter.as_ref(), total);
             let table = self.tables.entry(selection.table.clone()).or_default();
             enlist(&mut table.rows, &destinations(selection), &shape, id);
-            if interests_step::selection_is_ranged(selection.places.len()) { self.ranged.insert(id); }
+            if interests_step::selection_is_ranged(selection.partition_in.len()) { self.ranged.insert(id); }
             table.add_scope(&entry.admission.scope, id);
             shape
         });
@@ -399,7 +399,7 @@ impl<A> InterestIndex<A> {
     }
 
     #[allow(clippy::unreachable, reason = "A posting without its target would leave a live interest without its changes, and nobody would know.")]
-    pub fn latest_rows(&self) -> impl Iterator<Item = &PlaceFamilyRows> {
+    pub fn latest_rows(&self) -> impl Iterator<Item = &PrefixRows> {
         self.latest.iter().map(move |&id| match &self.live(id).target {
             Target::LatestRows(rows) => rows,
             _ => unreachable!("the latest index names a latest-row target"),
@@ -672,10 +672,23 @@ impl<A> InterestIndex<A> {
                 (Arc::<[u8]>::from(id), before.iter().chain([after]).map(Arc::as_ref).collect::<Vec<&rtdb_typed_model::model::Row>>())
             });
             let mut found = Found { ids: Vec::new(), sets: Vec::new() };
-            concerned(
-                &interests.rows, &place.to_vec(), &rtdb_value::place::family_of(place).to_vec(),
-                touched.as_ref().map(|(id, images)| (id, images)), &mut found,
-            );
+            let images = touched.as_ref().map(|(id, images)| (id, images));
+            let exact = place.to_vec();
+            concerned(&interests.rows, &exact, &exact, images, &mut found);
+            let prefixes = &interests.rows.families;
+            if prefixes.len() < place.len() {
+                for (prefix, postings) in prefixes {
+                    if prefix.len() < place.len() && place.starts_with(prefix) {
+                        posting_step::hear(postings, images, &mut found);
+                    }
+                }
+            } else {
+                for end in 1..place.len() {
+                    if let Some(postings) = prefixes.get(&place[..end]) {
+                        posting_step::hear(postings, images, &mut found);
+                    }
+                }
+            }
             ids.extend(found.ids);
             for set in found.sets { ids.extend(set); }
         }
@@ -712,8 +725,8 @@ mod tests {
     fn selection(name: &str, places: &[&[u8]], families: &[&[u8]]) -> Selection {
         Selection {
             table: table(name),
-            places: places.iter().map(|place| place.to_vec()).collect(),
-            families: families.iter().map(|family| family.to_vec()).collect(),
+            partition_in: places.iter().map(|place| place.to_vec()).collect(),
+            partition_prefixes: families.iter().map(|family| family.to_vec()).collect(),
             filter: None,
             projection: rtdb_typed_model::interest::ChangeProjection::Full,
         }
@@ -736,6 +749,16 @@ mod tests {
         assert_eq!(reading(&index, "items", b"elsewhere"), [4]);
         assert_eq!(reading(&index, "other", b"home"), [5]);
         assert!(reading(&index, "absent", b"home").is_empty());
+    }
+
+    #[test]
+    fn subscriptions_match_overlapping_binary_prefixes_once() {
+        let mut index = InterestIndex::default();
+        for (id, prefixes) in [(1, vec![b"t".as_slice(), b"te"]), (2, vec![b"te\0a"]), (3, vec![b"tea"])] {
+            index.register_scoped(id, selection("items", &[], &prefixes), ScopeFilter::Unrestricted, None).unwrap();
+        }
+        assert_eq!(reading(&index, "items", b"te\0ab"), [1, 2]);
+        assert_eq!(reading(&index, "items", b"tea"), [1, 3]);
     }
 
     #[test]

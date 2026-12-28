@@ -43,7 +43,7 @@
     "proof::interest_step::narrows_series": "rust/crates/typed-model/src/interest/interest_step.rs",
     "proof::interest_step::adds": "rust/crates/typed-model/src/interest/interest_step.rs",
     "proof::interest_step::selects": "rust/crates/typed-model/src/interest/interest_step.rs",
-    "proof::interest_step::names_family": "rust/crates/typed-model/src/interest/interest_step.rs",
+    "proof::interest_step::names_prefix": "rust/crates/typed-model/src/interest/interest_step.rs",
     "proof::interest_step::captured_bytes": "rust/crates/typed-model/src/interest/interest_step.rs",
     "proof::select_step::is_passed": "rust/crates/typed-engine/src/read/select_step.rs",
     "proof::select_step::with_next": "rust/crates/typed-engine/src/read/select_step.rs",
@@ -541,19 +541,19 @@
         }
       ]
     },
-    "w17_c10_interest_names_family": {
+    "w17_c10_interest_names_prefix": {
       "defect": "Takes a family whose length no key can give.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/interest/interest_step.rs",
-          "find": "    length <= 0xffff && whole\n",
-          "replace": "    whole\n"
+          "find": "    length > 0 && length <= 0xffff\n",
+          "replace": "    length > 0\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-model/src/interest/interest_step.rs",
-          "function": "names_family",
+          "function": "names_prefix",
           "category": "postcondition not satisfied"
         }
       ]

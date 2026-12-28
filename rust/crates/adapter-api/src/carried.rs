@@ -39,14 +39,14 @@ pub struct Ends<T> {
 /// The rows that a guard, a feed or a footprint names. A family names every place under it.
 #[derive(Clone, Copy)]
 pub struct SelectorForm<'a> {
-    pub places: &'a Vec<Bytes>,
-    pub families: &'a Vec<Bytes>,
+    pub partition_in: &'a Vec<Bytes>,
+    pub partition_prefixes: &'a Vec<Bytes>,
 }
 
 /// The same as its writer has it.
 pub struct SelectorRow {
-    pub places: Vec<Bytes>,
-    pub families: Vec<Bytes>,
+    pub partition_in: Vec<Bytes>,
+    pub partition_prefixes: Vec<Bytes>,
 }
 
 #[derive(Clone, Copy)]
@@ -433,65 +433,65 @@ pub fn restored_message(mark: RestoredForm) -> ChangesRestored {
 }
 
 /// The rows that a guard watches.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out.places == wire.places, *out.families == wire.families))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out.partition_in == wire.partition_in, *out.partition_prefixes == wire.partition_prefixes))]
 pub fn guarded(wire: &Predicate) -> SelectorForm<'_> {
-    let Predicate { table: _, places, families, valid: _, filter: _ } = wire;
-    SelectorForm { places, families }
+    let Predicate { table: _, partition_in, partition_prefixes, valid: _, filter: _ } = wire;
+    SelectorForm { partition_in, partition_prefixes }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.table == Some(table), out.places == rows.places, out.families == rows.families, out.valid == Some(valid), out.filter == filter,
+    out.table == Some(table), out.partition_in == rows.partition_in, out.partition_prefixes == rows.partition_prefixes, out.valid == Some(valid), out.filter == filter,
 ))]
 pub fn guarded_message(table: Table, rows: SelectorRow, valid: ValidSelect, filter: Option<Filter>) -> Predicate {
-    let SelectorRow { places, families } = rows;
-    Predicate { table: Some(table), places, families, valid: Some(valid), filter }
+    let SelectorRow { partition_in, partition_prefixes } = rows;
+    Predicate { table: Some(table), partition_in, partition_prefixes, valid: Some(valid), filter }
 }
 
 /// The rows that a feed delivers.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out.places == wire.places, *out.families == wire.families))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out.partition_in == wire.partition_in, *out.partition_prefixes == wire.partition_prefixes))]
 pub fn selected(wire: &Selection) -> SelectorForm<'_> {
-    let Selection { table: _, places, families, filter: _, ids_only: _, columns: _ } = wire;
-    SelectorForm { places, families }
+    let Selection { table: _, partition_in, partition_prefixes, filter: _, ids_only: _, columns: _ } = wire;
+    SelectorForm { partition_in, partition_prefixes }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.table == Some(table), out.places == rows.places, out.families == rows.families, out.filter == filter,
+    out.table == Some(table), out.partition_in == rows.partition_in, out.partition_prefixes == rows.partition_prefixes, out.filter == filter,
     out.ids_only == ids_only, out.columns == columns,
 ))]
 pub fn selected_message(
     table: Table, rows: SelectorRow, filter: Option<Filter>, ids_only: bool, columns: Option<ChangeColumns>,
 ) -> Selection {
-    let SelectorRow { places, families } = rows;
-    Selection { table: Some(table), places, families, filter, ids_only, columns }
+    let SelectorRow { partition_in, partition_prefixes } = rows;
+    Selection { table: Some(table), partition_in, partition_prefixes, filter, ids_only, columns }
 }
 
 /// What an answer read, for the guard that a client makes of it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    *out.rows.places == wire.places, *out.rows.families == wire.families,
+    *out.rows.partition_in == wire.partition_in, *out.rows.partition_prefixes == wire.partition_prefixes,
     out.statistics_limited == wire.text_statistics_partition_limit, out.may_be_sampled == wire.text_scores_may_be_sampled,
     *out.count_digest == wire.count_contributor_digest, *out.aggregate_digest == wire.aggregate_contributor_digest,
 ))]
 pub fn footprint(wire: &ReadFootprint) -> FootprintForm<'_> {
     let ReadFootprint {
-        table: _, places, families, text_statistics_partition_limit, count_contributor_digest, aggregate_contributor_digest,
+        table: _, partition_in, partition_prefixes, text_statistics_partition_limit, count_contributor_digest, aggregate_contributor_digest,
         text_scores_may_be_sampled, dependency: _,
     } = wire;
     FootprintForm {
-        rows: SelectorForm { places, families }, statistics_limited: *text_statistics_partition_limit,
+        rows: SelectorForm { partition_in, partition_prefixes }, statistics_limited: *text_statistics_partition_limit,
         may_be_sampled: *text_scores_may_be_sampled, count_digest: count_contributor_digest, aggregate_digest: aggregate_contributor_digest,
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.table == Some(table), out.places == row.rows.places, out.families == row.rows.families,
+    out.table == Some(table), out.partition_in == row.rows.partition_in, out.partition_prefixes == row.rows.partition_prefixes,
     out.text_statistics_partition_limit == Some(row.statistics_limited), out.text_scores_may_be_sampled == Some(row.may_be_sampled),
     out.count_contributor_digest == row.count_digest, out.aggregate_contributor_digest == row.aggregate_digest,
     out.dependency == Some(dependency),
 ))]
 pub fn footprint_message(table: Table, row: FootprintRow, dependency: Dependency) -> ReadFootprint {
-    let FootprintRow { rows: SelectorRow { places, families }, statistics_limited, may_be_sampled, count_digest, aggregate_digest } = row;
+    let FootprintRow { rows: SelectorRow { partition_in, partition_prefixes }, statistics_limited, may_be_sampled, count_digest, aggregate_digest } = row;
     ReadFootprint {
-        table: Some(table), places, families, text_statistics_partition_limit: Some(statistics_limited),
+        table: Some(table), partition_in, partition_prefixes, text_statistics_partition_limit: Some(statistics_limited),
         count_contributor_digest: count_digest, aggregate_contributor_digest: aggregate_digest,
         text_scores_may_be_sampled: Some(may_be_sampled), dependency: Some(dependency),
     }

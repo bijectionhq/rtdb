@@ -50,7 +50,7 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc};
 
 use rtdb_value::{
     coord::TimedCut as Cut, error::{Anomaly, Result}, id::TableRef,
-    index_key::{split_ordered_place_cow, KeyRange, KeyRanges}, place::{family_of, row_key, split_key},
+    index_key::{split_ordered_place_cow, KeyRange, KeyRanges}, place::{row_key, split_key},
 };
 use rtdb_domain::scope::{RowAccess, ScopeFilter};
 use sha2::{Digest, Sha256};
@@ -157,7 +157,7 @@ pub fn point_keys(query: &Query, placed: bool) -> Option<Vec<(Vec<u8>, Vec<u8>)>
     let predicate = &query.predicate;
     let rows = matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. });
     let ids: BTreeSet<_> = point_ids_for(predicate, placed, rows)?.into_iter().collect();
-    Some(predicate.places.iter().flat_map(|place| {
+    Some(predicate.partition_in.iter().flat_map(|place| {
         ids.iter().map(move |id| (place.clone(), (*id).clone()))
     }).collect())
 }
@@ -432,7 +432,7 @@ async fn unit_ranges<S: SectionSource>(
         (None, NamedPlaces::Every) => return Ok(vec![unit.entries()]),
         (None, NamedPlaces::Listed(places)) => places.all(),
         (None, NamedPlaces::Families { listed, families }) => {
-            let members = families.all().iter().map(|family| rtdb_typed_model::seek::family_entries(family)).collect();
+            let members = families.all().iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
             let entries = source.keys(KeyIndex::Places, &predicate.table, members, None, budget).await?;
             let members = indexed_places(&entries).filter(|place| predicate.admits_place(place));
             found = listed.iter().cloned().chain(members).collect();
@@ -869,11 +869,11 @@ fn typed_page_plan_captures_each_fusion_component_and_its_registry() {
     let second = TableName::new("app", "second").unwrap();
     let registry = TableName::new("app", "registry").unwrap();
     let unindexed = Predicate {
-        table: first.clone(), places: BTreeSet::from([vec![1]]), families: BTreeSet::new(),
+        table: first.clone(), partition_in: BTreeSet::from([vec![1]]), partition_prefixes: BTreeSet::new(),
         valid: ValidSelect::All, filter: None,
     };
     let indexed = Predicate {
-        table: second.clone(), places: BTreeSet::new(), families: BTreeSet::new(),
+        table: second.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
         valid: ValidSelect::All,
         filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(vec![2], IndexedMembership {
                 registry: MembershipRegistry {
@@ -1672,17 +1672,17 @@ async fn answer_at<S: SectionSource>(
                 indexed[*number].is_some(), units.contains_key(number), matches!(operators[*number], PageOperator::SpatialFilter),
             ))
             .filter(|(number, _)| !matches!(operators[*number], PageOperator::PrimaryRows))
-            .flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
+            .flat_map(|(_, query)| query.predicate.partition_prefixes.iter().cloned()).collect();
         let all_section_places = selected.iter().any(|(number, query)| {
             query.predicate.every_place() && operators[*number].opens_found_places()
         });
         let mut members = BTreeSet::new();
         if page_policy::opens_places(all_section_places, families.len()) {
             let ranges = if all_section_places { vec![rtdb_typed_model::seek::whole_range()] }
-                else { families.iter().map(|family| rtdb_typed_model::seek::family_entries(family)).collect() };
+                else { families.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect() };
             let found = captured.keys(KeyIndex::Places, name, ranges, None, admission).await?;
             for key in found {
-                if let Some((place, _)) = split_ordered_place_cow(&key) && (all_section_places || families.contains(family_of(&place))) {
+                if let Some((place, _)) = split_ordered_place_cow(&key) && (all_section_places || families.iter().any(|prefix| place.starts_with(prefix))) {
                     members.insert(place.into_owned());
                 }
             }
@@ -1712,17 +1712,17 @@ async fn answer_at<S: SectionSource>(
                 let mut telemetry = work.get_mut(number);
                 let started = clock.map(|now| now());
                 let mut family_destinations = None;
-                if indexed[number].is_none() && !query.predicate.families.is_empty()
+                if indexed[number].is_none() && !query.predicate.partition_prefixes.is_empty()
                     && let Shape::Rows { limit, order, .. } = &query.shape
                     && order.iter().all(|key| key.column == rtdb_typed_model::filter::Column::Id)
                     && !units.contains_key(&number)
                 {
                     let wanted = effective_limit(*limit).saturating_add(1025);
-                    let ranges = query.predicate.families.iter().map(|family| rtdb_typed_model::seek::family_entries(family)).collect();
+                    let ranges = query.predicate.partition_prefixes.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
                     // A restricted reader hears of no refusal that the places of hidden rows cause.
                     let wanted = (access == RowAccess::All).then_some(wanted);
                     let keys = captured.keys(KeyIndex::Places, name, ranges, wanted, admission).await?;
-                    family_destinations = Some(query.predicate.places.iter().cloned()
+                    family_destinations = Some(query.predicate.partition_in.iter().cloned()
                         .chain(keys.iter().filter_map(|key| split_ordered_place_cow(key)
                             .filter(|(place, _)| query.predicate.admits_place(place))
                             .map(|(place, _)| place.into_owned()))).collect());
@@ -1990,8 +1990,8 @@ async fn answer_at<S: SectionSource>(
             }
             let predicate = &query.predicate;
             let seek = seeks.get(&number);
-            let at = predicate.places.iter().cloned()
-                .chain(members.iter().filter(|place| predicate.families.contains(family_of(place))).cloned());
+            let at = predicate.partition_in.iter().cloned()
+                .chain(members.iter().filter(|place| predicate.partition_prefixes.iter().any(|prefix| place.starts_with(prefix))).cloned());
             match seek {
                 None => places.extend(at),
                 // Counts over a scoped table would include rows the reader cannot see, so only an unrestricted seek chooses by them.
@@ -2182,7 +2182,7 @@ pub fn unknown_table(table: &TableName) -> Anomaly {
 fn section_places(
     predicate: &rtdb_typed_model::filter::Predicate, members: &BTreeSet<Vec<u8>>,
 ) -> BTreeSet<Vec<u8>> {
-    predicate.places.iter().chain(members)
+    predicate.partition_in.iter().chain(members)
         .filter(|place| predicate.plans_place(place, members.contains(*place))).cloned().collect()
 }
 
@@ -4941,8 +4941,8 @@ mod point_keys_tests {
         let mut query = Query {
             predicate: Predicate {
                 table: TableName::new("app", "rows").unwrap(),
-                places: [b"b".to_vec(), b"a".to_vec()].into(),
-                families: BTreeSet::new(),
+                partition_in: [b"b".to_vec(), b"a".to_vec()].into(),
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::All,
                 filter: Some(Filter::And(vec![
                     Filter::Compare { column: Column::Field("visible".into()), op: Compare::Eq, value: TypedValue::Bool(true) },
@@ -4965,9 +4965,9 @@ mod point_keys_tests {
         query.shape = Shape::Rows { project: Projection::All, order: vec![], limit: 50, after: None };
         assert_eq!(point_keys(&query, true), Some(keys));
         assert_eq!(point_keys(&query, false), None);
-        query.predicate.families.insert(b"family".to_vec());
+        query.predicate.partition_prefixes.insert(b"family".to_vec());
         assert_eq!(point_keys(&query, true), None);
-        query.predicate.families.clear();
+        query.predicate.partition_prefixes.clear();
         query.predicate.filter = Some(Filter::Or(vec![term.clone()]));
         assert_eq!(point_keys(&query, true), None);
         let bound = |op, id: &[u8]| Filter::Compare { column: Column::Id, op, value: TypedValue::Id(id.to_vec()) };
@@ -5023,7 +5023,7 @@ mod ranked_access_tests {
         let origin = AdapterOrigin::Committed { database: None, position: 7 };
         let mut query = Query {
             predicate: Predicate {
-                table: def.table.clone(), places: [old.place.clone()].into(), families: BTreeSet::new(),
+                table: def.table.clone(), partition_in: [old.place.clone()].into(), partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::At(5), filter: Some(Filter::IsNull(Column::Field("body".into()))),
             },
             shape: Shape::Rows {

@@ -284,7 +284,7 @@ fn ordinary_history_is_closed_on_a_successor_even_when_its_image_is_still_held()
     families.register_root(&db, None).unwrap();
     let cut = db.family_cut();
     let copy = families.fork(&db, cut.position, ForkChild { id: [2; 16], token_key: [8; 32] }).unwrap();
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: ChangeProjection::Full };
+    let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: ChangeProjection::Full };
     let changes = |db: &MemoryDatabase| db.changes(ChangeCursor::Commit(Version(0)), None, ChangeLimits::default(), &selection, &scope);
     assert!(changes(&db).is_ok());
     let hold = TerminalRetention::new(Timestamp(10), std::time::Duration::from_micros(5), 5).unwrap();
@@ -786,7 +786,7 @@ fn a_wide_predicate_guard_checks_the_last_selected_place() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let places = (0..100u32).map(|id| id.to_be_bytes().to_vec()).collect();
-    let predicate = Predicate { table: table(), places, families: BTreeSet::new(), valid: ValidSelect::All, filter: None };
+    let predicate = Predicate { table: table(), partition_in: places, partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None };
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
     let request = |retry| Submit {
         fence_lineage: None, blinding: None,
@@ -817,7 +817,7 @@ fn a_feed_whose_filter_a_new_definition_cannot_answer_ends_with_a_refusal() {
     apply(&mut db, 3, vec![with(ColumnType::Float64), put(1, "new", b"unit/one")]);
 
     let selection = |filter| Selection {
-        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), filter, projection: ChangeProjection::Full,
+        table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: BTreeSet::new(), filter, projection: ChangeProjection::Full,
     };
     let numbered = |value| Some(Filter::Compare { column: Column::Field("n".into()), op: Compare::Eq, value });
     let read = |after, through, filter| {
@@ -838,7 +838,7 @@ fn an_exact_destination_union_guards_only_its_named_places() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let predicate = Predicate {
-        table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+        table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
         filter: Some(Filter::KeyIn {
             union: KeyInputs::new([b"one".as_slice(), b"tenant\0two", b"one"].map(|place| {
                 KeySource::Literal(place.to_vec())
@@ -878,7 +878,7 @@ fn filtered_at(place: &[u8], body: &str) -> Predicate {
     use rtdb_typed_model::filter::{Column, Compare, Filter};
 
     Predicate {
-        table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All,
+        table: table(), partition_in: [place.to_vec()].into(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
         filter: Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8(body.into()) }),
     }
 }
@@ -892,7 +892,7 @@ fn erased_family_member_retains_the_id_even_when_the_payload_is_gone() {
     apply(&mut db, 2, vec![census_put(b"p\0member", 2, b"unit/other")]);
     let since = db.head;
     let pinned = |id| Predicate {
-        table: table(), places: BTreeSet::new(), families: [b"p".to_vec()].into(),
+        table: table(), partition_in: BTreeSet::new(), partition_prefixes: [b"p".to_vec()].into(),
         valid: ValidSelect::All,
         filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![id]) }),
     };
@@ -1040,7 +1040,7 @@ fn an_erase_at_the_guarded_place_conflicts_an_unfiltered_guard_at_the_erase() {
     apply(&mut db, 2, vec![census_put(b"p1", 1, b"unit/ada"), census_put(b"p2", 2, b"unit/other")]);
     let since = db.head;
     let unfiltered = |place: &[u8]| Predicate {
-        table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+        table: table(), partition_in: [place.to_vec()].into(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None,
     };
     apply(&mut db, 3, vec![erase_unit(b"unit/ada")]);
     let erase_pos = db.head;
@@ -1070,8 +1070,8 @@ fn assert_failed_reports_exact_competitor_version_for_unchanged_erasure_and_witn
     let query = Query {
         predicate: Predicate {
             table: table(),
-            places: [b"p1".to_vec()].into(),
-            families: BTreeSet::new(),
+            partition_in: [b"p1".to_vec()].into(),
+            partition_prefixes: BTreeSet::new(),
             valid: ValidSelect::All,
             filter: None,
         },
@@ -1302,7 +1302,7 @@ fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
 
     let scoped = |label: &[u8]| ScopeFilter::scoped(ScopeGrant { read: [label.to_vec()].into(), ..Default::default() });
     let follow_from = |db: &MemoryDatabase, after: u64, place: &[u8], scope: &ScopeFilter| {
-        let selection = Selection { table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(), filter: None,
+        let selection = Selection { table: table(), partition_in: [place.to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None,
             projection: rtdb_typed_model::interest::ChangeProjection::Full };
         match db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope).unwrap() {
             Changes::Page { groups, .. } => Ok(groups.into_iter().flat_map(|group| group.events).map(|event| event.change.action).collect::<Vec<_>>()),
@@ -1360,7 +1360,7 @@ fn a_reader_learns_that_a_row_left_his_label_by_a_put_that_an_erase_removed() {
     };
     let told_of = |db: &MemoryDatabase, label: &[u8], filter| {
         let scope = ScopeFilter::scoped(ScopeGrant { read: [label.to_vec()].into(), ..Default::default() });
-        let rows = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter,
+        let rows = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter,
             projection: rtdb_typed_model::interest::ChangeProjection::Full };
         match db.changes(ChangeCursor::Commit(Version(2)), None, ChangeLimits::default(), &rows, &scope).unwrap() {
             Changes::Page { groups, .. } => Some(groups.into_iter().flat_map(|group| group.events.into_iter()
@@ -1419,7 +1419,7 @@ fn whole_feeds_drain_split_commits_in_receipt_order_before_releasing_ranges() {
     apply(&mut db, 2, vec![put(1, "one", b"unit/one"), put(2, "two", b"unit/two")]);
     apply(&mut db, 3, vec![put(3, "three", b"unit/three")]);
     let rows = || Source::Rows(Selection {
-        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), filter: None, projection: ChangeProjection::Full,
+        table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None, projection: ChangeProjection::Full,
     });
     let window = Window {
         after: Version(1), through: Version(3), sources: vec![rows(), rows()],
@@ -1459,7 +1459,7 @@ fn an_embedded_feed_tells_each_new_definition_and_goes_on_over_a_drop() {
     apply(&mut db, 7, vec![Mutation::Define(first)]);
     apply(&mut db, 8, vec![put(1, "new", b"unit/one")]);
 
-    let selection = |projection| Selection { table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), filter: None, projection };
+    let selection = |projection| Selection { table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None, projection };
     let shown = |page: Changes| {
         let Changes::Page { groups, cursor, .. } = page else { panic!("no restore") };
         let events = groups.into_iter().flat_map(|group| group.events.into_iter().map(move |event| {
@@ -1528,7 +1528,7 @@ fn a_commit_that_drops_a_table_shows_no_row_that_it_ended_before() {
         apply(&mut db, 2, vec![slice(0, 40, b"unit/one")]);
         apply(&mut db, 3, vec![slice(20, 30, b"unit/two")]);
         apply(&mut db, 4, ops);
-        let rows = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection };
+        let rows = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection };
         let page = db.changes(ChangeCursor::Commit(Version(3)), None, ChangeLimits::default(), &rows, &ScopeFilter::Unrestricted).unwrap();
         let Changes::Page { groups, cursor, .. } = page else { panic!("a page") };
         assert_eq!(cursor, ChangeCursor::Commit(Version(4)));
@@ -1627,7 +1627,7 @@ fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold(
 
     let scoped = |label: &[u8]| ScopeFilter::scoped(ScopeGrant { read: [label.to_vec()].into(), ..Default::default() });
     let follow = |db: &MemoryDatabase, after: u64, place: &[u8], scope: &ScopeFilter| {
-        let selection = Selection { table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(), filter: None,
+        let selection = Selection { table: table(), partition_in: [place.to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None,
             projection: rtdb_typed_model::interest::ChangeProjection::Full };
         db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope)
     };
@@ -1653,7 +1653,7 @@ fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold(
                 let witness_only = db.feed_span(Version(2), None, &holder).unwrap();
                 let read = |places: [&[u8]; 2]| {
                     let sources = places.into_iter().map(|place| feeds::Source::Rows(Selection {
-                        table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(),
+                        table: table(), partition_in: [place.to_vec()].into(), partition_prefixes: BTreeSet::new(),
                         filter: None, projection: ChangeProjection::Full,
                     })).collect();
                     db.merged_changes(feeds::Window {
@@ -1756,7 +1756,7 @@ fn a_unit_read_seeks_retained_members_and_masks_only_its_candidate_rows() {
     apply(&mut db, 3, vec![put(1, "replacement", b"unit/other"), put(3, "new", b"unit/subject")]);
 
     let mut query = Query { shape: Shape::Count, ..text() };
-    query.predicate.places.clear();
+    query.predicate.partition_in.clear();
     query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
     let read = |at| complete(db.read(std::slice::from_ref(&query), at, &ScopeFilter::Unrestricted, 4096, Timestamp(3), None))
         .unwrap().result.answers.remove(0).answer;
@@ -1793,7 +1793,7 @@ fn a_read_charges_a_row_by_what_it_holds_and_not_by_its_envelope() {
         columns: names.iter().map(|name| (name.clone(), Term::Value(Value::Int64(1)))).collect(),
     } }]);
     let query = Query {
-        predicate: Predicate { table, places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
+        predicate: Predicate { table, partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None },
         shape: Shape::Rows { project: Projection::All, order: Vec::new(), limit: 1, after: None },
         staged: Default::default(), section_after: None,
     };
@@ -1815,7 +1815,7 @@ fn a_unit_read_keeps_its_seek_in_a_mixed_batch_and_when_recording_the_answer() {
     let mut named = Query { shape: Shape::Count, ..text() };
     named.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
     let mut broad = named.clone();
-    broad.predicate.places.clear();
+    broad.predicate.partition_in.clear();
     broad.predicate.filter = None;
     let now = std::time::Instant::now();
     let clock = || now;
@@ -2069,8 +2069,8 @@ fn a_unit_page_reads_nothing_of_a_place_that_it_does_not_select() {
     };
     let pages = |db: &MemoryDatabase, places: &[&[u8]], families: &[&[u8]], budget: usize| {
         let mut query = Query { shape: Shape::UnitRows { project: Projection::All, limit: 1, after: None }, ..text() };
-        query.predicate.places = places.iter().map(|place| place.to_vec()).collect();
-        query.predicate.families = families.iter().map(|family| family.to_vec()).collect();
+        query.predicate.partition_in = places.iter().map(|place| place.to_vec()).collect();
+        query.predicate.partition_prefixes = families.iter().map(|family| family.to_vec()).collect();
         query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
         let mut found = Vec::<((Vec<u8>, Vec<u8>), Option<Keyset>)>::new();
         loop {
@@ -2119,7 +2119,7 @@ fn analytical_page_requires_one_place_a_bounded_projection_and_the_issuing_cut()
     assert!(read(&query, Cut::new([2; 16], at.position()), 4096).is_err());
     assert!(read(&query, at, 0).is_err());
     assert!(read(&query, at, (1 << 20) + 1).is_err());
-    query.predicate.places.clear();
+    query.predicate.partition_in.clear();
     assert!(read(&query, at, 4096).is_err());
 }
 
@@ -2139,7 +2139,7 @@ fn primary_rows_resume_in_storage_order_at_fresh_and_pinned_cuts() {
     apply(&mut db, 2, vec![with_place(1, b"aa"), with_place(3, b"z"), with_place(5, b"z")]);
     let read = |db: &MemoryDatabase, at, after| {
         let mut query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after, include_system_from: false }, ..text() };
-        query.predicate.places.clear();
+        query.predicate.partition_in.clear();
         let instant = std::time::Instant::now();
         let clock = || instant;
         let mut read = complete(db.read(&[query], at, &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, Some(&clock)))
@@ -2615,7 +2615,7 @@ fn hidden_rows_change_no_page_cursor_or_refusal_of_a_restricted_reader() {
             },
             ..text()
         };
-        across.predicate.places.insert(b"two".to_vec());
+        across.predicate.partition_in.insert(b"two".to_vec());
         let told = read(&with, &across);
         assert_eq!(told, read(&without, &across));
         assert_eq!(told.is_ok(), limit > 1, "{told:?}");
@@ -2801,7 +2801,7 @@ fn describe_reports_stage_coverage_at_the_selected_cut() {
 
 fn text() -> Query {
     Query {
-        predicate: Predicate { table: table(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
+        predicate: Predicate { table: table(), partition_in: BTreeSet::from([b"one".to_vec()]), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None },
         shape: Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 20, after: None },
         staged: Default::default(),
         section_after: None,
@@ -2896,7 +2896,7 @@ fn report_work_counts_distinct_admitted_key_in_roots_without_matching_rows() {
     apply(&mut root, 3, vec![grant(b"tenant\0empty", b"clear", b"unit/two", 5, 10)]);
     let query = Query {
         predicate: Predicate {
-            table: table(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             valid: ValidSelect::All,
             filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
@@ -2991,7 +2991,7 @@ fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
         KeySource::Literal(format!("destination-{id:08}").into_bytes())
     })).unwrap();
     let mut query = Query { shape: Shape::Count, ..text() };
-    query.predicate.places.clear();
+    query.predicate.partition_in.clear();
     query.predicate.filter = Some(Filter::KeyIn { union, residual: None });
     let capture = |db: &MemoryDatabase, query| {
         complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 24, db.cut().system_time, None))
@@ -3005,7 +3005,7 @@ fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
     assert_eq!(handle.len(), AnswerHandle::WIDTH);
     assert!(db.answers.lock().unwrap()[&AnswerHandle::from_bytes(&handle).unwrap()].body.len() > 16 * 1024);
     let live = db.open_recorded_answer(&broad.sealed, &broad.recipe, &BTreeSet::new()).unwrap();
-    assert_eq!(live.into_live_witness(|_, _| Ok(())).unwrap().0.selection().places.len(), 2048);
+    assert_eq!(live.into_live_witness(|_, _| Ok(())).unwrap().0.selection().partition_in.len(), 2048);
 
     let submit = |db: &mut MemoryDatabase, retry, observation: AnswerObservation| {
         let request = Submit {
@@ -3186,7 +3186,7 @@ fn answer_guard_compares_the_count_after_a_matching_write() {
     *invalid.sealed.last_mut().unwrap() ^= 1;
     assert_eq!(check(&mut db, 7, invalid.clone()), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
 
-    let nowhere = Predicate { places: [b"nowhere".to_vec()].into(), families: BTreeSet::new(), filter: None, ..text().predicate };
+    let nowhere = Predicate { partition_in: [b"nowhere".to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None, ..text().predicate };
     let second = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(8),
@@ -3609,7 +3609,7 @@ fn a_region_page_merges_its_places_in_one_leaf_order_and_holds_more_than_a_ranki
         },
         ..text()
     };
-    query.predicate.places = BTreeSet::from([b"one".to_vec(), b"two".to_vec()]);
+    query.predicate.partition_in = BTreeSet::from([b"one".to_vec(), b"two".to_vec()]);
     let read = complete(db.read(&[query.clone()], Some(at), &scope, 1 << 20, Timestamp(2), None)).unwrap();
     let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("expected a ranked page") };
     assert!(page.resume.is_none());
@@ -3971,7 +3971,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
                 index: "by_shape".into(),
                 area: SpatialArea::Within { west: F64(-180.0), south: F64(-90.0), east: F64(180.0), north: F64(90.0) },
                 right: JoinRight {
-                    predicate: Predicate { places: BTreeSet::from([b"two".to_vec()]), ..text().predicate },
+                    predicate: Predicate { partition_in: BTreeSet::from([b"two".to_vec()]), ..text().predicate },
                     index: "by_shape".into(),
                     project: Projection::Columns(["body".to_owned()].into_iter().collect()),
                     staged: Default::default(),
@@ -3982,7 +3982,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
             },
             ..text()
         };
-        query.predicate.places = BTreeSet::from([b"one".to_vec()]);
+        query.predicate.partition_in = BTreeSet::from([b"one".to_vec()]);
         query
     };
     // Reads every page of a join, checking that no left page fact is repeated within a page.
@@ -3996,8 +3996,8 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
             let Answer::Joined { left, right, resume, .. } = &read.result.answers[0].answer else { panic!("expected a join page") };
             assert_eq!(left.rows.len(), right.len());
             assert!(left.resume.is_none());
-            assert_eq!(left.footprint.places, query.predicate.places);
-            assert!(right.iter().all(|page| page.footprint.places == BTreeSet::from([b"two".to_vec()])));
+            assert_eq!(left.footprint.partition_in, query.predicate.partition_in);
+            assert!(right.iter().all(|page| page.footprint.partition_in == BTreeSet::from([b"two".to_vec()])));
             assert_eq!(right.last().and_then(|page| page.resume.as_ref()), resume.as_ref().and_then(|next| next.right.as_ref()));
             for (((row, _), _), page) in left.rows.iter().zip(right) {
                 assert!(!row.columns.contains_key("shape"));
@@ -4148,7 +4148,7 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
                 }),
                 origin: "shape".into(),
                 right: JoinRight {
-                    predicate: Predicate { places: BTreeSet::from([b"two".to_vec()]), ..text().predicate },
+                    predicate: Predicate { partition_in: BTreeSet::from([b"two".to_vec()]), ..text().predicate },
                     index: "by_shape".into(),
                     project: Projection::Columns(["body".to_owned()].into_iter().collect()),
                     staged: Default::default(),
@@ -4420,8 +4420,8 @@ fn an_embedded_ranked_guard_resumes_between_valid_slices_in_a_family() {
     apply(&mut db, 2, vec![note(place, 20, 30, "owl")]);
     let scope = ScopeFilter::Unrestricted;
     let mut query = text();
-    query.predicate.places.clear();
-    query.predicate.families.insert(b"team".to_vec());
+    query.predicate.partition_in.clear();
+    query.predicate.partition_prefixes.insert(b"team".to_vec());
     let Shape::Text { limit, .. } = &mut query.shape else { unreachable!() };
     *limit = 1;
     let at = Some(db.cut().basis.position());
@@ -4587,7 +4587,7 @@ fn scoped_vector_query(places: &[&[u8]], staged: rtdb_typed_model::query::Staged
         staged,
         ..text()
     };
-    query.predicate.places = places.iter().map(|place| place.to_vec()).collect();
+    query.predicate.partition_in = places.iter().map(|place| place.to_vec()).collect();
     query.predicate.filter = Some(Filter::Compare { column: Column::Field("kind".into()), op: Compare::Eq, value: Value::Utf8("keep".into()) });
     query
 }
@@ -4872,7 +4872,7 @@ fn place_scoped_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation, 
     };
     let (quiet, loud) = (world(1), world(24));
     let selected = |places: &[&[u8]]| Query {
-        predicate: Predicate { places: places.iter().map(|place| place.to_vec()).collect(), ..text().predicate },
+        predicate: Predicate { partition_in: places.iter().map(|place| place.to_vec()).collect(), ..text().predicate },
         shape: shape.clone(), ..text()
     };
     let tick = std::time::Instant::now();
@@ -4999,7 +4999,7 @@ fn between_places_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation
     };
     let (quiet, loud) = (world(1), world(48));
     let query = Query {
-        predicate: Predicate { places: [b"a".to_vec(), b"b".to_vec(), b"c".to_vec()].into(), ..text().predicate },
+        predicate: Predicate { partition_in: [b"a".to_vec(), b"b".to_vec(), b"c".to_vec()].into(), ..text().predicate },
         shape, ..text()
     };
     let scoped = ScopeFilter::scoped(ScopeGrant { read: [b"a".to_vec(), b"c".to_vec()].into(), write: BTreeSet::new() });
@@ -5110,7 +5110,7 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
     assert_eq!((chosen.estimate, chosen.reason, chosen.costed, chosen.uncosted), (Estimate::Exact(40), Reason::LeastCost, 2, 0));
 
     let mut whole = both("cold", "common");
-    whole.predicate.places.clear();
+    whole.predicate.partition_in.clear();
     let report = complete(db.read(&[scattered, whole], None, &ScopeFilter::Unrestricted,
         1 << 20, Timestamp(3), Some(&clock))).unwrap();
     assert!(report.result.answers.iter().all(|answer| answer.answer == Answer::Count(2)));
@@ -5306,8 +5306,8 @@ fn answer_guards_require_a_signed_membership_dependency() {
 
     let mut query = Query { shape: Shape::Count, ..text() };
     assert!(rtdb_typed_engine::recorded_answer::can_record(&query));
-    query.predicate.places.clear();
-    query.predicate.families.clear();
+    query.predicate.partition_in.clear();
+    query.predicate.partition_prefixes.clear();
     query.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"one".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
                 table: table(), index: "membership".into(), place: b"registry".to_vec(),
@@ -5480,7 +5480,7 @@ fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
         columns: BTreeMap::from([("body".into(), Value::Utf8("staged release".into()))]),
     }], Vec::new()).unwrap();
     let mut query = Query { shape: Shape::Count, staged, ..text() };
-    query.predicate.places.insert(b"other".to_vec());
+    query.predicate.partition_in.insert(b"other".to_vec());
     let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([b"one".to_vec()]), write: BTreeSet::new() });
     let at = db.cut().basis.position();
     let read = |db: &MemoryDatabase, query, cut, scope: &ScopeFilter| {
@@ -5752,7 +5752,7 @@ fn an_aggregate_page_depends_on_the_entry_it_leaves_behind_a_bound() {
     }
     let query = Query {
         predicate: Predicate {
-            places: (0..=stop).map(place).collect(),
+            partition_in: (0..=stop).map(place).collect(),
             filter: Some(Filter::Compare { column: Column::Field("ordinal".into()), op: Compare::Ge, value: Value::Int64(5) }),
             ..text().predicate
         },
@@ -6097,7 +6097,7 @@ fn a_closed_interval_retraction_returns_neither_its_slice_nor_a_later_change_s_a
     assert_eq!(slices(&db), [1, 0, 0, 1]);
     let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], requested_at: None });
     let markers = |db: &MemoryDatabase, after| {
-        let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
+        let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
         let Changes::Page { groups, .. } = db.changes(
             ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted,
         ).unwrap() else { panic!("a change page") };
@@ -6229,11 +6229,11 @@ fn memory_changes_deliver_before_and_after_rows_in_commit_order() {
     apply(&mut db, 3, vec![put(1, "updated", b"unit/private")]);
     let before_delete = db.cut().basis.position();
     apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
+    let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let scope = ScopeFilter::Unrestricted;
 
     let query = Query {
-        predicate: Predicate { table: table(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
+        predicate: Predicate { table: table(), partition_in: BTreeSet::from([b"one".to_vec()]), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None },
         shape: Shape::Rows { project: Projection::All, order: Vec::new(), limit: 10, after: None },
         staged: Default::default(), section_after: None,
     };
@@ -6291,7 +6291,7 @@ fn change_image_limits_apply_after_matching_and_column_selection() {
     apply(&mut db, 5, vec![write("chair", 16384, Some("other"))]);
     let scope = ScopeFilter::Unrestricted;
     let mut selection = Selection {
-        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(),
+        table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: BTreeSet::new(),
         filter: Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("lamp".into()) }),
         projection: ChangeProjection::Columns(["title".into()].into()),
     };
@@ -6336,7 +6336,7 @@ fn a_masked_prior_cannot_prove_a_projected_insertion_even_after_purge() {
     apply(&mut db, 2, vec![put(1, "original", b"unit/erase")]);
     apply(&mut db, 3, vec![put(1, "replacement", b"unit/keep")]);
     let selection = Selection {
-        table: table(), places: Default::default(), families: Default::default(), filter: None,
+        table: table(), partition_in: Default::default(), partition_prefixes: Default::default(), filter: None,
         projection: ChangeProjection::Columns(["body".into()].into()),
     };
     let read = |db: &MemoryDatabase| db.changes(ChangeCursor::Commit(Version(2)), Some(3),
@@ -6376,7 +6376,7 @@ fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_t
     apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
     let scoped = |place: &[u8]| ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([place.to_vec()]), ..ScopeGrant::default() });
     let removal = |db: &MemoryDatabase, scope: &ScopeFilter| {
-        let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
+        let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
         let Changes::Page { groups, .. } = db.changes(
             ChangeCursor::Commit(Version(3)), Some(4), ChangeLimits::default(), &selection, scope,
         ).unwrap() else { panic!("a change page") };
@@ -6417,7 +6417,7 @@ fn an_embedded_put_says_what_it_replaced() {
     apply(&mut db, 2, vec![put(1, "first", b"unit/erase")]);
     apply(&mut db, 3, vec![put(1, "second", b"unit/keep")]);
     apply(&mut db, 4, vec![put(1, "third", b"unit/keep")]);
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
+    let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let keyed = KeyedSelection::new(table(), b"one".to_vec(), KeyHashRange::new(0, 1 << 32).unwrap(), false).unwrap();
     let start = ChangeCursor::Commit(Version(1));
     let puts = |page: Changes| {
@@ -6463,7 +6463,7 @@ fn an_embedded_erase_puts_every_surviving_slice_of_a_row_again() {
         apply(&mut db, time, vec![Mutation::Put { table: written, row }]);
     }
     let mut fork = db.fork([2; 16], 4, [8; 32]).unwrap();
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
+    let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let check = |db: &MemoryDatabase, after: u64| {
         let Changes::Page { groups, .. } = db.changes(
             ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted,
@@ -6511,7 +6511,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
     let range = KeyHashRange::new(coordinate, u64::from(coordinate) + 1).unwrap();
     let keyed = KeyedSelection::new(table(), b"one".to_vec(), range, false).unwrap();
     let start = ChangeCursor::Commit(Version(3));
-    let ordinary = Selection { table: table(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
+    let ordinary = Selection { table: table(), partition_in: BTreeSet::from([b"one".to_vec()]), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let scoped = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([b"one".to_vec()]), ..ScopeGrant::default() });
     let read = |db: &MemoryDatabase, scope: &ScopeFilter| {
         let limits = ChangeLimits::default();
@@ -6640,7 +6640,7 @@ fn only_complete_uncoalesced_groups_bind_the_selected_prior() {
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![write(1, "chair")]);
     apply(&mut db, 3, vec![write(1, "lamp"), write(2, "lamp")]);
-    let family = PlaceFamilyRows::new(table(), b"one".to_vec()).unwrap();
+    let family = PrefixRows::new(table(), b"one".to_vec()).unwrap();
     let scope = ScopeFilter::Unrestricted;
     let start = ChangeCursor::Commit(Version(2));
     let whole = ChangeLimits::default();
@@ -6672,7 +6672,7 @@ fn latest_family_rows_collapse_only_the_covered_cursor_interval() {
     apply(&mut db, 2, vec![put(1, "initial", b"fixture/a"), put(2, "independent", b"fixture/b")]);
     apply(&mut db, 3, vec![put(1, "replacement", b"fixture/a")]);
     apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
-    let rows = PlaceFamilyRows::new(table(), b"one".to_vec()).unwrap();
+    let rows = PrefixRows::new(table(), b"one".to_vec()).unwrap();
     let scope = ScopeFilter::Unrestricted;
     let limits = ChangeLimits { groups: 2, ..Default::default() };
     let Changes::Page { cursor, groups, .. } = db.latest_rows(ChangeCursor::Commit(Version(1)), None, limits, &rows, &scope).unwrap()
@@ -6700,8 +6700,8 @@ fn archive_range_completeness_resumes_at_whole_commits_in_memory() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "first", b"unit/unit"), put(2, "second", b"unit/unit")]);
-    let selection = Selection { table: table(), places: [b"one".to_vec(), b"idle".to_vec()].into(),
-        families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
+    let selection = Selection { table: table(), partition_in: [b"one".to_vec(), b"idle".to_vec()].into(),
+        partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let scope = ScopeFilter::Unrestricted;
     let limits = ChangeLimits { events: 1, ..Default::default() };
     let read = |cursor| db.changes(cursor, None, limits, &selection, &scope).unwrap();
@@ -6723,7 +6723,7 @@ fn memory_changes_resume_inside_a_commit_after_erasure() {
     let Evidence::Applied { head, .. } =
         apply(&mut db, 2, vec![put(1, "first", b"unit/erase"), put(2, "second", b"unit/keep"), put(3, "third", b"unit/keep")])
         else { panic!("applied submit") };
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
+    let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let scope = ScopeFilter::Unrestricted;
     let start = ChangeCursor::Commit(Version(1));
     let one = ChangeLimits { events: 1, ..ChangeLimits::default() };
@@ -6806,7 +6806,7 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
     // even when one native delivery exhausts a transport page.
     let notice = db.register_held_witness(&answer.sealed, Some(&answer.recipe), &scope, false).unwrap();
     let rows = || feeds::Source::Rows(Selection {
-        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(),
+        table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: BTreeSet::new(),
         filter: None, projection: ChangeProjection::Full,
     });
     let merged = |after, sources| db.merged_changes(feeds::Window {
@@ -6847,7 +6847,7 @@ fn an_embedded_feed_that_ends_names_a_commit_after_its_cursor_from_which_it_goes
     };
     apply(&mut db, 2, vec![labelled(1, b"unit/ada")]);
     apply(&mut db, 3, vec![labelled(2, b"unit/bob"), labelled(3, b"unit/bob")]);
-    let selection = Selection { table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), filter: None,
+    let selection = Selection { table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None,
         projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let reader = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), ..Default::default() });
     let read = |db: &MemoryDatabase, cursor| db.changes(cursor, None, ChangeLimits::default(), &selection, &reader).unwrap();
@@ -7090,7 +7090,7 @@ fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement()
     apply(&mut db, 2, vec![put(1, "first", b"unit/one"), put(2, "second", b"unit/two")]);
     let after = ChangeCursor::Commit(Version(1));
     let mut pin = db.enroll_cursor(after, 7, b"reader", Timestamp(3), None).unwrap();
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
+    let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let limits = ChangeLimits { events: 1, ..ChangeLimits::default() };
     let scope = ScopeFilter::Unrestricted;
     let read = |answer: Result<HeldFeed>| match answer.unwrap() {
@@ -7283,7 +7283,7 @@ fn memory_linked_purge_publishes_one_ordered_invalidation() {
     assert_eq!(boundary.system_time, Timestamp(5));
     assert_eq!(fork.witness_changes(&witness, &scope, Timestamp(5)).unwrap(), Some(Version(boundary.basis.position())));
 
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
+    let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let Changes::Page { groups, through, .. } = fork.changes(ChangeCursor::Commit(Version(birth)), None, ChangeLimits::default(), &selection, &scope).unwrap()
         else { panic!("child change page") };
     assert_eq!(through, boundary);
@@ -7318,7 +7318,7 @@ fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
     assert!(hits(&fork, Some(original)).is_empty());
     assert!(matches!(root.erase_status(id).unwrap(), ErasureState::Pending { family_masked: true, .. }));
 
-    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
+    let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let Changes::Page { groups, .. } = root.changes(ChangeCursor::Commit(Version(start)), None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted).unwrap()
         else { panic!("retained change page") };
     assert_eq!(groups.iter().map(|group| group.at).collect::<Vec<_>>(), [Version(2), Version(3), Version(4)]);
@@ -7508,7 +7508,7 @@ fn empty_registry_does_not_discharge_the_read_clock_or_hide_the_guard_ordinal() 
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
     let selected = Predicate {
-        table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::Present(10),
+        table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::Present(10),
         filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
                 table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
@@ -7567,7 +7567,7 @@ fn one_indexed_key_in_reads_and_watches_more_than_sixty_four_members() {
     apply(&mut db, 2, (0..70).map(data_row).chain((0..69).map(|id| grant(id, "cleared"))).collect());
     let query = Query {
         predicate: Predicate {
-            table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+            table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
@@ -7658,7 +7658,7 @@ fn indexed_key_in_range_uses_one_retained_cut_and_fixed_valid_window() {
     ]);
     let query = Query {
         predicate: Predicate {
-            table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+            table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: registry.clone(), index: "by_rank".into(), place: b"registry".to_vec(),
@@ -7791,7 +7791,7 @@ fn a_key_in_deduplicates_before_count_and_witnesses_each_selector() {
     };
     let query = Query {
         predicate: Predicate {
-            table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+            table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(Filter::KeyIn {
                 union: KeyInputs::new([
                     selector,
@@ -7859,13 +7859,13 @@ fn a_key_in_deduplicates_before_count_and_witnesses_each_selector() {
     stale.section.generation += 1;
     assert!(replay.take_members(&grants.def.def, grants.generation, &stale,
         std::iter::empty(), RowAccess::All, None).is_err());
-    assert!(watch.0.evidence.selection().places.contains(exact.as_slice()));
+    assert!(watch.0.evidence.selection().partition_in.contains(exact.as_slice()));
     let direct = || IndexedSelection::new(Selection {
-        table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: query.predicate.filter.clone(), projection: rtdb_typed_model::interest::ChangeProjection::Ids,
+        table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: query.predicate.filter.clone(), projection: rtdb_typed_model::interest::ChangeProjection::Ids,
     }).unwrap();
     let raw = complete(db.register_indexed_interest(direct(), ChangeCursor::Commit(Version(2)), &scope, 1 << 20, Timestamp(2), true)).unwrap();
     let rows = raw.0.rows().unwrap();
-    assert_eq!(rows.places, BTreeSet::from([a.to_vec(), b.to_vec(), exact.to_vec()]));
+    assert_eq!(rows.partition_in, BTreeSet::from([a.to_vec(), b.to_vec(), exact.to_vec()]));
     assert!(rows.projection == rtdb_typed_model::interest::ChangeProjection::Ids);
     let predicate_guard = |db: &mut MemoryDatabase, time: u8, guard: Guard| db.submit(&Submit {
         fence_lineage: None, blinding: None,
@@ -7997,7 +7997,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
 
     let query = Query {
         predicate: Predicate {
-            table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+            table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
@@ -8247,7 +8247,7 @@ fn a_folding_total_reads_and_replays_alike_for_a_reader_of_labels() {
     };
     apply(&mut db, 2, vec![event(1, b"one"), event(2, b"one"), event(3, b"two")]);
     let mut query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
-    query.predicate.places.insert(b"two".to_vec());
+    query.predicate.partition_in.insert(b"two".to_vec());
     let read = |db: &MemoryDatabase, now, count| {
         let read = complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, Timestamp(now), None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Total { count, sums: vec![] }, "at {now}");
@@ -8286,8 +8286,8 @@ fn a_hidden_row_in_a_new_place_of_a_family_does_not_wake_its_reader() {
     };
     apply(&mut db, 2, vec![event(1, b"team\0a"), event(2, b"team\0b")]);
     let mut query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
-    query.predicate.places.clear();
-    query.predicate.families.insert(b"team".to_vec());
+    query.predicate.partition_in.clear();
+    query.predicate.partition_prefixes.insert(b"team".to_vec());
     let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
     assert_eq!(read.result.answers[0].answer, Answer::Total { count: 1, sums: vec![] });
     let watch = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
@@ -8315,7 +8315,7 @@ fn a_new_place_ends_an_answer_over_every_place() {
         };
         if let Some(place) = first { apply(&mut db, 2, vec![event(1, place)]); }
         let mut query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
-        query.predicate.places.clear();
+        query.predicate.partition_in.clear();
         let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Total { count: u64::from(first.is_some()), sums: vec![] });
         let sealed = read.witnesses[0].clone().unwrap();
@@ -8361,7 +8361,7 @@ fn each_page_operator_reaches_a_row_at_a_place_that_no_request_names() {
         if case.query.is_describe() { continue; }
         let at = |places: &[&[u8]]| {
             let mut query = case.query.clone();
-            query.predicate.places = places.iter().map(|place| place.to_vec()).collect();
+            query.predicate.partition_in = places.iter().map(|place| place.to_vec()).collect();
             answer(&query)
         };
         assert_eq!(every, at(&[b"one", b"two"]), "{}", case.operator);
@@ -8994,8 +8994,8 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
         let query = Query {
             predicate: Predicate {
                 table: table(),
-                places: [place.to_vec()].into(),
-                families: BTreeSet::new(),
+                partition_in: [place.to_vec()].into(),
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::All,
                 filter: Some(Filter::Compare {
                     column: Column::Id,
@@ -9193,7 +9193,7 @@ mod table_versions {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
             guards: vec![Guard::Unchanged { since, predicate: Predicate {
-                table, places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+                table, partition_in: BTreeSet::from([b"one".to_vec()]), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None,
             } }],
             within: None, ops: vec![put_in("notes", 1, "guarded")],
         };
@@ -9482,11 +9482,11 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
         columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8("noise".into())))]),
     } };
     let watch_notes = Predicate {
-        table: table(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(),
+        table: table(), partition_in: BTreeSet::from([b"one".to_vec()]), partition_prefixes: BTreeSet::new(),
         valid: ValidSelect::All, filter: None,
     };
     let watch_timed = Predicate {
-        table: timed.clone(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(),
+        table: timed.clone(), partition_in: BTreeSet::from([b"one".to_vec()]), partition_prefixes: BTreeSet::new(),
         valid: ValidSelect::All, filter: None,
     };
     let watch_later = Predicate {
@@ -9625,8 +9625,8 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
 
     let point_predicate = Predicate {
         table: frontiers.clone(),
-        places: BTreeSet::from([b"sys".to_vec()]),
-        families: BTreeSet::new(),
+        partition_in: BTreeSet::from([b"sys".to_vec()]),
+        partition_prefixes: BTreeSet::new(),
         valid: ValidSelect::All,
         filter: Some(Filter::Compare {
             column: Column::Id,
@@ -9738,8 +9738,8 @@ fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
         &[Query {
             predicate: Predicate {
                 table: timeline.clone(),
-                places: BTreeSet::from([b"p".to_vec()]),
-                families: BTreeSet::new(),
+                partition_in: BTreeSet::from([b"p".to_vec()]),
+                partition_prefixes: BTreeSet::new(),
                 valid,
                 filter: None,
             },
@@ -9830,8 +9830,8 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
     let query = Query {
         predicate: Predicate {
             table: timeline.clone(),
-            places: BTreeSet::from([b"p".to_vec()]),
-            families: BTreeSet::new(),
+            partition_in: BTreeSet::from([b"p".to_vec()]),
+            partition_prefixes: BTreeSet::new(),
             valid: ValidSelect::All,
             filter: None,
         },
@@ -10152,7 +10152,7 @@ fn a_present_guard_is_judged_at_the_commits_instant() {
         Mutation::Put { table, row }
     };
     let present = Predicate {
-        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::Present(5),
+        table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::Present(5),
         filter: None,
     };
     let fresh = |stored: Vec<Mutation>| {
@@ -10449,7 +10449,7 @@ fn series_answer_guards(every_place: bool) {
     query.shape = Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: Default::default(), prefix: Some(vec![7]), limit: 1, after: None };
     query.predicate.valid = ValidSelect::Present(1);
     if every_place {
-        query.predicate.places.clear();
+        query.predicate.partition_in.clear();
     }
     let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None,
         &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
@@ -10476,7 +10476,7 @@ fn series_answer_guards(every_place: bool) {
     let before = db.cut().basis.version();
     apply(&mut db, 8, vec![edit(Op::Span { from: 15, to: Some(21) })]);
     assert!(matches!(check(&mut db, 9, held), Err(Refusal::AssertFailed { guard: 0, .. })));
-    let selection = Selection { table: table(), places: query.predicate.places.clone(), families: Default::default(),
+    let selection = Selection { table: table(), partition_in: query.predicate.partition_in.clone(), partition_prefixes: Default::default(),
         filter: None, projection: ChangeProjection::Full };
     let Changes::Page { groups, .. } = db.changes(ChangeCursor::Commit(before), None,
         ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted).unwrap() else { panic!() };
@@ -10578,7 +10578,7 @@ fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
     child.purge(Timestamp(4)).unwrap();
     // No event tells of the erased sample, so the feed of a reader who may hold it ends, also over a restore.
     let follow = |db: &MemoryDatabase, after: u64, place: &[u8], scope: &ScopeFilter| {
-        let selection = Selection { table: table(), places: [place.to_vec()].into(), families: Default::default(), filter: None,
+        let selection = Selection { table: table(), partition_in: [place.to_vec()].into(), partition_prefixes: Default::default(), filter: None,
             projection: ChangeProjection::Full };
         db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope)
     };
@@ -10628,7 +10628,7 @@ fn a_series_feed_names_no_series_of_an_erased_sample() {
     assert_eq!(child.head, written);
     let vacant = |series| (series, false);
     let page = |db: &MemoryDatabase, cursor| {
-        let selection = Selection { table: table(), places: [b"one".to_vec()].into(), families: Default::default(), filter: None,
+        let selection = Selection { table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(), filter: None,
             projection: ChangeProjection::Full };
         let Changes::Page { groups, .. } = db.changes(cursor, Some(written), ChangeLimits::default(), &selection,
             &ScopeFilter::Unrestricted).unwrap() else { panic!("the page ends before the erase") };
@@ -10697,7 +10697,7 @@ fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_commit
     apply(&mut db, 4, vec![put(8, 3, &[b"unit/gone"])]);
     apply(&mut db, 5, vec![erase_unit(b"unit/gone")]);
     let erased_at = db.head;
-    let selection = Selection { table: table(), places: [b"one".to_vec()].into(), families: Default::default(), filter: None,
+    let selection = Selection { table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(), filter: None,
         projection: ChangeProjection::Full };
     let page = |db: &MemoryDatabase, after: u64, scope: &ScopeFilter| {
         db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope).unwrap()
@@ -10853,7 +10853,7 @@ fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
 
     let before = db.cut().basis.version();
     assert!(matches!(apply(&mut db, 6, vec![edit(1, Op::Span { from: 2, to: Some(3) }), put(2, 2)]), Evidence::Applied { .. }));
-    let selection = Selection { table: table(), places: text().predicate.places, families: Default::default(),
+    let selection = Selection { table: table(), partition_in: text().predicate.partition_in, partition_prefixes: Default::default(),
         filter: None, projection: ChangeProjection::Full };
     for label in [1, 2] {
         let scope = ScopeFilter::scoped(ScopeGrant { read: [vec![label]].into(), ..Default::default() });
@@ -11247,8 +11247,8 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
         let query = Query {
             predicate: Predicate {
                 table: tbl.clone(),
-                places: BTreeSet::from([b"one".to_vec()]),
-                families: BTreeSet::new(),
+                partition_in: BTreeSet::from([b"one".to_vec()]),
+                partition_prefixes: BTreeSet::new(),
                 valid,
                 filter: None,
             },
@@ -11394,8 +11394,8 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
     }
     let selection = Selection {
         table: table(),
-        places: BTreeSet::from([b"one".to_vec()]),
-        families: BTreeSet::new(),
+        partition_in: BTreeSet::from([b"one".to_vec()]),
+        partition_prefixes: BTreeSet::new(),
         filter: None,
         projection: ChangeProjection::Full,
     };
@@ -11628,8 +11628,8 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
         let query = Query {
             predicate: Predicate {
                 table: tbl.clone(),
-                places: BTreeSet::from([b"one".to_vec()]),
-                families: BTreeSet::new(),
+                partition_in: BTreeSet::from([b"one".to_vec()]),
+                partition_prefixes: BTreeSet::new(),
                 valid,
                 filter: None,
             },
@@ -11790,8 +11790,8 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     // Change feed from unpinned cut 1 matches fork_snapshot identically.
     let selection = Selection {
         table: table(),
-        places: BTreeSet::from([b"one".to_vec()]),
-        families: BTreeSet::new(),
+        partition_in: BTreeSet::from([b"one".to_vec()]),
+        partition_prefixes: BTreeSet::new(),
         filter: None,
         projection: ChangeProjection::Full,
     };

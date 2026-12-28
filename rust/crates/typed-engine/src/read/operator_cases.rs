@@ -119,7 +119,7 @@ pub fn cases(def: &TableDef) -> Vec<Case> {
     reads().into_iter().map(|(operator, filter, shape)| {
         let query = Query {
             predicate: Predicate {
-                table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All, filter,
+                table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter,
             },
             shape, staged: Default::default(), section_after: None,
         };

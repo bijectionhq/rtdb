@@ -483,7 +483,7 @@
       ]
     },
     "the_reader_of_any_cut_may_invent": {
-      "defect": "The reader that all other places use does not say that it gives the cut that was written.",
+      "defect": "The reader that all other partition_in use does not say that it gives the cut that was written.",
       "mutate": [
         {
           "file": "rust/crates/wire/src/told/cut.rs",
@@ -1835,8 +1835,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "let Selection { table: _, places, families, filter: _, ids_only: _, columns: _ } = wire;\n    SelectorForm { places, families }",
-          "replace": "let Selection { table: _, places, families, filter: _, ids_only: _, columns: _ } = wire;\n    SelectorForm { places: families, families: places }"
+          "find": "let Selection { table: _, partition_in, partition_prefixes, filter: _, ids_only: _, columns: _ } = wire;\n    SelectorForm { partition_in, partition_prefixes }",
+          "replace": "let Selection { table: _, partition_in, partition_prefixes, filter: _, ids_only: _, columns: _ } = wire;\n    SelectorForm { partition_in: partition_prefixes, partition_prefixes: partition_in }"
         }
       ],
       "expect": [
@@ -2256,12 +2256,12 @@
       ]
     },
     "the_reader_of_a_guard_promises_nothing": {
-      "defect": "The reader of a guard does not say which families it watches.",
+      "defect": "The reader of a guard does not say which partition_prefixes it watches.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "ensures *out.places == wire.places, *out.families == wire.families))]\npub fn guarded(",
-          "replace": "ensures *out.places == wire.places))]\npub fn guarded("
+          "find": "ensures *out.partition_in == wire.partition_in, *out.partition_prefixes == wire.partition_prefixes))]\npub fn guarded(",
+          "replace": "ensures *out.partition_in == wire.partition_in))]\npub fn guarded("
         }
       ],
       "expect": [
@@ -3417,12 +3417,12 @@
       ]
     },
     "a_guard_watches_families_as_places": {
-      "defect": "A guard on the wire takes the families for its places.",
+      "defect": "A guard on the wire takes the partition_prefixes for its partition_in.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "valid: _, filter: _ } = wire;\n    SelectorForm { places, families }",
-          "replace": "valid: _, filter: _ } = wire;\n    SelectorForm { places: families, families }"
+          "find": "valid: _, filter: _ } = wire;\n    SelectorForm { partition_in, partition_prefixes }",
+          "replace": "valid: _, filter: _ } = wire;\n    SelectorForm { partition_in: partition_prefixes, partition_prefixes }"
         }
       ],
       "expect": [
@@ -3451,12 +3451,12 @@
       ]
     },
     "a_feed_selects_places_as_families": {
-      "defect": "A feed is asked for its places as if they were families.",
+      "defect": "A feed is asked for its partition_in as if they were partition_prefixes.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "Selection { table: Some(table), places, families, filter,",
-          "replace": "Selection { table: Some(table), places: families, families: places, filter,"
+          "find": "Selection { table: Some(table), partition_in, partition_prefixes, filter,",
+          "replace": "Selection { table: Some(table), partition_in: partition_prefixes, partition_prefixes: partition_in, filter,"
         }
       ],
       "expect": [
@@ -3502,12 +3502,12 @@
       ]
     },
     "a_stored_guard_watches_families_as_places": {
-      "defect": "A stored guard takes the families for its places.",
+      "defect": "A stored guard takes the partition_prefixes for its partition_in.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "find": "    SelectorFields { table, places, families, valid, filter }",
-          "replace": "    SelectorFields { table, places: families, families: places, valid, filter }"
+          "find": "    SelectorFields { table, partition_in, partition_prefixes, valid, filter }",
+          "replace": "    SelectorFields { table, partition_in: partition_prefixes, partition_prefixes: partition_in, valid, filter }"
         }
       ],
       "expect": [
@@ -3523,8 +3523,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "find": "    Predicate { table: Some(table), places, families, valid: Some(valid), filter }",
-          "replace": "    Predicate { table: Some(table), places, families, valid: Some(valid), filter: None }"
+          "find": "    Predicate { table: Some(table), partition_in, partition_prefixes, valid: Some(valid), filter }",
+          "replace": "    Predicate { table: Some(table), partition_in, partition_prefixes, valid: Some(valid), filter: None }"
         }
       ],
       "expect": [
@@ -3536,12 +3536,12 @@
       ]
     },
     "the_reader_of_a_selection_promises_nothing": {
-      "defect": "The reader of a selection does not say which places it names.",
+      "defect": "The reader of a selection does not say which partition_in it names.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "ensures *out.places == wire.places, *out.families == wire.families))]\npub fn selected(",
-          "replace": "ensures *out.families == wire.families))]\npub fn selected("
+          "find": "ensures *out.partition_in == wire.partition_in, *out.partition_prefixes == wire.partition_prefixes))]\npub fn selected(",
+          "replace": "ensures *out.partition_prefixes == wire.partition_prefixes))]\npub fn selected("
         }
       ],
       "expect": [

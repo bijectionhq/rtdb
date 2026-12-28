@@ -2233,7 +2233,7 @@ mod tests {
             assert!(hits.iter().all(|hit| hit.score == hits[0].score));
 
             let query = |shape| Query {
-                predicate: Predicate { table: defined.def.table.clone(), places: places.clone(), families: Default::default(), valid, filter: None },
+                predicate: Predicate { table: defined.def.table.clone(), partition_in: places.clone(), partition_prefixes: Default::default(), valid, filter: None },
                 shape, staged: Staged::default(), section_after: None,
             };
             let nearest = query(Shape::Vector {
@@ -2410,8 +2410,8 @@ mod tests {
         let sections = [Section::new(entries)];
         let query = Query {
             predicate: Predicate {
-                table: defined.def.table.clone(), places: [b"home".to_vec()].into(),
-                families: Default::default(), valid: ValidSelect::All,
+                table: defined.def.table.clone(), partition_in: [b"home".to_vec()].into(),
+                partition_prefixes: Default::default(), valid: ValidSelect::All,
                 filter: Some(Filter::Compare { column: Column::Field("part".into()), op: Compare::Eq, value: Value::Binary(b"match".to_vec()) }),
             },
             shape: Shape::Vector { index: "by_part".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 0, after: None, within: None },

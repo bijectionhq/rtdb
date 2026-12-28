@@ -359,7 +359,7 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
         mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>, overlays: &Overlays<'_>, budget: &mut impl Admission,
     ) -> Result<Selection> {
         let support = plan.check(query)?;
-        let place = query.predicate.places.first().ok_or_else(cursor_error)?;
+        let place = query.predicate.partition_in.first().ok_or_else(cursor_error)?;
         let id = ids.first().ok_or_else(cursor_error)?;
         let key = (place.clone(), id.clone());
         let mut source = exact_source(lower_bound(&key), &key);
@@ -780,8 +780,8 @@ mod tests {
 
     fn query(valid: ValidSelect) -> Query {
         Query {
-            predicate: Predicate { table: TableName::new("app", "ticks").unwrap(), places: [vec![1], vec![2]].into(),
-                families: Default::default(), valid, filter: None },
+            predicate: Predicate { table: TableName::new("app", "ticks").unwrap(), partition_in: [vec![1], vec![2]].into(),
+                partition_prefixes: Default::default(), valid, filter: None },
             shape: Shape::InstantSeries { reduction: None, direction: crate::query::SeriesDirection::Ascending, ids: Default::default(), prefix: Some(vec![3]), limit: 1, after: None },
             staged: Default::default(), section_after: None,
         }
@@ -811,7 +811,7 @@ mod tests {
     fn reduction_query(plan: Plan) -> Query {
         let (from, to) = plan.support().unwrap();
         let mut q = query(ValidSelect::Overlaps(ValidTime { from, to: Some(to) }));
-        q.predicate.places = [vec![1]].into();
+        q.predicate.partition_in = [vec![1]].into();
         q.shape = Shape::InstantSeries {
             reduction: Some(plan), direction: crate::query::SeriesDirection::Ascending,
             ids: [vec![3]].into(), prefix: None, limit: 0, after: None,
@@ -969,7 +969,7 @@ mod tests {
             frame(-3, vec![1., 2., 3., 4.], None), frame(-1, vec![90.], Some(10)), frame(0, vec![7., 8.], None),
         ]);
         let mut q = query(ValidSelect::Overlaps(ValidTime { from: -2, to: Some(2) }));
-        q.predicate.places = [vec![1]].into();
+        q.predicate.partition_in = [vec![1]].into();
         q.predicate = q.predicate.and(crate::filter::Filter::live_at(10));
         let shape = |operator| Shape::InstantSeries {
             reduction: Some(Plan {

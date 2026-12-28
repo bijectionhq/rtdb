@@ -637,7 +637,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
         Command::RegisterAuthority(proto::RegisterAuthority { handle: Some(1), credential: Some(proto::InterestAuthority::default()) }),
         Command::RegisterInterest(proto::RegisterInterest {
             interest: Some(proto::Interest { id: Some(1), target: Some(proto::interest::Target::Selection(proto::Selection {
-                table: Some(table), places: vec![Bytes::from_static(b"orders")], ..Default::default()
+                table: Some(table), partition_in: vec![Bytes::from_static(b"orders")], ..Default::default()
             })) }),
             authority_handle: Some(1),
         }),
@@ -1564,7 +1564,7 @@ mod writer_scope {
     /// A typed read: one count query over `app.rows`.
     fn typed_read() -> proto::ReadRequest {
         let count = proto::Query {
-            predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(b"public")], ..Default::default() }),
+            predicate: Some(proto::Predicate { table: Some(table()), partition_in: vec![Bytes::from_static(b"public")], ..Default::default() }),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
             staged: None,
             section_after: None,
@@ -1778,7 +1778,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
     /// How many rows of `app.notes` read at `at`, the head when `None`.
     async fn count(client: &mut Data, at: Option<u64>) -> u64 {
         let query = proto::Query {
-            predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(KEY_PREFIX)], ..Default::default() }),
+            predicate: Some(proto::Predicate { table: Some(table()), partition_in: vec![Bytes::from_static(KEY_PREFIX)], ..Default::default() }),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
             staged: None,
             section_after: None,

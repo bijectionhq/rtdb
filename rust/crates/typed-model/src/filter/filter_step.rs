@@ -148,13 +148,13 @@ pub fn place_len_valid(len: usize, max_key_bytes: usize) -> bool {
     len >= 1 && len <= max_key_bytes
 }
 
-/// Whether a place family name fits within `max_key_bytes` and contains no NUL separator.
+/// An empty prefix would silently turn a bounded read into an unrestricted scan.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> (len <= max_key_bytes && !has_nul),
+        out <==> (len > 0 && len <= max_key_bytes),
 ))]
-pub fn family_valid(len: usize, max_key_bytes: usize, has_nul: bool) -> bool {
-    len <= max_key_bytes && !has_nul
+pub fn prefix_valid(len: usize, max_key_bytes: usize) -> bool {
+    len > 0 && len <= max_key_bytes
 }
 
 /// Whether one `MembershipInterval` has a bounded output prefix and non-empty present tuple bounds.

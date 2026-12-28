@@ -44,7 +44,7 @@ fn bind(statement: &ast::Statement) -> Option<Query> {
     };
     Some(Query {
         predicate: Predicate {
-            table, places: Default::default(), families: Default::default(), valid: ValidSelect::All, filter: None,
+            table, partition_in: Default::default(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
         },
         shape, staged: Default::default(), section_after: None,
     })

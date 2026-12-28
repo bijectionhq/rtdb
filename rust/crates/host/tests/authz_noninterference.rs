@@ -512,7 +512,7 @@ fn typed_query(name: &str, shape: data::query::Shape) -> data::Query {
     data::Query {
         predicate: Some(data::Predicate {
             table: Some(table(name)),
-            places: vec![bytes::Bytes::from_static(b"one"), bytes::Bytes::from_static(b"two")],
+            partition_in: vec![bytes::Bytes::from_static(b"one"), bytes::Bytes::from_static(b"two")],
             ..Default::default()
         }),
         shape: Some(shape),
@@ -816,7 +816,7 @@ async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
     let text = |query: &str| data::query::Text { index: TYPED_TEXT_INDEX.into(), query: query.into(), limit: 16, ..Default::default() };
     let control_sql = "SELECT SEARCH_SCORE(body, 'one') AS score FROM governed_rows WHERE MATCH(body, 'one')";
     let mut control_query = typed_query(TYPED_GOVERNED, data::query::Shape::Text(text("one")));
-    control_query.predicate.as_mut().unwrap().places = vec![bytes::Bytes::from_static(b"one")];
+    control_query.predicate.as_mut().unwrap().partition_in = vec![bytes::Bytes::from_static(b"one")];
     let mut unrestricted_sql = Vec::new();
     let mut unrestricted_typed = Vec::new();
     for world in [&left, &right] {
@@ -842,7 +842,7 @@ async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
         shape: Some(data::query::Shape::Fuse(data::query::Fuse {
             components: ["report", "extra"].map(|probe| data::query::fuse::Component {
                 table: Some(table(TYPED_GOVERNED)),
-                places: vec![bytes::Bytes::from_static(b"one"), bytes::Bytes::from_static(b"two")],
+                partition_in: vec![bytes::Bytes::from_static(b"one"), bytes::Bytes::from_static(b"two")],
                 project: Some(data::Projection {
                     projection: Some(data::projection::Projection::All(data::Empty {})),
                 }),

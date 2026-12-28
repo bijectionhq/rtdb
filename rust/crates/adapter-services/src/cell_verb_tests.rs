@@ -224,7 +224,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
             id: Some(1),
             target: Some(proto::interest::Target::Selection(proto::Selection {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
-                places: vec![Bytes::from_static(b"home")],
+                partition_in: vec![Bytes::from_static(b"home")],
                 ..Default::default()
             })),
         }],
@@ -247,7 +247,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     let every_place = proto::SealedRange {
         interests: vec![proto::Interest {
             id: Some(1),
-            target: Some(proto::interest::Target::Selection(proto::Selection { places: Vec::new(), ..selection.clone() })),
+            target: Some(proto::interest::Target::Selection(proto::Selection { partition_in: Vec::new(), ..selection.clone() })),
         }],
         ..range.clone()
     };

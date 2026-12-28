@@ -2249,8 +2249,8 @@ mod tests {
             let mut submit = typed_submit(id, 3 + i, vec![op], None);
             if guarded {
                 submit.guards.push(Guard::Unchanged { since, predicate: Predicate {
-                    table: typed_items_table(), places: [b"p".to_vec()].into(),
-                    families: Default::default(), valid: ValidSelect::All, filter: None,
+                    table: typed_items_table(), partition_in: [b"p".to_vec()].into(),
+                    partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
                 } });
             }
             let request = GuardedWrite::adapter_admitted([4; 32], submit, vis.clone());

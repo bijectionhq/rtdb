@@ -1815,8 +1815,8 @@ mod tests {
         let every = proto::Selection { table: Some(proto::Table { schema: "app".into(), name: "rows".into() }), ..Default::default() };
         let follows_every_place = |selection: &proto::Selection| typed_wire::selection(selection).unwrap().every_place();
         assert!(follows_every_place(&every));
-        assert!(!follows_every_place(&proto::Selection { places: vec![bytes::Bytes::from_static(b"home")], ..every.clone() }));
-        assert!(!follows_every_place(&proto::Selection { families: vec![bytes::Bytes::from_static(b"tenant")], ..every }));
+        assert!(!follows_every_place(&proto::Selection { partition_in: vec![bytes::Bytes::from_static(b"home")], ..every.clone() }));
+        assert!(!follows_every_place(&proto::Selection { partition_prefixes: vec![bytes::Bytes::from_static(b"tenant")], ..every }));
     }
 
     #[tokio::test]
@@ -1971,7 +1971,7 @@ mod tests {
         /// A typed read: one count query over `app.rows`.
         fn typed_read() -> ReadRequest {
             let count = proto::Query {
-                predicate: Some(proto::Predicate { table: Some(table()), places: vec![bytes::Bytes::from_static(b"public")], ..Default::default() }),
+                predicate: Some(proto::Predicate { table: Some(table()), partition_in: vec![bytes::Bytes::from_static(b"public")], ..Default::default() }),
                 shape: Some(proto::query::Shape::Count(proto::Empty {})),
                 staged: None,
                 section_after: None,
@@ -2021,7 +2021,7 @@ mod tests {
 
             let component = |name: &str| Component {
                 table: Some(proto::Table { schema: "app".into(), name: name.into() }),
-                places: vec![bytes::Bytes::from_static(b"public")],
+                partition_in: vec![bytes::Bytes::from_static(b"public")],
                 weight: Some(1.0),
                 project: Some(proto::Projection {
                     projection: Some(proto::projection::Projection::All(proto::Empty {})),
@@ -2112,7 +2112,7 @@ mod tests {
             let remote = membership(b"team\0empty");
             let base = Query {
                 predicate: Predicate {
-                    table: table.clone(), places: Default::default(), families: Default::default(), valid: ValidSelect::All,
+                    table: table.clone(), partition_in: Default::default(), partition_prefixes: Default::default(), valid: ValidSelect::All,
                     filter: Some(Filter::KeyIn { union: KeyInputs::scan(b"other".to_vec(), home.clone()), residual: None }),
                 },
                 shape: Shape::Total { frame: None, index: "by_category".into(), group: vec![Value::Utf8("chosen".into())] },
@@ -2121,7 +2121,7 @@ mod tests {
             let placed = remote.registry.place.clone();
             let union = Query {
                 predicate: Predicate {
-                    families: Default::default(),
+                    partition_prefixes: Default::default(),
                     filter: Some(Filter::KeyIn {
                         union: KeyInputs::new([
                             KeySource::Indexed { family: b"other".to_vec(), membership: home },
@@ -2208,7 +2208,7 @@ mod tests {
             assert!(charge.bytes() > held_answer.len());
             interests.register_target(11, Target::Witnessed(witness), 1, Some(charge)).unwrap();
             let selection = IndexedSelection::new(rtdb_typed_model::interest::Selection {
-                table: table.clone(), places: Default::default(), families: Default::default(),
+                table: table.clone(), partition_in: Default::default(), partition_prefixes: Default::default(),
                 filter: union.predicate.filter, projection: rtdb_typed_model::interest::ChangeProjection::Ids,
             }).unwrap();
             let mut capture_charge = cell.memory.try_reserve(0).unwrap();
@@ -2362,7 +2362,7 @@ mod tests {
             })), None::<typed::Guard>).await;
             let query = proto::Query {
                 predicate: Some(proto::Predicate {
-                    table: Some(typed_wire::table_to_wire(&table)), places: vec![bytes::Bytes::from_static(b"home")],
+                    table: Some(typed_wire::table_to_wire(&table)), partition_in: vec![bytes::Bytes::from_static(b"home")],
                     ..Default::default()
                 }),
                 shape: Some(proto::query::Shape::Total(proto::query::Total {
@@ -2376,8 +2376,8 @@ mod tests {
             };
             let mut family_query = query.clone();
             let selection = family_query.predicate.as_mut().unwrap();
-            selection.places.clear();
-            selection.families = vec![bytes::Bytes::from_static(b"tenant")];
+            selection.partition_in.clear();
+            selection.partition_prefixes = vec![bytes::Bytes::from_static(b"tenant")];
             let mut answer = Arc::new(protected_reading(&writer, Some(epoch)).await)
                 .checked_read(DecodedRead::try_from(&ReadRequest { queries: vec![query, family_query], ..read() }).unwrap())
                 .await.unwrap().chunks;
@@ -2479,7 +2479,7 @@ mod tests {
             decide(1, define(None)).await;
             let query = proto::Query {
                 predicate: Some(proto::Predicate {
-                    table: Some(typed_wire::table_to_wire(&table)), places: vec![bytes::Bytes::from_static(b"home")],
+                    table: Some(typed_wire::table_to_wire(&table)), partition_in: vec![bytes::Bytes::from_static(b"home")],
                     ..Default::default()
                 }),
                 shape: Some(proto::query::Shape::Total(proto::query::Total {
@@ -2876,7 +2876,7 @@ mod tests {
             let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
             let mut interests = InterestIndex::default();
             assert!(interests.register_authority(1, admission, None));
-            let selection = rtdb_typed_model::interest::Selection { places: [b"home".to_vec()].into(), ..every_row() };
+            let selection = rtdb_typed_model::interest::Selection { partition_in: [b"home".to_vec()].into(), ..every_row() };
             interests.register(1, selection, 1, None).unwrap();
             let open = typed_changes();
             let read = FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
@@ -3011,7 +3011,7 @@ mod tests {
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([24; 16]).unwrap(),
                 guards: vec![typed::Guard::Absent { predicate: rtdb_typed_model::filter::Predicate {
-                    table, places: [b"home".to_vec()].into(), families: Default::default(),
+                    table, partition_in: [b"home".to_vec()].into(), partition_prefixes: Default::default(),
                     valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
                 } }],
                 ops: vec![], within: None,
@@ -3028,7 +3028,7 @@ mod tests {
             let request = ReadRequest {
                 database: "orders".into(), selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(at)), wait_millis: 10_000,
                 queries: vec![proto::Query {
-                    predicate: Some(proto::Predicate { table: Some(wire_table.clone()), places: vec![place.clone()], ..Default::default() }),
+                    predicate: Some(proto::Predicate { table: Some(wire_table.clone()), partition_in: vec![place.clone()], ..Default::default() }),
                     shape: Some(proto::query::Shape::Count(proto::Empty {})),
                     staged: None,
                     section_after: None,
@@ -3036,7 +3036,7 @@ mod tests {
                 ..read()
             };
             let selection = typed_wire::selection(&proto::Selection {
-                table: Some(wire_table), places: vec![place], ..Default::default()
+                table: Some(wire_table), partition_in: vec![place], ..Default::default()
             }).unwrap();
             let make_call = async |rights| {
                 let principal = configured_for_orders("reader", rights, &cell.memory).await;

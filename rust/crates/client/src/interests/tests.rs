@@ -114,7 +114,7 @@ impl Setup {
 
 fn selection(table: &str) -> Selection {
     Selection {
-        table: TableName::new("app", table).unwrap(), places: Default::default(), families: Default::default(), filter: None,
+        table: TableName::new("app", table).unwrap(), partition_in: Default::default(), partition_prefixes: Default::default(), filter: None,
         projection: ChangeProjection::Full,
     }
 }

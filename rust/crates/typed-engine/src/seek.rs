@@ -33,13 +33,13 @@
 
 use rtdb_typed_model::{
     filter::Predicate, model::{Row, TableName}, operators::seek::{OrderedPage, OrderedRun, place_rows},
-    seek::{changed_after, digest_entries, expires_key, expiring_at, family_entries, places_key, posted_key, posting, row_postings, whole_range, Index},
+    seek::{changed_after, digest_entries, expires_key, expiring_at, prefix_entries, places_key, posted_key, posting, row_postings, whole_range, Index},
     summary_witness::SummaryWitness,
 };
 use std::collections::BTreeSet;
 use rtdb_index::section::SectionKey;
 use rtdb_index_witness::witness::DerivedFootprint;
-use rtdb_value::{id::TableRef, index_key::{KeyRange, split_ordered_place}, key_id::KeyId, place::{family_of, split_key}};
+use rtdb_value::{id::TableRef, index_key::{KeyRange, split_ordered_place}, key_id::KeyId, place::split_key};
 use super::page_note::{end_page, RunsRead};
 
 /// What an answer read from `runs` depends on. `end` is the suffix and the place of the first match that the page left out,
@@ -133,14 +133,14 @@ pub enum PlaceSeeks {
 impl PlaceSeeks {
     pub fn of(predicate: &Predicate) -> Self {
         if predicate.every_place() { return Self::Every; }
-        Self::Named { places: predicate.places.clone(), families: predicate.families.clone() }
+        Self::Named { places: predicate.partition_in.clone(), families: predicate.partition_prefixes.clone() }
     }
 
     /// The `places` index ranges holding the members of each family; none where every place is sought.
     pub fn family_ranges(&self) -> Vec<KeyRange> {
         match self {
             Self::Every => Vec::new(),
-            Self::Named { families, .. } => families.iter().map(|family| family_entries(family)).collect(),
+            Self::Named { families, .. } => families.iter().map(|family| prefix_entries(family)).collect(),
         }
     }
 
@@ -161,7 +161,7 @@ impl PlaceSeeks {
             Self::Every => BTreeSet::new(),
             Self::Named { places, families } => {
                 let mut selected = places.clone();
-                selected.extend(members.into_iter().filter(|place| families.contains(family_of(place))));
+                selected.extend(members.into_iter().filter(|place| families.iter().any(|prefix| place.starts_with(prefix))));
                 selected
             }
         }
@@ -174,7 +174,7 @@ impl PlaceSeeks {
         match self {
             Self::Every => vec![whole_range()],
             Self::Named { places, families } => places.iter().map(|place| expiring_at(place, from, to))
-                .chain(families.iter().map(|family| family_entries(family)))
+                .chain(families.iter().map(|family| prefix_entries(family)))
                 .collect(),
         }
     }
@@ -186,7 +186,7 @@ impl PlaceSeeks {
         match self {
             Self::Every => vec![whole_range()],
             Self::Named { places, families } => places.iter().map(|place| changed_after(place, since))
-                .chain(families.iter().map(|family| family_entries(family)))
+                .chain(families.iter().map(|family| prefix_entries(family)))
                 .collect(),
         }
     }
@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn every_place_seeks_the_whole_table_and_the_whole_change_index_once() {
         let seeks = PlaceSeeks::of(&Predicate {
-            table: TableName::new("app", "t").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: TableName::new("app", "t").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             valid: ValidSelect::All, filter: None,
         });
         assert_eq!(seeks, PlaceSeeks::Every);

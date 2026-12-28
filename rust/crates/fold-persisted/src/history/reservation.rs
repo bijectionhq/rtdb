@@ -447,8 +447,8 @@ mod tests {
         };
 
         let footprint = || Footprint::Predicate(Predicate {
-            table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
-            families: Default::default(), valid: ValidSelect::All, filter: None,
+            table: TableName::new("app", "events").unwrap(), partition_in: [b"one".to_vec()].into(),
+            partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
         });
         let mut restored = folded(&ReservationRegister::default(), &reserved(3, 900)).unwrap();
         restored = restored.folded(&reserved(4, 950), 0).unwrap();
@@ -492,8 +492,8 @@ mod tests {
         use rtdb_typed_model::{filter::{Predicate, ValidSelect}, model::TableName, reservation::Footprint};
 
         Footprint::encode_all(&[Footprint::Predicate(Predicate {
-            table: TableName::new("app", name).unwrap(), places: [b"one".to_vec()].into(),
-            families: Default::default(), valid: ValidSelect::All, filter: None,
+            table: TableName::new("app", name).unwrap(), partition_in: [b"one".to_vec()].into(),
+            partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
         })]).unwrap()
     }
 

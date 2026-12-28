@@ -22,7 +22,7 @@ impl Adapter {
         let count = |table: &TableName| -> Result<wire::Query> {
             let query = Query {
                 predicate: Predicate {
-                    table: table.clone(), places: [PLACE.to_vec()].into(), families: Default::default(),
+                    table: table.clone(), partition_in: [PLACE.to_vec()].into(), partition_prefixes: Default::default(),
                     valid: ValidSelect::All, filter: None,
                 },
                 shape: Shape::Count, staged: Default::default(), section_after: None,
@@ -78,7 +78,7 @@ impl Adapter {
         let table = self.work_table().await?;
         let query = typed::query_to_wire(&Query {
             predicate: Predicate {
-                table, places: [PLACE.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+                table, partition_in: [PLACE.to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
             },
             shape: Shape::CompleteCount, staged: Default::default(), section_after: None,
         }, None)?;
@@ -121,7 +121,7 @@ impl Adapter {
     pub(super) async fn join(&mut self) -> Result<()> {
         let table = self.work_table().await?;
         let notes = Predicate {
-            table, places: [PLACE.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+            table, partition_in: [PLACE.to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
         };
         let id = |relation| TupleColumn { relation, field: rtdb_typed_model::model::ID.into() };
         let query = JoinQuery {
@@ -196,7 +196,7 @@ impl Adapter {
                 fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key,
                 guards: vec![Guard::Absent {
                     predicate: Predicate {
-                        table: table.clone(), places: [PLACE.to_vec()].into(), families: Default::default(),
+                        table: table.clone(), partition_in: [PLACE.to_vec()].into(), partition_prefixes: Default::default(),
                         valid: ValidSelect::All, filter: None,
                     },
                 }],

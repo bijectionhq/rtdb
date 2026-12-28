@@ -1146,7 +1146,7 @@ pub(super) fn delist<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, 
         forall|s: Shape<I, C, W, O, T>, id: u64| #[trigger] posted(*p, s, id)
             && (touched is None || meets(s, id, *touched->Some_0.0, touched->Some_0.1@)) ==> told(*final(found), id),
 ))]
-fn hear<'a, I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T, R: Image<C, W, O, T>>(
+pub(super) fn hear<'a, I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T, R: Image<C, W, O, T>>(
     p: &'a Postings<I, C, W, O, T>, touched: Option<(&I, &Vec<R>)>, found: &mut Found<'a>,
 ) {
     match touched {

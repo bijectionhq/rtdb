@@ -226,7 +226,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
             }
             Shape::Rows { project, order, limit, after } => {
                 if !primary_order(&query.predicate, order) { return None; }
-                if destinations.is_none() && !query.predicate.families.is_empty() { return None; }
+                if destinations.is_none() && !query.predicate.partition_prefixes.is_empty() { return None; }
                 Some((project, *limit, after.as_ref(), Some(order.as_slice()), false))
             }
             _ => None,
@@ -503,7 +503,7 @@ pub fn require_primary_ranges(query: &Query) -> Result<()> {
     if !primary_step::primary_ranges_admitted(
         matches!(query.shape, Shape::PrimaryRows { .. }),
         query.predicate.has_membership(),
-        query.predicate.families.is_empty(),
+        query.predicate.partition_prefixes.is_empty(),
     ) {
         return Err(unbounded("A primary row page requires explicit places or the table's full storage-key range"));
     }
@@ -537,7 +537,7 @@ fn initial_row_ranges(
     if predicate.every_place() && destinations.is_none() {
         return vec![RowRange { place: None, keys: rtdb_typed_model::seek::whole_range(), reverse }];
     }
-    let places = match destinations { Some(places) => places, None => &predicate.places };
+    let places = match destinations { Some(places) => places, None => &predicate.partition_in };
     places.iter().map(|place| RowRange {
         place: Some(place.clone()), keys: place_range(predicate, place), reverse,
     }).collect()
@@ -624,7 +624,7 @@ fn answer_shape_parts<'a>(
             if order.iter().any(|key| key.column != Column::Id) {
                 return Err(unbounded("Rows needs a compatible ordered index for this order"));
             }
-            if destinations.is_none() && !query.predicate.families.is_empty() {
+            if destinations.is_none() && !query.predicate.partition_prefixes.is_empty() {
                 return Err(unbounded("An unindexed place family has no bounded row-key selector"));
             }
             if rtdb_typed_model::read::query_posting(query).is_some() {
@@ -1114,7 +1114,7 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     ]);
     let query = Query {
         predicate: Predicate {
-            table: def.table.clone(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
+            table: def.table.clone(), partition_in: [b"p".to_vec()].into(), partition_prefixes: BTreeSet::new(),
             valid: rtdb_typed_model::filter::ValidSelect::All, filter: Some(f1.clone()),
         },
         shape: Shape::PrimaryRows {

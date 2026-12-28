@@ -181,7 +181,7 @@ mod tests {
 
     fn selected() -> Predicate {
         Predicate {
-            table: TableName::new("app", "sales").unwrap(), places: [b"one".to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", "sales").unwrap(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(),
             valid: ValidSelect::All, filter: None,
         }
     }

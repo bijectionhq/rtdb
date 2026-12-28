@@ -352,7 +352,7 @@ mod tests {
         let key = |length| vec![1; length];
         let def = def();
         let named = |filter: Filter| Predicate {
-            table: def.table.clone(), places: Default::default(), families: Default::default(), valid: crate::filter::ValidSelect::All,
+            table: def.table.clone(), partition_in: Default::default(), partition_prefixes: Default::default(), valid: crate::filter::ValidSelect::All,
             filter: Some(Filter::And(vec![Filter::IsNull(field("n")), filter])),
         }.unmet(&def).map(|unmet| match unmet { Unmet::Key(column) | Unmet::Null(column) => column });
         let id = |op, length| Filter::Compare { column: Column::Id, op, value: Value::Id(key(length)) };
@@ -381,7 +381,7 @@ mod tests {
         let mut def = def();
         def.columns.push(ColumnDef { name: "always".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
         let unmet = |filter: Filter| Predicate {
-            table: def.table.clone(), places: Default::default(), families: Default::default(), valid: crate::filter::ValidSelect::All, filter: Some(filter),
+            table: def.table.clone(), partition_in: Default::default(), partition_prefixes: Default::default(), valid: crate::filter::ValidSelect::All, filter: Some(filter),
         }.unmet(&def);
         for column in [Column::Id, Column::Units, Column::ValidFrom, field("always")] {
             let null = || Filter::IsNull(column.clone());

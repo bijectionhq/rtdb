@@ -788,7 +788,7 @@ impl PredecessorView<'_> {
     ) -> Option<Option<BTreeSet<Vec<u8>>>> {
         let mut memberships = witness.footprint().memberships().peekable();
         if memberships.peek().is_none() { return Some(None); }
-        let mut members = query.predicate.places.clone();
+        let mut members = query.predicate.partition_in.clone();
         let mut registry_rows = BTreeMap::new();
         let mut registry_replay = rtdb_typed_engine::read::RegistryReplay::for_ranges(witness.footprint().memberships());
         for membership in memberships {
@@ -846,7 +846,7 @@ impl PredecessorView<'_> {
         let query = answer.query();
         let Some(replay) = read::AggregateReplay::new(
             &table.def.def, query, table.generation,
-            members.as_ref().unwrap_or(&query.predicate.places), access, label, |_| Ok(()),
+            members.as_ref().unwrap_or(&query.predicate.partition_in), access, label, |_| Ok(()),
         ).map_err(invalid)? else { return Ok(Some(Version(self.db.head))); };
         let sections: Vec<_> = self.db.state.sections.get(replay.section()).map(HeadSection::section).into_iter().collect();
         let mask = EraseMask::new(
@@ -871,8 +871,8 @@ impl PredecessorView<'_> {
         let query = answer.query();
         let mut selection = query.predicate.clone();
         if let Some(members) = &members {
-            selection.places.clone_from(members);
-            selection.families.clear();
+            selection.partition_in.clone_from(members);
+            selection.partition_prefixes.clear();
             selection.filter = None;
         }
         if answer.reads_ordered_candidates(&table.def.def, access, label) { selection.filter = None; }

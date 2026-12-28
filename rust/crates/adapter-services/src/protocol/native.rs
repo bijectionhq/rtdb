@@ -648,7 +648,7 @@ mod tests {
             },
         };
         let guard = tx::Guard::Absent { predicate: Predicate {
-            table: table.clone(), places: [b"home".to_vec()].into(), families: Default::default(),
+            table: table.clone(), partition_in: [b"home".to_vec()].into(), partition_prefixes: Default::default(),
             valid: ValidSelect::All, filter: None,
         } };
         let delta = tx::Mutation::AtomicAdd(tx::AtomicAdd {

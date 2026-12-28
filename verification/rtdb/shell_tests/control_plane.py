@@ -2632,7 +2632,7 @@ class ControlPlaneShellTests(ShellCase):
             ("footprint.row_scope().map(|(places, _)| places)", "None"),
             ("|| footprint.membership().is_some()", "|| false"),
             ("Root::Membership => {}", "Root::Membership => root.include(&digest, &data, None),"),
-            ("for place in places {", "for place in &selection.places {"),
+            ("for place in places {", "for place in &selection.partition_in {"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (mutant,))
 

@@ -88,8 +88,8 @@ pub open spec fn body_index(index: IndexDef) -> bool {
 }
 
 pub open spec fn selects(p: Predicate, def: TableDef, place: Seq<u8>, valid: ValidSelect) -> bool {
-    cloned(def.table, p.table) && p.places.deep_view() == set![place]
-        && p.families.deep_view() == Set::<Seq<u8>>::empty()
+    cloned(def.table, p.table) && p.partition_in.deep_view() == set![place]
+        && p.partition_prefixes.deep_view() == Set::<Seq<u8>>::empty()
         && p.valid == valid && p.filter.is_none()
 }
 
@@ -197,8 +197,8 @@ pub(super) fn predicate(def: &TableDef, place: &[u8]) -> Predicate {
     }
     Predicate {
         table: def.table.clone(),
-        places,
-        families: BTreeSet::new(),
+        partition_in: places,
+        partition_prefixes: BTreeSet::new(),
         valid: ValidSelect::All,
         filter: None,
     }

@@ -211,7 +211,7 @@ mod tests {
         let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(1.0) };
         let query = Query {
             predicate: Predicate {
-                table: def.table.clone(), places: [vec![2]].into(), families: BTreeSet::new(), valid: ValidSelect::All,
+                table: def.table.clone(), partition_in: [vec![2]].into(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
                 filter: Some(Filter::Spatial { column: "loc".into(), area: area.clone() }),
             },
             shape: Shape::Count, staged: Default::default(), section_after: None,

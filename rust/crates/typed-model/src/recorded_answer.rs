@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn an_early_page_is_recorded_up_to_its_cursor_only_where_ids_can_say_how_far() {
         let predicate = Predicate {
-            table: TableName::new("app", "orders").unwrap(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
+            table: TableName::new("app", "orders").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: BTreeSet::new(),
             valid: ValidSelect::All, filter: None,
         };
         let rows = |descending| Shape::Rows {
@@ -242,7 +242,7 @@ mod tests {
         let many = Predicate { filter: Some(Filter::And(vec![paid.clone()])), ..predicate.clone() };
         assert_eq!(filter(&query(&many, rows(false)), None), Some(Filter::And(vec![paid, bound(Compare::Le)])));
 
-        let two = Predicate { places: [b"p".to_vec(), b"q".to_vec()].into(), ..predicate };
+        let two = Predicate { partition_in: [b"p".to_vec(), b"q".to_vec()].into(), ..predicate };
         assert_eq!(filter(&query(&two, rows(false)), None), None);
     }
 }

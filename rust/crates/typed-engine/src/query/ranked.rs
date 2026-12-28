@@ -420,7 +420,7 @@ mod tests {
     fn page(feed: &[&Owner], after: Option<&RankedCursor>, limit: u32) -> RankedPage<(Row, ())> {
         let project = Projection::All;
         let footprint = ReadFootprint {
-            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let mut window = RankedWindow::<()>::new(
@@ -439,7 +439,7 @@ mod tests {
         let project = Projection::All;
         let row = row("p", "id", 0);
         let footprint = ReadFootprint {
-            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let page = |after| {
@@ -463,7 +463,7 @@ mod tests {
     fn text_batches_match_full_hydration_through_holes_ties_and_refill() {
         let project = Projection::All;
         let footprint = ReadFootprint {
-            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let rows = ["a", "b", "c", "d", "e"].map(|id| row("p", id, 0));
@@ -502,7 +502,7 @@ mod tests {
     fn text_refill_keeps_unresolved_origin_ties_and_replay_consumes_the_logical_slice() {
         let project = Projection::All;
         let footprint = ReadFootprint {
-            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let position = RankedPosition {
@@ -544,7 +544,7 @@ mod tests {
     fn a_region_page_orders_and_resumes_by_cell_before_id() {
         let project = Projection::All;
         let footprint = ReadFootprint {
-            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let hits = [("a", 9), ("b", 3), ("c", 3)].map(|(id, cell)| (row("p", id, 0), Rank { score: F64(0.0), cell }));
@@ -569,7 +569,7 @@ mod tests {
     fn a_region_page_cut_by_its_work_bound_holds_only_hits_up_to_the_cut() {
         let project = Projection::All;
         let footprint = ReadFootprint {
-            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let cut = |cell: u64, id: &str| RankedPosition {
@@ -605,7 +605,7 @@ mod tests {
     fn spatial_work_cut_decides_whether_an_oversized_staged_hit_requires_progress() {
         let project = Projection::All;
         let footprint = ReadFootprint::from(&Predicate {
-            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: Default::default(),
             valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
         });
         let mut oversized = row("p", "id", 1);
@@ -629,7 +629,7 @@ mod tests {
     fn a_spatial_page_holds_up_to_the_answer_limit_and_a_ranking_128_hits() {
         let project = Projection::All;
         let footprint = ReadFootprint {
-            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let rows: Vec<_> = (0..300).map(|n| row("p", &format!("{n:04}"), 0)).collect();
@@ -652,7 +652,7 @@ mod tests {
             (hit, held as u64)
         };
         let footprint = || ReadFootprint::from(&Predicate {
-            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: Default::default(),
             valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
         });
         for (project, body) in [(Projection::All, true), (Projection::Columns(Default::default()), false)] {
@@ -687,7 +687,7 @@ mod tests {
         let project = Projection::All;
         for count in [128, 129] {
             let footprint = ReadFootprint {
-                table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+                table: TableName::new("app", "docs").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
                 derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
             };
             let mut window = RankedWindow::new(
@@ -704,7 +704,7 @@ mod tests {
     #[test]
     fn terminal_image_fits_without_a_cursor_but_the_same_prefix_with_a_successor_refuses() {
         let footprint = ReadFootprint::from(&Predicate {
-            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: Default::default(),
             valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
         });
         let project = Projection::All;
@@ -735,7 +735,7 @@ mod tests {
     fn count_exclusion_admits_only_the_key_and_refusal_preserves_the_prior_boundary() {
         let project = Projection::All;
         let footprint = ReadFootprint::from(&Predicate {
-            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: Default::default(),
             valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
         });
         let mut window = RankedWindow::new(
@@ -758,7 +758,7 @@ mod tests {
     fn count_lookahead_tightens_a_byte_cutoff_but_keeps_equal_prefixes() {
         let project = Projection::All;
         let footprint = ReadFootprint::from(&Predicate {
-            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: Default::default(),
             valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
         });
         for order in [RankOrder::Ascending, RankOrder::Descending, RankOrder::Spatial] {
@@ -788,7 +788,7 @@ mod tests {
     fn oversized_and_cumulative_byte_exclusions_keep_the_earliest_tied_position() {
         let project = Projection::All;
         let footprint = ReadFootprint::from(&Predicate {
-            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: Default::default(),
             valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
         });
         for ids in [["d", "b", "a"], ["b", "a", "d"], ["a", "d", "b"]] {
@@ -813,7 +813,7 @@ mod tests {
     fn rank_page_and_exact_resume_share_the_operator_tie_order() {
         let project = Projection::All;
         let footprint = ReadFootprint {
-            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let early = row("p", "id", 1);
@@ -881,7 +881,7 @@ mod tests {
         let alpha = TableName::new("app", "alpha").unwrap();
         let omega = TableName::new("app", "omega").unwrap();
         let footprint = ReadFootprint {
-            table: alpha.clone(), places: BTreeSet::new(), families: BTreeSet::new(), derived: None,
+            table: alpha.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), derived: None,
             text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let project = Projection::All;
@@ -910,7 +910,7 @@ mod tests {
     #[test]
     fn ranked_replay_excludes_a_cursor_row_rewritten_at_a_later_physical_origin() {
         let footprint = ReadFootprint {
-            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(), derived: None,
+            table: TableName::new("app", "docs").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), derived: None,
             text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let project = Projection::All;
@@ -963,7 +963,7 @@ mod tests {
     fn a_ranked_window_rejects_an_indivisible_oversized_first_hit_before_copying_it() {
         let project = Projection::All;
         let footprint = ReadFootprint {
-            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: BTreeSet::new(),
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let mut huge = row("p", "rank1", 0);
@@ -993,7 +993,7 @@ mod tests {
     fn a_ranked_window_under_max_page_bytes_returns_a_bounded_prefix_and_resumes_exactly() {
         let project = Projection::All;
         let footprint = ReadFootprint {
-            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: BTreeSet::new(),
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         // Feed 10 rows in scrambled order over a large corpus; each row is ~4 KiB.
@@ -1038,8 +1038,8 @@ mod tests {
     fn oversized_earlier_slice_evicts_a_tied_image_in_either_arrival_order() {
         let project = Projection::All;
         let footprint = ReadFootprint::from(&Predicate {
-            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(),
-            families: Default::default(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(),
+            partition_prefixes: Default::default(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
         });
         let mut early = row("p", "id", -1);
         early.valid.to = Some(0);
@@ -1062,8 +1062,8 @@ mod tests {
     #[test]
     fn a_repeated_full_key_cannot_straddle_the_page_or_hide_under_late_charges() {
         let footprint = ReadFootprint::from(&Predicate {
-            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(),
-            families: Default::default(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(),
+            partition_prefixes: Default::default(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
         });
         let hit = row("p", "a", 0);
         for limit in [1, 2] {
@@ -1080,8 +1080,8 @@ mod tests {
     fn invalid_scores_cannot_hide_behind_an_exclusion_and_side_overflow_refuses() {
         let project = Projection::All;
         let footprint = ReadFootprint::from(&Predicate {
-            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(),
-            families: Default::default(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(),
+            partition_prefixes: Default::default(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
         });
         for order in [RankOrder::Ascending, RankOrder::Descending, RankOrder::Spatial] {
             let mut window = RankedWindow::new(
@@ -1104,7 +1104,7 @@ mod tests {
     fn a_ranked_window_accounts_for_side_metadata_in_max_page_bytes() {
         let project = Projection::All;
         let footprint = ReadFootprint {
-            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: BTreeSet::new(),
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let meta = RankedPageMeta {

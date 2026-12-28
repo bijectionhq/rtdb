@@ -789,8 +789,8 @@ pub fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootp
     }).transpose()?;
     Ok(ReadFootprint {
         table: typed_wire::table(footprint.table.as_ref())?,
-        places: told.rows.places.iter().map(|place| place.to_vec()).collect(),
-        families: told.rows.families.iter().map(|family| family.to_vec()).collect(),
+        partition_in: told.rows.partition_in.iter().map(|place| place.to_vec()).collect(),
+        partition_prefixes: told.rows.partition_prefixes.iter().map(|family| family.to_vec()).collect(),
         derived,
         text_statistics_partition_limit: told.statistics_limited.ok_or_else(|| invalid("a footprint says whether its statistics were limited"))?,
         text_scores_may_be_sampled: told.may_be_sampled.ok_or_else(|| invalid("a footprint says whether its scores may be sampled"))?,
@@ -956,8 +956,8 @@ mod tests {
                     resume: None,
                     footprint: ReadFootprint {
                         table,
-                        places: BTreeSet::from([b"home".to_vec()]),
-                        families: BTreeSet::new(),
+                        partition_in: BTreeSet::from([b"home".to_vec()]),
+                        partition_prefixes: BTreeSet::new(),
                         derived: None,
                         text_statistics_partition_limit: false,
                         text_scores_may_be_sampled: false,
@@ -1006,7 +1006,7 @@ mod tests {
             (1.0, true, 2.0, 0)
         );
         assert_eq!(
-            wire.footprint.unwrap().places,
+            wire.footprint.unwrap().partition_in,
             [bytes::Bytes::from_static(b"home")]
         );
         let reader = StreamReader::try_new(Cursor::new(wire.arrow_ipc), None).unwrap();
@@ -1171,8 +1171,8 @@ mod tests {
         };
         let footprint = ReadFootprint {
             table: def.table.clone(),
-            places: BTreeSet::from([b"p".to_vec()]),
-            families: BTreeSet::new(),
+            partition_in: BTreeSet::from([b"p".to_vec()]),
+            partition_prefixes: BTreeSet::new(),
             derived: Some(Bytes::from_static(b"witness")),
             text_statistics_partition_limit: false,
             text_scores_may_be_sampled: false,

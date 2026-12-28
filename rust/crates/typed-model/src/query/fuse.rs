@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn a_vector_ceiling_bounds_text_hits_of_its_table_and_excludes_rows_without_a_vector() {
         let predicate = Predicate {
-            table: TableName::new("app", "docs").unwrap(), places: [b"one".to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(),
             valid: crate::filter::ValidSelect::All, filter: None,
         };
         let text = FuseComponent {
@@ -371,7 +371,7 @@ mod tests {
     fn overlapping_fusion_images_must_agree_before_projection() {
         let table = TableName::new("app", "docs").unwrap();
         let predicate = Predicate {
-            table, places: [b"one".to_vec()].into(), families: Default::default(),
+            table, partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(),
             valid: crate::filter::ValidSelect::All, filter: None,
         };
         let components = [1.0, 0.0].into_iter().map(|weight| FuseComponent {
@@ -416,7 +416,7 @@ mod tests {
 
     fn predicate(table: &str) -> Predicate {
         Predicate {
-            table: TableName::new("app", table).unwrap(), places: [b"one".to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", table).unwrap(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(),
             valid: crate::filter::ValidSelect::All, filter: None,
         }
     }
@@ -692,7 +692,7 @@ mod tests {
     fn fusion_keeps_every_component_footprint_and_only_combines_shared_selections() {
         let table = TableName::new("app", "docs").unwrap();
         let predicate = Predicate {
-            table: table.clone(), places: [b"one".to_vec()].into(), families: Default::default(),
+            table: table.clone(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(),
             valid: crate::filter::ValidSelect::All, filter: None,
         };
         let components: Vec<_> = (1..=3).map(|number| FuseComponent {
@@ -724,10 +724,10 @@ mod tests {
         assert_eq!(footprints.len(), 3);
 
         let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
-        components[2].predicate.places = [b"two".to_vec()].into();
+        components[2].predicate.partition_in = [b"two".to_vec()].into();
         let Answer::Fused { page, footprints, .. } = rank(&query) else { unreachable!() };
         assert!(page.footprint.derived.is_none());
-        assert_eq!(footprints[2].places, std::collections::BTreeSet::from([b"two".to_vec()]));
+        assert_eq!(footprints[2].partition_in, std::collections::BTreeSet::from([b"two".to_vec()]));
         assert_eq!(footprints.iter().flat_map(|input| input.derived.as_ref().unwrap().sections()).collect::<Vec<_>>(),
             sections.iter().collect::<Vec<_>>());
     }

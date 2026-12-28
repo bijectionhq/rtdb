@@ -154,11 +154,11 @@ impl Fixture {
             residual: None,
         });
         let query = Query {
-            predicate: Predicate { places: BTreeSet::new(), filter: filter.clone(), ..predicate(&def, HERE) },
+            predicate: Predicate { partition_in: BTreeSet::new(), filter: filter.clone(), ..predicate(&def, HERE) },
             ..shape(&def, Shape::Count)
         };
         let selection = Selection {
-            table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter, projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter, projection: rtdb_typed_model::interest::ChangeProjection::Full,
         };
         let follow = |target, invalidated| Check {
             operation: Operation::Timeline(Timeline::InterestEvents { after: "initial", through: "admitted", target }),
@@ -478,8 +478,8 @@ impl Fixture {
         def.indexes.push(total_index(OnExpire::Drop));
         let selection = Selection {
             table: def.table.clone(),
-            places: BTreeSet::from([HERE.to_vec()]),
-            families: BTreeSet::new(),
+            partition_in: BTreeSet::from([HERE.to_vec()]),
+            partition_prefixes: BTreeSet::new(),
             filter: None,
             projection: rtdb_typed_model::interest::ChangeProjection::Full,
         };
@@ -494,8 +494,8 @@ impl Fixture {
         );
         let expected = || cells(HERE, 1, [("body", Value::Utf8("fox".into()))]);
         let mut by_family = rows(&def);
-        by_family.predicate.places.clear();
-        by_family.predicate.families.insert(b"tenant".to_vec());
+        by_family.predicate.partition_in.clear();
+        by_family.predicate.partition_prefixes.insert(b"tenant".to_vec());
         Vector {
             name: "C4 place closure of rows, ranking, aggregates, change images",
             features: &["typed.family-admission"],
@@ -563,11 +563,11 @@ impl Fixture {
             })),
         };
         let selection = Selection {
-            table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             filter: Some(filter.clone()), projection: rtdb_typed_model::interest::ChangeProjection::Full,
         };
         let query = Query {
-            predicate: Predicate { places: BTreeSet::new(), filter: Some(filter), ..predicate(&def, HERE) },
+            predicate: Predicate { partition_in: BTreeSet::new(), filter: Some(filter), ..predicate(&def, HERE) },
             ..shape(&def, Shape::Count)
         };
         Vector {
@@ -625,7 +625,7 @@ impl Fixture {
         let key_in = |residual| Some(Filter::KeyIn { union: union.clone(), residual });
         let query = Query {
             predicate: Predicate {
-                places: BTreeSet::new(),
+                partition_in: BTreeSet::new(),
                 filter: key_in(None),
                 ..predicate(&def, HERE)
             },
@@ -692,7 +692,7 @@ impl Fixture {
                 operation: Operation::Timeline(Timeline::Changes {
                     after, through,
                     selection: Selection {
-                        table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(),
+                        table: def.table.clone(), partition_in: [HERE.to_vec()].into(), partition_prefixes: BTreeSet::new(),
                         filter: Some(Filter::Compare {
                             column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("lamp".into()),
                         }),
@@ -746,8 +746,8 @@ impl Fixture {
                         through: "deleted",
                         selection: Selection {
                             table: def.table.clone(),
-                            places: BTreeSet::from([HERE.to_vec()]),
-                            families: BTreeSet::new(),
+                            partition_in: BTreeSet::from([HERE.to_vec()]),
+                            partition_prefixes: BTreeSet::new(),
                             filter: None,
                             projection: rtdb_typed_model::interest::ChangeProjection::Full,
                         },
@@ -801,8 +801,8 @@ impl Fixture {
             },
         );
         let mut unbounded = primary.clone();
-        unbounded.predicate.places.clear();
-        unbounded.predicate.families.insert(b"tenant".to_vec());
+        unbounded.predicate.partition_in.clear();
+        unbounded.predicate.partition_prefixes.insert(b"tenant".to_vec());
         let mut speculative = rows(&def);
         speculative.staged = Staged::new(
             vec![Row {
@@ -1499,7 +1499,7 @@ impl Fixture {
         let (key, id) = (|id: u8| Value::Binary(row_key(HERE, &[id])), |id: u8| Value::Id(vec![id]));
         let refused = || Expected::Read(ReadAnswer::InvalidQuery);
         let mut two_places = page(vec![], vec![key(2)]);
-        two_places.predicate.places.insert(THERE.to_vec());
+        two_places.predicate.partition_in.insert(THERE.to_vec());
         let guarded = |retry, values| Batch {
             guards: vec![Guard::Absent { predicate: beyond(values) }], ..self.batch(retry, vec![written(4)])
         };
@@ -1531,8 +1531,8 @@ impl Fixture {
     fn named_places(&self) -> Vector {
         let def = self.def("named_places");
         let most = rtdb_typed_model::model::MAX_KEY_BYTES;
-        let at = |place: Vec<u8>| Predicate { places: [place].into(), ..predicate(&def, HERE) };
-        let of = |family: Vec<u8>| Predicate { places: BTreeSet::new(), families: [family].into(), ..predicate(&def, HERE) };
+        let at = |place: Vec<u8>| Predicate { partition_in: [place].into(), ..predicate(&def, HERE) };
+        let of = |family: Vec<u8>| Predicate { partition_in: BTreeSet::new(), partition_prefixes: [family].into(), ..predicate(&def, HERE) };
         let counted = |predicate: &Predicate, expected| read(
             Some("written"), Query { predicate: predicate.clone(), ..shape(&def, Shape::Count) }, Expected::Read(expected),
         );
@@ -1834,7 +1834,7 @@ impl Fixture {
             intervals: MembershipIntervalSet::new(vec![interval(b"tenant", 1, 3), interval(b"other_", 5, 7)]).unwrap(),
         };
         let selection = Selection {
-            table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), projection: rtdb_typed_model::interest::ChangeProjection::Full,
             filter: Some(Filter::KeyIn { union: KeyInputs::new([selector]).unwrap(), residual: None }),
         };
         let window = |after, keys: Vec<(&[u8], u8)>, registry_changed_at| Check {
@@ -1865,7 +1865,7 @@ impl Fixture {
         let mut erased = row(HERE, 1, "closed unit");
         erased.units.insert(subject.clone());
         let selection = Selection {
-            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(),
+            table: def.table.clone(), partition_in: [HERE.to_vec()].into(), partition_prefixes: BTreeSet::new(),
             filter: Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("closed unit".into()) }),
             projection: rtdb_typed_model::interest::ChangeProjection::Full,
         };
@@ -1903,7 +1903,7 @@ impl Fixture {
         let mut erased = row(HERE, 1, "closed unit");
         erased.units.insert(subject.clone());
         let selection = Selection {
-            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            table: def.table.clone(), partition_in: [HERE.to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full,
         };
         let changes = |expected| Check {
             operation: Operation::Timeline(Timeline::Changes { after: "put", through: "deleted", selection: selection.clone() }), expected,
@@ -1941,7 +1941,7 @@ impl Fixture {
         let subject = table_unit("closed_delete_subject");
         let units: BTreeSet<_> = [subject.clone()].into();
         let selection = Selection {
-            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            table: def.table.clone(), partition_in: [HERE.to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full,
         };
         let image = || Row {
             id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,

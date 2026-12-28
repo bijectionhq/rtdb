@@ -248,7 +248,7 @@ impl Statement<'_> {
 
     /// The rows of `table` in the authorized places.
     fn predicate(&self, table: TableName, filter: Option<Filter>) -> Predicate {
-        Predicate { table, places: self.places.clone(), families: BTreeSet::new(), valid: ValidSelect::All, filter }
+        Predicate { table, partition_in: self.places.clone(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter }
     }
 
     /// One page at the frozen cut, with the place where the next one goes on.

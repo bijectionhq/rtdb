@@ -241,7 +241,7 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
             id: Some(1),
             target: Some(proto::interest::Target::Selection(proto::Selection {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
-                places: vec![Bytes::from_static(KEY_PREFIX)],
+                partition_in: vec![Bytes::from_static(KEY_PREFIX)],
                 ..Default::default()
             })),
         }],
@@ -1276,7 +1276,7 @@ fn count_at(db: Db, at: u64) -> proto::ReadRequest {
         queries: vec![proto::Query {
             predicate: Some(proto::Predicate {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
-                places: vec![Bytes::from_static(KEY_PREFIX)],
+                partition_in: vec![Bytes::from_static(KEY_PREFIX)],
                 valid: Some(proto::ValidSelect { select: Some(proto::valid_select::Select::All(Empty {})) }),
                 ..Default::default()
             }),
@@ -1426,7 +1426,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         selector: MembershipSelector::Range { lower: None, upper: None },
     };
     let selection = Selection {
-        table: table(), places: Default::default(), families: Default::default(), projection: rtdb_typed_model::interest::ChangeProjection::Ids,
+        table: table(), partition_in: Default::default(), partition_prefixes: Default::default(), projection: rtdb_typed_model::interest::ChangeProjection::Ids,
         filter: Some(Filter::KeyIn {
             union: KeyInputs::new([
                 KeySource::Indexed { family: b"team".to_vec(), membership: membership.clone() },
@@ -1473,7 +1473,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
 
     let mut request = sealed_request(db, opening, Some(reverted), 1);
     let empty = Selection {
-        families: Default::default(), filter: Some(Filter::KeyIn { union: KeyInputs::scan(b"absent-family".to_vec(), membership), residual: None }), ..selection
+        partition_prefixes: Default::default(), filter: Some(Filter::KeyIn { union: KeyInputs::scan(b"absent-family".to_vec(), membership), residual: None }), ..selection
     };
     request.1.interests[0].target = Some(proto::interest::Target::Selection(rtdb_adapter_api::typed::selection_to_wire(&empty)));
     let Outcome::IndexedPage(page) = reply(request).await else { panic!("expected empty covered page") };

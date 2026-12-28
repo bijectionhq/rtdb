@@ -37,7 +37,7 @@
     "proof::filter_step::keyset_len_matches": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::compound_terms_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::place_len_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::family_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
+    "proof::filter_step::prefix_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::interval_bounds_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::order_column_admitted": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::membership_target_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
@@ -555,19 +555,19 @@
         }
       ]
     },
-    "family_valid_allows_nul": {
-      "defect": "Admits family containing NUL separator byte.",
+    "prefix_valid_allows_empty": {
+      "defect": "Admits an empty prefix.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/filter/filter_step.rs",
-          "find": "    len <= max_key_bytes && !has_nul\n}",
+          "find": "    len > 0 && len <= max_key_bytes\n}",
           "replace": "    len <= max_key_bytes\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-model/src/filter/filter_step.rs",
-          "function": "family_valid",
+          "function": "prefix_valid",
           "category": "postcondition not satisfied"
         }
       ]

@@ -192,7 +192,7 @@ pub fn change(change: wire::change::Change) -> Vec<u8> { wire::Change { change: 
 pub fn notes(limit: u32) -> Query {
     Query {
         predicate: Predicate {
-            table: table(), places: [b"one".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+            table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
         },
         shape: Shape::Rows { project: Projection::All, order: vec![], limit, after: None },
         staged: Default::default(), section_after: None,

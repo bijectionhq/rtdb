@@ -64,10 +64,10 @@ pub fn checked_footprint_bytes<D>(footprint: &ReadFootprint<D>) -> Option<u64> {
         footprint.table.schema.len(),
         footprint.table.name.len(),
     )?;
-    for place in &footprint.places {
+    for place in &footprint.partition_in {
         total = ranked_step::footprint_entry_bytes(total, place.len())?;
     }
-    for family in &footprint.families {
+    for family in &footprint.partition_prefixes {
         total = ranked_step::footprint_entry_bytes(total, family.len())?;
     }
     ranked_step::footprint_derived_bytes(total, footprint.derived.is_some())
@@ -215,8 +215,8 @@ pub fn page_ended() -> Anomaly {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReadFootprint<D = rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>> {
     pub table: TableName,
-    pub places: BTreeSet<Vec<u8>>,
-    pub families: BTreeSet<Vec<u8>>,
+    pub partition_in: BTreeSet<Vec<u8>>,
+    pub partition_prefixes: BTreeSet<Vec<u8>>,
     pub derived: Option<D>,
     pub text_statistics_partition_limit: bool,
     /// Text scores may come from a published sample of the corpus. The table's definition, the reader's scope and the
@@ -229,14 +229,14 @@ pub struct ReadFootprint<D = rtdb_index_witness::witness::DerivedFootprint<Summa
 impl<D> ReadFootprint<D> {
     /// Physical selection coordinates only. The issued recipe binds residuals and overlays.
     pub fn scope_agreement(&self, predicate: &Predicate) -> (bool, bool, bool) {
-        (self.table == predicate.table, self.places == predicate.places, self.families == predicate.families)
+        (self.table == predicate.table, self.partition_in == predicate.partition_in, self.partition_prefixes == predicate.partition_prefixes)
     }
 }
 
 impl From<&Predicate> for ReadFootprint {
     fn from(predicate: &Predicate) -> Self {
         Self {
-            table: predicate.table.clone(), places: predicate.places.clone(), families: predicate.families.clone(),
+            table: predicate.table.clone(), partition_in: predicate.partition_in.clone(), partition_prefixes: predicate.partition_prefixes.clone(),
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         }
     }

@@ -477,10 +477,10 @@ fn a_guard_watches_what_was_named(
     let wire = carried::guarded_message(table, rows, valid, filter);
     assert(wire.filter == asked);
     let told = carried::guarded(&wire);
-    assert(*told.places == sent.places && *told.families == sent.families);
+    assert(*told.partition_in == sent.partition_in && *told.partition_prefixes == sent.partition_prefixes);
     let ghost sent = stored;
     let told = kept_fields::guarded(kept_fields::guarded_message(stored));
-    assert(told.places == sent.places && told.families == sent.families && told.filter == sent.filter);
+    assert(told.partition_in == sent.partition_in && told.partition_prefixes == sent.partition_prefixes && told.filter == sent.filter);
 }
 
 /// A feed delivers the rows that were selected.
@@ -492,7 +492,7 @@ fn a_feed_selects_what_was_named(
     let wire = carried::selected_message(table, rows, filter, false, None);
     assert(wire.filter == asked && !wire.ids_only);
     let told = carried::selected(&wire);
-    assert(*told.places == sent.places && *told.families == sent.families);
+    assert(*told.partition_in == sent.partition_in && *told.partition_prefixes == sent.partition_prefixes);
 }
 
 /// A client makes its guard of what the answer read.
@@ -502,7 +502,7 @@ fn a_footprint_keeps_what_was_read(
     let ghost sent = row;
     let wire = carried::footprint_message(table, row, dependency);
     let told = carried::footprint(&wire);
-    assert(*told.rows.places == sent.rows.places && *told.rows.families == sent.rows.families);
+    assert(*told.rows.partition_in == sent.rows.partition_in && *told.rows.partition_prefixes == sent.rows.partition_prefixes);
     assert(told.statistics_limited == Some(sent.statistics_limited) && told.may_be_sampled == Some(sent.may_be_sampled));
     assert(*told.count_digest == sent.count_digest && *told.aggregate_digest == sent.aggregate_digest);
 }

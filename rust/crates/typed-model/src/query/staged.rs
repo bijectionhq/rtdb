@@ -164,7 +164,7 @@ fn series_staging_checks_table_and_place_before_selection() {
         }).into(),
     };
     let predicate = Predicate {
-        table: table.clone(), places: [vec![1]].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+        table: table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
     };
     let mut staged = Staged::default();
     staged.instant_series.push(Edit {

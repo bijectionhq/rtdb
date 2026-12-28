@@ -268,7 +268,8 @@ message Query {
   message Fuse {
     message Component {
       Table table = 1;
-      repeated bytes places = 2;
+      reserved 2;
+      repeated bytes partition_in = 50;
       oneof rank {
         Text text = 3;
         Vector vector = 4;
@@ -279,7 +280,8 @@ message Query {
       // Finite and nonnegative. At least one component has positive weight.
       optional double weight = 5;
       Filter filter = 6;
-      repeated bytes families = 7;
+      reserved 7;
+      repeated bytes partition_prefixes = 51;
       ValidSelect valid = 8;
       Staged staged = 9;
       // Required. Hits carry the union for this physical table only.
@@ -315,9 +317,11 @@ message Query {
   message SpatialJoin {
     message Right {
       Table table = 1;
-      repeated bytes places = 2;
+      reserved 2;
+      repeated bytes partition_in = 50;
       Filter filter = 3;
-      repeated bytes families = 4;
+      reserved 4;
+      repeated bytes partition_prefixes = 51;
       ValidSelect valid = 5;
       Staged staged = 6;
       string index = 7;

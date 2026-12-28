@@ -153,16 +153,16 @@ impl IndexedChangeWindow {
     }
 }
 
-/// One family of whole-row images, with no row predicate or valid-time projection.
-pub struct PlaceFamilyRows(Selection);
+/// Whole-row images under one partition prefix, with no row predicate or valid-time projection.
+pub struct PrefixRows(Selection);
 
-impl PlaceFamilyRows {
-    pub fn new(table: TableName, family: Vec<u8>) -> Option<Self> {
-        if !interest_step::names_family(family.len(), rtdb_value::place::family_of(&family) == family.as_slice()) {
+impl PrefixRows {
+    pub fn new(table: TableName, prefix: Vec<u8>) -> Option<Self> {
+        if !interest_step::names_prefix(prefix.len()) {
             return None;
         }
         Some(Self(Selection {
-            table, places: BTreeSet::new(), families: BTreeSet::from([family]), filter: None, projection: ChangeProjection::Full,
+            table, partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::from([prefix]), filter: None, projection: ChangeProjection::Full,
         }))
     }
 

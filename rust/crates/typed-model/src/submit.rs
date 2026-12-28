@@ -221,7 +221,7 @@ impl IndexedGuardBasis {
     /// deduplicated union of every registry owner's members, and the registry evidence stays this (the deciding owner's) one.
     pub fn absorb(&mut self, part: Self) {
         match (&mut self.data, part.data) {
-            (Some(data), Some(more)) => data.places.extend(more.places),
+            (Some(data), Some(more)) => data.partition_in.extend(more.partition_in),
             (slot, more) => if slot.is_none() { *slot = more; },
         }
     }
@@ -1436,7 +1436,7 @@ mod tests {
         let cut = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 3), system_time: Timestamp(30) };
         let guard = |destinations: &[&[u8]]| Predicate {
             table: TableName { schema: "public".into(), name: "notes".into() },
-            places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+            partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(Filter::KeyIn {
                 union: KeyInputs::new(destinations.iter().map(|place| KeySource::Literal(place.to_vec()))).unwrap(),
                 residual: None,
@@ -1450,11 +1450,11 @@ mod tests {
         let evidence = deciding.registry.cut();
         deciding.absorb(part(&[b"b", b"c"]));
         deciding.absorb(IndexedGuardBasis { data: None, ..part(&[b"z"]) });
-        assert_eq!(deciding.data.as_ref().unwrap().places, BTreeSet::from([b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]));
+        assert_eq!(deciding.data.as_ref().unwrap().partition_in, BTreeSet::from([b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]));
         assert_eq!(deciding.registry.cut(), evidence);
 
         let mut empty = IndexedGuardBasis { data: None, ..part(&[b"z"]) };
         empty.absorb(part(&[b"c"]));
-        assert_eq!(empty.data.unwrap().places, BTreeSet::from([b"c".to_vec()]), "an owner with no member takes the next owner's");
+        assert_eq!(empty.data.unwrap().partition_in, BTreeSet::from([b"c".to_vec()]), "an owner with no member takes the next owner's");
     }
 }

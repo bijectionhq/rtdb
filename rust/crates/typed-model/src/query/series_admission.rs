@@ -129,8 +129,8 @@ mod tests {
     #[test]
     fn only_a_new_series_can_restart_a_present_pair() {
         let mut predicate = Predicate {
-            table: TableName::new("app", "ticks").unwrap(), places: [vec![1]].into(),
-            families: Default::default(), valid: ValidSelect::Present(0), filter: None,
+            table: TableName::new("app", "ticks").unwrap(), partition_in: [vec![1]].into(),
+            partition_prefixes: Default::default(), valid: ValidSelect::Present(0), filter: None,
         };
         let ids = [vec![1], vec![2]].into();
         let sample = |id: &'static [u8], from| Sample { place: &[1], id, from, to: sample_end(from), expires: None };
@@ -154,8 +154,8 @@ mod tests {
     #[test]
     fn continuation_binds_context_scope_horizon_and_last_instant() {
         let predicate = Predicate {
-            table: TableName::new("app", "ticks").unwrap(), places: [vec![1]].into(),
-            families: Default::default(), valid: ValidSelect::Present(10), filter: None,
+            table: TableName::new("app", "ticks").unwrap(), partition_in: [vec![1]].into(),
+            partition_prefixes: Default::default(), valid: ValidSelect::Present(10), filter: None,
         };
         let cursor = |digest, place, at| Keyset(vec![
             Value::Binary(vec![digest; 32]), Value::Binary(vec![place]), Value::Binary(vec![2]), Value::Timestamp(at),

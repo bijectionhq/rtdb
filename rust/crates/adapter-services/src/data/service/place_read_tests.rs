@@ -101,8 +101,8 @@ fn read(database: DatabaseId, places: &[&[u8]]) -> proto::ReadRequest {
     let query = Query {
         predicate: Predicate {
             table: definition().table,
-            places: places.iter().map(|place| place.to_vec()).collect::<BTreeSet<_>>(),
-            families: Default::default(),
+            partition_in: places.iter().map(|place| place.to_vec()).collect::<BTreeSet<_>>(),
+            partition_prefixes: Default::default(),
             valid: ValidSelect::All,
             filter: None,
         },

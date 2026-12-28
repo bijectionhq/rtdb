@@ -99,7 +99,7 @@ fn predicate(json: &Json) -> Predicate {
         Json::Object(object) => ValidSelect::Overlaps(valid_time(&object["overlaps"])),
         other => panic!("an unknown valid selection {other}"),
     };
-    Predicate { table: table(), places: set("places"), families: set("families"), valid, filter: json.get("filter").map(filter) }
+    Predicate { table: table(), partition_in: set("partition_in"), partition_prefixes: set("partition_prefixes"), valid, filter: json.get("filter").map(filter) }
 }
 
 fn units(json: &Json) -> BTreeSet<Vec<u8>> {
@@ -223,7 +223,7 @@ async fn logical_key_guards_reach_the_writing_branch_at_the_ordered_predecessor(
         (receipt.basis.position(), receipt.adapter.unwrap())
     };
     let unchanged = |since, filter: Json| Guard::Unchanged {
-        since, predicate: predicate(&json!({"places":["t1","t2"], "valid":{"at":100}, "filter":filter})),
+        since, predicate: predicate(&json!({"partition_in":["t1","t2"], "valid":{"at":100}, "filter":filter})),
     };
     let key = || json!({"and":[{"eq":["s","journey-1"]},{"eq":["n",0]}]});
     let proposed = || step(&json!({"put":{"id":"new","place":"t1","s":"journey-1","n":0}}));

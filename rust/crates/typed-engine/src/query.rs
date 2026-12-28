@@ -114,7 +114,7 @@ mod tests {
 
     fn query(shape: Shape) -> Query {
         Query {
-            predicate: Predicate { table: def().table, places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
+            predicate: Predicate { table: def().table, partition_in: BTreeSet::from([b"p".to_vec()]), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None },
             shape,
             staged: Staged::default(),
             section_after: None,
@@ -189,7 +189,7 @@ mod tests {
             index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near, project: Projection::All, limit: 1, after: None,
             within: None,
         });
-        read.predicate.places.insert(b"q".to_vec());
+        read.predicate.partition_in.insert(b"q".to_vec());
         read
     }
 

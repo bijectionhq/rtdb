@@ -287,7 +287,7 @@ mod tests {
         let query = proto::Query {
             predicate: Some(proto::Predicate {
                 table: Some(typed::table_to_wire(&table)),
-                places: vec![Bytes::from_static(b"tenant-a")],
+                partition_in: vec![Bytes::from_static(b"tenant-a")],
                 ..Default::default()
             }),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
@@ -364,7 +364,7 @@ mod tests {
             .is_err()
         );
         let mut altered = request.clone();
-        altered[0].predicate.as_mut().unwrap().places[0] = Bytes::from_static(b"tenant-b");
+        altered[0].predicate.as_mut().unwrap().partition_in[0] = Bytes::from_static(b"tenant-b");
         assert!(verify(&cut, &certificate, &altered).is_err());
         certificate.read_selection.as_mut().unwrap().queries[0].tables[0].oid = 20;
         assert!(!selected.opens(&cut, &certificate));

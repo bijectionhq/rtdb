@@ -1037,7 +1037,7 @@ mod tests {
             query::{equijoin::Mode, join_chain::TupleColumn, join_read::{Join, JoinOn, JoinOutput, JoinQuery}},
         };
         let all = |name: &str| Predicate {
-            table: TableName::new("app", name).unwrap(), places: Default::default(), families: Default::default(), valid: ValidSelect::All, filter: None,
+            table: TableName::new("app", name).unwrap(), partition_in: Default::default(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
         };
         let id = |relation| TupleColumn { relation, field: "_id".into() };
         let join = JoinQuery {
@@ -1135,7 +1135,7 @@ mod tests {
         let count = proto::Query {
             predicate: Some(proto::Predicate {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
-                places: vec![Bytes::from_static(b"owners")],
+                partition_in: vec![Bytes::from_static(b"owners")],
                 valid: Some(proto::ValidSelect { select: Some(proto::valid_select::Select::All(proto::Empty {})) }),
                 ..Default::default()
             }),
@@ -1156,12 +1156,12 @@ mod tests {
         assert!(!read.queries[0].query.predicate.every_place());
         assert!(read.work.enabled());
 
-        request.queries[0].predicate.as_mut().unwrap().places = (0..65u32)
+        request.queries[0].predicate.as_mut().unwrap().partition_in = (0..65u32)
             .map(|index| Bytes::copy_from_slice(&index.to_be_bytes())).collect();
         let wider = sealed(&request).unwrap();
-        assert_eq!(wider.queries[0].query.predicate.places.len(), 65);
+        assert_eq!(wider.queries[0].query.predicate.partition_in.len(), 65);
         let live = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: request.queries.clone(), ..Default::default() };
-        assert_eq!(DecodedRead::try_from(&live).unwrap().queries.unwrap()[0].query.predicate.places.len(), 65);
+        assert_eq!(DecodedRead::try_from(&live).unwrap().queries.unwrap()[0].query.predicate.partition_in.len(), 65);
         for live in [
             proto::ReadRequest { selector: None, ..request.clone() },
             proto::ReadRequest { writer_epoch: Some(1), ..request.clone() },
@@ -1181,7 +1181,7 @@ mod tests {
         require_read_request_budget(READ_ENVELOPE_BYTES).unwrap();
         let query = proto::Query {
             predicate: Some(proto::Predicate {
-                places: vec![Bytes::from(vec![1; READ_ENVELOPE_BYTES / 2])],
+                partition_in: vec![Bytes::from(vec![1; READ_ENVELOPE_BYTES / 2])],
                 ..Default::default()
             }),
             ..Default::default()
@@ -1424,7 +1424,7 @@ mod tests {
         read.witness = AnswerWitness::Inline;
         assert!(!read.records_all_place_series());
         read.witness = AnswerWitness::Recorded;
-        read.queries.as_mut().unwrap()[0].query.predicate.places.insert(vec![1]);
+        read.queries.as_mut().unwrap()[0].query.predicate.partition_in.insert(vec![1]);
         assert!(!read.records_all_place_series());
 
         let contributors_query = proto::Query {

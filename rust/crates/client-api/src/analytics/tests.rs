@@ -33,7 +33,7 @@ impl AnalyticalReader for Script {
 
 fn scan() -> ArrowScan {
     let table = TableName { schema: "app".into(), name: "items".into() };
-    let predicate = Predicate { table, places: Default::default(), families: Default::default(), valid: ValidSelect::All, filter: None };
+    let predicate = Predicate { table, partition_in: Default::default(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None };
     ArrowScan::of(Version(9), predicate, Projection::All)
 }
 

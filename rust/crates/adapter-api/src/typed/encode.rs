@@ -211,7 +211,7 @@ fn valid_select_to_wire(valid: ValidSelect) -> proto::ValidSelect {
 pub fn predicate_to_wire(predicate: &Predicate) -> proto::Predicate {
     carried::guarded_message(
         table_to_wire(&predicate.table),
-        SelectorRow { places: keys_to_wire(&predicate.places), families: keys_to_wire(&predicate.families) },
+        SelectorRow { partition_in: keys_to_wire(&predicate.partition_in), partition_prefixes: keys_to_wire(&predicate.partition_prefixes) },
         valid_select_to_wire(predicate.valid),
         predicate.filter.as_ref().map(filter_to_wire),
     )
@@ -225,7 +225,7 @@ pub fn selection_to_wire(selection: &Selection) -> proto::Selection {
     });
     carried::selected_message(
         table_to_wire(&selection.table),
-        SelectorRow { places: keys_to_wire(&selection.places), families: keys_to_wire(&selection.families) },
+        SelectorRow { partition_in: keys_to_wire(&selection.partition_in), partition_prefixes: keys_to_wire(&selection.partition_prefixes) },
         selection.filter.as_ref().map(filter_to_wire),
         ids_only,
         columns.map(|names| proto::ChangeColumns { names: names.iter().cloned().collect() }),
@@ -418,7 +418,7 @@ fn rank_to_wire(rank: &FuseRank) -> Result<proto::query::fuse::component::Rank, 
 fn component_to_wire(component: &FuseComponent) -> Result<proto::query::fuse::Component, Status> {
     let p = predicate_to_wire(&component.predicate);
     Ok(proto::query::fuse::Component {
-        table: p.table, places: p.places, families: p.families, valid: p.valid, filter: p.filter,
+        table: p.table, partition_in: p.partition_in, partition_prefixes: p.partition_prefixes, valid: p.valid, filter: p.filter,
         project: Some(projection_to_wire(&component.project)), rank: Some(rank_to_wire(&component.rank)?),
         weight: Some(component.weight.0), staged: staged_to_wire(&component.staged)?,
     })
@@ -427,7 +427,7 @@ fn component_to_wire(component: &FuseComponent) -> Result<proto::query::fuse::Co
 fn join_right_to_wire(right: &JoinRight) -> Result<proto::query::spatial_join::Right, Status> {
     let p = predicate_to_wire(&right.predicate);
     Ok(proto::query::spatial_join::Right {
-        table: p.table, places: p.places, filter: p.filter, families: p.families, valid: p.valid,
+        table: p.table, partition_in: p.partition_in, filter: p.filter, partition_prefixes: p.partition_prefixes, valid: p.valid,
         staged: staged_to_wire(&right.staged)?, index: right.index.clone(), project: Some(projection_to_wire(&right.project)),
     })
 }

@@ -123,8 +123,8 @@ mod tests {
         let query = Query {
             predicate: Predicate {
                 table: table.clone(),
-                places: [b"east".to_vec()].into(),
-                families: Default::default(),
+                partition_in: [b"east".to_vec()].into(),
+                partition_prefixes: Default::default(),
                 valid: ValidSelect::All,
                 filter: None,
             },

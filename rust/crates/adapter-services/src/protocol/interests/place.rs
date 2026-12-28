@@ -31,8 +31,8 @@ fn field_name(column: &Column) -> Option<&String> {
 pub(super) fn destinations(selection: &Selection) -> Destinations<Vec<u8>> {
     Destinations {
         every: selection.every_place(),
-        places: selection.places.iter().cloned().collect(),
-        families: selection.families.iter().cloned().collect(),
+        places: selection.partition_in.iter().cloned().collect(),
+        families: selection.partition_prefixes.iter().cloned().collect(),
     }
 }
 

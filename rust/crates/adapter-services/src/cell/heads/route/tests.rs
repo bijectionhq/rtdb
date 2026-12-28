@@ -2452,7 +2452,7 @@ async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_compon
     let bound = fixture.heads.clone().bind(public, None);
     let component = |table: &str| Component {
         table: Some(proto::Table { schema: "app".into(), name: table.into() }),
-        places: vec![Bytes::from_static(b"home")],
+        partition_in: vec![Bytes::from_static(b"home")],
         weight: Some(1.0),
         project: Some(proto::Projection {
             projection: Some(proto::projection::Projection::All(proto::Empty {})),
@@ -2472,7 +2472,7 @@ async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_compon
     let explicit = request(vec![component("docs"), component("notes")]);
     assert_eq!(bound.sealed_read(explicit).await.err(), Some(Reason::Unavailable(Empty {})));
 
-    let every_place = Component { places: Vec::new(), ..component("notes") };
+    let every_place = Component { partition_in: Vec::new(), ..component("notes") };
     let wide = request(vec![component("docs"), every_place]);
     assert_eq!(bound.sealed_read(wide).await.err(), Some(Reason::Unauthorized(Default::default())));
 }

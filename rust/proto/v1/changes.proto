@@ -8,15 +8,17 @@ import "v1/evidence.proto";
 import "v1/outcome.proto";
 import "v1/types.proto";
 
-// The rows of one table, at named places, a change feed selects.
+// The rows of one table, under a partition predicate, a change feed selects.
 // Changes bounds the encoded selection registration, and the open of a sealed
 // range, by the same byte budget as Read.
 message Selection {
   Table table = 1;
-  // Empty places and families select every place. The request or Changes
+  // Empty partition_in and partition_prefixes select every partition. The request or Changes
   // interest needs the current writer epoch or unrestricted Read over the database.
-  repeated bytes places = 2;
-  repeated bytes families = 5;
+  reserved 2;
+  repeated bytes partition_in = 50;
+  reserved 5;
+  repeated bytes partition_prefixes = 51;
   // An exact-destination KeyIn selects its distinct named places.
   // On live Changes, a KeyIn with indexed sources captures its distinct
   // destinations at the registration cursor's complete basis. Positioned feeds
@@ -46,10 +48,11 @@ message ChangeImages {
 // One target under an id the client chooses, distinct among the feed's live
 // interests. A SealedRange accepts selection targets.
 message Interest {
-  // Whole-row updates of one place family in a table without valid time.
+  // Whole-row updates under one binary partition prefix in a table without valid time.
   message LatestRows {
     Table table = 1;
-    bytes family = 2;
+    reserved 2;
+    bytes partition_prefix = 3;
   }
   reserved 5;
   // The rows at one place whose ids hash into a range.

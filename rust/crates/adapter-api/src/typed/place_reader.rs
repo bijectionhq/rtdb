@@ -55,7 +55,7 @@ fn query_stays_at(place: &[u8], query: &proto::Query) -> bool {
 }
 
 fn predicate_stays_at(place: &[u8], predicate: &proto::Predicate) -> bool {
-    let proto::Predicate { table: _, places, families, valid: _, filter } = predicate;
+    let proto::Predicate { table: _, partition_in: places, partition_prefixes: families, valid: _, filter } = predicate;
     step::place_predicate(place, places.len(), places.first().map(|label| label.as_ref()), families.len())
         && filter.as_ref().is_none_or(filter_stays)
 }
@@ -113,7 +113,7 @@ mod tests {
 
     fn query(places: &[&[u8]]) -> proto::Query {
         proto::Query {
-            predicate: Some(proto::Predicate { places: places.iter().map(|place| place.to_vec().into()).collect(), ..Default::default() }),
+            predicate: Some(proto::Predicate { partition_in: places.iter().map(|place| place.to_vec().into()).collect(), ..Default::default() }),
             shape: Some(Shape::Count(proto::Empty {})),
             ..Default::default()
         }
@@ -145,7 +145,7 @@ mod tests {
             assert!(!reader_may_ask(&scope(&[PLACE]), &read(vec![query(&[PLACE]), query(places)])));
         }
         let mut family = query(&[PLACE]);
-        family.predicate.as_mut().unwrap().families = vec![b"tenant".to_vec().into()];
+        family.predicate.as_mut().unwrap().partition_prefixes = vec![b"tenant".to_vec().into()];
         assert!(!reader_may_ask(&scope(&[PLACE]), &read(vec![family])));
     }
 

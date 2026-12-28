@@ -158,8 +158,8 @@ mod tests {
     fn predicate() -> Predicate {
         Predicate {
             table: TableName::new("app", "docs").unwrap(),
-            places: [b"public".to_vec()].into(),
-            families: Default::default(), valid: ValidSelect::All, filter: None,
+            partition_in: [b"public".to_vec()].into(),
+            partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
         }
     }
 

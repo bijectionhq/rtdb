@@ -268,7 +268,7 @@ mod tests {
     fn spatial_distance_admission_orders_projected_prefixes_and_distinguishes_valid_slices() {
         let predicate = Predicate {
             table: TableName::new("app", "places").unwrap(),
-            places: [vec![1], vec![2]].into(), families: Default::default(),
+            partition_in: [vec![1], vec![2]].into(), partition_prefixes: Default::default(),
             valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
         };
         let query = Query {

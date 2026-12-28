@@ -16,7 +16,7 @@ impl Adapter {
         let mut erased = row(HERE, 1, "closed unit");
         erased.units.insert(subject.clone());
         let selection = Selection {
-            table: def.table.clone(), places: [HERE.to_vec()].into(), families: Default::default(), filter: None,
+            table: def.table.clone(), partition_in: [HERE.to_vec()].into(), partition_prefixes: Default::default(), filter: None,
             projection: ChangeProjection::Full,
         };
         let defined = applied(self.submit_batch(&fixture.batch(1, vec![Mutation::Define(def.clone())])).await?)?;

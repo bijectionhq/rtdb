@@ -75,15 +75,15 @@ pub mod v1 {
         pub struct Filter { pub filter: u8 }
         pub struct ChangeColumns { pub names: Vec<String> }
         pub struct Predicate {
-            pub table: Option<Table>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub valid: Option<ValidSelect>,
+            pub table: Option<Table>, pub partition_in: Vec<Vec<u8>>, pub partition_prefixes: Vec<Vec<u8>>, pub valid: Option<ValidSelect>,
             pub filter: Option<Filter>,
         }
         pub struct Selection {
-            pub table: Option<Table>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub filter: Option<Filter>,
+            pub table: Option<Table>, pub partition_in: Vec<Vec<u8>>, pub partition_prefixes: Vec<Vec<u8>>, pub filter: Option<Filter>,
             pub ids_only: bool, pub columns: Option<ChangeColumns>,
         }
         pub struct ReadFootprint {
-            pub table: Option<Table>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub text_statistics_partition_limit: Option<bool>,
+            pub table: Option<Table>, pub partition_in: Vec<Vec<u8>>, pub partition_prefixes: Vec<Vec<u8>>, pub text_statistics_partition_limit: Option<bool>,
             pub count_contributor_digest: Option<Vec<u8>>, pub aggregate_contributor_digest: Option<Vec<u8>>,
             pub text_scores_may_be_sampled: Option<bool>,
             pub dependency: Option<read_footprint::Dependency>,
@@ -261,7 +261,7 @@ pub mod kept {
     pub struct ValidSelect { pub kind: u8 }
     pub struct Filter { pub kind: u8 }
     pub struct Predicate {
-        pub table: Option<TypedTable>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub valid: Option<ValidSelect>,
+        pub table: Option<TypedTable>, pub partition_in: Vec<Vec<u8>>, pub partition_prefixes: Vec<Vec<u8>>, pub valid: Option<ValidSelect>,
         pub filter: Option<Filter>,
     }
     pub struct HoldRetain {

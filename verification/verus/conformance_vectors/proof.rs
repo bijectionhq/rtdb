@@ -111,7 +111,7 @@ pub mod filter {
     use super::*;
     pub enum ValidSelect { All, At(i64), Other(Vec<u8>) }
     pub struct Predicate {
-        pub table: Vec<u8>, pub places: BTreeSet<Vec<u8>>, pub families: BTreeSet<Vec<u8>>,
+        pub table: Vec<u8>, pub partition_in: BTreeSet<Vec<u8>>, pub partition_prefixes: BTreeSet<Vec<u8>>,
         pub valid: ValidSelect, pub filter: Option<Vec<u8>>,
     }
 }

@@ -627,7 +627,7 @@ struct Follower {
 
 fn followed_place() -> Selection {
     Selection {
-        table: table(), places: [KEY_PREFIX.to_vec()].into(), families: BTreeSet::new(), filter: None, projection: ChangeProjection::Full,
+        table: table(), partition_in: [KEY_PREFIX.to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None, projection: ChangeProjection::Full,
     }
 }
 
@@ -766,7 +766,7 @@ fn scan(limit: u32, after: Option<Keyset>, descending: bool) -> Query {
     };
     Query {
         predicate: Predicate {
-            table: table(), places: BTreeSet::from([KEY_PREFIX.to_vec()]), families: BTreeSet::new(),
+            table: table(), partition_in: BTreeSet::from([KEY_PREFIX.to_vec()]), partition_prefixes: BTreeSet::new(),
             valid: ValidSelect::All, filter: None,
         },
         shape, staged: Default::default(), section_after: None,
@@ -1237,7 +1237,7 @@ pub fn a_folding_total_tells_a_reader_of_labels_nothing_of_another_place<R: Refe
         pair.apply(vec![event(1, KEY_PREFIX, SOON), event(2, KEY_PREFIX, SOON), event(3, OTHER, SOON)]).await;
 
         let mut query = scan(1, None, false);
-        query.predicate.places.insert(OTHER.to_vec());
+        query.predicate.partition_in.insert(OTHER.to_vec());
         query.shape = Shape::Total { index: "events".into(), group: vec![], frame: None };
         let total = |count| Answer::Total { count, sums: vec![] };
         let one = reader(&[KEY_PREFIX]);
@@ -1557,8 +1557,8 @@ pub fn a_watched_family_tells_nothing_of_a_hidden_place<R: Reference>() {
         pair.apply(vec![event(1, b"team\0a"), event(2, b"team\0b")]).await;
 
         let mut query = scan(1, None, false);
-        query.predicate.places.clear();
-        query.predicate.families.insert(b"team".to_vec());
+        query.predicate.partition_in.clear();
+        query.predicate.partition_prefixes.insert(b"team".to_vec());
         query.shape = Shape::Total { index: "events".into(), group: vec![], frame: None };
         let scope = reader(&[b"team\0a", b"team\0c"]);
         let (answer, watched) = pair.watched(&scope, &query).await;
@@ -1590,8 +1590,8 @@ pub fn a_new_place_outside_the_valid_time_ends_nothing<R: Reference>() {
         pair.apply(vec![event(1, b"team\0a", (10, 20))]).await;
 
         let mut query = scan(1, None, false);
-        query.predicate.places.clear();
-        query.predicate.families.insert(b"team".to_vec());
+        query.predicate.partition_in.clear();
+        query.predicate.partition_prefixes.insert(b"team".to_vec());
         query.predicate.valid = ValidSelect::At(15);
         query.shape = Shape::Total { index: "events".into(), group: vec![], frame: None };
         let scope = ScopeFilter::Unrestricted;
@@ -1625,7 +1625,7 @@ pub fn an_erase_tells_nothing_of_a_hidden_place<R: Reference>() {
         pair.apply(vec![event(1, KEY_PREFIX, b"unit/kept"), event(2, KEY_PREFIX, b"unit/shown"), event(3, OTHER, b"unit/hidden")]).await;
 
         let mut query = scan(1, None, false);
-        query.predicate.places.insert(OTHER.to_vec());
+        query.predicate.partition_in.insert(OTHER.to_vec());
         query.shape = Shape::Total { index: "events".into(), group: vec![], frame: None };
         let one = reader(&[KEY_PREFIX]);
         let (answer, watched) = pair.watched(&one, &query).await;
@@ -1682,8 +1682,8 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
         ]).await;
 
         let mut count = scan(10, None, false);
-        count.predicate.places.clear();
-        count.predicate.families.clear();
+        count.predicate.partition_in.clear();
+        count.predicate.partition_prefixes.clear();
         count.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: grants.clone(), index: "by_group".into(), place: REGISTRY.to_vec(), valid: None, member_column: "member".into(),
@@ -1906,8 +1906,8 @@ pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>()
         ]).await;
 
         let mut query = scan(10, None, false);
-        query.predicate.places.clear();
-        query.predicate.families.clear();
+        query.predicate.partition_in.clear();
+        query.predicate.partition_prefixes.clear();
         query.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: grants.clone(), index: "by_group".into(), place: REGISTRY.to_vec(), valid: None, member_column: "member".into(),
@@ -2076,7 +2076,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
         assert_eq!(series.blocks().len(), 2);
         for (&cut, expected) in cuts.iter().zip([vec![10, 30, 40], vec![10, 20, 30, 40], vec![10, 20, 40], vec![20, 40]]) {
             let query = Query {
-                predicate: Predicate { table: table(), places: [KEY_PREFIX.to_vec()].into(), families: Default::default(),
+                predicate: Predicate { table: table(), partition_in: [KEY_PREFIX.to_vec()].into(), partition_prefixes: Default::default(),
                     valid: ValidSelect::Overlaps(ValidTime { from: 10, to: Some(41) }), filter: None },
                 shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 10, after: None },
                 staged: Default::default(), section_after: None,
@@ -2097,7 +2097,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
         let mut after = None;
         for start in [10, 20, 40] {
             let query = Query {
-                predicate: Predicate { table: table(), places: [KEY_PREFIX.to_vec()].into(), families: Default::default(),
+                predicate: Predicate { table: table(), partition_in: [KEY_PREFIX.to_vec()].into(), partition_prefixes: Default::default(),
                     valid: ValidSelect::All, filter: None },
                 shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 1, after },
                 staged: Default::default(), section_after: None,
@@ -2292,8 +2292,8 @@ pub fn primary_rows_empty_window_and_system_from_parity<R: Reference>() {
         let make_query = |after: Option<Keyset>| Query {
             predicate: Predicate {
                 table: table(),
-                places: BTreeSet::from([KEY_PREFIX.to_vec()]),
-                families: BTreeSet::new(),
+                partition_in: BTreeSet::from([KEY_PREFIX.to_vec()]),
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::All,
                 filter: filter.clone(),
             },

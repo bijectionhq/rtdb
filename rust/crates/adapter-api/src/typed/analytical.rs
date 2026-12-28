@@ -116,7 +116,7 @@ mod tests {
             queries: vec![proto::Query {
                 predicate: Some(proto::Predicate {
                     table: Some(proto::Table { schema: "app".into(), name: "orders".into() }),
-                    places: vec![vec![3].into()],
+                    partition_in: vec![vec![3].into()],
                     ..Default::default()
                 }),
                 shape: Some(proto::query::Shape::PrimaryRows(proto::query::PrimaryRows {

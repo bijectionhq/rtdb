@@ -47,7 +47,7 @@ impl Adapter {
         wire::Query {
             predicate: Some(wire::Predicate {
                 table: Some(wire::Table { schema: "app".into(), name: format!("budget_{}", self.scope.simple()) }),
-                places,
+                partition_in: places,
                 ..Default::default()
             }),
             shape: Some(wire::query::Shape::Count(wire::Empty {})),

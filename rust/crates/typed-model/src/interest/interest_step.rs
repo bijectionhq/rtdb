@@ -113,12 +113,12 @@ pub(super) fn selects(placed: bool, taken: Option<bool>) -> bool {
     }
 }
 
-/// Whether `length` bytes that are their own family (`whole`) can name one. A key gives the length of a family 16 bits.
+/// A nonempty partition prefix fits the key length field.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (length <= 0xffff && whole),
+    ensures out <==> (length > 0 && length <= 0xffff),
 ))]
-pub fn names_family(length: usize, whole: bool) -> bool {
-    length <= 0xffff && whole
+pub fn names_prefix(length: usize) -> bool {
+    length > 0 && length <= 0xffff
 }
 
 /// The bytes that an interest is charged: its evidence and, where it delivers rows, their selection. They stop at the memory

@@ -28,7 +28,7 @@ use rtdb_typed_model::{
 };
 use rtdb_typed_engine::{
     changes::{IntervalErase, IntervalErases, PastRestore}, erase::ErasedUnits,
-    interest::{PlaceFamilyRows, WitnessInterest},
+    interest::{PrefixRows, WitnessInterest},
     judge::{woken::{self, first_woken}, PreparedBatch, Resolution, SubmitJudge}, read::{self, AnswerWitness, ReadResult},
     recorded_answer::RecordedAnswer, submit::Predecessor, total_basis::TotalBasis,
 };
@@ -1805,7 +1805,7 @@ impl MemoryDatabase {
 
     /// The latest whole-row updates in the covered interval, under the ordinary change feed's authority and mask.
     pub fn latest_rows(
-        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, rows: &PlaceFamilyRows, scope: &ScopeFilter,
+        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, rows: &PrefixRows, scope: &ScopeFilter,
     ) -> Result<Changes> {
         self.require_ordinary_history()?;
         let selection = rows.selection();

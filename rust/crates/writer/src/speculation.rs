@@ -2229,15 +2229,15 @@ mod tests {
         // 5. Guarded submit: pinned Guard::Absent + Guard::Unchanged on disjoint place p2.
         let absent_pred = Predicate {
             table: adapter_items_table(),
-            places: [b"p1".to_vec()].into(),
-            families: Default::default(),
+            partition_in: [b"p1".to_vec()].into(),
+            partition_prefixes: Default::default(),
             filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: TypedValue::Id(b"fresh_row".to_vec()) }),
             valid: ValidSelect::All,
         };
         let unchanged_pred = Predicate {
             table: adapter_items_table(),
-            places: [b"p2".to_vec()].into(),
-            families: Default::default(),
+            partition_in: [b"p2".to_vec()].into(),
+            partition_prefixes: Default::default(),
             filter: None,
             valid: ValidSelect::All,
         };
@@ -2292,8 +2292,8 @@ mod tests {
             vec![Guard::Absent {
                 predicate: Predicate {
                     table: adapter_items_table(),
-                    places: [b"p1".to_vec()].into(),
-                    families: Default::default(),
+                    partition_in: [b"p1".to_vec()].into(),
+                    partition_prefixes: Default::default(),
                     filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: TypedValue::Id(b"hit".to_vec()) }),
                     valid: ValidSelect::All,
                 },
@@ -2306,8 +2306,8 @@ mod tests {
             vec![Guard::Unchanged {
                 predicate: Predicate {
                     table: adapter_items_table(),
-                    places: [b"p1".to_vec()].into(),
-                    families: Default::default(),
+                    partition_in: [b"p1".to_vec()].into(),
+                    partition_prefixes: Default::default(),
                     filter: None,
                     valid: ValidSelect::All,
                 },
@@ -2327,8 +2327,8 @@ mod tests {
             vec![Guard::Unchanged {
                 predicate: Predicate {
                     table: adapter_items_table(),
-                    places: [b"p2".to_vec()].into(),
-                    families: Default::default(),
+                    partition_in: [b"p2".to_vec()].into(),
+                    partition_prefixes: Default::default(),
                     filter: None,
                     valid: ValidSelect::All,
                 },

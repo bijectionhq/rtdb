@@ -532,7 +532,9 @@ A query naming no place and no family selects every place and seeks its table wh
 Every-place reads and change-feed selections require the current writer epoch or unrestricted Read over the database.
 Sealed reads and feeds authorize every-place selections using unrestricted Read.
 A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_typed_model::operators::seek::predicate_seeks`).
-A place is opaque bytes: a predicate selects by explicit places, by place family (the bytes up to the first zero byte), by an indexed KeyIn, or every place.
+Predicate and Selection admit exact partition keys in `partition_in` and nonempty binary prefixes in `partition_prefixes`.
+The ordered index escapes embedded zeros and omits the terminator for prefix seeks.
+Live feeds match the same prefixes against the unescaped key and deduplicate interest IDs before delivery.
 No predicate parses a place, so a caller that keeps labels in its places decides which places a reader may see and names them.
 For a declared ordered index, the planner chooses the longest leading equality or membership prefix, then intersects comparisons on the next column into a half-open derived-key range for each prefix and each selected place.
 The reader seeks those section ranges and applies the full predicate to the resolved rows at the same cut.

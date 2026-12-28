@@ -9,7 +9,7 @@ use acknowledge_step::Reach;
 use answer_step::{Met, Next, Progress, proceed, progress, restore_meets, rose};
 use submitted::submit_reply;
 use watch_step::{WatchAsk, WatchVerdict, watch_command};
-use rtdb_typed_engine::interest::PlaceFamilyRows;
+use rtdb_typed_engine::interest::PrefixRows;
 use rtdb_typed_engine::read::ReadReport;
 use rtdb_adapter_api::carried::{self, RestoredForm};
 use rtdb_adapter_api::{status::{field_refused, invalid_request_status}, told::field::present};
@@ -771,7 +771,7 @@ async fn register_other_target<P: ChangeFeedPort>(
         }
         proto::interest::Target::LatestRows(selection) => {
             let table = typed_wire::table(selection.table.as_ref()).map_err(|_| invalid())?;
-            let rows = PlaceFamilyRows::new(table, selection.family.to_vec()).ok_or_else(invalid)?;
+            let rows = PrefixRows::new(table, selection.partition_prefix.to_vec()).ok_or_else(invalid)?;
             port.admit(admission, rows.selection()).await?;
             Target::LatestRows(rows)
         }

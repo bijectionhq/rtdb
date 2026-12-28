@@ -438,7 +438,7 @@ mod tests {
             query::{equijoin::Mode, join_chain::TupleColumn, join_read::{Join, JoinOn, JoinOutput, JoinQuery}},
         };
         let notes = Predicate {
-            table: TableName::new("app", "notes").unwrap(), places: [b"one".to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", "notes").unwrap(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(),
             valid: ValidSelect::All, filter: None,
         };
         let id = |relation| TupleColumn { relation, field: "_id".into() };

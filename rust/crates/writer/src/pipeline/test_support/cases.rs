@@ -320,8 +320,8 @@ macro_rules! typed_submission_fixture {
         fn at_place(filter: Option<rtdb_typed_model::filter::Filter>) -> rtdb_typed_model::filter::Predicate {
             rtdb_typed_model::filter::Predicate {
                 table: adapter_table(),
-                places: [ADAPTER_PLACE.to_vec()].into(),
-                families: Default::default(),
+                partition_in: [ADAPTER_PLACE.to_vec()].into(),
+                partition_prefixes: Default::default(),
                 valid: rtdb_typed_model::filter::ValidSelect::All,
                 filter,
             }

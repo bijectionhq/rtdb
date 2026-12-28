@@ -1821,8 +1821,8 @@ mod tests {
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
         let footprint = Footprint::encode_all(&[Footprint::Predicate(Predicate {
             table: TableName::new("app", "events").unwrap(),
-            places: [b"one".to_vec()].into(),
-            families: Default::default(),
+            partition_in: [b"one".to_vec()].into(),
+            partition_prefixes: Default::default(),
             valid: ValidSelect::All,
             filter: None,
         })]).unwrap();

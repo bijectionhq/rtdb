@@ -12,7 +12,7 @@ use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::place::{family_of, row_key};
+use rtdb_value::place::row_key;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::truth::Relation;
 
@@ -573,15 +573,13 @@ pub fn index_shape(filter: &Filter, most_ids: usize) -> Asked<'_> {
     shape::asked(filter, most_ids, |left, right| left.cmp(right), |order, left, right| Keyset::compare(order, left, right))
 }
 
-/// Checks the places and the families that a selection names. No row stands at an empty place or at one longer than a key.
-/// A family ends before the member separator, a zero byte, and is no longer than a place. The empty family has members: the
-/// places that begin with the separator.
+/// Both exact and prefix restrictions require nonempty partition keys.
 pub(crate) fn check_places(places: &BTreeSet<Vec<u8>>, families: &BTreeSet<Vec<u8>>) -> Result<(), String> {
     if !places.iter().all(|place| is_place(place)) {
         return Err("A selection names a place that is empty or longer than a key".to_owned());
     }
-    if !families.iter().all(|family| filter_step::family_valid(family.len(), super::model::MAX_KEY_BYTES, family.contains(&0))) {
-        return Err("A place family is named without its member separator, a zero byte, and is no longer than a key".to_owned());
+    if !families.iter().all(|family| filter_step::prefix_valid(family.len(), super::model::MAX_KEY_BYTES)) {
+        return Err("A partition prefix must be nonempty and fit in a key".to_owned());
     }
     Ok(())
 }
@@ -606,12 +604,12 @@ pub fn check_order(order: &[OrderKey], def: &TableDef) -> Result<(), String> {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Predicate {
     pub table: TableName,
-    /// Explicit places. When neither places nor families are present, the predicate selects every place
+    /// Exact partition values. Without values, prefixes or an indexed input the predicate selects every partition
     /// ([`Predicate::every_place`]).
-    pub places: BTreeSet<Vec<u8>>,
-    /// Place families: a family selects every place whose bytes up to the member separator (a zero byte) are it.
+    pub partition_in: BTreeSet<Vec<u8>>,
+    /// Binary prefixes of the partition key.
     #[serde(default)]
-    pub families: BTreeSet<Vec<u8>>,
+    pub partition_prefixes: BTreeSet<Vec<u8>>,
     pub valid: ValidSelect,
     pub filter: Option<Filter>,
 }
@@ -677,14 +675,14 @@ impl Predicate {
     /// An exact-only union has an ordinary, nonempty place selection.
     pub fn literal_union(&self) -> Option<Predicate> {
         let Some(Filter::KeyIn { union, residual }) = &self.filter else { return None };
-        if !self.places.is_empty() || !self.families.is_empty()
+        if !self.partition_in.is_empty() || !self.partition_prefixes.is_empty()
             || residual.as_deref().is_some_and(Filter::contains_key_in)
         { return None; }
         let places = union.selectors().map(|selector| match selector {
             KeySource::Literal(place) if place.len() <= super::model::MAX_KEY_BYTES => Some(place.clone()),
             KeySource::Literal(_) | KeySource::Indexed { .. } | KeySource::IndexedIntervals { .. } => None,
         }).collect::<Option<_>>()?;
-        Some(Predicate { table: self.table.clone(), places, families: BTreeSet::new(), valid: self.valid, filter: residual.as_deref().cloned() })
+        Some(Predicate { table: self.table.clone(), partition_in: places, partition_prefixes: BTreeSet::new(), valid: self.valid, filter: residual.as_deref().cloned() })
     }
 
     pub fn row_filter(&self) -> Option<&Filter> {
@@ -726,23 +724,23 @@ impl Predicate {
     pub fn grows(&self) -> bool { places::joins(self.naming()) }
 
     fn naming(&self) -> places::Places {
-        places::naming(!self.places.is_empty(), !self.families.is_empty(), self.has_membership())
+        places::naming(!self.partition_in.is_empty(), !self.partition_prefixes.is_empty(), self.has_membership())
     }
 
     /// The places that the predicate names, for a reader that has to act on them.
     pub fn named_places(&self) -> NamedPlaces<'_> {
-        NamedPlaces::of(&self.places, &self.families, self.has_membership())
+        NamedPlaces::of(&self.partition_in, &self.partition_prefixes, self.has_membership())
     }
 
     /// The same rows at `places` alone, which somebody found for this predicate. There is no such selection when none was
     /// found, because a predicate that names no place takes every one.
     pub fn at(&self, places: BTreeSet<Vec<u8>>) -> Option<Self> {
         (!places.is_empty()).then(|| Self {
-            table: self.table.clone(), places, families: BTreeSet::new(), valid: self.valid, filter: self.row_filter().cloned(),
+            table: self.table.clone(), partition_in: places, partition_prefixes: BTreeSet::new(), valid: self.valid, filter: self.row_filter().cloned(),
         })
     }
 
-    pub fn spans_places(&self) -> bool { filter_step::predicate_spans_places(self.places.len(), self.families.len()) }
+    pub fn spans_places(&self) -> bool { filter_step::predicate_spans_places(self.partition_in.len(), self.partition_prefixes.len()) }
 
     /// Whether `place` is one of the predicate's places or a member of one of its families, or the predicate selects
     /// every place.
@@ -758,8 +756,8 @@ impl Predicate {
 
     fn stands(&self, place: &[u8]) -> Stands {
         Stands {
-            listed: self.places.contains(place),
-            in_family: !self.families.is_empty() && self.families.contains(family_of(place)),
+            listed: self.partition_in.contains(place),
+            in_family: self.partition_prefixes.iter().any(|prefix| place.starts_with(prefix)),
             member: self.has_membership() && (self.exact_destinations().any(|destination| destination.as_slice() == place)
                 || self.memberships().any(|(family, _)| place.starts_with(family))),
         }
@@ -768,7 +766,7 @@ impl Predicate {
     /// The explicit places, when they are the whole of the predicate's place selection. A family, a membership and the
     /// selection of every place name no closed set of places.
     pub fn closed_places(&self) -> Option<&BTreeSet<Vec<u8>>> {
-        places::is_closed(self.naming()).then_some(&self.places)
+        places::is_closed(self.naming()).then_some(&self.partition_in)
     }
 
     /// The rows a predicate pins by id, as storage keys: each pinned id at each of its [closed places](Self::closed_places).
@@ -827,7 +825,7 @@ impl Predicate {
     }
 
     pub fn check_read(&self, def: &TableDef) -> Result<(), String> {
-        if self.has_membership() && (!self.places.is_empty() || !self.families.is_empty()) {
+        if self.has_membership() && (!self.partition_in.is_empty() || !self.partition_prefixes.is_empty()) {
             return Err("Key IN already supplies the partition predicate".to_owned());
         }
         self.check_read_places()?;
@@ -846,7 +844,7 @@ impl Predicate {
             filter_step::FilterPrecheckVerdict::NoValidTime => return Err(format!("Table {} has no valid time", def.table)),
             filter_step::FilterPrecheckVerdict::Ok | filter_step::FilterPrecheckVerdict::ZeroWidthOpenWindow => {}
         }
-        check_places(&self.places, &self.families)?;
+        check_places(&self.partition_in, &self.partition_prefixes)?;
         // An index stores an open end as the greatest instant, so a window that starts there would skip every open row.
         // An instant series keeps a sample at that instant and reads it through its own ranges.
         if !def.instant_series() && self.valid.section_window().width() == 0 {
@@ -984,8 +982,8 @@ mod tests {
         assert!(place(vec![0]) && place(vec![1; most]));
         assert!(!place(vec![]) && !place(vec![1; most + 1]));
         let family = |family: Vec<u8>| check_places(&BTreeSet::new(), &[b"tenant".to_vec(), family].into()).is_ok();
-        assert!(family(vec![]) && family(b"team".to_vec()) && family(vec![1; most]));
-        assert!(!family(b"team\0".to_vec()) && !family(b"team\0one".to_vec()) && !family(vec![1; most + 1]));
+        assert!(!family(vec![]) && family(b"team".to_vec()) && family(vec![1; most]));
+        assert!(family(b"team\0".to_vec()) && family(b"team\0one".to_vec()) && !family(vec![1; most + 1]));
         assert!(check_places(&BTreeSet::new(), &BTreeSet::new()).is_ok(), "the selection of every place names none");
     }
 
@@ -1022,7 +1020,7 @@ mod tests {
     #[test]
     fn an_erased_address_whose_key_names_no_place_is_admitted_unless_keys_are_pinned() {
         let mut predicate = Predicate {
-            table: TableName::new("app", "t").unwrap(), places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All,
+            table: TableName::new("app", "t").unwrap(), partition_in: BTreeSet::from([b"p".to_vec()]), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(n(Compare::Ge, 2)),
         };
         let malformed = [0xff, 0xff, b'p'];
@@ -1032,8 +1030,8 @@ mod tests {
         predicate.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"a".to_vec()) });
         assert!(!predicate.erased_addresses().admits(&malformed, &ValidTime::ALWAYS), "a pinned key set holds only well-formed keys");
         assert!(predicate.erased_addresses().admits(&row_key(b"p", b"a"), &ValidTime::ALWAYS));
-        predicate.places.clear();
-        predicate.families.insert(b"p".to_vec());
+        predicate.partition_in.clear();
+        predicate.partition_prefixes.insert(b"p".to_vec());
         let addresses = predicate.erased_addresses();
         assert!(addresses.admits(&malformed, &ValidTime::ALWAYS));
         assert!(addresses.admits(&row_key(b"p\0member", b"a"), &ValidTime::ALWAYS));
@@ -1048,7 +1046,7 @@ mod tests {
             table: TableName::new("app", "t").unwrap(), columns: vec![], indexes: vec![], valid_mode, expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         let predicate = |valid| Predicate {
-            table: TableName::new("app", "t").unwrap(), places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid, filter: None,
+            table: TableName::new("app", "t").unwrap(), partition_in: BTreeSet::from([b"p".to_vec()]), partition_prefixes: BTreeSet::new(), valid, filter: None,
         };
         let open = ValidTime { from: 0, to: None };
         for valid in [
@@ -1066,7 +1064,7 @@ mod tests {
     #[test]
     fn a_predicate_selects_only_its_places() {
         let predicate = Predicate {
-            table: TableName::new("app", "t").unwrap(), places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All,
+            table: TableName::new("app", "t").unwrap(), partition_in: BTreeSet::from([b"p".to_vec()]), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(n(Compare::Ge, 2)),
         };
         assert!(predicate.matches(&row(b"a", b"p", 2)));
@@ -1077,7 +1075,7 @@ mod tests {
     #[test]
     fn a_predicate_naming_no_place_or_family_selects_every_place_and_pins_no_key() {
         let mut every = Predicate {
-            table: TableName::new("app", "t").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+            table: TableName::new("app", "t").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"a".to_vec()) }),
         };
         assert!(every.every_place());
@@ -1085,7 +1083,7 @@ mod tests {
         assert!(!every.at(BTreeSet::from([b"here".to_vec()])).unwrap().admits_place(b"elsewhere"));
         assert!(every.matches(&row(b"a", b"p", 1)) && every.matches(&row(b"a", b"q\0member", 1)));
         assert_eq!(every.pinned_keys(), None, "an id pinned at every place names no closed set of keys");
-        every.places.insert(b"p".to_vec());
+        every.partition_in.insert(b"p".to_vec());
         assert!(!every.every_place());
         assert_eq!(every.pinned_keys(), Some(BTreeSet::from([row_key(b"p", b"a")])));
     }
@@ -1255,8 +1253,8 @@ mod vectors {
         };
         Predicate {
             table: TableName::new("app", "items").expect("the vector table"),
-            places: set("places"),
-            families: set("families"),
+            partition_in: set("partition_in"),
+            partition_prefixes: set("partition_prefixes"),
             valid,
             filter: json.get("filter").map(filter),
         }
@@ -1283,19 +1281,19 @@ mod vectors {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WitnessSelection {
     pub table: TableName,
-    pub places: BTreeSet<Vec<u8>>,
-    pub families: BTreeSet<Vec<u8>>,
+    pub partition_in: BTreeSet<Vec<u8>>,
+    pub partition_prefixes: BTreeSet<Vec<u8>>,
     pub valid: ValidSelect,
 }
 
 impl From<&Predicate> for WitnessSelection {
     fn from(predicate: &Predicate) -> Self {
         Self {
-            table: predicate.table.clone(), places: predicate.places.iter().chain(predicate.exact_destinations()).cloned().collect(),
-            families: if predicate.has_membership() {
+            table: predicate.table.clone(), partition_in: predicate.partition_in.iter().chain(predicate.exact_destinations()).cloned().collect(),
+            partition_prefixes: if predicate.has_membership() {
                 predicate.memberships().map(|(family, _)| family.to_vec()).collect()
             } else {
-                predicate.families.clone()
+                predicate.partition_prefixes.clone()
             },
             valid: predicate.valid,
         }
@@ -1305,12 +1303,12 @@ impl From<&Predicate> for WitnessSelection {
 impl WitnessSelection {
     /// Whether the scope is every place of the table.
     pub fn every_place(&self) -> bool {
-        matches!(NamedPlaces::of(&self.places, &self.families, false), NamedPlaces::Every)
+        matches!(NamedPlaces::of(&self.partition_in, &self.partition_prefixes, false), NamedPlaces::Every)
     }
 
     pub fn predicate(&self) -> Predicate {
         Predicate {
-            table: self.table.clone(), places: self.places.clone(), families: self.families.clone(),
+            table: self.table.clone(), partition_in: self.partition_in.clone(), partition_prefixes: self.partition_prefixes.clone(),
             valid: self.valid, filter: None,
         }
     }
@@ -1329,7 +1327,7 @@ mod witness_tests {
         let live = Filter::live_at(9);
         let named = Filter::IsNull(Column::Field("name".into()));
         let instant = |filter| Predicate {
-            table: TableName::new("app", "rows").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: TableName::new("app", "rows").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             valid: ValidSelect::All, filter: Some(filter),
         }.expiry_instant(Timestamp(5));
         assert_eq!(instant(live.clone()), Timestamp(9));
@@ -1347,8 +1345,8 @@ mod witness_tests {
         let scope = ScopeFilter::Unrestricted;
         let selection = WitnessSelection {
             table: table.clone(),
-            places: BTreeSet::from([b"here".to_vec()]),
-            families: BTreeSet::new(),
+            partition_in: BTreeSet::from([b"here".to_vec()]),
+            partition_prefixes: BTreeSet::new(),
             valid: ValidSelect::At(44),
         };
         let section = SectionKey { table: table.table_ref(), identity: [2; 32], generation: 3 };
@@ -1357,7 +1355,7 @@ mod witness_tests {
         let witness = WitnessEvidence::new(cut, 7, &scope, selection.clone(), footprint.clone(), sealed_at);
         let legacy_payload = bincode::serialize(&(
             cut, 7u64, scope.read_fingerprint(), sealed_at,
-            ("app.docs", &selection.places, &selection.families, selection.valid),
+            ("app.docs", &selection.partition_in, &selection.partition_prefixes, selection.valid),
             footprint,
         )).unwrap();
         let encoded = witness.encode().unwrap().unwrap();

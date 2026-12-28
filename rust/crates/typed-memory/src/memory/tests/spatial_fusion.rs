@@ -231,7 +231,7 @@ fn only_visible_spatial_candidates_take_the_128_ranks_and_lookahead() {
     apply(&mut db, 4, (65..=129).map(|id| point(id, b"one")).collect());
     let area = SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) };
     let mut query = fusion([(words(), 1.0), (spatial(area), 1.0)], Staged::default(), 128);
-    query.predicate.places.insert(b"private".to_vec());
+    query.predicate.partition_in.insert(b"private".to_vec());
     let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
     for leg in components { leg.predicate = query.predicate.clone(); }
     let scope = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), write: BTreeSet::new() });

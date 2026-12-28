@@ -527,8 +527,8 @@ fn include_source<'a>(
         Entry::Vacant(slot) => Ok(slot.insert(RankedSourceRequirements {
             coverage: Predicate {
                 table: predicate.table.clone(),
-                places: predicate.places.clone(),
-                families: predicate.families.clone(),
+                partition_in: predicate.partition_in.clone(),
+                partition_prefixes: predicate.partition_prefixes.clone(),
                 valid: predicate.valid,
                 filter: filter.cloned(),
             },
@@ -540,7 +540,7 @@ fn include_source<'a>(
             let coverage = &mut source.coverage;
             // Do not turn two differently scoped filters into a cross product.
             if !ranked_seed_step::same_scope(
-                coverage.places == predicate.places, coverage.families == predicate.families, coverage.valid == predicate.valid,
+                coverage.partition_in == predicate.partition_in, coverage.partition_prefixes == predicate.partition_prefixes, coverage.valid == predicate.valid,
             ) {
                 return Err(RefillReason::InvalidSeed);
             }
@@ -621,7 +621,7 @@ fn filter_bytes(filter: &Filter) -> Result<u64, RefillReason> {
 fn predicate_bytes(predicate: &Predicate) -> Result<u64, RefillReason> {
     let mut bytes = sum_bytes(&[predicate.table.name.len() as u64, predicate.table.schema.len() as u64,
         predicate.filter.as_ref().map(filter_bytes).transpose()?.unwrap_or(0)])?;
-    for place in predicate.places.iter().chain(&predicate.families) {
+    for place in predicate.partition_in.iter().chain(&predicate.partition_prefixes) {
         bytes = sum_bytes(&[bytes, place.len() as u64, 96])?;
     }
     Ok(bytes)
@@ -1185,8 +1185,8 @@ impl SeedLegState {
                 RankedSeedReadKind::PartnerDescribe,
                 Predicate {
                     table: partner.predicate.table.clone(),
-                    places: BTreeSet::new(),
-                    families: BTreeSet::new(),
+                    partition_in: BTreeSet::new(),
+                    partition_prefixes: BTreeSet::new(),
                     valid: ValidSelect::All,
                     filter: None,
                 },
@@ -4327,8 +4327,8 @@ mod tests {
     fn pred(tbl: &str, places: &[&str], filter: Option<Filter>) -> Predicate {
         Predicate {
             table: table(tbl),
-            places: places.iter().map(|p| p.as_bytes().to_vec()).collect(),
-            families: BTreeSet::new(),
+            partition_in: places.iter().map(|p| p.as_bytes().to_vec()).collect(),
+            partition_prefixes: BTreeSet::new(),
             valid: ValidSelect::All,
             filter,
         }
@@ -4579,7 +4579,7 @@ mod tests {
         let mut split = spec.clone();
         let RankedStateSpec::Fused { legs, .. } = &mut split else { unreachable!() };
         let FusedLegSpecKind::Text(t) = &mut legs[1].kind else { unreachable!() };
-        t.predicate.places.insert(b"outside".to_vec());
+        t.predicate.partition_in.insert(b"outside".to_vec());
         assert_eq!(split.requirements(), Err(RefillReason::InvalidSeed));
         assert_eq!(
             p0,
@@ -4645,7 +4645,7 @@ mod tests {
         let setup = spec.seed_setup_bytes().unwrap();
         let mut wide = spec.clone();
         let RankedStateSpec::Spatial { leg: wide_leg, .. } = &mut wide else { unreachable!() };
-        wide_leg.predicate.places.insert(vec![7; 8192]);
+        wide_leg.predicate.partition_in.insert(vec![7; 8192]);
         assert!(wide.seed_setup_bytes().unwrap() >= setup + 8192);
         let wide_session = RankedSeedSession::new(wide, 1 << 20).unwrap();
         assert!(wide_session.read_scratch_bytes().unwrap() >= 4 * 8192);

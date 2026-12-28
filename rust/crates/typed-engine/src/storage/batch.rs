@@ -78,7 +78,7 @@ impl<'a> TypedBatch<'a> {
     /// The definition that a store may answer `query` under by itself. A page with a byte limit, a description, a family and a
     /// membership need the shared evaluation, and so does each query that it must refuse.
     fn admits_direct(&self, query: &Query) -> Option<&'a Defined> {
-        let Predicate { table, families, .. } = &query.predicate;
+        let Predicate { table, partition_prefixes: families, .. } = &query.predicate;
         let defined = self.definitions.get(table)?;
         let direct = self.max_page_bytes.is_none() && !query.is_describe() && query.check(&defined.def).is_ok()
             && batch_step::independent_query(families.len(), query.predicate.has_membership());

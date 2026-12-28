@@ -14,11 +14,13 @@ message Group {
 }
 
 // Dependency of an index-served read, independent of the number of results.
-// Empty places and families select the entire table.
+// Empty partition_in and partition_prefixes select the entire table.
 message ReadFootprint {
   Table table = 1;
-  repeated bytes places = 2;
-  repeated bytes families = 3;
+  reserved 2;
+  repeated bytes partition_in = 50;
+  reserved 3;
+  repeated bytes partition_prefixes = 51;
   oneof dependency {
     // Opaque authenticated dependency. Pass these bytes unchanged to a witnessed guard.
     bytes derived = 4;

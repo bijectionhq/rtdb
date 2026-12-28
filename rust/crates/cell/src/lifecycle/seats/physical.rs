@@ -220,7 +220,7 @@ impl Seats {
         let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.databases.opener().settings().memory));
         let query = Query {
             predicate: Predicate {
-                table: history_table(), places: [b"public".to_vec()].into(), families: Default::default(),
+                table: history_table(), partition_in: [b"public".to_vec()].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None,
             },
             shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [id.to_vec()].into(), prefix: None, limit: 8, after: None },

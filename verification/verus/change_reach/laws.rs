@@ -2,7 +2,7 @@
 
 use super::index_key::{ordered_spec, KeyRange};
 use super::posting::{changes_key_spec, position_spec};
-use super::reach::{changed_after, expiring_at, family_entries, member, prefixed, reaches};
+use super::reach::{changed_after, expiring_at, prefix_entries, prefixed, reaches};
 use super::row_postings::{expired, expires_spec, posts, put_postings, swept, units_spec, unneeded};
 use super::posting::Entry;
 use super::filter::Compare;
@@ -17,13 +17,13 @@ fn a_guards_ranges_hold_every_later_change(place: &[u8], family: &[u8], since: u
     ensures
         forall|position: u64, id: Seq<u8>| position > since
             ==> #[trigger] reaches(out.0, changes_key_spec(place@, position, id)),
-        forall|held: Seq<u8>, position: u64, id: Seq<u8>| member(family@, held)
+        forall|held: Seq<u8>, position: u64, id: Seq<u8>| super::index_key::extends(held, family@)
             ==> #[trigger] reaches(out.1, changes_key_spec(held, position, id)),
 {
     let at = changed_after(place, since);
-    let under = family_entries(family);
+    let under = prefix_entries(family);
     proof {
-        assert forall|held: Seq<u8>, position: u64, id: Seq<u8>| member(family@, held)
+        assert forall|held: Seq<u8>, position: u64, id: Seq<u8>| super::index_key::extends(held, family@)
             implies #[trigger] reaches(under, changes_key_spec(held, position, id)) by {
             let tail = position_spec(position as nat) + id;
             assert(changes_key_spec(held, position, id) =~= ordered_spec(held) + tail);
@@ -46,7 +46,7 @@ fn a_put_is_found_by_its_unit_and_its_expiry<Table>(
             &&& posts(out.0@[units@.len() as int], index, expires_spec(place@, at, id@), key@)
             &&& (from matches Some(from) ==> from <= at) && (to matches Some(to) ==> at < to)
                 ==> reaches(out.2, expires_spec(place@, at, id@))
-            &&& member(family@, place@) ==> reaches(out.3, expires_spec(place@, at, id@))
+            &&& super::index_key::extends(place@, family@) ==> reaches(out.3, expires_spec(place@, at, id@))
         },
 {
     let ghost named = sought@;
@@ -54,7 +54,7 @@ fn a_put_is_found_by_its_unit_and_its_expiry<Table>(
     let ghost exp = expires;
     let by_unit = prefixed(sought);
     let by_expiry = expiring_at(place, from, to);
-    let under = family_entries(family);
+    let under = prefix_entries(family);
     let entries = put_postings(units, expires, place, id, key);
     proof {
         assert forall|u: int| 0 <= u < all.len() && all[u].1@ == named

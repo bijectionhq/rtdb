@@ -82,7 +82,7 @@ fn shop(page: usize) -> Tables {
 
 fn all(name: &str) -> Predicate {
     Predicate {
-        table: TableName::new("app", name).unwrap(), places: [b"shop".to_vec()].into(), families: Default::default(),
+        table: TableName::new("app", name).unwrap(), partition_in: [b"shop".to_vec()].into(), partition_prefixes: Default::default(),
         valid: ValidSelect::All, filter: None,
     }
 }

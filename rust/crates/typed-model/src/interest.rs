@@ -47,9 +47,9 @@ impl ChangeProjection {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Selection {
     pub table: TableName,
-    /// Empty places and families select every place.
-    pub places: BTreeSet<Vec<u8>>,
-    pub families: BTreeSet<Vec<u8>>,
+    /// Empty exact keys and prefixes select every partition.
+    pub partition_in: BTreeSet<Vec<u8>>,
+    pub partition_prefixes: BTreeSet<Vec<u8>>,
     pub filter: Option<Filter>,
     pub projection: ChangeProjection,
 }
@@ -63,8 +63,8 @@ pub struct IndexedSelection {
 
 impl IndexedSelection {
     pub fn new(selection: Selection) -> Option<Self> {
-        let Selection { table, places, families, filter, projection } = selection;
-        let predicate = Predicate { table, places, families, filter, valid: ValidSelect::All };
+        let Selection { table, partition_in: places, partition_prefixes: families, filter, projection } = selection;
+        let predicate = Predicate { table, partition_in: places, partition_prefixes: families, filter, valid: ValidSelect::All };
         predicate.memberships().next()?;
         Some(Self { predicate, projection })
     }
@@ -78,7 +78,7 @@ impl Selection {
             return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Series changes require an unfiltered full or ids selection"));
         }
         self.projection.check(def)?;
-        crate::filter::check_places(&self.places, &self.families).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
+        crate::filter::check_places(&self.partition_in, &self.partition_prefixes).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
         if let Some(filter) = &self.filter {
             filter.check(def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
         }
@@ -106,12 +106,12 @@ impl Selection {
     }
 
     pub fn predicate(&self) -> Predicate {
-        Predicate { table: self.table.clone(), places: self.places.clone(), families: self.families.clone(), valid: ValidSelect::All, filter: self.filter.clone() }
+        Predicate { table: self.table.clone(), partition_in: self.partition_in.clone(), partition_prefixes: self.partition_prefixes.clone(), valid: ValidSelect::All, filter: self.filter.clone() }
     }
 
     /// The rows of a predicate. A change selection has no valid-time part, so it takes the changes of all valid time.
     pub fn of(rows: Predicate, projection: ChangeProjection) -> Self {
-        Self { table: rows.table, places: rows.places, families: rows.families, filter: rows.filter, projection }
+        Self { table: rows.table, partition_in: rows.partition_in, partition_prefixes: rows.partition_prefixes, filter: rows.filter, projection }
     }
 
     pub fn literal_union(&self) -> Option<Self> {
@@ -123,14 +123,14 @@ impl Selection {
     pub fn every_place(&self) -> bool { places::takes(self.naming(), Stands { listed: false, in_family: false, member: false }) }
 
     /// The places that the selection names, for a reader that has to act on them.
-    pub fn named_places(&self) -> NamedPlaces<'_> { NamedPlaces::of(&self.places, &self.families, false) }
+    pub fn named_places(&self) -> NamedPlaces<'_> { NamedPlaces::of(&self.partition_in, &self.partition_prefixes, false) }
 
-    fn naming(&self) -> places::Places { places::naming(!self.places.is_empty(), !self.families.is_empty(), false) }
+    fn naming(&self) -> places::Places { places::naming(!self.partition_in.is_empty(), !self.partition_prefixes.is_empty(), false) }
 
     pub fn admits_place(&self, place: &[u8]) -> bool {
         places::takes(self.naming(), Stands {
-            listed: self.places.contains(place),
-            in_family: !self.families.is_empty() && self.families.contains(rtdb_value::place::family_of(place)),
+            listed: self.partition_in.contains(place),
+            in_family: self.partition_prefixes.iter().any(|prefix| place.starts_with(prefix)),
             member: false,
         })
     }

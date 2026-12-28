@@ -114,7 +114,7 @@ enum Decoder<'a> {
 impl<'a> Scan<'a, '_> {
     fn charged_bounds(&self, budget: &mut ReadBudget) -> Result<Vec<OrderedRun<'a>>> {
         let mut bounds = Vec::new();
-        for bound in self.read.query.predicate.places.iter().flat_map(|place| self.plan.ranges(place)) {
+        for bound in self.read.query.predicate.partition_in.iter().flat_map(|place| self.plan.ranges(place)) {
             budget.charge(adapter_read_w32_step::range_bytes(
                 bound.range.0.capacity(), bound.range.1.capacity(), std::mem::size_of::<OrderedRun<'_>>(),
             ) as u64)?;
@@ -144,7 +144,7 @@ impl<'a> Scan<'a, '_> {
         };
         let mut steps = Steps::new(&bounds, self.plan.reverse, self.planned.descriptor.carries_valid_slices,
             adapter_read_w32_step::with_lookahead(self.limit));
-        let mask = label_mask(&INDEX_ZONE_MAP_SALT, &self.read.query.predicate.places);
+        let mask = label_mask(&INDEX_ZONE_MAP_SALT, &self.read.query.predicate.partition_in);
         while !steps.is_done() {
             if self.read_front(&mut steps, mask, &mut decoder, &mut out, budget).await? { break; }
         }

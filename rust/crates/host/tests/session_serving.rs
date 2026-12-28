@@ -2063,8 +2063,8 @@ fn notes_query(shape: rtdb_typed_model::query::Shape) -> rtdb_typed_model::query
     rtdb_typed_model::query::Query {
         predicate: Predicate {
             table: notes(),
-            places: BTreeSet::from([b"public".to_vec()]),
-            families: BTreeSet::new(),
+            partition_in: BTreeSet::from([b"public".to_vec()]),
+            partition_prefixes: BTreeSet::new(),
             valid: ValidSelect::All,
             filter: None,
         },
@@ -2607,7 +2607,7 @@ async fn maintenance_trains_a_router_for_each_place_of_a_table() {
         let mut query = notes_query(Shape::Vector {
             index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 8, after: None, within: None,
         });
-        query.predicate.places = BTreeSet::from([place.as_bytes().to_vec()]);
+        query.predicate.partition_in = BTreeSet::from([place.as_bytes().to_vec()]);
         let (read, _) = driver.adapter_read(
             vec![query], None, NoEvidence, &ScopeFilter::Unrestricted, &CancellationToken::new(), false,
         ).await.unwrap();
@@ -2778,7 +2778,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     let cancel = CancellationToken::new();
     let scope = ScopeFilter::Unrestricted;
     let mut query = notes_query(notes_fusion("by_text", "by_v", vec![F32(1.0), F32(0.0)], Some(Nearness::Exact)));
-    query.predicate.places = BTreeSet::from([b"east".to_vec(), b"west".to_vec()]);
+    query.predicate.partition_in = BTreeSet::from([b"east".to_vec(), b"west".to_vec()]);
     let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
     for component in components { component.predicate = query.predicate.clone(); }
     let (read, _) = driver.adapter_read(vec![query.clone()], Some(both.basis.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
@@ -3133,7 +3133,7 @@ async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_dire
     ] {
         let order = [Column::Field("text".into()), Column::Id].into_iter().map(|column| OrderKey { column, descending }).collect();
         let mut query = notes_query(Shape::Rows { project: Projection::All, order, limit: 1, after: None });
-        query.predicate.places = [b"left".to_vec(), b"right".to_vec()].into();
+        query.predicate.partition_in = [b"left".to_vec(), b"right".to_vec()].into();
         for (expected_id, expected_place) in expected {
             let (read, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
             let (rows, resume) = answered_rows(&read);
@@ -3190,8 +3190,8 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
     ] {
         let order = [Column::Field("text".into()), Column::Id].into_iter().map(|column| OrderKey { column, descending }).collect();
         let mut query = notes_query(Shape::Rows { project: Projection::All, order, limit: 1, after: None });
-        query.predicate.places = [b"right".to_vec()].into();
-        query.predicate.families = [b"left".to_vec()].into();
+        query.predicate.partition_in = [b"right".to_vec()].into();
+        query.predicate.partition_prefixes = [b"left".to_vec()].into();
         for (text, place, from) in expected {
             let (page, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
             assert!(page.answers[0].section_footprint.is_some());
@@ -3933,7 +3933,7 @@ async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     assert!(in_the_clear(&address).await.is_empty() && in_the_clear(KEY_PREFIX).await.is_empty(), "no answer is held");
 
     let mut query = notes_query(Shape::Count);
-    query.predicate.places = BTreeSet::from([KEY_PREFIX.to_vec()]);
+    query.predicate.partition_in = BTreeSet::from([KEY_PREFIX.to_vec()]);
     let (mut page, _) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(1));
     let observation = page.recorded_answers[0].clone().unwrap();
@@ -4011,7 +4011,7 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
     let scope = ScopeFilter::Unrestricted;
     let total = |index: &str, group: &str| {
         let mut query = notes_query(Shape::Total { frame: None, index: index.into(), group: vec![Value::Utf8(group.into())] });
-        query.predicate.places.insert(b"west".to_vec());
+        query.predicate.partition_in.insert(b"west".to_vec());
         query
     };
     for (group, exact, clamped) in [("sales", large, i128::MAX), ("returns", -large, i128::MIN)] {
@@ -4162,7 +4162,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
         let (read, _) = driver.adapter_read(vec![search.clone()], Some(at.basis.position()), NoEvidence, scope, &cancel, false).await.unwrap();
         let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected text hits") };
         assert_eq!(page.rows.len(), count);
-        assert_eq!(page.footprint.places, search.predicate.places);
+        assert_eq!(page.footprint.partition_in, search.predicate.partition_in);
         assert!(page.resume.is_none());
         if let [((row, origin), score)] = page.rows.as_slice() {
             assert_eq!(row.id.as_slice(), b"allowed");
@@ -4541,8 +4541,8 @@ async fn an_answer_guard_replays_the_indexed_key_in_at_the_writer() {
     assert!(matches!(installed.adapter, Some(Evidence::Applied { .. })));
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let mut query = notes_query(Shape::Count);
-    query.predicate.places.clear();
-    query.predicate.families.clear();
+    query.predicate.partition_in.clear();
+    query.predicate.partition_prefixes.clear();
     query.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
                 table: registry.clone(), index: "by_text".into(), place: b"grants".to_vec(),
@@ -4660,8 +4660,8 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
     let scope = ScopeFilter::Unrestricted;
     let cancel = CancellationToken::new();
     let mut members = notes_query(Shape::Count);
-    members.predicate.places.clear();
-    members.predicate.families.clear();
+    members.predicate.partition_in.clear();
+    members.predicate.partition_prefixes.clear();
     members.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
                 table: registry.clone(), index: "by_text".into(), place: b"grants".to_vec(),
@@ -4671,12 +4671,12 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
         }), residual: None,
     });
     let mut counted = notes_query(Shape::Count);
-    counted.predicate.places = BTreeSet::from([place.to_vec()]);
+    counted.predicate.partition_in = BTreeSet::from([place.to_vec()]);
     counted.predicate.filter = Some(Filter::Compare {
         column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("visible".into()),
     });
     let elsewhere = |mut query: Query, at: &[u8], valid| {
-        query.predicate.places = BTreeSet::from([at.to_vec()]);
+        query.predicate.partition_in = BTreeSet::from([at.to_vec()]);
         query.predicate.valid = valid;
         query
     };
@@ -4945,8 +4945,8 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
         notes_fusion("words", "vectors", vector, near),
     ] {
         let mut query = notes_query(shape);
-        query.predicate.places.clear();
-        query.predicate.families.insert(b"tenant".to_vec());
+        query.predicate.partition_in.clear();
+        query.predicate.partition_prefixes.insert(b"tenant".to_vec());
         if let Shape::Fuse { components, .. } = &mut query.shape {
             for component in components { component.predicate = query.predicate.clone(); }
         }
@@ -6623,7 +6623,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     }
     use rtdb_typed_model::{changes::{ChangeAction, ChangeCursor, ChangeLimits, Changes}, model::Value};
     let table = notes();
-    let selection = Selection { table: table.clone(), places: BTreeSet::from([b"public".to_vec()]), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
+    let selection = Selection { table: table.clone(), partition_in: BTreeSet::from([b"public".to_vec()]), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(AdapterChangesRequest {
         columns: None, table: table.table_ref(), ranges: Vec::new(), after: cuts[0].0, through: None, after_event: None, pinned_rows: Default::default(), scan_events: None, scope: scope.clone(),
     }, &cancellation).await.unwrap() else { panic!("durable changes") };
@@ -7308,7 +7308,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
     let mut query = notes_query(Shape::InstantSeries {
         reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [b"tick".to_vec()].into(), prefix: None, limit: 1, after: None,
     });
-    query.predicate.places.clear();
+    query.predicate.partition_in.clear();
     query.predicate.valid = ValidSelect::At(10);
     assert!(!rtdb_typed_engine::recorded_answer::can_record(&rtdb_typed_model::query::Query { shape: Shape::Count, ..query.clone() }));
     let (mut page, _) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None,

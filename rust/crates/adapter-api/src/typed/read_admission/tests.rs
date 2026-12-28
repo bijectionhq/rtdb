@@ -16,14 +16,14 @@ fn count() -> (Query, proto::ReadPage) {
         summary_footprint: Some(proto::ReadFootprint {
             text_statistics_partition_limit: Some(false),
             text_scores_may_be_sampled: Some(false),
-            table: Some(crate::typed::table_to_wire(&table)), places: vec![Bytes::from_static(b"market")],
+            table: Some(crate::typed::table_to_wire(&table)), partition_in: vec![Bytes::from_static(b"market")],
             dependency: Some(proto::read_footprint::Dependency::PlaceWide(proto::Empty {})),
             ..Default::default()
         }),
         ..Default::default()
     };
     let predicate = Predicate {
-        table, places: [b"market".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+        table, partition_in: [b"market".to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
     };
     (Query { predicate, shape: Shape::Count, staged: Default::default(), section_after: None }, proto::ReadPage {
         cut: Some(proto::Cut { database_id: Bytes::from_static(&[7; 16]), position: Some(4), time_micros: Some(5) }),
@@ -74,7 +74,7 @@ fn count_requires_one_definition_matching_shape_cut_and_selection() {
     let mut replacement = page.clone();
     replacement.answers[0].answer = Some(Wire::Groups(Default::default()));
     let mut other = page;
-    other.answers[0].summary_footprint.as_mut().unwrap().places.clear();
+    other.answers[0].summary_footprint.as_mut().unwrap().partition_in.clear();
     for invalid in [stale, undated, witnessed, extra, missing, replacement, other] {
         assert!(admit(&query, &invalid, false, None).is_err());
     }
@@ -119,7 +119,7 @@ fn split_fusion_checks_spatial_reports_and_recording() {
     let (mut query, mut page) = count();
     let mut def = crate::typed::definition(&page.definitions[0]).unwrap().def;
     let mut predicate = query.predicate.clone();
-    predicate.places = [b"archive".to_vec()].into();
+    predicate.partition_in = [b"archive".to_vec()].into();
     query.shape = Shape::Fuse {
         components: vec![
             FuseComponent {
@@ -135,7 +135,7 @@ fn split_fusion_checks_spatial_reports_and_recording() {
     };
     let footprint = page.answers[0].summary_footprint.take().unwrap();
     let mut archive = footprint.clone();
-    archive.places = vec![Bytes::from_static(b"archive")];
+    archive.partition_in = vec![Bytes::from_static(b"archive")];
     let mut fused = proto::answer::Fused {
         footprint: Some(footprint.clone()),
         components: vec![

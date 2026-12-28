@@ -224,7 +224,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
             id: Some(1),
             target: Some(data::interest::Target::Selection(data::Selection {
                 table: Some(table(TYPED_PUBLIC)),
-                places: vec![bytes::Bytes::from_static(b"one")],
+                partition_in: vec![bytes::Bytes::from_static(b"one")],
                 ..Default::default()
             })),
         }],

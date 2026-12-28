@@ -282,9 +282,11 @@
 -- An equality, a membership or a containment test is also refused where its operand has a shape that no value of the column has: a vector of another length, a struct with an undeclared field or without a required one, a null within a list or a struct, or a geometry in other bytes than its canonical WKB.
 -- A write refuses the same geometry and repairs none, so a caller gives one form for both.
 -- A prefix test over a column of text takes text, over a column of bytes or ids takes bytes, and over any other column is refused.
--- A place family that holds a zero byte or is longer than a place has no member, so a read, a guard or a feed selection that names one is refused.
+-- A read, guard or feed selection matches the union of partition_in and partition_prefixes before testing the row filter.
+-- A partition prefix compares raw bytes including zeroes and must be nonempty and no longer than a key.
+-- A row that matches several prefixes and exact keys contributes only once.
 -- An empty place and one longer than a key are refused there too, as an IN destination and as its registry place, because no row stands at either.
--- A selection without a place and without a family still selects every place, and the empty family has the places that begin with a zero byte.
+-- A selection without exact keys, prefixes or indexed inputs selects the whole table.
 -- An absent guard is also refused where a conjunct names only ids, or a unit, that are empty or longer than a key, or an id prefix longer than one: its claim would always hold.
 -- An absent guard is refused too where its whole condition over a row is a null test of an id, the units, the start of valid time or a column that is not nullable.
 -- A null test beside its own negation stays admitted, as a program selects nothing by it on purpose.
@@ -1487,7 +1489,7 @@ entity SealedSnapshotRead {
 -- A label-restricted reader is never given the statement, whether or not an image is hidden, so what it receives of a put is the same whether or not a hidden image existed (`RTDB.Read.FeedReplaced`).
 -- A label-restricted reader of a row gets the marker of an erase of that row and then the row's surviving slices as puts; the marker tells it of the erase, and the puts add nothing to that.
 -- Its writer receipt exposes the event's original commit version, and a typed read row exposes its own originating commit version, including for inherited rows.
--- A latest-row interest selects one place family of a table without valid time.
+-- A latest-row interest selects one partition prefix of a table without valid time.
 -- It keeps only the last admitted point change per place and id within each bounded cursor interval and omits the before-images.
 -- Each interest is coalesced independently under its own visibility and the family erasure mask.
 -- Schema, range and address-only events retain their admitted order, and resumption uses the ordinary covered cursor.
@@ -1801,7 +1803,7 @@ entity TypedFeedPage {
     -- A nonfitting later delivery stays unread at the settled boundary.
     -- A delivery larger than the hard transport limit is a definite page-byte refusal naming its admitted receipt and interest.
     -- A feed of a single named range can advance once the owners of that range have completed the interval.
-    -- It reads the whole table only when an interest on it follows every place or a place family, whose places hold
+    -- It reads the whole table only when an interest on it follows every place or a partition prefix, whose places hold
     -- no single key range.
     -- Ledger erases become feed events at their version on the receiving history, including a recorded local reflection of an ancestor erase.
     -- An unreflected ancestor erase already masks admitted reads and has no ordered event on the receiving feed yet.
@@ -2203,7 +2205,7 @@ entity PoolRead {
     -- A page that names a speculative head for another read, or that lies below the min cut or off the exact position of its read, is refused as Internal and never leaves.
     -- A certified typed read with queries binds the original wire queries, including their logical place and membership selections, to the cut and to one ordered query binding list.
     -- Each binding names the selected table and every membership registry with its catalog OID, and the keyed windows that cover the query.
-    -- Membership discovery and place families use complete keyed coverage.
+    -- Membership discovery and partition prefixes use complete keyed coverage.
     -- RTDB seals these bindings with the serving pool key and the cut certificate derived from the same captured catalog as the answer.
     -- If that catalog does not establish a selected table's identity at the cut, or the pool cannot sign, the read refuses.
     -- An epoch-bound exact read may use the requested prefix of the live writer's certified tip.

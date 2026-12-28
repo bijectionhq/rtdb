@@ -219,7 +219,7 @@ fn geofenced_interest_delivers_entry_update_and_exit_before_projecting() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let def = definition_with_locations(false);
     let selection = Selection {
-        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), filter: Some(inside()),
+        table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: Some(inside()),
         projection: ChangeProjection::Columns(["body".into()].into()),
     };
     selection.check_projection(&def).unwrap();
@@ -468,7 +468,7 @@ fn an_oversized_empty_nearest_join_stops_the_batch_before_the_next_read() {
     apply(&mut db, 1, vec![Mutation::Define(definition_with_locations(true))]);
     apply(&mut db, 2, vec![put_scoped_vector(location(1, 0.0, "fox", 1, b"a"))]);
     let mut nearest = nearest_location();
-    nearest.predicate.places = [b"absent".to_vec()].into();
+    nearest.predicate.partition_in = [b"absent".to_vec()].into();
     let queries = [nearest, Query { shape: Shape::Count, ..text() }];
     let bounded = |cap| complete(db.read_bounded(
         &queries, None, &ScopeFilter::Unrestricted, 1 << 24, Some(cap), Timestamp(20), Some(&std::time::Instant::now),
@@ -512,7 +512,7 @@ fn a_nearest_join_keeps_left_work_when_the_origin_is_empty_or_corrupt() {
     let Answer::Joined { left, right, .. } = answer else { panic!("joined page") };
     assert_eq!((left.rows.len(), right.len()), (1, 1));
     assert!(right[0].rows.is_empty() && right[0].resume.is_none());
-    assert_eq!(right[0].footprint.places, request.predicate.places);
+    assert_eq!(right[0].footprint.partition_in, request.predicate.partition_in);
     assert_eq!(wide.result.work[0].join.unwrap().right_probes, 0);
     let mut charge = AnswerCharge::new(Some(u64::MAX));
     charge.materialized(answer, None);

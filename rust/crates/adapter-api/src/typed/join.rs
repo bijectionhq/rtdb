@@ -213,7 +213,7 @@ mod tests {
     fn all(name: &str) -> Predicate {
         let filter = Filter::Compare { column: Column::Field("open".into()), op: Compare::Eq, value: Value::Bool(true) };
         Predicate {
-            table: TableName::new("app", name).unwrap(), places: [b"shop".to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", name).unwrap(), partition_in: [b"shop".to_vec()].into(), partition_prefixes: Default::default(),
             valid: ValidSelect::All, filter: Some(filter),
         }
     }

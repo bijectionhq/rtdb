@@ -373,36 +373,36 @@ pub(crate) fn hold_step_message(step: StepRow) -> HoldStep {
 /// The rows that a stored guard watches. A family names every place under it.
 pub(crate) struct SelectorFields {
     pub(crate) table: Option<TypedTable>,
-    pub(crate) places: Vec<Vec<u8>>,
-    pub(crate) families: Vec<Vec<u8>>,
+    pub(crate) partition_in: Vec<Vec<u8>>,
+    pub(crate) partition_prefixes: Vec<Vec<u8>>,
     pub(crate) valid: Option<ValidSelect>,
-    /// Without a filter the guard watches every row of its places.
+    /// Without a filter the guard watches every row at the selected partitions.
     pub(crate) filter: Option<Filter>,
 }
 
 /// The same as its writer has it.
 pub(crate) struct SelectorRow {
     pub(crate) table: TypedTable,
-    pub(crate) places: Vec<Vec<u8>>,
-    pub(crate) families: Vec<Vec<u8>>,
+    pub(crate) partition_in: Vec<Vec<u8>>,
+    pub(crate) partition_prefixes: Vec<Vec<u8>>,
     pub(crate) valid: ValidSelect,
     pub(crate) filter: Option<Filter>,
 }
 
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
-    out.table == wire.table, out.places == wire.places, out.families == wire.families, out.valid == wire.valid,
+    out.table == wire.table, out.partition_in == wire.partition_in, out.partition_prefixes == wire.partition_prefixes, out.valid == wire.valid,
     out.filter == wire.filter,
 ))]
 pub(crate) fn guarded(wire: Predicate) -> SelectorFields {
-    let Predicate { table, places, families, valid, filter } = wire;
-    SelectorFields { table, places, families, valid, filter }
+    let Predicate { table, partition_in, partition_prefixes, valid, filter } = wire;
+    SelectorFields { table, partition_in, partition_prefixes, valid, filter }
 }
 
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
-    out.table == Some(row.table), out.places == row.places, out.families == row.families, out.valid == Some(row.valid),
+    out.table == Some(row.table), out.partition_in == row.partition_in, out.partition_prefixes == row.partition_prefixes, out.valid == Some(row.valid),
     out.filter == row.filter,
 ))]
 pub(crate) fn guarded_message(row: SelectorRow) -> Predicate {
-    let SelectorRow { table, places, families, valid, filter } = row;
-    Predicate { table: Some(table), places, families, valid: Some(valid), filter }
+    let SelectorRow { table, partition_in, partition_prefixes, valid, filter } = row;
+    Predicate { table: Some(table), partition_in, partition_prefixes, valid: Some(valid), filter }
 }

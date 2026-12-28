@@ -63,7 +63,7 @@ fn pages(def: TableDef, answers: Vec<Told>) -> Pages {
 
 fn request() -> ViewRequest {
     let selected = Predicate {
-        table: table().def.table, places: [b"one".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+        table: table().def.table, partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
     };
     ViewRequest { at: ReadAt::Head, view: view(), selected, scope: vec![], expect_versions: None, verify: Verify::No }
 }

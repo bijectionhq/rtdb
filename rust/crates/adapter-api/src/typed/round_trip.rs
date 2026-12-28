@@ -57,8 +57,8 @@ fn row() -> Row {
 fn selection_predicate() -> Predicate {
     Predicate {
         table: schema().table,
-        places: BTreeSet::from([b"place".to_vec()]),
-        families: BTreeSet::from([b"family".to_vec()]),
+        partition_in: BTreeSet::from([b"place".to_vec()]),
+        partition_prefixes: BTreeSet::from([b"family".to_vec()]),
         valid: ValidSelect::Overlaps(ValidTime {
             from: -10,
             to: Some(19),
@@ -140,8 +140,8 @@ fn codec_round_trips_an_indexed_key_in_and_its_residual() {
     use rtdb_typed_model::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
 
     let mut selected = selection_predicate();
-    selected.places.clear();
-    selected.families.clear();
+    selected.partition_in.clear();
+    selected.partition_prefixes.clear();
     selected.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"family".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
                 table: TableName::new("app", "grants").unwrap(), index: "by_clearance".into(), place: b"grant-index".to_vec(),
@@ -180,7 +180,7 @@ fn codec_round_trips_an_indexed_key_in_and_its_residual() {
 #[test]
 fn change_columns_have_canonical_names_and_distinguish_empty_from_ids() {
     let mut selection = Selection {
-        table: schema().table, places: BTreeSet::new(), families: BTreeSet::new(), filter: None,
+        table: schema().table, partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None,
         projection: ChangeProjection::Columns(BTreeSet::new()),
     };
     for projection in [
@@ -211,16 +211,16 @@ fn a_literal_union_interest_stays_an_exact_selection() {
         })).unwrap(),
         residual: Some(Box::new(Filter::IsNull(Column::Expires))),
     };
-    let query = Predicate { places: BTreeSet::new(), families: BTreeSet::new(), filter: Some(filter), ..selection_predicate() };
+    let query = Predicate { partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: Some(filter), ..selection_predicate() };
     let wire = predicate_to_wire(&query);
     let mut interest = proto::Selection { table: wire.table, filter: wire.filter, ids_only: true, ..Default::default() };
     let selection = super::selection(&interest).unwrap();
-    assert_eq!(selection.places, [Vec::new(), b"group\0member".to_vec()].into());
+    assert_eq!(selection.partition_in, [Vec::new(), b"group\0member".to_vec()].into());
     assert!(!selection.every_place());
     assert!(!selection.admits_place(b"group\0other"));
     assert_eq!(selection.filter, Some(Filter::IsNull(Column::Expires)));
     assert!(selection.projection == rtdb_typed_model::interest::ChangeProjection::Ids);
-    interest.places.push(Bytes::from_static(b"extra"));
+    interest.partition_in.push(Bytes::from_static(b"extra"));
     assert!(super::selection(&interest).is_err());
 }
 
@@ -237,7 +237,7 @@ fn codec_round_trips_a_key_in_and_refuses_malformed_selectors() {
         },
     };
     let selected = Predicate {
-        places: BTreeSet::new(), families: BTreeSet::new(),
+        partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
         filter: Some(Filter::KeyIn {
             union: KeyInputs::new([
                 registry(b"first", 1), registry(b"second", 3),
@@ -277,7 +277,7 @@ fn codec_round_trips_membership_interval_sets_and_refuses_unordered_or_overlappi
         upper: Some(vec![Value::Int64(upper)]),
     };
     let selected = Predicate {
-        places: BTreeSet::new(), families: BTreeSet::new(),
+        partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
         filter: Some(Filter::KeyIn {
             union: KeyInputs::new([KeySource::IndexedIntervals {
                 registry: MembershipRegistry {
@@ -582,8 +582,8 @@ fn a_total_frame_preserves_zero_and_false_and_names_the_first_missing_coordinate
 fn a_strict_scan_cursor_round_trips_and_pins_its_read() {
     let cursor = section();
     let mut predicate = selection_predicate();
-    predicate.places.clear();
-    predicate.families.clear();
+    predicate.partition_in.clear();
+    predicate.partition_prefixes.clear();
     predicate.filter = None;
     let scan = Query {
         predicate,
@@ -756,7 +756,7 @@ fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
 fn a_count_contributor_digest_round_trips_with_its_derived_witness() {
     let def = schema();
     let footprint = ReadFootprint {
-        table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(),
+        table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
         derived: Some(Bytes::from_static(b"sealed count witness")), text_statistics_partition_limit: false,
         text_scores_may_be_sampled: false,
         count_contributor_digest: Some([9; 32]),
@@ -775,7 +775,7 @@ fn an_unwitnessed_answer_says_so_and_presents_nothing() {
 
     let def = schema();
     let footprint = ReadFootprint {
-        table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), derived: None,
+        table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), derived: None,
         text_statistics_partition_limit: false, text_scores_may_be_sampled: false,
         count_contributor_digest: None, aggregate_contributor_digest: None,
     };
@@ -801,7 +801,7 @@ fn aggregate_contributor_evidence_requires_a_complete_value_witness() {
     let def = schema();
     for value in [Answer::Groups(Vec::new()), Answer::Total { count: 0, sums: Vec::new() }] {
         let footprint = ReadFootprint {
-            table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             derived: Some(Bytes::from_static(b"sealed aggregate witness")), text_statistics_partition_limit: false,
             text_scores_may_be_sampled: false,
             count_contributor_digest: None, aggregate_contributor_digest: Some([9; 32]),
@@ -827,8 +827,8 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
     );
     let footprint = ReadFootprint {
         table: def.table.clone(),
-        places: BTreeSet::from([b"place".to_vec()]),
-        families: BTreeSet::new(),
+        partition_in: BTreeSet::from([b"place".to_vec()]),
+        partition_prefixes: BTreeSet::new(),
         derived: Some(Bytes::from_static(b"the original R26 witness")),
         text_statistics_partition_limit: true,
         text_scores_may_be_sampled: true,
@@ -1129,8 +1129,8 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
     // 2. Answer.Fused streams via arrow_ipc across heterogeneous multi-table hits.
     let footprint_a = ReadFootprint {
         table: def.table.clone(),
-        places: BTreeSet::from([b"place".to_vec()]),
-        families: BTreeSet::new(),
+        partition_in: BTreeSet::from([b"place".to_vec()]),
+        partition_prefixes: BTreeSet::new(),
         derived: Some(Bytes::from_static(b"witness-a")),
         text_statistics_partition_limit: false,
         text_scores_may_be_sampled: false,

@@ -65,7 +65,7 @@ impl WatchedWitness {
         let root = dependencies.entry(data.clone()).or_default();
         match witnesses_step::root(
             footprint.row_scope().map(|(places, _)| places), || footprint.membership().is_some(),
-            &selection.places, || selection.predicate().grows(),
+            &selection.partition_in, || selection.predicate().grows(),
         ) {
             Root::Exact(places) => {
                 for place in places {
@@ -197,7 +197,7 @@ mod tests {
         keys: &LineageKeys, table: &str, places: BTreeSet<Vec<u8>>, footprint: DerivedFootprint<SummaryWitness>,
     ) -> WatchedWitness {
         let selection = WitnessSelection {
-            table: TableName::new("app", table).unwrap(), places, families: BTreeSet::new(), valid: ValidSelect::All,
+            table: TableName::new("app", table).unwrap(), partition_in: places, partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
         };
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
         let evidence = WitnessEvidence::new(cut, 0, &ScopeFilter::Unrestricted, selection, footprint, Timestamp(10));

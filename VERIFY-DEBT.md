@@ -12245,3 +12245,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Refresh the generated census with `python3 verification/rtdb/census.py` and review stale shell and mutation bindings for the cell ingress.
     Run the affected in-place, Verus, Lean, Link and TLA+ checks selected by `python3 verification/verify_queue.py --since ca4746835a027947d7f998ce13adb1bf48932459 --emit-commands`.
     Implementation used source and diff inspection only.
+
+- [ ] refactor(read): select partitions by exact keys and binary prefixes (unverified)
+  - [ ] Regenerate v1 and tx outcome bindings through `cargo check --locked -p rtdb-adapter-services -p rtdb-tx -p rtdb-host -p rtdb-client -p rtdb-embedded`.
+  - [ ] Run `cargo test --locked -p rtdb-typed-model partition_prefix`, `cargo test --locked -p rtdb-typed-model shared_predicate`, `cargo test --locked -p rtdb-adapter-services subscriptions_match`, `cargo test --locked -p rtdb-adapter-api round_trip`, `cargo test --locked -p rtdb-host --test guard_vectors`, `cargo test --locked -p rtdb-typed-memory latest_rows` and `cargo test --locked -p rtdb-writer guard_seeks`.
+  - [ ] Run `dev/check-static.sh`, `dev/lint-vocabulary.sh` and the proof, codegen, lint and crate checks from `python3 verification/verify_queue.py --since 45d1a7b17c9f7911b02251c0947cadb7bd6c8831 --emit-commands`.
+    Qualify binary seek coverage, scoped authority, wide-read admission, witness invalidation, duplicate delivery, empty prefix refusal, and the change_reach, told and posting proofs.
+    Source inspection only.

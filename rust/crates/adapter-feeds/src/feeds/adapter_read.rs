@@ -2950,7 +2950,7 @@ fn covering_count(
         if labels.is_some() { return None; }
         return ordered_count(defined, query);
     };
-    let multiple = !place_access && agg.window.ranges(query.predicate.places.first()?).nth(1).is_some();
+    let multiple = !place_access && agg.window.ranges(query.predicate.partition_in.first()?).nth(1).is_some();
     if multiple { return None; }
     Some(CoveringWalk::Count {
         index: agg.name.to_owned(), columns: agg.columns.to_vec(), window: agg.window, predicate_in_ranges: agg.predicate_in_ranges,
@@ -3081,7 +3081,7 @@ fn eligible_covering_walk(
         return None;
     }
     let place_access = rtdb_typed_model::operators::seek::ordered_rows_admitted(&query.predicate, visibility.map(|v| v.column.as_str()), access);
-    let split = adapter_read_w29_step::splits_places(access == RowAccess::All, rows, query.predicate.places.len());
+    let split = adapter_read_w29_step::splits_places(access == RowAccess::All, rows, query.predicate.partition_in.len());
     let place_access = adapter_read_w42_step::scan_access(head.fold().snapshot().has_overlays(), rows, place_access, split)?;
     let has_fork_ancestry = !head.fold().meta.ancestors().is_empty() || !head.fold().meta.fork_caps().is_empty();
     Some((place_access, has_fork_ancestry))
@@ -3186,7 +3186,7 @@ fn zone_pruned<'a>(
 /// The key ranges of a count, in ascending order.
 fn counted_ranges(query: &Query, window: &rtdb_typed_model::operators::seek::OrderedWindow, budget: &mut ReadBudget) -> Result<Vec<KeyRange>> {
     let mut ranges = Vec::new();
-    for range in query.predicate.places.iter().flat_map(|place| window.ranges(place)) {
+    for range in query.predicate.partition_in.iter().flat_map(|place| window.ranges(place)) {
         budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
         ranges.push(range);
     }
@@ -3221,7 +3221,7 @@ async fn count_entries(
         .iter()
         .map(|s| s.zone_map(&INDEX_ZONE_MAP_SALT))
         .collect();
-    let scope_mask = Some(label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
+    let scope_mask = Some(label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.partition_in));
     let valid_win = temporal.map(|(w, _)| w);
     let read = zone_pruned(base_read, &zone_maps, scope_mask, valid_win);
     let executor = IndexCoverageExecutor::new(&planned.descriptor);
@@ -3266,7 +3266,7 @@ async fn count_erasure(
         return Ok(None);
     }
     let mut erasure = rtdb_typed_model::recorded_answer::AnswerErasure::default();
-    for place in &query.predicate.places {
+    for place in &query.predicate.partition_in {
         let scanned = place_erasure(source, planned, place, temporal, &mut erasure, budget).await?;
         if let Some(stats) = &source.index_stats && let Ok(mut stats) = stats.lock() {
             stats.custody_entries = adapter_read_w31_step::counted_on(stats.custody_entries, scanned);
@@ -3676,8 +3676,8 @@ mod columnar_read_tests {
                     // Row path reference: cells::event_row -> Predicate::matches -> Projection::apply -> limit.
                     let predicate = Predicate {
                         table: defined.def.table.clone(),
-                        places: BTreeSet::from([b"us".to_vec()]),
-                        families: BTreeSet::new(),
+                        partition_in: BTreeSet::from([b"us".to_vec()]),
+                        partition_prefixes: BTreeSet::new(),
                         valid: ValidSelect::All,
                         filter: filter.clone(),
                     };
@@ -3960,8 +3960,8 @@ mod columnar_read_tests {
         let make_query = |chosen_places: BTreeSet<Vec<u8>>, valid: ValidSelect| Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: chosen_places,
-                families: BTreeSet::new(),
+                partition_in: chosen_places,
+                partition_prefixes: BTreeSet::new(),
                 valid,
                 filter: None,
             },
@@ -4602,7 +4602,7 @@ mod covering_scan_tests {
         let (head, files, def) = build_indexed_db(None, Some(total)).await;
         let query = |filter, shape| Query {
             predicate: Predicate {
-                table: def.table.clone(), places: [b"us".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::At(500), filter,
+                table: def.table.clone(), partition_in: [b"us".to_vec()].into(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::At(500), filter,
             },
             shape, staged: Staged::default(), section_after: None,
         };
@@ -4640,7 +4640,7 @@ mod covering_scan_tests {
         let (head, files, def) = build_live_and_persisted_indexed_db().await;
         let queries = [Query {
             predicate: Predicate {
-                table: def.table.clone(), places: [b"us".to_vec()].into(), families: BTreeSet::new(),
+                table: def.table.clone(), partition_in: [b"us".to_vec()].into(), partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::At(500), filter: None,
             },
             shape: Shape::Rows { project: Projection::All, order: vec![], limit: 32, after: None },
@@ -4681,8 +4681,8 @@ mod covering_scan_tests {
         let count_q = Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: us.clone(),
-                families: BTreeSet::new(),
+                partition_in: us.clone(),
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::At(500),
                 filter: Some(open_filter.clone()),
             },
@@ -4768,8 +4768,8 @@ mod covering_scan_tests {
             let proj_q = Query {
                 predicate: Predicate {
                     table: def.table.clone(),
-                    places: us.clone(),
-                    families: BTreeSet::new(),
+                    partition_in: us.clone(),
+                    partition_prefixes: BTreeSet::new(),
                     valid: ValidSelect::At(500),
                     filter: Some(open_filter.clone()),
                 },
@@ -4868,8 +4868,8 @@ mod covering_scan_tests {
         let late_q = Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: us.clone(),
-                families: BTreeSet::new(),
+                partition_in: us.clone(),
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::At(500),
                 filter: Some(open_ge_150.clone()),
             },
@@ -4915,8 +4915,8 @@ mod covering_scan_tests {
         let residual_q = Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: us.clone(),
-                families: BTreeSet::new(),
+                partition_in: us.clone(),
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::At(500),
                 filter: Some(Filter::And(vec![
                     open_filter.clone(),
@@ -5106,8 +5106,8 @@ mod covering_scan_tests {
                         let query = Query {
                             predicate: Predicate {
                                 table: def.table.clone(),
-                                places: BTreeSet::from([b"zy".to_vec(), b"zz".to_vec()]),
-                                families: BTreeSet::new(),
+                                partition_in: BTreeSet::from([b"zy".to_vec(), b"zz".to_vec()]),
+                                partition_prefixes: BTreeSet::new(),
                                 valid: ValidSelect::All,
                                 filter: Some(Filter::And(terms.clone())),
                             },
@@ -5142,8 +5142,8 @@ mod covering_scan_tests {
         let rows_at = |valid: ValidSelect, columns: &[&str], limit: u32| Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: BTreeSet::from([b"ap".to_vec()]),
-                families: BTreeSet::new(),
+                partition_in: BTreeSet::from([b"ap".to_vec()]),
+                partition_prefixes: BTreeSet::new(),
                 valid,
                 filter: Some(Filter::Compare {
                     column: Column::Field("status".into()), op: Compare::Eq, value: TV::Utf8("open".into()),
@@ -5474,8 +5474,8 @@ mod covering_scan_tests {
         let late_q = Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: us.clone(),
-                families: BTreeSet::new(),
+                partition_in: us.clone(),
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::All,
                 filter: Some(hot_filter.clone()),
             },
@@ -5518,8 +5518,8 @@ mod covering_scan_tests {
         let count_q = Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: us,
-                families: BTreeSet::new(),
+                partition_in: us,
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::All,
                 filter: Some(hot_filter),
             },
@@ -5776,8 +5776,8 @@ mod covering_scan_tests {
         let count_q = Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: us.clone(),
-                families: BTreeSet::new(),
+                partition_in: us.clone(),
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::All,
                 filter: Some(open_filter),
             },
@@ -6400,8 +6400,8 @@ mod covering_scan_tests {
         let make_point_query = |id_bytes: &[u8]| Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: key_in.clone(),
-                families: BTreeSet::new(),
+                partition_in: key_in.clone(),
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::All,
                 filter: Some(Filter::Compare {
                     column: Column::Id,
@@ -6582,8 +6582,8 @@ mod covering_scan_tests {
                     let q = Query {
                         predicate: Predicate {
                             table: def.table.clone(),
-                            places: key_in.clone(),
-                            families: BTreeSet::new(),
+                            partition_in: key_in.clone(),
+                            partition_prefixes: BTreeSet::new(),
                             valid: ValidSelect::All,
                             filter: Some(u2_filter.clone()),
                         },
@@ -7057,8 +7057,8 @@ mod covering_scan_tests {
         let point_q = Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: BTreeSet::from([b"p".to_vec()]),
-                families: BTreeSet::new(),
+                partition_in: BTreeSet::from([b"p".to_vec()]),
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::All,
                 filter: Some(Filter::Compare {
                     column: Column::Id,
@@ -7073,8 +7073,8 @@ mod covering_scan_tests {
         let scan_q = Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: BTreeSet::from([b"p".to_vec()]),
-                families: BTreeSet::new(),
+                partition_in: BTreeSet::from([b"p".to_vec()]),
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::All,
                 filter: None,
             },

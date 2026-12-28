@@ -114,7 +114,7 @@ mod tests {
 
     fn predicate(table: &str) -> Predicate {
         Predicate {
-            table: TableName::new("app", table).unwrap(), places: [b"one".to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", table).unwrap(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(),
             valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
         }
     }

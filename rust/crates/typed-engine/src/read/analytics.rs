@@ -188,7 +188,7 @@ fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
         column: Column::Field("n".into()), op: Compare::Ge, value: Value::Int64(2),
     }));
     let query = Query {
-        predicate: Predicate { table: def.table.clone(), places: Default::default(), families: Default::default(),
+        predicate: Predicate { table: def.table.clone(), partition_in: Default::default(), partition_prefixes: Default::default(),
             valid: ValidSelect::All, filter: Some(filter.clone()) },
         shape: Shape::Count, staged: Default::default(), section_after: None,
     };

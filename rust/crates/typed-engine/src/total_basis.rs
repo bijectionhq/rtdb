@@ -101,8 +101,8 @@ mod tests {
 
     fn at(places: &[&[u8]]) -> Predicate {
         Predicate {
-            table: TableName::new("app", "events").unwrap(), places: places.iter().map(|place| place.to_vec()).collect(),
-            families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+            table: TableName::new("app", "events").unwrap(), partition_in: places.iter().map(|place| place.to_vec()).collect(),
+            partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None,
         }
     }
 
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn a_carry_is_counted_only_at_a_resolved_member() {
-        let predicate = Predicate { places: BTreeSet::new(), families: [b"team".to_vec()].into(), ..at(&[]) };
+        let predicate = Predicate { partition_in: BTreeSet::new(), partition_prefixes: [b"team".to_vec()].into(), ..at(&[]) };
         let members = BTreeSet::from([b"team\0one".to_vec()]);
         let kind = total(OnExpire::Drop);
         let basis = |members| TotalBasis::new(&kind, &predicate, members, None, Timestamp(9), RowAccess::All, None).unwrap();

@@ -132,7 +132,7 @@ impl Footprint {
     /// those tables wait for it until it ends or lapses.
     pub fn widened(footprint: &[Footprint]) -> Vec<Footprint> {
         let every = |table: TableName| Predicate {
-            table, places: Default::default(), families: Default::default(), valid: crate::filter::ValidSelect::All, filter: None,
+            table, partition_in: Default::default(), partition_prefixes: Default::default(), valid: crate::filter::ValidSelect::All, filter: None,
         };
         let held: Vec<_> = footprint.iter().map(|one| named::Held {
             table: &one.predicate().table,
@@ -229,7 +229,7 @@ mod tests {
 
     fn footprint(place: &[u8]) -> Footprint {
         Footprint::Predicate(Predicate {
-            table: TableName::new("app", "items").unwrap(), places: [place.to_vec()].into(), families: Default::default(),
+            table: TableName::new("app", "items").unwrap(), partition_in: [place.to_vec()].into(), partition_prefixes: Default::default(),
             valid: ValidSelect::All, filter: None,
         })
     }

@@ -32,12 +32,6 @@ pub open spec fn reaches(range: KeyRange, key: Seq<u8>) -> bool {
     !lex::before(key, range.0@) && (range.1@.len() == 0 || lex::before(key, range.1@))
 }
 
-/// The place is the family's own or one of its members. A family's name holds no zero byte.
-pub open spec fn member(family: Seq<u8>, place: Seq<u8>) -> bool {
-    &&& forall|i: int| 0 <= i < family.len() ==> #[trigger] family[i] != 0
-    &&& place == family || extends(place, family.push(0))
-}
-
 /// A position's stamp is its big-endian word.
 proof fn stamp_is_word(position: u64)
     ensures position_spec(position as nat) == big_endian::bytes(position),
@@ -114,41 +108,26 @@ proof fn place_begins(digest: Seq<u8>, at: Seq<u8>, place: Seq<u8>, id: Seq<u8>)
     }
 }
 
-/// The ordered form of a member's place, whatever follows it, begins with the family's name and a zero byte.
-proof fn member_begins(family: Seq<u8>, place: Seq<u8>, tail: Seq<u8>)
-    requires member(family, place),
-    ensures extends(ordered_spec(place) + tail, family.push(0)),
-    decreases family.len(),
+/// Escaping a zero byte preserves the order and prefix of partition keys.
+proof fn prefix_begins(prefix: Seq<u8>, key: Seq<u8>, tail: Seq<u8>)
+    requires extends(key, prefix),
+    ensures ordered_spec(prefix).len() >= 2,
+        extends(ordered_spec(key) + tail, ordered_spec(prefix).take(ordered_spec(prefix).len() as int - 2)),
+    decreases prefix.len(),
 {
     reveal_with_fuel(ordered_spec, 2);
-    let lead = family.push(0);
-    let key = ordered_spec(place) + tail;
-    if family.len() == 0 {
-        if place.len() > 0 { assert(place[0] == lead[0]); }
-        assert(key[0] == 0);
-    } else {
-        assert(place[0] == family[0]) by { assert(lead[0] == family[0]); }
-        let rest = family.drop_first();
-        let inner = place.drop_first();
-        assert forall|i: int| 0 <= i < rest.len() implies #[trigger] rest[i] != 0 by { assert(rest[i] == family[i + 1]); }
-        if place == family {
-            assert(inner =~= rest);
-        } else {
-            assert forall|i: int| 0 <= i < rest.push(0).len() implies inner[i] == rest.push(0)[i] by {
-                assert(inner[i] == place[i + 1]);
-                assert(place[i + 1] == lead[i + 1]);
-            }
-            assert(extends(inner, rest.push(0)));
-        }
-        member_begins(rest, inner, tail);
-        let after = ordered_spec(inner) + tail;
-        assert(key =~= seq![place[0]] + after);
-        assert forall|i: int| 0 <= i < lead.len() implies key[i] == lead[i] by {
-            if i > 0 {
-                assert(key[i] == after[i - 1]);
-                assert(after[i - 1] == rest.push(0)[i - 1]);
+    if prefix.len() > 0 {
+        assert(key[0] == prefix[0]);
+        assert(extends(key.drop_first(), prefix.drop_first())) by {
+            assert forall|i: int| 0 <= i < prefix.len() - 1 implies key.drop_first()[i] == prefix.drop_first()[i] by {
+                assert(key[i+1] == prefix[i+1]);
             }
         }
+        prefix_begins(prefix.drop_first(), key.drop_first(), tail);
+        let head = if prefix[0] == 0 { seq![0u8, 255u8] } else { seq![prefix[0]] };
+        let rest = ordered_spec(prefix.drop_first());
+        assert(ordered_spec(prefix).take(ordered_spec(prefix).len() as int - 2) =~= head + rest.take(rest.len() as int - 2));
+        assert(ordered_spec(key) + tail =~= head + (ordered_spec(key.drop_first()) + tail));
     }
 }
 }
@@ -231,33 +210,24 @@ pub fn expiring_at(place: &[u8], from: Option<i64>, to: Option<i64>) -> KeyRange
     (lo, hi)
 }
 
-/// The keys of an index led by the ordered form of any member of `family`, the family's own place included.
+/// Match a binary partition prefix, keeping escaped zeroes and dropping only the field terminator.
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures
-        forall|place: Seq<u8>, tail: Seq<u8>| member(family@, place)
-            ==> #[trigger] reaches(out, ordered_spec(place) + tail),
+        forall|key: Seq<u8>, tail: Seq<u8>| extends(key, prefix@)
+            ==> #[trigger] reaches(out, ordered_spec(key) + tail),
 ))]
-pub fn family_entries(family: &[u8]) -> KeyRange {
-    let mut lo = Vec::with_capacity(family.len().saturating_add(1));
-    lo.extend_from_slice(family);
-    lo.push(0);
-    let mut hi = Vec::with_capacity(family.len().saturating_add(1));
-    hi.extend_from_slice(family);
-    hi.push(1);
+pub fn prefix_entries(prefix: &[u8]) -> KeyRange {
+    let mut encoded = ordered_place(prefix);
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
-        assert(lo@ =~= family@.push(0));
-        assert(hi@.len() == family@.len() + 1);
-        assert forall|place: Seq<u8>, tail: Seq<u8>| member(family@, place)
-            implies #[trigger] reaches((lo, hi), ordered_spec(place) + tail) by {
-            let key = ordered_spec(place) + tail;
-            member_begins(family@, place, tail);
-            extension_is_not_before(key, lo@);
-            assert(lex::shared(key, hi@, family@.len() as int));
-            assert(key[family@.len() as int] == lo@[family@.len() as int]);
+        prefix_begins(prefix@, prefix@, Seq::empty());
+        assert forall|key: Seq<u8>, tail: Seq<u8>| extends(key, prefix@)
+            implies #[trigger] extends(ordered_spec(key) + tail, encoded@.take(encoded@.len() as int - 2)) by {
+            prefix_begins(prefix@, key, tail);
         }
     }
-    (lo, hi)
+    encoded.truncate(encoded.len().saturating_sub(2));
+    prefixed(encoded)
 }
 
 /// The `units` entries of the unit `digest` at `places`: one range for each place, which holds the entry of a row exactly if

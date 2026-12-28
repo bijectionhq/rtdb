@@ -135,7 +135,7 @@ pub mod row_postings;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod term;
 pub use posting::{ChangedRow, Step, changes_key};
-pub use reach::{changed_after, expiring_at, family_entries};
+pub use reach::{changed_after, expiring_at, prefix_entries};
 pub use row_postings::expires_key;
 use reach::prefixed;
 
@@ -243,14 +243,18 @@ mod tests {
     }
 
     #[test]
-    fn a_family_range_holds_its_root_and_members_and_no_other_place() {
-        let family = family_entries(b"tenant");
+    fn a_partition_prefix_includes_all_binary_extensions() {
+        let family = prefix_entries(b"tenant");
         assert!(within(&family, &ordered_place(b"tenant")));
         assert!(within(&family, &ordered_place(b"tenant\0a")));
         assert!(within(&family, &ordered_place(b"tenant\0a\0b")));
-        assert!(!within(&family, &ordered_place(b"tenantx")));
+        assert!(within(&family, &ordered_place(b"tenantx")));
         assert!(!within(&family, &ordered_place(b"tenan")));
-        assert!(!within(&family, &ordered_place(b"tenant\x01")));
+        assert!(within(&family, &ordered_place(b"tenant\x01")));
+        let binary = prefix_entries(b"te\0n");
+        assert!(within(&binary, &ordered_place(b"te\0nant")));
+        assert!(!within(&binary, &ordered_place(b"te\0m")));
+        assert!(within(&prefix_entries(b"\xff"), &ordered_place(b"\xff\xff")));
     }
 
     #[test]

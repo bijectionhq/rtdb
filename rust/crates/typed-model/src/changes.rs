@@ -233,7 +233,7 @@ pub fn range_completeness(
     selection: &Selection, through: Version, partial: bool,
 ) -> impl Iterator<Item = RangeCompleteness> + '_ {
     let complete = cursor_order::complete_through(through.0, partial).map(Version);
-    selection.places.iter().filter_map(move |place| {
+    selection.partition_in.iter().filter_map(move |place| {
         let complete_through = complete?;
         let (start, end) = rtdb_value::place::place_key_range(place)?;
         Some(RangeCompleteness { start, end, complete_through })
@@ -998,7 +998,7 @@ mod tests {
         use crate::{model::F64, query::SpatialArea};
         let table = TableName::new("app", "shops").unwrap();
         let selection = Selection {
-            table: table.clone(), places: [vec![2]].into(), families: BTreeSet::new(), projection: ChangeProjection::Full,
+            table: table.clone(), partition_in: [vec![2]].into(), partition_prefixes: BTreeSet::new(), projection: ChangeProjection::Full,
             filter: Some(Filter::Spatial {
                 column: "loc".into(),
                 area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(10.0) },
@@ -1020,7 +1020,7 @@ mod tests {
         let lower = Filter::Compare { column: Column::Id, op: Compare::Ge, value: Value::Id(b"m".to_vec()) };
         let field = Filter::IsNull(Column::Field("price".into()));
         let mut selection = Selection {
-            table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), projection: ChangeProjection::Ids,
+            table: table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), projection: ChangeProjection::Ids,
             filter: Some(Filter::And(vec![lower.clone(), Filter::Not(Box::new(field.clone()))])),
         };
         let delete = |id: &[u8]| RowChange::<Row> {
@@ -1050,7 +1050,7 @@ mod tests {
             table: table.clone(), place: b"shop".to_vec(), id: b"m".to_vec(), before, action: ChangeAction::Put(row("new", None)),
         };
         let selection = |projection, column, value| Selection {
-            table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), projection,
+            table: table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), projection,
             filter: Some(Filter::Compare { column, op: Compare::Eq, value }),
         };
         for projection in [ChangeProjection::Full, ChangeProjection::Ids] {
@@ -1081,7 +1081,7 @@ mod tests {
             units: BTreeSet::new(), columns: [("title".into(), Value::Utf8(title.into()))].into(),
         };
         let mut selection = Selection {
-            table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), projection: ChangeProjection::Full,
+            table: table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), projection: ChangeProjection::Full,
             filter: Some(Filter::Compare { column: Column::Field("title".into()), op: Compare::Eq, value: Value::Utf8("lamp".into()) }),
         };
         let put = |before: Vec<Row>| RowChange {
@@ -1118,7 +1118,7 @@ mod tests {
             indexes: Vec::new(), valid_mode: true.into(), expires: true, primary_key: vec!["_id".into()], partition_by: None,
         };
         let selection = Selection {
-            table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None,
+            table: table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None,
             projection: ChangeProjection::Columns(["title".into()].into()),
         };
         let before = Row {
@@ -1155,7 +1155,7 @@ mod tests {
             indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         let selection = Selection {
-            table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None,
+            table: table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None,
             projection: ChangeProjection::Columns(["title".into()].into()),
         };
         let full = Selection { projection: ChangeProjection::Full, ..selection.clone() };

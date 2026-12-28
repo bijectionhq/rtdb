@@ -782,12 +782,12 @@ fn valid_select(select: Option<&proto::ValidSelect>) -> Result<ValidSelect, Stat
 pub fn predicate(predicate: Option<&proto::Predicate>) -> Result<Predicate, Status> {
     let predicate = predicate.ok_or_else(|| invalid("missing typed predicate"))?;
     let rows = carried::guarded(predicate);
-    let places: BTreeSet<Vec<u8>> = rows.places.iter().map(|place| place.to_vec()).collect();
-    let families: BTreeSet<Vec<u8>> = rows.families.iter().map(|family| family.to_vec()).collect();
+    let places: BTreeSet<Vec<u8>> = rows.partition_in.iter().map(|place| place.to_vec()).collect();
+    let families: BTreeSet<Vec<u8>> = rows.partition_prefixes.iter().map(|family| family.to_vec()).collect();
     Ok(Predicate {
         table: table(predicate.table.as_ref())?,
-        places,
-        families,
+        partition_in: places,
+        partition_prefixes: families,
         valid: valid_select(predicate.valid.as_ref())?,
         filter: predicate.filter.as_ref().map(filter).transpose()?,
     })
@@ -874,7 +874,7 @@ pub fn footprint_to_wire<D>(footprint: &ReadFootprint<D>, witness: FootprintWitn
         FootprintWitness::Derived(token) => (Dependency::Derived(Bytes::copy_from_slice(token)), Some(token)),
     };
     carried::footprint_message(table_to_wire(&footprint.table), FootprintRow {
-        rows: SelectorRow { places: encode::keys_to_wire(&footprint.places), families: encode::keys_to_wire(&footprint.families) },
+        rows: SelectorRow { partition_in: encode::keys_to_wire(&footprint.partition_in), partition_prefixes: encode::keys_to_wire(&footprint.partition_prefixes) },
         statistics_limited: footprint.text_statistics_partition_limit,
         may_be_sampled: footprint.text_scores_may_be_sampled,
         count_digest: witness.and(footprint.count_contributor_digest).map(|digest| Bytes::copy_from_slice(&digest)),
@@ -1015,8 +1015,8 @@ fn decode_fuse_component(component: &proto::query::fuse::Component) -> Result<Fu
         project: decode_fuse_projection(component.project.as_ref())?,
         predicate: Predicate {
             table: table(component.table.as_ref())?,
-            places: component.places.iter().map(|place| place.to_vec()).collect(),
-            families: component.families.iter().map(|family| family.to_vec()).collect(),
+            partition_in: component.partition_in.iter().map(|place| place.to_vec()).collect(),
+            partition_prefixes: component.partition_prefixes.iter().map(|family| family.to_vec()).collect(),
             valid: valid_select(component.valid.as_ref())?,
             filter: component.filter.as_ref().map(filter).transpose()?,
         },
@@ -1347,8 +1347,8 @@ fn join_right(right: &proto::query::spatial_join::Right) -> Result<JoinRight, St
     Ok(JoinRight {
         predicate: Predicate {
             table: table(right.table.as_ref())?,
-            places: right.places.iter().map(|place| place.to_vec()).collect(),
-            families: right.families.iter().map(|family| family.to_vec()).collect(),
+            partition_in: right.partition_in.iter().map(|place| place.to_vec()).collect(),
+            partition_prefixes: right.partition_prefixes.iter().map(|family| family.to_vec()).collect(),
             valid: valid_select(right.valid.as_ref())?,
             filter: right.filter.as_ref().map(filter).transpose()?,
         },
@@ -1800,13 +1800,13 @@ pub fn change_projection(selection: &proto::Selection) -> Result<ChangeProjectio
 pub fn change_selection(selection: &proto::Selection) -> Result<ChangeSelection, Status> {
     let keyable = |bytes: &[u8]| bytes.len() <= usize::from(u16::MAX);
     let rows = carried::selected(selection);
-    if !rows.places.iter().chain(rows.families).all(|bytes| keyable(bytes)) {
+    if !rows.partition_in.iter().chain(rows.partition_prefixes).all(|bytes| keyable(bytes)) {
         return Err(invalid("a selected place or family is longer than any key holds"));
     }
     let selection = Selection {
         table: table(selection.table.as_ref())?,
-        places: rows.places.iter().map(|place| place.to_vec()).collect(),
-        families: rows.families.iter().map(|family| family.to_vec()).collect(),
+        partition_in: rows.partition_in.iter().map(|place| place.to_vec()).collect(),
+        partition_prefixes: rows.partition_prefixes.iter().map(|family| family.to_vec()).collect(),
         filter: selection.filter.as_ref().map(filter).transpose()?,
         projection: change_projection(selection)?,
     };

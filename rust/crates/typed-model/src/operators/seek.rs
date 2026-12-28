@@ -59,7 +59,7 @@ pub fn point_ids_for(predicate: &Predicate, placed: bool, rows: bool) -> Option<
 fn primary_is_restricted(predicate: &Predicate, placed: bool) -> bool {
     let points = point_ids_for(predicate, placed, true).is_some();
     let narrowed = if points { None } else {
-        predicate.places.first().map(|place| place_range(predicate, place) != place_rows(place))
+        predicate.partition_in.first().map(|place| place_range(predicate, place) != place_rows(place))
     };
     read_step::restricts_primary(points, narrowed)
 }
@@ -780,7 +780,7 @@ mod tests {
 
     fn every_place(filter: Option<Filter>) -> Predicate {
         Predicate {
-            table: TableName::new("app", "t").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            table: TableName::new("app", "t").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             valid: crate::filter::ValidSelect::All, filter,
         }
     }
@@ -799,7 +799,7 @@ mod tests {
         assert_eq!(predicate_seek(&def, &every_place(Some(field.clone()))), ReadSeek::Places,
             "an ordered index seeks place by place, so an every-place read reads the table whole");
         let mut named = every_place(Some(field));
-        named.places.insert(b"home".to_vec());
+        named.partition_in.insert(b"home".to_vec());
         assert!(matches!(predicate_seek(&def, &named), ReadSeek::Ordered { .. }));
     }
 
@@ -885,7 +885,7 @@ mod tests {
         def.indexes.reverse();
         let mut predicate = every_place(None);
         predicate.table = def.table.clone();
-        predicate.places.insert(b"home".to_vec());
+        predicate.partition_in.insert(b"home".to_vec());
         assert_eq!(range_access(&def, &predicate), RangeAccess::Scan);
         let part = Filter::Compare { column: Column::Field("part".into()), op: Compare::Eq, value: Value::Binary(vec![1]) };
         let rank = Filter::Compare { column: Column::Field("rank".into()), op: Compare::Gt, value: Value::Int64(3) };
@@ -1028,12 +1028,12 @@ mod tests {
             predicate: every_place(None), shape: Shape::CompleteCount, staged: Default::default(), section_after: None,
         };
         assert!(aggregate_index(&def, &query, labels).is_none());
-        query.predicate.places.insert(b"home".to_vec());
+        query.predicate.partition_in.insert(b"home".to_vec());
         assert!(aggregate_index(&def, &query, labels).is_some());
         for hidden in [vec![], b"away".to_vec()] {
-            query.predicate.places.insert(hidden.clone());
+            query.predicate.partition_in.insert(hidden.clone());
             assert!(aggregate_index(&def, &query, labels).is_none());
-            query.predicate.places.remove(&hidden);
+            query.predicate.partition_in.remove(&hidden);
         }
     }
 
@@ -1236,7 +1236,7 @@ mod tests {
             Filter::In { column: Column::Field("part".into()), values: vec![part(b'a'), part(b'b')] },
             Filter::Compare { column: rank.clone(), op: Compare::Ge, value: Value::Int64(2) },
         ])));
-        predicate.places.insert(b"home".to_vec());
+        predicate.partition_in.insert(b"home".to_vec());
         let cursor = Keyset(vec![Value::Int64(3), Value::Id(b"m".to_vec()), Value::Id(b"m".to_vec())]);
         for descending in [false, true] {
             let order = [OrderKey { column: rank.clone(), descending }, OrderKey { column: Column::Id, descending }];

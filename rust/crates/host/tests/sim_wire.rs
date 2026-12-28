@@ -1689,8 +1689,8 @@ async fn adapter_read_all(
     let query = rtdb_typed_model::query::Query {
         predicate: rtdb_typed_model::filter::Predicate {
             table: table.clone(),
-            places: BTreeSet::from([b"p".to_vec()]),
-            families: Default::default(),
+            partition_in: BTreeSet::from([b"p".to_vec()]),
+            partition_prefixes: Default::default(),
             valid: rtdb_typed_model::filter::ValidSelect::All,
             filter: None,
         },

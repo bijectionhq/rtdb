@@ -152,7 +152,7 @@ async fn tip(
 /// The rows of one place, or those of `ids` there.
 fn population(table: &TableName, place: &[u8], ids: Option<&BTreeSet<Vec<u8>>>) -> Predicate {
     Predicate {
-        table: table.clone(), places: BTreeSet::from([place.to_vec()]), families: BTreeSet::new(),
+        table: table.clone(), partition_in: BTreeSet::from([place.to_vec()]), partition_prefixes: BTreeSet::new(),
         valid: ValidSelect::All,
         filter: ids.map(|ids| Filter::In { column: Column::Id, values: ids.iter().cloned().map(Value::Id).collect() }),
     }
@@ -183,7 +183,7 @@ async fn selected(
 ) -> Result<Rows, Refusal> {
     let table = name(relation)?;
     let predicate = population(&table, &relation.place, ids);
-    let scope = ScopeFilter::scoped(ScopeGrant { read: predicate.places.clone(), write: BTreeSet::new() });
+    let scope = ScopeFilter::scoped(ScopeGrant { read: predicate.partition_in.clone(), write: BTreeSet::new() });
     let mut rows = Rows::new();
     let mut after: Option<Keyset> = None;
     loop {

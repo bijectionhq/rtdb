@@ -475,7 +475,7 @@ impl RecordedAnswer {
             // An answer over every place, or over members that its witness does not hold, records no set of places.
             NamedPlaces::Every | NamedPlaces::Members => return Err(AnswerReadToken::invalid()),
         };
-        let ranges = families.iter().map(|family| rtdb_typed_model::seek::family_entries(family)).collect();
+        let ranges = families.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
         let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, None, budget).await?;
         let mut places = listed.clone();
         places.extend(keys.into_iter().filter_map(|key| rtdb_value::index_key::split_ordered_place_cow(&key)
@@ -1020,8 +1020,8 @@ mod tests {
 
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(40) };
         let selection = WitnessSelection {
-            table: TableName::new("app", "docs").unwrap(), places: [b"one".to_vec()].into(),
-            families: BTreeSet::new(), valid: ValidSelect::All,
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"one".to_vec()].into(),
+            partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
         };
         let query = Query {
             predicate: selection.predicate(), shape: Shape::Count, staged: Default::default(), section_after: None,
@@ -1059,8 +1059,8 @@ mod tests {
 
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(39) };
         let predicate = Predicate {
-            table: TableName::new("app", "places").unwrap(), places: [vec![2]].into(),
-            families: Default::default(), valid: ValidSelect::All,
+            table: TableName::new("app", "places").unwrap(), partition_in: [vec![2]].into(),
+            partition_prefixes: Default::default(), valid: ValidSelect::All,
             filter: Some(Filter::Spatial {
                 column: "shape".into(), area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(1.0) },
             }),
@@ -1088,8 +1088,8 @@ mod tests {
         };
 
         let predicate = Predicate {
-            table: TableName::new("app", "docs").unwrap(), places: [b"one".to_vec()].into(),
-            families: BTreeSet::new(), valid: ValidSelect::All,
+            table: TableName::new("app", "docs").unwrap(), partition_in: [b"one".to_vec()].into(),
+            partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"target".to_vec()) }),
         };
         let staged = Staged::new(vec![Row {
@@ -1178,8 +1178,8 @@ mod tests {
         let query = Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: [b"p".to_vec()].into(),
-                families: BTreeSet::new(),
+                partition_in: [b"p".to_vec()].into(),
+                partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::All,
                 filter: None,
             },

@@ -891,8 +891,8 @@ impl Universe {
                 } else {
                     notes_table().clone()
                 },
-                places: places_set().clone(),
-                families: BTreeSet::new(),
+                partition_in: places_set().clone(),
+                partition_prefixes: BTreeSet::new(),
                 valid,
                 filter: None,
             },

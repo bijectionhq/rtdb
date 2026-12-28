@@ -943,8 +943,8 @@ mod tests {
     fn selection(name: &str, places: &[&[u8]]) -> rtdb_typed_model::interest::Selection {
         rtdb_typed_model::interest::Selection {
             table: TableName::new("app", name).unwrap(),
-            places: places.iter().map(|place| place.to_vec()).collect(),
-            families: Default::default(),
+            partition_in: places.iter().map(|place| place.to_vec()).collect(),
+            partition_prefixes: Default::default(),
             filter: None,
             projection: rtdb_typed_model::interest::ChangeProjection::Full,
         }
@@ -1743,7 +1743,7 @@ mod tests {
 
     #[tokio::test]
     async fn latest_family_rows_share_a_cursor_with_ordinary_interests() {
-        use rtdb_typed_engine::interest::PlaceFamilyRows;
+        use rtdb_typed_engine::interest::PrefixRows;
         use rtdb_adapter_feeds::feeds::AdapterTouch;
         use rtdb_value::time::Interval;
 
@@ -1767,7 +1767,7 @@ mod tests {
         let mut interests = InterestIndex::default();
         assert!(interests.register_authority(0, Admission::request(ScopeFilter::Unrestricted), None));
         let ordinary = selection("items", &[b"seats\0a"]);
-        let rows = PlaceFamilyRows::new(ordinary.table.clone(), b"seats".to_vec()).unwrap();
+        let rows = PrefixRows::new(ordinary.table.clone(), b"seats".to_vec()).unwrap();
         interests.register(1, ordinary, 0, None).unwrap();
         interests.register_target(2, Target::LatestRows(rows), 0, None).unwrap();
         let read = |after| TypedChangesRead {

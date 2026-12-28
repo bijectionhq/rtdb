@@ -3021,8 +3021,8 @@ mod tests {
         let missing_query = Query {
             predicate: Predicate {
                 table: missing_table,
-                places: std::collections::BTreeSet::from([KEY_PREFIX.to_vec()]),
-                families: Default::default(),
+                partition_in: std::collections::BTreeSet::from([KEY_PREFIX.to_vec()]),
+                partition_prefixes: Default::default(),
                 valid: rtdb_typed_model::filter::ValidSelect::All,
                 filter: None,
             },
@@ -3063,8 +3063,8 @@ mod tests {
         let real_query = Query {
             predicate: Predicate {
                 table: grants_table,
-                places: std::collections::BTreeSet::from([KEY_PREFIX.to_vec()]),
-                families: Default::default(),
+                partition_in: std::collections::BTreeSet::from([KEY_PREFIX.to_vec()]),
+                partition_prefixes: Default::default(),
                 valid: rtdb_typed_model::filter::ValidSelect::All,
                 filter: None,
             },
@@ -3291,8 +3291,8 @@ mod tests {
         let point_query = Query {
             predicate: Predicate {
                 table: items_table,
-                places: std::collections::BTreeSet::from([KEY_PREFIX.to_vec()]),
-                families: Default::default(),
+                partition_in: std::collections::BTreeSet::from([KEY_PREFIX.to_vec()]),
+                partition_prefixes: Default::default(),
                 valid: ValidSelect::All,
                 filter: Some(Filter::Compare {
                     column: Column::Id,

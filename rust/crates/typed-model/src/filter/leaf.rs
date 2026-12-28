@@ -133,8 +133,8 @@ mod tests {
     #[test]
     fn a_true_disjunct_cannot_publish_a_row_after_a_spatial_refusal() {
         let predicate = Predicate {
-            table: TableName::new("app", "places").unwrap(), places: [vec![2]].into(),
-            families: Default::default(), valid: ValidSelect::All,
+            table: TableName::new("app", "places").unwrap(), partition_in: [vec![2]].into(),
+            partition_prefixes: Default::default(), valid: ValidSelect::All,
             filter: Some(Filter::Or(vec![
                 Filter::Spatial { column: "bad".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) } },
                 Filter::Compare { column: Column::Field("ok".into()), op: crate::filter::Compare::Eq, value: Value::Int64(1) },
@@ -154,8 +154,8 @@ mod tests {
         let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(1.0) };
         let spatial = |name: &str| Filter::Spatial { column: name.into(), area: area.clone() };
         let predicate = Predicate {
-            table: TableName::new("app", "places").unwrap(), places: [vec![2]].into(),
-            families: Default::default(), valid: ValidSelect::All,
+            table: TableName::new("app", "places").unwrap(), partition_in: [vec![2]].into(),
+            partition_prefixes: Default::default(), valid: ValidSelect::All,
             filter: Some(Filter::And(vec![spatial("a"), Filter::Not(Box::new(spatial("b")))])),
         };
         let tests = SpatialTests::new(&predicate).unwrap();

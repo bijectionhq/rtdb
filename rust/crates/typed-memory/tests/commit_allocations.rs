@@ -93,8 +93,8 @@ fn guarded_insert_budget() {
             since: 1,
             predicate: Predicate {
                 table: table(["catalog", "grants", "records"][i / 16]),
-                places: [b"one".to_vec()].into(),
-                families: Default::default(),
+                partition_in: [b"one".to_vec()].into(),
+                partition_prefixes: Default::default(),
                 valid: ValidSelect::All,
                 filter: Some(Filter::Compare {
                     column: Column::Id,

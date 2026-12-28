@@ -219,8 +219,8 @@ fn strict_scan_reports_unreadable_geometry_before_projection() {
     use rtdb_typed_model::{filter::{Filter, SpatialTests, ValidSelect}, model::{F64, Value}, query::SpatialArea};
 
     let predicate = Predicate {
-        table: TableName::new("app", "places").unwrap(), places: [vec![2]].into(),
-        families: BTreeSet::new(), valid: ValidSelect::All,
+        table: TableName::new("app", "places").unwrap(), partition_in: [vec![2]].into(),
+        partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
         filter: Some(Filter::Spatial {
             column: "location".into(),
             area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(5.0) },

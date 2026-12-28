@@ -3442,8 +3442,8 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                     }
                     let pred = Predicate {
                         table: table.clone(),
-                        places: BTreeSet::from([place.clone()]),
-                        families: BTreeSet::new(),
+                        partition_in: BTreeSet::from([place.clone()]),
+                        partition_prefixes: BTreeSet::new(),
                         valid: ValidSelect::All,
                         filter: None,
                     };

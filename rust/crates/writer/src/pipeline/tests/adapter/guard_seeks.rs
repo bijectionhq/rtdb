@@ -262,7 +262,7 @@ impl Schedule {
             2 => ("both", [ADAPTER_PLACE.to_vec()].into(), [b"team".to_vec()].into()),
             _ => ("place", [self.draw.one(&PLACES).to_vec()].into(), BTreeSet::new()),
         };
-        (sought, scope, Predicate { table: adapter_table(), places, families, valid: ValidSelect::All, filter })
+        (sought, scope, Predicate { table: adapter_table(), partition_in: places, partition_prefixes: families, valid: ValidSelect::All, filter })
     }
 
     /// Asks one guard or condition, beside a write at a place of its own.

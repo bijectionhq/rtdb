@@ -131,7 +131,7 @@ fn inside(at: u64) -> ChangeCursor {
 
 fn read(db: &MemoryDatabase, after: ChangeCursor) -> Changes {
     let selection = Selection {
-        table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None,
+        table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None,
         projection: rtdb_typed_model::interest::ChangeProjection::Full,
     };
     db.changes(after, None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted).unwrap()

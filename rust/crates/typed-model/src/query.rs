@@ -392,7 +392,7 @@ impl Query {
     pub fn primary_page_columns(&self) -> Option<&BTreeSet<String>> {
         let Shape::PrimaryRows { project: Projection::Columns(columns), .. } = &self.shape else { return None };
         query_w41_step::is_exact_page(
-            self.predicate.places.len(), self.predicate.families.len(), !self.staged.is_empty(), self.section_after.is_some(),
+            self.predicate.partition_in.len(), self.predicate.partition_prefixes.len(), !self.staged.is_empty(), self.section_after.is_some(),
         ).then_some(columns)
     }
 
@@ -1214,7 +1214,7 @@ mod tests {
 
     fn query(shape: Shape) -> Query {
         Query {
-            predicate: Predicate { table: def().table, places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
+            predicate: Predicate { table: def().table, partition_in: BTreeSet::from([b"p".to_vec()]), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None },
             shape,
             staged: Staged::default(),
             section_after: None,
@@ -1298,7 +1298,7 @@ mod tests {
         let n = || by(Column::Field("n".into()));
         let check = |places: &[&[u8]], order: Vec<OrderKey>, after| {
             let mut read = query(Shape::Rows { project: Projection::All, order, limit: 2, after: Some(Keyset(after)) });
-            read.predicate.places = places.iter().map(|place| place.to_vec()).collect();
+            read.predicate.partition_in = places.iter().map(|place| place.to_vec()).collect();
             read.check(&def())
         };
         let (one, two): ([&[u8]; 1], [&[u8]; 2]) = ([b"p"], [b"p", b"q"]);
@@ -1323,7 +1323,7 @@ mod tests {
         let read = |after| {
             let order = vec![OrderKey { column: Column::Field("n".into()), descending: false }];
             let mut read = query(Shape::Rows { project: Projection::All, order, limit: 2, after });
-            read.predicate.places = [b"p".to_vec(), b"q".to_vec()].into();
+            read.predicate.partition_in = [b"p".to_vec(), b"q".to_vec()].into();
             read
         };
         for (returned, goes_on, asked) in [
@@ -1362,7 +1362,7 @@ mod tests {
             index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near, project: Projection::All, limit: 1, after: None,
             within: None,
         });
-        read.predicate.places.insert(b"q".to_vec());
+        read.predicate.partition_in.insert(b"q".to_vec());
         read
     }
 

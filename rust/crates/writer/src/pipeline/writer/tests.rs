@@ -109,7 +109,7 @@ async fn a_wall_years_ahead_ends_no_live_turn() {
         database: *DATABASE.as_bytes(), principal: [2; 32], scope: [3; 32], incarnation: head.incarnation(),
         position: head.ordering_position(), attempt: [4; 32], guard: 0,
     }, vec![Footprint::Predicate(Predicate {
-        table: TableName::new("app", "items").unwrap(), places: [b"a".to_vec()].into(), families: Default::default(),
+        table: TableName::new("app", "items").unwrap(), partition_in: [b"a".to_vec()].into(), partition_prefixes: Default::default(),
         valid: ValidSelect::All, filter: None,
     })]);
     let epoch = writer.authority().unwrap().epoch.0;
@@ -543,7 +543,7 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
     let head = writer.head();
     let basis = head.cut().basis;
     let predicate = Predicate {
-        table: TableName::new("app", "items").unwrap(), places: [b"a".to_vec()].into(), families: Default::default(),
+        table: TableName::new("app", "items").unwrap(), partition_in: [b"a".to_vec()].into(), partition_prefixes: Default::default(),
         valid: ValidSelect::All, filter: None,
     };
     let conflict = AfterConflict::admitted(DecidingConflict {
@@ -1477,12 +1477,12 @@ async fn staged_unchanged_guards_survive_reopen_and_conflict_only_on_their_cover
     writer.apply_transaction(&write(4, vec![row(b"earlier-unrelated")])).await.unwrap();
     let part = Part::new(vec![adapter::Guard::Unchanged {
         predicate: Predicate {
-            table: table(), places: [b"guarded".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+            table: table(), partition_in: [b"guarded".to_vec()].into(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None,
         },
         since: before,
     }, adapter::Guard::Absent {
         predicate: Predicate {
-            table: table(), places: [b"empty".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+            table: table(), partition_in: [b"empty".to_vec()].into(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None,
         },
     }], vec![]).unwrap();
     let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
@@ -1615,7 +1615,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
         database: *DATABASE.as_bytes(), principal: [2; 32], scope: [3; 32], incarnation: head.incarnation(),
         position: head.ordering_position(), attempt: [4; 32], guard: 0,
     }, vec![Footprint::Predicate(Predicate {
-        table: adapter_table(), places: BTreeSet::from([b"home".to_vec()]), families: BTreeSet::new(),
+        table: adapter_table(), partition_in: BTreeSet::from([b"home".to_vec()]), partition_prefixes: BTreeSet::new(),
         valid: ValidSelect::All, filter: None,
     })]);
     let authority = writer.authority().unwrap();

@@ -2337,7 +2337,7 @@ async fn a_guard_from_before_a_retired_erase_reads_again_and_no_replay_asks() ->
     let guarded = |key: u8, since| {
         let mut request = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionScope::unrestricted());
         request.adapter.as_mut().unwrap().submit.guards = vec![Guard::Unchanged { since, predicate: Predicate {
-            table: BoundedSeats::table(), places: [b"elsewhere".to_vec()].into(), families: Default::default(),
+            table: BoundedSeats::table(), partition_in: [b"elsewhere".to_vec()].into(), partition_prefixes: Default::default(),
             valid: ValidSelect::All, filter: None,
         } }];
         request
@@ -2376,7 +2376,7 @@ async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result
 
     let count = Query {
         predicate: Predicate {
-            table: BoundedSeats::table(), places: [b"elsewhere".to_vec()].into(), families: Default::default(),
+            table: BoundedSeats::table(), partition_in: [b"elsewhere".to_vec()].into(), partition_prefixes: Default::default(),
             valid: ValidSelect::All, filter: None,
         },
         shape: Shape::Count, staged: Default::default(), section_after: None,
