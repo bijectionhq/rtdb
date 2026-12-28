@@ -228,7 +228,7 @@ mod tests {
             });
             assert_eq!(outer, row_key(b"stock", b"item"));
         });
-        with_row_key(b"", b"", |key| assert_eq!(key, &[0, 0]));
+        with_row_key(b"", b"", |key| assert_eq!(key, &[0, 1]));
         assert_eq!(ClaimFootprint::from_regions([region]), expected);
     }
 

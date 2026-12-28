@@ -915,7 +915,7 @@ mod tests {
         let enrollment = HistoryPinState {
             expires: window.expires, at: Some(4), after: Some(2), cursor_started: Some(started), ..held
         };
-        assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, ONE_EACH, 4, Some(started)).unwrap_err().kind, full.kind);
+        assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, ONE_EACH, 4, at_least(started)).unwrap_err().kind, full.kind);
         assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, ONE_EACH, 4, at_least(Timestamp(20))).unwrap(), enrollment);
         let durable_enrollment = HistoryPinState { class: PinClass::Durable, ..enrollment };
         assert_eq!(fold_cursor_pin("cursor", durable_enrollment, &pins, ONE_EACH, 4, at_least(Timestamp(20))).unwrap_err().code, CONFLICT,

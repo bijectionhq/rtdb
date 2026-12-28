@@ -123,7 +123,7 @@ impl From<F32> for f32 {
 #[cfg(test)]
 mod float_tests {
     use super::*;
-    use std::hash::{BuildHasherDefault, DefaultHasher};
+    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 
     #[test]
     fn persisted_keys_reflect_order_and_binary_samples_keep_payloads() {
