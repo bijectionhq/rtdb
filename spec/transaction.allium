@@ -2250,6 +2250,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- Plans that cannot confine by IID, such as a sort, a group or a join, have one endpoint whether or not the client names a cut, so endpoint concatenation preserves the query result.
 -- The service checks standing and delivery again after the final fetch before reporting success.
 -- A parallel read-only Flight SQL `GetFlightInfo` queries `AnalyticalEndpointRouter` dynamically on every call (reflecting live `AnalyticalReaderDirectory` registrations, drains, and withdrawals without restart) and emits N `FlightEndpoint` entries carrying distinct sealed `PartitionRun` tickets pinned to the same exact cut, caller reader-scope digest, erasure-mask digest, and optional `valid_at` timestamp.
+-- Flight SQL refuses unrecognized x-rtdb- headers, including x-rtdb-capability-chain.
 -- Flight SQL accepts an exact cut and either a default valid-time instant or a half-open valid-time range.
 -- Invalid or conflicting temporal headers are refused before execution.
 -- TicketBasis binds the valid range and reader authority digest for redemption.

@@ -11,7 +11,7 @@ publish.workspace = true
 verify = true
 
 [features]
-founder = ["dep:prost", "dep:prost-build", "dep:protoc-bin-vendored", "dep:rtdb-identity", "dep:rustls-pki-types"]
+founder = ["dep:prost", "dep:rtdb-identity", "dep:rustls-pki-types"]
 test-fixtures = ["founder", "rtdb-store/test-support"]
 verus = ["rtdb-identity-records/verus",
     "rtdb-cell-records/verus",
@@ -71,8 +71,8 @@ uuid.workspace = true
 rustls-pki-types = { version = "1", optional = true }
 
 [build-dependencies]
-prost-build = { workspace = true, optional = true }
-protoc-bin-vendored = { workspace = true, optional = true }
+prost-build.workspace = true
+protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
 rtdb-cell-registers = { path = ".", features = ["founder"] }

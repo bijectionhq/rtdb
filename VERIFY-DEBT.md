@@ -926,6 +926,13 @@ Bisect skip list for the final pass: these commits do not compile on their own.
     Run `python3 tools/crate-graph/ideal.py`, `dev/check-static.sh` and `python3 verification/verify_queue.py --emit-commands`.
     Complete deferred build, feature, type, lockfile, lint, code generation, inventory, Verus, Lean, TLA+, link, mutation and shell checks for the log, local barrier and restore paths.
 
+- [ ] fix(manifests): validate feature targets and restore production imports (unverified)
+  - [ ] Run `cargo metadata --locked --format-version 1`, `cargo check --locked -p rtdb-cell-registers -p rtdb-history`, `cargo test --locked -p rtdb-cell-registers --features founder` and `cargo test --locked -p rtdb-history --features proto-tests`.
+    Confirm default and opted-in code generation and wire parity.
+  - [ ] Run `cargo check --locked -p rtdb-deploy -p rtdb-cell -p rtdb-adapter-services -p rtdb-flight-sql --lib`, `cargo test --locked -p rtdb-flight-sql config::` and `cargo test --locked -p rtdb-adapter-services admin::commands::members`.
+    Verify the traffic lane remains admitted and the retired header is refused.
+    Reconcile the manifest graph with resolved dependencies and exercise the cell head route.
+
 - [ ] refactor(pgwire): remove unused policy roots from startup (unverified)
   - [ ] Run `cargo check --locked -p rtdb-pgwire --all-features`, `cargo check --locked -p rtdb-host --all-targets --features pgwire,test-fixtures,flight-sql,native-api` and `cargo test --locked -p rtdb-host --features pgwire,test-fixtures --test wire pgwire_authenticates_and_queries_behind_a_direct_tls_front`.
     Qualify the listener, simulated connections, authentication fixtures and acceptance example with the same authenticator.

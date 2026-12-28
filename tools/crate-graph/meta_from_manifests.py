@@ -54,6 +54,22 @@ def dependencies(manifest, directory, workspace_deps, root):
                 }, path
 
 
+def validate_features(path, deps, features):
+    """RTDB reserves optional dependencies and dep: activation for normal links."""
+    optional = set()
+    for dep in deps:
+        if not dep["optional"]:
+            continue
+        alias = dep["rename"] or dep["name"]
+        if dep["kind"] is not None:
+            raise ValueError(f"{path}: [{dep['kind']}-dependencies] {alias} cannot be optional")
+        optional.add(alias)
+    for feature, items in features.items():
+        for item in items:
+            if item.startswith("dep:") and item[4:] not in optional:
+                raise ValueError(f"{path}: feature {feature} names {item}, which needs an optional normal dependency")
+
+
 def discovered_targets(directory):
     for file in sorted(directory.glob("*.rs")):
         if file.is_file():
@@ -138,6 +154,7 @@ def metadata(root):
             if (local_path is not None and local_path.is_relative_to(root)
                     and local_path not in excluded and local_path not in packages):
                 pending.add(local_path)
+        validate_features(path, deps, packages[directory]["features"])
 
     members = [packages[directory] for directory in sorted(packages)]
     return {
@@ -149,7 +166,11 @@ def metadata(root):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", type=Path)
+    parser.add_argument("root", type=Path, nargs="?", default=Path(__file__).resolve().parents[2])
     args = parser.parse_args()
-    json.dump(metadata(args.root), sys.stdout)
+    try:
+        meta = metadata(args.root)
+    except ValueError as error:
+        parser.error(str(error))
+    json.dump(meta, sys.stdout)
     print()

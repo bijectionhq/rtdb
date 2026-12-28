@@ -17,11 +17,11 @@ pub const VALID_FROM_HEADER: &str = "x-rtdb-valid-from";
 pub const VALID_TO_HEADER: &str = "x-rtdb-valid-to";
 
 /// Every header with the prefix `x-rtdb-` that a Flight SQL call may carry: those above, and those by which a client or a gateway
-/// names the database, a capability chain, or the way of the answer.
-const KNOWN_HEADERS: [&str; 10] = [
+/// names the database, traffic lane or delegated origin.
+const KNOWN_HEADERS: [&str; 9] = [
     rtdb_domain::traffic_lane::HEADER,
     FORWARDED_PEER_HEADER, CUT_HEADER, VALID_AT_HEADER, VALID_FROM_HEADER, VALID_TO_HEADER,
-    rtdb_wire::grpc::DATABASE_HEADER, rtdb_auth::CAPABILITY_CHAIN_HEADER, rtdb_grpc::origin::DELEGATION_HEADER,
+    rtdb_wire::grpc::DATABASE_HEADER, rtdb_grpc::origin::DELEGATION_HEADER,
     rtdb_wire::grpc::database::DATABASE_TARGET_HEADER,
 ];
 
@@ -220,6 +220,13 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(blank_uri.validate().unwrap_err().code, crate::errors::CONFIGURATION);
+    }
+
+    #[test]
+    fn retired_capability_header_is_unknown() {
+        let mut headers = tonic::metadata::MetadataMap::new();
+        headers.insert("x-rtdb-capability-chain", "unused".parse().unwrap());
+        assert_eq!(refuse_unknown_headers(&headers).unwrap_err().code, crate::errors::UNKNOWN_HEADER);
     }
 
     #[test]

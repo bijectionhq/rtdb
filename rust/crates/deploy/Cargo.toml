@@ -91,6 +91,7 @@ rtdb-recovery-proof.workspace = true
 rtdb-s3 = { workspace = true, features = ["provider"] }
 rtdb-azure.workspace = true
 rtdb-gcs.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-store.workspace = true
 rtdb-store-fs.workspace = true
 rtdb-trust.workspace = true
@@ -105,7 +106,6 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-rtdb-storage-encoding.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }
 aws-smithy-runtime-api = { version = "1", features = ["client"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }

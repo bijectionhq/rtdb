@@ -15,7 +15,7 @@ pub use rtdb_unit_store::lineage::{
     owed_erase::{NamedErase, OwedErase},
     unread::{DisposedUnread, UnreadableProof, UnreadableRange},
 };
-pub use rtdb_cell_membership::membership::{AdvertisedMember, PoolPopulation};
+pub use rtdb_cell_membership::membership::{AdvertisedMember, AdvertisedRole, AdvertisedStanding, PoolPopulation};
 
 #[path = "admin_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

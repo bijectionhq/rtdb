@@ -17,6 +17,7 @@ verus = [
     "rtdb-columnar/verus",
     "rtdb-crypto/verus",
     "rtdb-database/verus",
+    "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-grpc/verus",
     "rtdb-lang/verus",
@@ -32,6 +33,7 @@ rtdb-buggify.workspace = true
 bijection-effects.workspace = true
 rtdb-lang.workspace = true
 rtdb-database.workspace = true
+rtdb-domain.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
@@ -63,7 +65,6 @@ async-stream.workspace = true
 rtdb-adapter-feeds.workspace = true
 serde_json.workspace = true
 rtdb-auth = { workspace = true, features = ["test-support"] }
-rtdb-domain.workspace = true
 rtdb-outbound.workspace = true
 rtdb-ipc.workspace = true
 rtdb-arrow-ipc.workspace = true

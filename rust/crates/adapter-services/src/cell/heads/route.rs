@@ -13,7 +13,7 @@ use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, Reason, r
 use crate::protocol::{Outcome as Reply, Verb, gone, seal_evidence::seal_evidence, status::RefusalVerbExt as _};
 use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
 use rtdb_auth::{AccessTarget, Principal, Right, PolicyLookup};
-use rtdb_cell::head_access::{AdmittedDatabase, Binding, HeadAccess, SealedChangesReader, Served};
+use rtdb_cell::head_access::{AdmittedDatabase, Binding, DatabaseOpener, HeadAccess, SealedChangesReader, Served};
 use rtdb_cell_registers::records::Pool;
 use rtdb_history::continuation::Continuation;
 use crate::protocol::decode::cell::{DecodedFeedPosition, DecodedHeadsRequest, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
@@ -85,7 +85,7 @@ pub struct NodeHeads {
     /// What the domain's objects keep of each log. A role that opens its storage after its heads binds it then.
     seal_history: std::sync::OnceLock<rtdb_cell::seal_history::StoredSealHistory>,
     sealed_changes_reader: Option<SealedChangesReader>,
-    database_opener: Option<rtdb_writer::DatabaseOpener>,
+    database_opener: Option<DatabaseOpener>,
     incidents: Option<Arc<dyn rtdb_observe::IncidentSink>>,
 
     frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,

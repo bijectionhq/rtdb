@@ -11,7 +11,7 @@ verify = true
 
 [features]
 # Generate the reference messages only for wire parity tests.
-proto-tests = ["dep:prost-build", "dep:prost-types", "dep:prost"]
+proto-tests = []
 verus = ["rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
@@ -26,9 +26,9 @@ sha2.workspace = true
 uuid.workspace = true
 
 [build-dependencies]
-prost = { workspace = true, optional = true }
-prost-build = { workspace = true, optional = true }
-prost-types = { workspace = true, optional = true }
+prost.workspace = true
+prost-build.workspace = true
+prost-types.workspace = true
 protoc-bin-vendored.workspace = true
 sha2.workspace = true
 

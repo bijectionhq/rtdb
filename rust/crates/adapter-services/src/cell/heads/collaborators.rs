@@ -1,5 +1,4 @@
-use rtdb_cell::head_access::SealedChangesReader;
-use rtdb_writer::DatabaseOpener;
+use rtdb_cell::head_access::{DatabaseOpener, SealedChangesReader};
 use rtdb_cell::seal_history::StoredSealHistory;
 
 use super::route::PoolWatch;
