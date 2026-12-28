@@ -169,11 +169,11 @@
         "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
-        "a restricted stored projection discloses a redaction as a payload-free delete": "fn project_read_event\\(event: &mut StoredEvent, access: RowAccess<\\x27_>\\) \\{\\s*read_op::disclose\\(event\\.header\\(\\)\\.op, access == RowAccess::All, &mut event\\.operation, StoredOperation::DELETE\\);\\s*\\}",
+        "a restricted stored projection discloses a redaction as a payload-free delete": "fn project_read_event\\(event: &mut StoredEvent, access: RowAccess\\) \\{\\s*read_op::disclose\\(event\\.header\\(\\)\\.op, access == RowAccess::All, &mut event\\.operation, StoredOperation::DELETE\\);\\s*\\}",
         "a stored delete checks its own units in memory": "StoredOperation::Delete\\(units\\) => \\{\\s*return Ok\\(units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_in_memory\\(&KeyId::of\\(unit\\)\\.0\\)\\)\\);\\s*\\}",
         "header visibility uses the captured event slot": "let Ok\\(mask\\) = event_mask::<std::convert::Infallible>\\(masks, table, header, \\|_\\| Ok\\(false\\)\\);\\s*read_op::slot\\(mask\\)\\.is_some\\(\\)",
         "a version lookup uses the complete stored coordinate": "erased\\.slot\\(table, Iid\\(version\\.iid\\), Timestamp\\(version\\.system_from\\), version\\.version, version\\.ordinal\\)\\.is_some\\(\\)",
-        "a redacted row can be disclosed only with table-wide row authority": "fn project_read_op\\(op: EventOp, access: RowAccess<'_>\\) -> EventOp \\{\\s*read_op::told\\(op, access == RowAccess::All\\)\\s*\\}"
+        "a redacted row can be disclosed only with table-wide row authority": "fn project_read_op\\(op: EventOp, access: RowAccess\\) -> EventOp \\{\\s*read_op::told\\(op, access == RowAccess::All\\)\\s*\\}"
       }
     },
     {

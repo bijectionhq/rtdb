@@ -58,8 +58,8 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "an inherited birth stands at the version of its registered root": "parent_head\\.catalog\\(\\)\\.reincarnate\\(database_id\\(database\\),\\s*publication\\.frontier\\)\\?[\\s\\S]*?let\\s*tx_id\\s*=\\s*publication\\.frontier\\.tx_id\\(\\)[\\s\\S]*?through:\\s*pin\\.root_lsn,\\s*frontier:\\s*publication\\.frontier,\\s*evidence:\\s*pin\\.root",
-        "a projected birth stands at the version its fork root names": "let\\s*tx_id\\s*=\\s*fork\\.frontier\\.tx_id\\(\\)[\\s\\S]*?meta\\.head\\(\\)\\.basis\\s*!=\\s*Basis::new\\(\\*owner\\.as_bytes\\(\\),\\s*fork\\.frontier\\.0\\)\\s*\\|\\|\\s*catalog\\.at\\(\\)\\s*!=\\s*fork\\.frontier"
+        "an inherited birth stands at the version of its registered root": "parent_head\\.catalog\\(\\)\\.reincarnate\\(database_id\\(database\\),\\s*publication\\.frontier\\)\\?[\\s\\S]*?let\\s*tx_id\\s*=\\s*rtdb_storage_encoding::position::TxId::from_version\\(publication\\.frontier\\)\\.ok_or_else\\([\\s\\S]*?through:\\s*pin\\.root_lsn,\\s*frontier:\\s*publication\\.frontier,\\s*evidence:\\s*pin\\.root",
+        "a projected birth stands at the version its fork root names": "let\\s*tx_id\\s*=\\s*rtdb_storage_encoding::position::TxId::from_version\\(fork\\.frontier\\)\\.ok_or_else\\([\\s\\S]*?meta\\.head\\(\\)\\.basis\\s*!=\\s*Basis::new\\(\\*owner\\.as_bytes\\(\\),\\s*fork\\.frontier\\.0\\)\\s*\\|\\|\\s*catalog\\.at\\(\\)\\s*!=\\s*fork\\.frontier"
       }
     },
     {
