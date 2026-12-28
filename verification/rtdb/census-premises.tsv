@@ -31,6 +31,7 @@ rust/crates/typed-model/src/operators/query/join_frontier.rs	*	join_key::keys_ar
 rust/crates/typed-model/src/seen.rs	*	byte_keys::byte_strings_are_ordered	&[u8]
 rust/crates/typed-engine/src/submit/distinct.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/value/src/keyed.rs	*	write_touch::iids_are_ordered, bound_account::numbers_are_orderly, keyed_index::database_numbers_are_ordered	Iid; u64; u128
+rust/crates/value/src/keyed_step.rs	*	named_keys::times_are_ordered, bound_erases::erased_versions_are_ordered	Timestamp; (Iid, EraseMark)
 rust/crates/value/src/page.rs	open	paging::cursor_questions_obey_eq	(&str, &str); &[u8]; Vec<u8>
 rust/crates/value/src/rows.rs	push_under	write_touch::iids_are_ordered, chosen_rows::bytes_are_keys	Iid; u8
 rust/crates/value/src/tally.rs	*	lawful_keys::databases_are_ordered, rust/crates/typed-model::actors_are_ordered, bound_account::numbers_are_orderly	DatabaseId; FenceActor; u64
