@@ -2237,6 +2237,8 @@ class ReclamationShellTests(ShellCase):
             ("a scoped drop binds the compared revision", "DropBasis::Ordered { expected_version }", "DropBasis::Unbound"),
             ("an operator drop checks the bound database", "if db != database_id", "if false"),
             ("only a stored order matching the selected record supplies the revision", "stored == Some(record)", "true"),
+            ("only a stored order matching the selected record supplies the revision",
+             "disposal_step::selected_revision(same_record, ordered)", "ordered"),
             ("an unread range requires a selected order and a closed masking mark", "mark_closed: self.mark_closed,", "mark_closed: true,"),
         ):
             self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))

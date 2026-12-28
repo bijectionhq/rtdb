@@ -11246,6 +11246,7 @@
         "rtdb_cell::disposal::disposal_step::retention_retry": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::selected_end": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::selected_record": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::selected_revision": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::unbound_timer": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::unwritten_fork": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_w50_step::covers_incident": "rust/crates/cell/src/disposal/disposal_w50_step.rs",
@@ -12665,6 +12666,12 @@
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
           "find": "rate.saturating_mul(units)",
           "replace": "rate"
+        },
+        "cell_revision_ignores_stored_drop": {
+          "function": "rtdb_cell::disposal::disposal_step::selected_revision",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "if !same_record { return None; }\n    ordered",
+          "replace": "ordered"
         },
         "cell_clear_before_disposal": {
           "function": "rtdb_cell::disposal::disposal_step::clear_before_disposal",

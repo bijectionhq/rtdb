@@ -9,11 +9,16 @@ theorem link_selected_end (ended : Bool) (recorded selected : Nat) :
     selected_end ended recorded selected ↔ selectedEnd ended recorded selected := by
   simp [selected_end, selectedEnd]
 
+theorem link_selected_revision_spec (sameRecord : Bool) (ordered : Option Nat) :
+    selected_revision_spec sameRecord ordered = selectedRevision sameRecord ordered := by
+  cases sameRecord <;> simp [selected_revision_spec, selectedRevision]
+
 theorem link_unwritten_fork (forked : Bool) (last : Nat) :
     unwritten_fork forked last ↔ atInheritance forked last := by
   simp [unwritten_fork, atInheritance]
 
 #print axioms link_selected_end
+#print axioms link_selected_revision_spec
 #print axioms link_unwritten_fork
 
 theorem link_foreign_reservation (ended reserved_elsewhere : Bool) :

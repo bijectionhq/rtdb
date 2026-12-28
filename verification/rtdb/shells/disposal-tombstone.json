@@ -228,7 +228,7 @@
         "rust/crates/cell/src/disposal.rs"
       ],
       "require": {
-        "only a stored order matching the selected record supplies the revision": "\\(stored == Some\\(record\\)\\)\\.then_some\\(expected_version\\)"
+        "only a stored order matching the selected record supplies the revision": "let \\(same_record, ordered\\) = match selected \\{\\s+SelectedOrder::Record\\(record\\) => \\(stored == Some\\(record\\), match record\\.basis \\{\\s+DropBasis::Ordered \\{ expected_version \\} => Some\\(expected_version\\),\\s+DropBasis::Unbound => None,\\s+\\}\\),\\s+SelectedOrder::Unnamed \\| SelectedOrder::Discard => \\(false, None\\),\\s+\\};\\s+disposal_step::selected_revision\\(same_record, ordered\\)\\s+\\}"
       }
     },
     {

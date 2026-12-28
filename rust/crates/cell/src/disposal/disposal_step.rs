@@ -23,6 +23,19 @@ verus! {
     pub(crate) open spec fn bounded(at: i64, latest: i64) -> i64 {
         if at > latest { latest } else { at }
     }
+
+    // lean-link: fork_disposal = RTDB.Cell.ForkList.selectedRevision
+    pub(crate) open spec fn selected_revision_spec(same_record: bool, ordered: Option<u64>) -> Option<u64> {
+        if same_record { ordered } else { None }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == selected_revision_spec(same_record, ordered),
+))]
+pub(super) fn selected_revision(same_record: bool, ordered: Option<u64>) -> Option<u64> {
+    if !same_record { return None; }
+    ordered
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

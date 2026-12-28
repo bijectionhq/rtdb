@@ -62,6 +62,14 @@ theorem a_list_that_reads_the_register_first_is_not_enough :
 def selectedEnd (ended : Bool) (recorded selected : Nat) : Prop :=
   ended = true ∧ recorded = selected
 
+/-- Only an ordered drop supplies a revision, and the entire stored record must match the selected one. -/
+def selectedRevision (sameRecord : Bool) (ordered : Option Nat) : Option Nat :=
+  if sameRecord then ordered else none
+
+theorem a_revision_requires_the_exact_order (sameRecord : Bool) (ordered : Option Nat) (revision : Nat) :
+    selectedRevision sameRecord ordered = some revision ↔ sameRecord = true ∧ ordered = some revision := by
+  cases sameRecord <;> simp [selectedRevision]
+
 /-- A fork child that wrote nothing. Its log starts empty at position zero, whatever cut of the parent it was born from. -/
 def atInheritance (forked : Bool) (last : Nat) : Prop := forked = true ∧ last = 0
 

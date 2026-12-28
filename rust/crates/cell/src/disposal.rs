@@ -59,9 +59,14 @@ enum SelectedOrder {
 
 /// Only the record selected by this database's End can account for uncertified history.
 fn selected_version(stored: Option<&DropRecord>, selected: &SelectedOrder) -> Option<u64> {
-    let SelectedOrder::Record(record) = selected else { return None };
-    let DropBasis::Ordered { expected_version } = record.basis else { return None };
-    (stored == Some(record)).then_some(expected_version)
+    let (same_record, ordered) = match selected {
+        SelectedOrder::Record(record) => (stored == Some(record), match record.basis {
+            DropBasis::Ordered { expected_version } => Some(expected_version),
+            DropBasis::Unbound => None,
+        }),
+        SelectedOrder::Unnamed | SelectedOrder::Discard => (false, None),
+    };
+    disposal_step::selected_revision(same_record, ordered)
 }
 
 /// Only the winning publication admits a fresh walk. A timer may race
@@ -377,6 +382,11 @@ fn only_the_selected_drop_record_supplies_the_revision() {
     assert_eq!(selected_version(Some(&record), &end), Some(4));
     assert_eq!(selected_version(None, &end), None);
     assert_eq!(selected_version(Some(&record), &SelectedOrder::Discard), None);
+    assert_eq!(selected_version(Some(&record), &SelectedOrder::Unnamed), None);
+    let unbound = DropRecord { basis: DropBasis::Unbound, ..record.clone() };
+    assert_eq!(selected_version(Some(&unbound), &SelectedOrder::Record(unbound.clone())), None);
+    let different_deadline = DropRecord { unreadable_by_micros: 11, ..record.clone() };
+    assert_eq!(selected_version(Some(&different_deadline), &end), None);
     let other = DropRecord { basis: DropBasis::Ordered { expected_version: 3 }, ..record };
     assert_eq!(selected_version(Some(&other), &end), None);
 }
