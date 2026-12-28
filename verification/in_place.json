@@ -7586,6 +7586,19 @@
         "rtdb_auth::password::password_step::room_for": "rust/crates/auth/src/password/password_step.rs",
         "rtdb_auth::password::password_step::turns_of": "rust/crates/auth/src/password/password_step.rs",
         "rtdb_auth::password::password_step::work_factor": "rust/crates/auth/src/password/password_step.rs",
+        "rtdb_auth::policy_cache::cache_step::backstop": "rust/crates/auth/src/policy_cache/cache_step.rs",
+        "rtdb_auth::policy_cache::cache_step::carried": "rust/crates/auth/src/policy_cache/cache_step.rs",
+        "rtdb_auth::policy_cache::cache_step::consistent": "rust/crates/auth/src/policy_cache/cache_step.rs",
+        "rtdb_auth::policy_cache::cache_step::elapsed_micros": "rust/crates/auth/src/policy_cache/cache_step.rs",
+        "rtdb_auth::policy_cache::cache_step::installation": "rust/crates/auth/src/policy_cache/cache_step.rs",
+        "rtdb_auth::policy_cache::cache_step::lease_live": "rust/crates/auth/src/policy_cache/cache_step.rs",
+        "rtdb_auth::policy_cache::cache_step::project": "rust/crates/auth/src/policy_cache/cache_step.rs",
+        "rtdb_auth::policy_cache::cache_step::remaining": "rust/crates/auth/src/policy_cache/cache_step.rs",
+        "rtdb_auth::policy_cache::cache_step::required": "rust/crates/auth/src/policy_cache/cache_step.rs",
+        "rtdb_auth::policy_cache::cache_step::same_authority": "rust/crates/auth/src/policy_cache/cache_step.rs",
+        "rtdb_auth::policy_cache::cache_step::sample": "rust/crates/auth/src/policy_cache/cache_step.rs",
+        "rtdb_auth::policy_cache::cache_step::signer_allowed": "rust/crates/auth/src/policy_cache/cache_step.rs",
+        "rtdb_auth::policy_cache::cache_step::wall_floor": "rust/crates/auth/src/policy_cache/cache_step.rs",
         "rtdb_auth::token::token_step::admits": "rust/crates/auth/src/token/token_step.rs",
         "rtdb_auth::token::token_step::claims_header": "rust/crates/auth/src/token/token_step.rs",
         "rtdb_auth::token::token_step::complete": "rust/crates/auth/src/token/token_step.rs",
@@ -7617,6 +7630,97 @@
           "file": "rust/crates/auth/src/auth_step.rs",
           "find": "{\n    digest_eq && is_root_user\n}",
           "replace": "{\n    digest_eq\n}"
+        },
+        "cache_step_backstop": {
+          "function": "rtdb_auth::policy_cache::cache_step::backstop",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "RefreshEvent::ReadTimeout => Backstop::FromNow(retry)",
+          "replace": "RefreshEvent::ReadTimeout => Backstop::FromStart(retry)",
+          "defect": "Retry a failed read from the start of the expired attempt."
+        },
+        "cache_step_carried": {
+          "function": "rtdb_auth::policy_cache::cache_step::carried",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "Some((true, signer)) => Some(signer)",
+          "replace": "Some((true, signer)) => None",
+          "defect": "Lose an opened signer on an unchanged slot."
+        },
+        "cache_step_consistent": {
+          "function": "rtdb_auth::policy_cache::cache_step::consistent",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "    (cell_changed || same_roots) && (signer_changed || same_slot)",
+          "replace": "    (cell_changed || same_roots) || (signer_changed || same_slot)",
+          "defect": "Allow one consistent register to mask a conflict in the other."
+        },
+        "cache_step_elapsed_micros": {
+          "function": "rtdb_auth::policy_cache::cache_step::elapsed_micros",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "if nanos % 1_000 == 0 { whole } else { whole + 1 }",
+          "replace": "if nanos % 1_000 == 0 { whole } else { whole }",
+          "defect": "Truncate fractional microseconds."
+        },
+        "cache_step_installation": {
+          "function": "rtdb_auth::policy_cache::cache_step::installation",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "return Installation::Ignore;",
+          "replace": "return Installation::Fresh;",
+          "defect": "Publish a read below the required versions."
+        },
+        "cache_step_lease_live": {
+          "function": "rtdb_auth::policy_cache::cache_step::lease_live",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "    upper < expires && before_cutoff && separate_issuer",
+          "replace": "    upper <= expires && before_cutoff && separate_issuer",
+          "defect": "Keep the lease live at expiry."
+        },
+        "cache_step_project": {
+          "function": "rtdb_auth::policy_cache::cache_step::project",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "if elapsed > room { i64::MAX }",
+          "replace": "if elapsed > room { then }",
+          "defect": "Reuse the previous clock at saturation."
+        },
+        "cache_step_remaining": {
+          "function": "rtdb_auth::policy_cache::cache_step::remaining",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "if expires < upper { None }",
+          "replace": "if expires <= upper { None }",
+          "defect": "Lose the representable zero interval."
+        },
+        "cache_step_required": {
+          "function": "rtdb_auth::policy_cache::cache_step::required",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "Some(required) => required, None => seen",
+          "replace": "Some(_) => seen, None => seen",
+          "defect": "Discard the stale observation floor."
+        },
+        "cache_step_same_authority": {
+          "function": "rtdb_auth::policy_cache::cache_step::same_authority",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "    cell && pool && stream_matches && issuer_matches",
+          "replace": "    cell && pool && stream_matches && !issuer_matches",
+          "defect": "Reverse the issuer pin."
+        },
+        "cache_step_sample": {
+          "function": "rtdb_auth::policy_cache::cache_step::sample",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "if last >= wall => (last, false)",
+          "replace": "if last > wall => (last, false)",
+          "defect": "Move the anchor at equality."
+        },
+        "cache_step_signer_allowed": {
+          "function": "rtdb_auth::policy_cache::cache_step::signer_allowed",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "    fresh && same_slot\n}",
+          "replace": "    fresh || same_slot\n}",
+          "defect": "Allow a mismatched slot on a fresh observation."
+        },
+        "cache_step_wall_floor": {
+          "function": "rtdb_auth::policy_cache::cache_step::wall_floor",
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "if floor > wall => floor",
+          "replace": "if floor < wall => floor",
+          "defect": "Use an earlier witness to lower the wall clock."
         },
         "token_step_admits": {
           "function": "rtdb_auth::token::token_step::admits",

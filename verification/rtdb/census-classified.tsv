@@ -3054,6 +3054,32 @@ rust/crates/auth/src/password.rs	salt	shell	fills a 16-byte salt from the suppli
 rust/crates/auth/src/password.rs	verification_bytes	shell	reads the parameters of an Argon2id hash; password_step::memory_bytes counts the memory
 rust/crates/auth/src/password.rs	verify	shell	the hash libraries judge the password, and password_step::accepts reads the answer of bcrypt
 rust/crates/auth/src/password.rs	with_cache	shell	password_step::turns_of, costlier and room_for decide the memory that logins share
+rust/crates/auth/src/policy_cache.rs	admit	shell	Combines proof_sample, snapshot and token verification, converts remaining into a checked deadline and asks the resulting session to check itself.
+rust/crates/auth/src/policy_cache.rs	attest	shell	Asks the currently available signer for a timestamped attestation and maps absence to unavailable.
+rust/crates/auth/src/policy_cache.rs	carried_signer	shell	Extracts a previous fresh signer and its slot comparison for carried, cloning only the selected handle.
+rust/crates/auth/src/policy_cache.rs	install	shell	Collects policy comparisons for same_authority and consistent, then publishes the transition chosen by installation.
+rust/crates/auth/src/policy_cache.rs	install_signer	shell	Publishes the opened signer under the watch lock only when signer_allowed accepts the freshness and slot comparison.
+rust/crates/auth/src/policy_cache.rs	invalid_grant	shell	Constructs the typed WORKLOAD_GRANT refusal for a missing or expired role.
+rust/crates/auth/src/policy_cache.rs	last	shell	Borrows the fresh policy or the last policy retained by a stale observation.
+rust/crates/auth/src/policy_cache.rs	mark_stale	shell	Publishes a stale snapshot once, retaining the last policy and required high-water marks.
+rust/crates/auth/src/policy_cache.rs	new	shell	Wraps the clock source in a credential clock or builds a cache with that clock.
+rust/crates/auth/src/policy_cache.rs	observe	shell	Passes the clock and the earlier policy or session cutoff to lease_live after checking issuer_separate.
+rust/crates/auth/src/policy_cache.rs	observe_rotation	shell	Under the watch lock, PolicyVersions::reach and join determine whether to stale the observation and the new required versions.
+rust/crates/auth/src/policy_cache.rs	observed	shell	Projects the observed policy from snapshot.
+rust/crates/auth/src/policy_cache.rs	pool_signer_slot	shell	Clones the public slot of the policy returned by snapshot.
+rust/crates/auth/src/policy_cache.rs	proof_sample	shell	Holds the sample lock while wall_floor, elapsed_micros, project and sample choose the upper bound and anchor.
+rust/crates/auth/src/policy_cache.rs	required	shell	Passes the observed versions and any stale high-water marks to cache_step::required.
+rust/crates/auth/src/policy_cache.rs	roots_rotated	shell	Publishes the version notification through observe_rotation and wakes the follower.
+rust/crates/auth/src/policy_cache.rs	signer	shell	Borrows the fresh observation and returns a cloned signer while HeldSince::until supplies a deadline.
+rust/crates/auth/src/policy_cache.rs	signer_installed	shell	Reports whether the fresh snapshot supplied a signer slot.
+rust/crates/auth/src/policy_cache.rs	snapshot	shell	Borrows the observed policy and pairs it with the deadline returned by HeldSince::until or reports invalid_grant.
+rust/crates/auth/src/policy_cache.rs	versions	shell	Reads the observed policy versions through the watch borrow, using the initial versions before any read.
+rust/crates/auth/src/policy_cache.rs	wait_for_version	shell	Waits on the watch until a fresh set passes PolicyVersions::reach and HeldSince::until.
+rust/crates/auth/src/policy_cache.rs	with_proof_clock	shell	Creates an unobserved watch channel and refresh notifier using the supplied clock.
+rust/crates/auth/src/policy_cache.rs	witnessed	shell	Stores the monotonic source and witness with an empty wall sample.
+rust/crates/auth/src/policy_cache/signer_watch.rs	new	shell	Builds a credential clock and delegates to with_proof_clock.
+rust/crates/auth/src/policy_cache/signer_watch.rs	open_signer	shell	Skips custody when a signer is already available or no slot exists, otherwise opens that slot and delegates installation to the cache.
+rust/crates/auth/src/policy_cache/signer_watch.rs	with_proof_clock	shell	Connects the policy cache, register reader and custody port.
 rust/crates/auth/src/token.rs	decode_base64url	shell	Applies within_limit before the base64url library and hands the result to decode_cbor.
 rust/crates/auth/src/token.rs	decode_cbor	shell	Reads typed fields under claims_header and complete, or checks envelope_size before passing the bytes to Signed.
 rust/crates/auth/src/token.rs	decode_coverage	shell	Reads the payload selected by coverage_form and delegates range decoding to decode_ranges.

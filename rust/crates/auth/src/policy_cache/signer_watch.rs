@@ -4,35 +4,13 @@ use bijection_effects::Monotonic;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
-use super::{CredentialClock, READ_TIMEOUT, POLICY_REFRESH, PolicyCache};
 use rtdb_crypto::evidence::SignerCustody;
 use rtdb_trust::policy::PolicyRead;
 
-pub(crate) enum RefreshEvent {
-    Cancelled,
-    ReadFailed,
-    ReadTimeout,
-    Requested,
-    SignerOpened,
-    SignerFailed,
-    SignerTimeout,
-}
-
-pub(crate) enum Backstop<D> {
-    FromStart(D),
-    FromNow(D),
-    Immediate,
-}
-
-/// A failed register read needs a retry. Once roots are installed, custody cannot delay a new request.
-pub(crate) fn backstop<D>(event: RefreshEvent, period: D, retry: D) -> Backstop<D> {
-    match event {
-        RefreshEvent::Requested => Backstop::Immediate,
-        RefreshEvent::ReadFailed | RefreshEvent::ReadTimeout => Backstop::FromNow(retry),
-        RefreshEvent::Cancelled | RefreshEvent::SignerOpened | RefreshEvent::SignerFailed | RefreshEvent::SignerTimeout =>
-            Backstop::FromStart(period),
-    }
-}
+use super::{
+    CredentialClock, READ_TIMEOUT, POLICY_REFRESH, PolicyCache,
+    cache_step::{Backstop, RefreshEvent, backstop},
+};
 
 pub struct SignerWatch<R, C> {
     cached: Arc<PolicyCache>,
@@ -208,6 +186,32 @@ mod tests {
             CellPolicySnapshot::genesis(),
             Some(PoolSigner::new(version, &[1; 32]).slot()),
         )
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_conflicting_slot_stales_the_policy_and_rotation_sets_a_floor() {
+        let clock = rtdb_effects::system::monotonic();
+        let cache = PolicyCache::new(Arc::clone(&clock));
+        let install = |set| cache.install(set, rtdb_effects::HeldSince::now(&clock));
+        let first = roots(1);
+        install(first.clone());
+        cache.install_signer(PoolSigner::new(1, &[1; 32])).unwrap();
+        install(first.clone());
+        assert!(cache.signer().is_some());
+        install(PoolPolicy::new(
+            first.cell().clone(), first.pool().clone(), CellPolicySnapshot::genesis(),
+            Some(PoolSigner::new(1, &[2; 32]).slot()),
+        ));
+        assert!(cache.observed().is_err());
+        assert!(cache.signer().is_none());
+        cache.roots_rotated(PolicyVersions { cell: 0, signer: 2 });
+        cache.mark_stale();
+        install(first);
+        assert!(cache.observed().is_err());
+        install(roots(2));
+        assert_eq!(cache.observed().unwrap().versions().signer, 2);
+        assert!(cache.signer().is_none());
+        assert!(cache.install_signer(PoolSigner::new(1, &[1; 32])).is_err());
     }
 
     #[tokio::test(start_paused = true)]

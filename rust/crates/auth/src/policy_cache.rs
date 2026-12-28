@@ -10,7 +10,11 @@ use rtdb_trust::{
     policy::{PolicyVersions, PoolPolicy, unavailable},
 };
 use rtdb_crypto::evidence::{Attestable, Attestation, PoolSigner, PoolSignerSlot};
-use crate::token::DatabaseToken;
+use crate::token::{DatabaseToken, token_step};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cache_step;
+use cache_step::Installation;
 
 pub mod signer_watch;
 
@@ -37,10 +41,11 @@ impl Observation {
     }
 
     fn required(&self) -> PolicyVersions {
-        match self {
-            Self::Stale { required, .. } => *required,
-            _ => self.versions(),
-        }
+        let stale = match self {
+            Self::Stale { required, .. } => Some(*required),
+            Self::Fresh { .. } | Self::Unobserved => None,
+        };
+        cache_step::required(self.versions(), stale)
     }
 }
 
@@ -80,16 +85,16 @@ impl CredentialClock {
     fn proof_sample(&self, wall: WallTime) -> (Tick, WallTime) {
         let mut clock = self.wall_sample.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = HeldSince::now(&self.monotonic);
-        let wall = self.witnessed.passed().map_or(wall, |passed| wall.max(WallTime::from_micros(passed.0)));
+        let wall = cache_step::wall_floor(wall.as_micros(), self.witnessed.passed().map(|passed| passed.0));
         let prior = (*clock).map(|(sample, then)| {
-            let elapsed = sample.elapsed(&self.monotonic).as_nanos().div_ceil(1_000);
-            let projected = i128::from(then.as_micros()) + i128::try_from(elapsed).unwrap_or(i128::from(u64::MAX));
-            WallTime::from_micros(i64::try_from(projected).unwrap_or(i64::MAX))
+            let elapsed = cache_step::elapsed_micros(sample.elapsed(&self.monotonic).as_nanos());
+            cache_step::project(then.as_micros(), elapsed)
         });
-        if prior.is_none_or(|last| last < wall) {
-            *clock = Some((now, wall));
+        let (upper, replace) = cache_step::sample(wall, prior);
+        if replace {
+            *clock = Some((now, WallTime::from_micros(wall)));
         }
-        (now.tick(), wall.max(prior.unwrap_or(wall)))
+        (now.tick(), WallTime::from_micros(upper))
     }
 }
 
@@ -145,20 +150,27 @@ impl PolicyCache {
 
     pub fn install(&self, roots: PoolPolicy, started: HeldSince) {
         self.observation.send_if_modified(|observation| {
-            if !roots.versions().reach(observation.required()) { return false; }
-            if let Some(last) = observation.last() {
-                if last.cell() != roots.cell() || last.pool() != roots.pool()
-                    || last.stream().is_some_and(|stream| roots.stream() != Some(stream))
-                    || last.roots().issuer().is_some_and(|issuer| roots.roots().issuer() != Some(issuer))
-                    || (last.versions().cell == roots.versions().cell && last.roots() != roots.roots())
-                    || (last.versions().signer == roots.versions().signer && last.pool_signer() != roots.pool_signer())
-                {
-                    *observation = Observation::Stale { last: Some(last.clone()), required: roots.versions() };
-                    return true;
+            let reached = roots.versions().reach(observation.required());
+            let prior = observation.last().map(|last| {
+                let authority = cache_step::same_authority(
+                    last.cell() == roots.cell(), last.pool() == roots.pool(),
+                    last.stream().map(|stream| roots.stream() == Some(stream)),
+                    last.roots().issuer().map(|issuer| roots.roots().issuer() == Some(issuer)),
+                );
+                let versions = cache_step::consistent(
+                    last.versions().cell != roots.versions().cell, last.roots() == roots.roots(),
+                    last.versions().signer != roots.versions().signer, last.pool_signer() == roots.pool_signer(),
+                );
+                (authority, versions)
+            });
+            *observation = match cache_step::installation(reached, prior) {
+                Installation::Ignore => return false,
+                Installation::Stale => Observation::Stale { last: observation.last().cloned(), required: roots.versions() },
+                Installation::Fresh => {
+                    let signer = carried_signer(observation, &roots);
+                    Observation::Fresh { set: Arc::new(roots), started, signer }
                 }
-            }
-            let signer = carried_signer(observation, &roots);
-            *observation = Observation::Fresh { set: Arc::new(roots), started, signer };
+            };
             true
         });
     }
@@ -197,7 +209,7 @@ impl PolicyCache {
                 return false;
             };
             let fresh = started.until(POLICY_REFRESH, &self.monotonic).is_some();
-            if !fresh || set.pool_signer() != Some(&slot) {
+            if !cache_step::signer_allowed(fresh, set.pool_signer() == Some(&slot)) {
                 return false;
             }
             *signer = Some(Arc::new(opened));
@@ -244,8 +256,7 @@ impl PolicyCache {
         let (start, upper) = self.proof_clock.proof_sample(now);
         let (policy, until) = self.snapshot()?;
         let role = token.verify(&policy, proved_key, Timestamp(upper.as_micros()))?;
-        let remaining = u64::try_from(i128::from(role.expires_at.0) - i128::from(upper.as_micros()))
-            .map_err(|_| invalid_grant())?;
+        let remaining = cache_step::remaining(role.expires_at.0, upper.as_micros()).ok_or_else(invalid_grant)?;
         let deadline = start.checked_add(Duration::from_micros(remaining)).ok_or_else(invalid_grant)?;
         let session = DatabaseSession::authenticated(
             self.clone(), policy.pool().clone(), role, Arc::from(token.encode_cbor()), until.min(deadline), deadline,
@@ -261,7 +272,8 @@ impl RoleLease for PolicyCache {
         let (policy, until) = self.snapshot()?;
         let fresh = until.min(deadline);
         let issuer = policy.roots().issuer().ok_or_else(invalid_grant)?;
-        if upper >= expires || sample >= fresh || policy.pool_signer().is_some_and(|slot| slot.key() == issuer) {
+        let separate = token_step::issuer_separate(policy.pool_signer().map(|slot| slot.key() == issuer));
+        if !cache_step::lease_live(upper.as_micros(), expires.as_micros(), sample < fresh, separate) {
             return Err(invalid_grant());
         }
         Ok((policy.versions(), fresh))
@@ -273,12 +285,40 @@ impl RoleLease for PolicyCache {
 }
 
 fn carried_signer(observation: &Observation, roots: &PoolPolicy) -> Option<Arc<PoolSigner>> {
-    match observation {
-        Observation::Fresh { set, signer, .. } if set.pool_signer() == roots.pool_signer() => signer.clone(),
-        _ => None,
-    }
+    let prior = match observation {
+        Observation::Fresh { set, signer, .. } => signer.as_ref().map(|key| (set.pool_signer() == roots.pool_signer(), key)),
+        Observation::Unobserved | Observation::Stale { .. } => None,
+    };
+    cache_step::carried(prior).cloned()
 }
 
 fn invalid_grant() -> Anomaly {
     Anomaly::from_code(rtdb_trust::errors::WORKLOAD_GRANT, "Database role unavailable or expired")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cache_step::*;
+
+    #[test]
+    fn projection_rounds_up_saturates_and_keeps_the_anchor_on_ties() {
+        assert_eq!(elapsed_micros(0), 0);
+        assert_eq!(elapsed_micros(1_000), 1);
+        assert_eq!(elapsed_micros(1_001), 2);
+        assert_eq!(project(i64::MIN, u64::MAX as u128), i64::MAX);
+        assert_eq!(project(-1, u128::MAX), i64::MAX);
+        assert_eq!(sample(wall_floor(3, Some(10)), Some(10)), (10, false));
+        assert_eq!(sample(wall_floor(3, Some(12)), Some(10)), (12, true));
+        assert_eq!(sample(3, Some(10)), (10, false));
+        assert_eq!(remaining(i64::MAX, i64::MIN), Some(u64::MAX));
+        assert!(!lease_live(10, 10, true, true));
+        assert!(!lease_live(9, 10, false, true));
+    }
+
+    #[test]
+    fn requested_reads_skip_the_backstop_and_failed_reads_delay_from_now() {
+        assert!(matches!(backstop(RefreshEvent::Requested, 15, 5), Backstop::Immediate));
+        assert!(matches!(backstop(RefreshEvent::ReadTimeout, 15, 5), Backstop::FromNow(5)));
+        assert!(matches!(backstop(RefreshEvent::SignerTimeout, 15, 5), Backstop::FromStart(15)));
+    }
 }
