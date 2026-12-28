@@ -10,7 +10,7 @@
     {
       "paths": ["rust/crates/deploy/src/providers/keepers.rs"],
       "require": {
-        "the hosted directory reads the exact configured placement zone keys": "KeeperDirectory::new\\(\\s*Arc::clone\\(effects\\.wall\\(\\)\\), hints, cluster, zones\\.names\\(\\)\\.to_vec\\(\\), scale\\.node_buckets, \\[\\]"
+        "a bootstrap member carries its own configured zone": "step::admits_member\\(sources\\.contains\\(&source\\), zones\\.contains\\(&entry\\.zone\\), source\\.0, store\\)[\\s\\S]*?let zone = Zone::new\\(entry\\.zone\\)\\.ok_or_else\\([^;]*;\\s*let member = Member \\{ keeper: KeeperId\\(source\\.0\\), store: StoreIncarnation\\(store\\), zone \\};"
       }
     }
   ]

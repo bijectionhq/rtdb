@@ -396,7 +396,7 @@ class ControlPlaneShellTests(ShellCase):
             ("keeper-certified-zones", "the pinned cluster receives the same subnets and active and retired anchors",
              "retired_ca = var.retired_ca_pem", "retired_ca = []"),
             ("keeper-certified-zones", "directory configuration refuses labels other than regional AZ IDs",
-             "AvailabilityZoneId::parse(&name).map(|_| name).ok_or_else(invalid)", "Ok(name)"),
+             "rtdb_domain::names::AvailabilityZoneId::parse(name)\n                .map(|_| name)", "Some(name)"),
             ("keeper-certified-zones", "the fault decorator preserves the member coordinate through the call",
              "self.inner.call_member(&member, request, progress)", "self.inner.call(member.keeper, request)"),
             ("keeper-certified-zones", "in-process members can be called only in their provisioned zone",
@@ -2515,14 +2515,14 @@ class ControlPlaneShellTests(ShellCase):
             ('resource "aws_vpc_security_group_ingress_rule" "keeper_trusted" {}\n\nmodule "keepers" {',),
         )
         self.check_rejected_replacements(
-            shell, "the RTDB keeper transport uses the same directory as the log boundary",
-            "transport_identity, directory.discovery().clone(), Arc::clone(effects.monotonic()),",
-            ("transport_identity, direct_addresses, Arc::clone(effects.monotonic()),",),
+            shell, "the log client dials the addresses of the admitted bootstrap members",
+            "KeeperEndpoint { member, addresses: entry.addresses }",
+            ("KeeperEndpoint { member, addresses: Vec::new() }",),
         )
         self.check_forbidden_replacements(
             shell, "RTDB has no keeper family fallback",
-            "hints, cluster, zones.names().to_vec(), scale.node_buckets, [],",
-            ("hints, cluster, zones.names().to_vec(), scale.node_buckets, [], Family::Ipv4,",),
+            "ClusterConfig::new(cluster, endpoints, policy)",
+            ("ClusterConfig::new(cluster, preferred_by(Family::Ipv4, endpoints), policy)",),
         )
 
     def test_logkeeper_head_writes_stay_within_the_nodes_storage_domain(self):

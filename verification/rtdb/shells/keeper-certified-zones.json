@@ -18,10 +18,10 @@
     },
     {
       "paths": [
-        "rust/crates/deploy/src/providers/keepers.rs"
+        "rust/crates/deploy/src/deployment.rs"
       ],
       "require": {
-        "directory configuration refuses labels other than regional AZ IDs": "AvailabilityZoneId::parse\\(&name\\)\\.map\\(\\|_\\| name\\)\\.ok_or_else\\(invalid\\)"
+        "directory configuration refuses labels other than regional AZ IDs": "AvailabilityZoneId::parse\\(name\\)\\s*\\.map\\(\\|_\\| name\\)\\.ok_or_else\\(\\|\\| invalid\\("
       }
     },
     {

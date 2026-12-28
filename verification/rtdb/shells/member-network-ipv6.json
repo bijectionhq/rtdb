@@ -188,7 +188,7 @@
         "rust/crates/deploy/src/providers/keepers.rs"
       ],
       "require": {
-        "the RTDB keeper transport uses the same directory as the log boundary": "step::Plan::Connect\\(transport_identity\\) => \\{[^}]*?transport_identity, directory\\.discovery\\(\\)\\.clone\\(\\), Arc::clone\\(effects\\.monotonic\\(\\)\\), Arc::clone\\(effects\\.wall\\(\\)\\),[^}]*?KeeperBoundary::Standard \\{ port, placement: Placement::Hints\\(directory\\) \\}"
+        "the log client dials the addresses of the admitted bootstrap members": "endpoints\\.push\\(KeeperEndpoint \\{ member, addresses: entry\\.addresses \\}\\);[\\s\\S]*?let \\(endpoints, sources\\) = members\\(config\\.members, &settings\\.zones\\)\\?;[\\s\\S]*?ClusterConfig::new\\(cluster, endpoints, policy\\)"
       },
       "forbid": {
         "RTDB has no keeper family fallback": "\\b(?:own_ip|preferred_by|Family::Ipv4)\\b"
