@@ -36711,7 +36711,7 @@ rust/crates/typed-memory/src/memory.rs	admit_fork	shell	asks family_step::fork_a
 rust/crates/typed-memory/src/memory.rs	admit_group	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	admit_opening	shell	asks the terminal access whether a sealed feed is served and words the refusal
 rust/crates/typed-memory/src/memory.rs	admit_witness_interest	shell	thin guard or option-projection shell delegating decisions to verified rules
-rust/crates/typed-memory/src/memory.rs	admits	shell	passes the label of the row on to RowAccess::admits
+rust/crates/typed-memory/src/memory.rs	admits	shell	Delegates row admission to RowAccess::is_allowed.
 rust/crates/typed-memory/src/memory.rs	admits_place	shell	compares the visibility column with the place and asks RowAccess::admits
 rust/crates/typed-memory/src/memory.rs	admits_signed	shell	asks the valid time, the expiry and the label of the row behind an index entry
 rust/crates/typed-memory/src/memory.rs	admits_stamp	shell	compares the observed stamp with the retained one
@@ -37664,7 +37664,7 @@ rust/crates/typed-memory/src/memory/stats.rs	counts_rows_of	shell	reads the two 
 rust/crates/typed-memory/src/memory/stats.rs	decode_step	shell	stats_w40_step::tells_trackers, tagged_start and counts_rows decide; reads the trackers
 rust/crates/typed-memory/src/memory/stats.rs	decrement_hist	shell	certified: left_after decides whether the count stays
 rust/crates/typed-memory/src/memory/stats.rs	default	shell	builds a tracker that counts no key
-rust/crates/typed-memory/src/memory/stats.rs	discloses	shell	certified: disclosed decides; reads the three facts
+rust/crates/typed-memory/src/memory/stats.rs	discloses	shell	Passes unrestricted table and snapshot access to disclosed.
 rust/crates/typed-memory/src/memory/stats.rs	distinct_keys	shell	certified: estimated decides what a sketch answers; reads the estimate
 rust/crates/typed-memory/src/memory/stats.rs	encode	shell	stats_w40_step::tells_trackers decides; writes the tag and the trackers
 rust/crates/typed-memory/src/memory/stats.rs	erases	shell	reads whether an event is erased by itself or by its units
@@ -37684,7 +37684,7 @@ rust/crates/typed-memory/src/memory/stats.rs	holds_erase	shell	looks for an eras
 rust/crates/typed-memory/src/memory/stats.rs	increment_hist	shell	certified: added gives the count to keep
 rust/crates/typed-memory/src/memory/stats.rs	insert	shell	certified: spills and added decide; keeps the count and its frequency
 rust/crates/typed-memory/src/memory/stats.rs	insert_row	shell	certified: added counts the row; gives each key to its tracker
-rust/crates/typed-memory/src/memory/stats.rs	is_eligible	shell	certified: tracked decides; reads the three facts
+rust/crates/typed-memory/src/memory/stats.rs	is_eligible	shell	Passes the table's valid time and expiry flags to tracked.
 rust/crates/typed-memory/src/memory/stats.rs	is_sketch	shell	reads the form of a tracker
 rust/crates/typed-memory/src/memory/stats.rs	key_counts	shell	certified: id_fanout answers for ids; known_keys reads the tracker of other columns
 rust/crates/typed-memory/src/memory/stats.rs	known_keys	shell	reads a tracker; a table without rows has no key

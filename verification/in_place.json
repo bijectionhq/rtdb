@@ -109567,8 +109567,8 @@
         "w15_c10_stats_step_disclosed": {
           "function": "rtdb_typed_memory::memory::stats::stats_step::disclosed",
           "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "    admitted && !governed && in_scope\n",
-          "replace": "    admitted && !governed\n"
+          "find": "    admitted && in_scope\n",
+          "replace": "    admitted\n"
         },
         "w15_c10_stats_step_estimated": {
           "function": "rtdb_typed_memory::memory::stats::stats_step::estimated",
@@ -109621,8 +109621,8 @@
         "w15_c10_stats_step_tracked": {
           "function": "rtdb_typed_memory::memory::stats::stats_step::tracked",
           "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "    !valid_time && !expires && !governed\n",
-          "replace": "    !valid_time && !expires\n"
+          "find": "    !valid_time && !expires\n",
+          "replace": "    !valid_time\n"
         },
         "w22_c02_writer_advance_stationary_control": {
           "function": "rtdb_typed_memory::durable::writer::writer_step::register_advance",
@@ -110023,8 +110023,8 @@
         "w26_c19_reads_may_describe": {
           "function": "rtdb_typed_memory::memory::reads::reads_step::may_describe",
           "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "find": "    match access { Access::Whole | Access::Labels => true, Access::Hidden => false }\n",
-          "replace": "    match access { Access::Whole => true, Access::Labels | Access::Hidden => false }\n"
+          "find": "    match access { Access::Whole => true, Access::Hidden => false }\n",
+          "replace": "    match access { Access::Whole => true, Access::Hidden => true }\n"
         },
         "w26_c19_reads_plan_basis": {
           "function": "rtdb_typed_memory::memory::reads::reads_step::plan_basis",

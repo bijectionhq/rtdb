@@ -116,10 +116,9 @@ fn first_row_of_a_key_is_its_last() {
     assert(left is None);
 }
 
-fn disclosed_tables_are_unrestricted(everything: bool, governed: bool, in_scope: bool) {
-    let disclosed = stats_step::disclosed(true, governed, in_scope);
-    let restricts = tag_step::restricts(everything, governed);
-    assert(disclosed ==> !restricts);
+fn disclosed_tables_are_unrestricted(table_unrestricted: bool, scope_unrestricted: bool) {
+    let disclosed = stats_step::disclosed(table_unrestricted, scope_unrestricted);
+    assert(disclosed == (table_unrestricted && scope_unrestricted));
 }
 
 } // verus!

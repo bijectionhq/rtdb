@@ -978,12 +978,12 @@
       ]
     },
     "w15_c10_stats_step_tracked": {
-      "defect": "Counts the rows of a governed table.",
+      "defect": "Counts rows that can expire between snapshots.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "    !valid_time && !expires && !governed\n",
-          "replace": "    !valid_time && !expires\n"
+          "find": "    !valid_time && !expires\n",
+          "replace": "    !valid_time\n"
         }
       ],
       "expect": [
@@ -999,8 +999,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "    admitted && !governed && in_scope\n",
-          "replace": "    admitted && !governed\n"
+          "find": "    admitted && in_scope\n",
+          "replace": "    admitted\n"
         }
       ],
       "expect": [

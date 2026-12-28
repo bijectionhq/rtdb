@@ -575,12 +575,12 @@
       ]
     },
     "w26_c19_reads_may_describe": {
-      "defect": "Withholds key types from label readers.",
+      "defect": "Exposes the definition of a hidden table.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "find": "    match access { Access::Whole | Access::Labels => true, Access::Hidden => false }\n",
-          "replace": "    match access { Access::Whole => true, Access::Labels | Access::Hidden => false }\n"
+          "find": "    match access { Access::Whole => true, Access::Hidden => false }\n",
+          "replace": "    match access { Access::Whole => true, Access::Hidden => true }\n"
         }
       ],
       "expect": [
