@@ -64,12 +64,6 @@ struct Subscriber {
 impl PoolWatch {
     pub(in crate::cell::heads::route) fn serving_pool(&self) -> &str { &self.pool }
 
-    pub(in crate::cell::heads::route) async fn confirm_interval(
-        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
-    ) -> Result<(AdmittedDatabase, FeedInterval)> {
-        self.confirm_database(node, principal, db).await
-    }
-
     pub(in crate::cell::heads::route) async fn confirm_database(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<(AdmittedDatabase, FeedInterval)> {
@@ -148,7 +142,7 @@ impl PoolWatch {
             .map_err(|_| invalid("Invalid subscription database id"))?;
         let from = request.from.as_ref().and_then(|cut| cut.told().ok()).map(|cut| cut.position)
             .ok_or_else(|| invalid("Missing subscription starting cut"))?;
-        let (_, interval) = self.confirm_interval(&node, &principal, id).await?;
+        let (_, interval) = self.confirm_database(&node, &principal, id).await?;
         node.access.pool_feed(&self.pool)
             .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
         let resume = Resume::decode(request.resume_cursor).map_err(|_| unusable_cursor("Invalid subscription cursor"))?;

@@ -195,7 +195,7 @@ impl NodeHeads {
     async fn capable_binding(
         &self, watch: &PoolWatch, principal: &Principal, capability: &DatabaseSession, db: uuid::Uuid,
     ) -> Reply<Binding> {
-        self.confirmed_or_end(watch, principal, db, watch.confirm_interval(self, principal, db).await).await?;
+        self.confirmed_or_end(watch, principal, db, watch.confirm_database(self, principal, db).await).await?;
         let found = self.access.binding(db, principal.tenant_member(), |_| Ok(true)).await.map_err(|error| refusal(&error))?;
         let in_serving = found.as_ref().is_ok_and(|b| in_pool(&b.pool, watch.serving_pool()));
         match (capable_binding_step(found.is_ok(), in_serving), found) {
@@ -478,14 +478,10 @@ impl BoundHeads {
         } else {
             let principal = &self.principal;
             let user = principal.tenant_member();
-            let route = match self.heads.access.route(db, |access| access.admits(user), |name| {
+            let (_, route) = self.heads.access.route(db, |access| access.admits(user), |name| {
                 authorize_whole_name(principal, name, Right::Read)
             }, |_, _| Ok(true))
-                .await.map_err(|error| refusal(&error))?
-            {
-                Ok((_, route)) => route,
-                Err(refusal) => return Err(super::unbound(refusal)),
-            };
+                .await.map_err(|error| refusal(&error))?.map_err(super::unbound)?;
             self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
             self.directory_release(db, route.pool.as_str()).await?;
             route
@@ -551,7 +547,7 @@ impl BoundHeads {
             self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
             let now = watch.wall.now();
             capability.check(now).map_err(|error| refusal(&error))?;
-            let confirmed = admitted_here(watch.confirm_interval(&self.heads, &self.principal, db).await);
+            let confirmed = admitted_here(watch.confirm_database(&self.heads, &self.principal, db).await);
             if let Some((admitted, _)) = confirmed.map_err(|error| refusal(&error))? {
                 (admitted, watch.serving_pool().to_owned())
             } else if let Some(route) = self.heads.access.moved_from(

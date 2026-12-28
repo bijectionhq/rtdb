@@ -21,7 +21,7 @@ impl BoundHeads {
             HistoryAccess::Unavailable => return Err(Reason::Unavailable(Empty {})),
             HistoryAccess::Confirm(watch) => watch,
         };
-        let confirmed = watch.confirm_interval(&self.heads, &self.principal, id).await;
+        let confirmed = watch.confirm_database(&self.heads, &self.principal, id).await;
         let (admitted, _) = self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
         Ok(Some((admitted, watch.serving_pool().to_owned())))
     }

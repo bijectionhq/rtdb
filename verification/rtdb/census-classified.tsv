@@ -1949,7 +1949,6 @@ rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	until_
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	changed	shell	passes each part of a change to its own function in order
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	committed	shell	subscription_step::own_commit and seal_shows decide; queues the event
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	confirm_database	shell	refuses an absent birth key, then confirm_key
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	confirm_interval	shell	confirm_database for all labels
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	confirm_key	shell	covered_key decides; names the refusal
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	covered_birth	shell	covered_key decides; keeps the start of its interval
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	covered_key	shell	rights_on gives the rights and pool_reach decides over them
