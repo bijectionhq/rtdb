@@ -9736,7 +9736,7 @@ rust/crates/database/src/delivery.rs	require_current	shell	takes the speculative
 rust/crates/database/src/delivery/cleared.rs	clear	shell	takes one grant and keeps it with the value
 rust/crates/database/src/delivery/cleared.rs	fmt	shell	formats the value without exposing custody
 rust/crates/database/src/delivery/cleared.rs	render	shell	passes the value to the caller's renderer and keeps the delivery
-rust/crates/database/src/delivery/cleared.rs	transpose	shell	Rewraps the successful value with the grants returned by cleared_step::transpose and propagates its refusal.
+rust/crates/database/src/delivery/cleared.rs	transpose	shell	Keeps the successful value cleared and hands on the refusal that stood in its place.
 rust/crates/database/src/delivery/cleared.rs	under_recorded_masks	shell	confirm_recorded_masks decides; its region clears the value; open callees: confirm_recorded_masks (writer/src/pipeline/lineage_masks.rs)
 rust/crates/database/src/errors.rs	incomplete_family_member	shell	wraps the supplied message in INCOMPLETE
 rust/crates/database/src/held_read.rs	admit_local_write_cut	shell	opens the head that local_head admits; read_capture admits the cut

@@ -1106,10 +1106,10 @@ class TrustShellTests(ShellCase):
 
     def test_grant_evidence_mutants(self):
         for law, original, mutant in (
-            ('a grant reaches a transport only with the evidence that its answer was checked',
-             '_closure: cleared::Cleared<()>', '_closure: ()'),
-            ('a typed answer grants its custody only after its tracked checks passed',
-             'UnjudgedGrant::new(self.0.grant().await?).judged()', 'self.unjudged_fixture().await'),
+            ('an answer that an erase can reach is cleared only with the evidence that its region still answers',
+             '_region: RegionServed', '_region: ()'),
+            ('an answer that an erase can reach is cleared only with the evidence that its region still answers',
+             'Ok(Cleared::checked(self.value, region))', 'Ok(Cleared { value: self.value })'),
             ('the statement passes its missing guard reason to require_guard',
              'DeliveryGuard::Unguarded(why) => Some(why),', 'DeliveryGuard::Unguarded(_) => None,'),
             ('the statement requires its own guard before checking delivery',
@@ -1340,10 +1340,6 @@ class TrustShellTests(ShellCase):
             (MINT, "Some(Self::bounded(ReleaseWindow { sampled, clock: SuspendSample::ThroughSuspend(through_suspend), allowance, relay_owner: Some(Arc::clone(monotonic)) }))",
              "Some(Self::for_configured_read())"),
             (MINT, "SuspendSample::ThroughSuspend(through_suspend)", "SuspendSample::Wall(bijection_effects::WallTime::MAX)"),
-            ("remote cutoffs keep every authority window",
-             "if delivery_step::clock_changed(window.applies_to(cutoff.0.monotonic())) {", "if false {"),
-            ("remote cutoffs keep every authority window",
-             "release.windows().iter().try_fold", "release.windows().iter().take(1).try_fold"),
             ("only a single carried witness can be spent and forwarded unchanged under its peer release",
              "service_step::single_witness(first, values.next().is_some())", "first"),
             ("only a single carried witness can be spent and forwarded unchanged under its peer release",

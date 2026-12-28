@@ -370,10 +370,10 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/delivery.rs"
+        "rust/crates/query/src/context/held_judgement.rs"
       ],
       "require": {
-        "a protected answer's delivery window fits inside the acknowledgement's delivery margin": "const _: \\(\\) = assert!\\(\\s*PLAINTEXT_DELIVERY_WINDOW\\.as_micros\\(\\) \\* 3 <= rtdb_fold_core::erasure::EraseInflight::DELIVERY_MARGIN\\.as_micros\\(\\) \\* 2\\s*\\);"
+        "the time a held read may stay unjudged fits inside the acknowledgement's delivery margin": "const _: \\(\\) = assert!\\(HeldJudgement::UNJUDGED\\.as_micros\\(\\) \\* 3 <= EraseInflight::DELIVERY_MARGIN\\.as_micros\\(\\) \\* 2\\);"
       }
     },
     {

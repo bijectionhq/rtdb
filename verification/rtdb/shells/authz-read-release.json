@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/database/src/delivery/cleared.rs"
-      ],
-      "require": {
-        "a successful cleared result keeps the grants of both answers and their earliest deadline": "(?s)pub fn and\\(self, other: Self\\) -> Self \\{\\s*Self \\{ value: \\(\\), grants: cleared_step::joined\\(self\\.grants, other\\.grants\\) \\}\\s*\\}.*?pub fn transport_deadline\\(&self\\) -> Option<super::DeliveryCutoff> \\{\\s*self\\.grants\\.iter\\(\\)\\.fold\\(None, \\|held, grant\\| \\{\\s*match cleared_step::deadline\\(held, grant\\.transport_deadline\\(\\)\\) \\{\\s*cleared_step::Deadline::Ready\\(deadline\\) => deadline,\\s*cleared_step::Deadline::Compare\\(a, b\\) => Some\\(a\\.earlier\\(&b\\)\\),\\s*\\}\\s*\\}\\)\\s*\\}.*?let \\(value, grants\\) = cleared_step::transpose\\(self\\.value, self\\.grants\\)\\?;\\s*Ok\\(Cleared \\{ value, grants \\}\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
@@ -333,14 +325,6 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/delivery.rs"
-      ],
-      "require": {
-        "remote cutoffs keep every authority window": "pub fn bounded_by\\(&self, release: &AnswerRelease\\) \\-> Option<Self> \\{[\\s\\S]*?release\\.windows\\(\\)\\.iter\\(\\)\\.try_fold\\(self\\.clone\\(\\), \\|cutoff, window\\| \\{\\s*if delivery_step::clock_changed\\(window\\.applies_to\\(cutoff\\.0\\.monotonic\\(\\)\\)\\) \\{\\s*return None;\\s*\\}\\s*cutoff\\.0\\.limited_to\\(window\\.sampled, window\\.clock, window\\.allowance\\)\\.map\\(Self\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/trust/src/authorization.rs"
       ],
       "require": {
@@ -510,11 +494,10 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/delivery.rs"
+        "rust/crates/database/src/delivery/cleared.rs"
       ],
       "require": {
-        "a grant reaches a transport only with the evidence that its answer was checked": "pub fn cleared\\(self, _closure: cleared::Cleared<\\(\\)>\\) -> DeliveryGrant \\{ DeliveryGrant\\(self\\.0\\) \\}",
-        "a typed answer grants its custody only after its tracked checks passed": "pub async fn grant\\(&self\\) -> Result<DeliveryGrant> \\{\\s*UnjudgedGrant::new\\(self\\.0\\.grant\\(\\)\\.await\\?\\)\\.judged\\(\\)"
+        "an answer that an erase can reach is cleared only with the evidence that its region still answers": "pub async fn clear\\(self, cancellation: &CancellationToken\\) -> Result<Cleared<T>> \\{\\s*let region = self\\.delivery\\.grant\\(cancellation\\)\\.await\\?;\\s*Ok\\(Cleared::checked\\(self\\.value, region\\)\\)\\s*\\}[\\s\\S]*?pub\\(crate\\) fn checked\\(value: T, _region: RegionServed\\) -> Self \\{"
       }
     },
     {

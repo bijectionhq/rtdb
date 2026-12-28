@@ -137,7 +137,7 @@ theorem accepted_config_is_within_legal_bound {bound rewrite : Nat} (valid : wit
 /-- `EraseInflight::DELIVERY_MARGIN` (fold-core `erasure/policy.rs`), in microseconds. -/
 def deliveryMargin : Nat := 45000000
 
-/-- `PLAINTEXT_DELIVERY_WINDOW` (delivery `delivery.rs`), in microseconds. -/
+/-- `HeldJudgement::UNJUDGED` (query `context/held_judgement.rs`), in microseconds. -/
 def deliveryWindow : Nat := 30000000
 
 /-- `EraseInflight::acknowledge_by`: the recorded in-flight cutoff less the delivery margin. -/

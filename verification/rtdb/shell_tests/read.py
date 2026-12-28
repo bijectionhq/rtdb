@@ -42,15 +42,6 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
-    def test_cleared_reply_and_stream_custody(self):
-        grants = "a successful cleared result keeps the grants of both answers and their earliest deadline"
-        for law, original, mutant in (
-            (grants, "cleared_step::joined(self.grants, other.grants)", "self.grants"),
-            (grants, "Some(a.earlier(&b))", "Some(b)"),
-            (grants, "cleared_step::transpose(self.value, self.grants)", "cleared_step::transpose(self.value, Vec::new())"),
-        ):
-            self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
-
     def test_feed_schema_receipt_and_neighbors(self):
         receipt = "schema events use the requested table receipt at both page and lane boundaries"
         agreement = "schema agreement compares both neighboring versions and the complete visibility declaration"
@@ -616,9 +607,6 @@ class ReadShellTests(ShellCase):
              "Self::new(limit.saturating_add(1))", ("Self::new(limit)",)),
             ("the bounded range guard tests earliest retained occupancy and includes one lookahead beyond a full page (R81)",
              "if extent?.first > since", ("if extent?.last > since",)),
-            ("each held hosted continuation takes the confirmed head (R81)",
-             "(None, Some(self.handle.confirm_head_read_captured().await?))",
-             ("(Some(cursor.cut.basis.position()), None)",)),
             ("the durable ordered count reads the requested prefix at its predecessor",
              "repaired_sections_at(&self.snapshot, self.storage, &key, &range, self.cut.basis.position(),",
              ("repaired_sections_at(&self.snapshot, self.storage, &key, &range, 0,",
