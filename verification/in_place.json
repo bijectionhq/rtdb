@@ -118684,6 +118684,104 @@
           "file": "rust/crates/store/src/register/numbered_edit.rs",
           "find": "} else if at == seen && seen < u64::MAX {",
           "replace": "} else if at >= seen && seen < u64::MAX {"
+        },
+        "a_refused_send_leaves_no_doubt": {
+          "function": "rtdb_store::register::answer_step::Answer::send_kind",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Self::Refused | Self::Failed(_) => SendKind::Refused,",
+          "replace": "Self::Refused | Self::Failed(_) => SendKind::Unknown,",
+          "defect": "Leaves a doubt about a send that was refused."
+        },
+        "an_applied_swap_is_done": {
+          "function": "rtdb_store::register::answer_step::cas_reply_answer",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Some(tag) => Answer::Done(tag),",
+          "replace": "Some(_) => Answer::Refused,",
+          "defect": "Reports a swap that the store applied as refused."
+        },
+        "a_missing_record_was_not_deleted_here": {
+          "function": "rtdb_store::register::answer_step::delete_reply_answer",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "DeleteReply::Missing => Answer::Done(DeleteDone::Absent),",
+          "replace": "DeleteReply::Missing => Answer::Done(DeleteDone::Deleted),",
+          "defect": "Reports the deletion of a record that was not there."
+        },
+        "a_newer_format_does_not_match": {
+          "function": "rtdb_store::register::answer_step::format_matches",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "    found == expected\n",
+          "replace": "    found >= expected\n",
+          "defect": "Reads an envelope of a newer format as one of its own."
+        },
+        "an_identifier_with_a_nonzero_byte_is_not_nil": {
+          "function": "rtdb_store::register::answer_step::is_non_nil_bytes",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "            return true;\n        }\n        i += 1;",
+          "replace": "            return false;\n        }\n        i += 1;",
+          "defect": "Takes an identifier with a nonzero byte for the nil one."
+        },
+        "a_lost_write_was_not_applied": {
+          "function": "rtdb_store::register::answer_step::proved",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Proof::Lost => Standing::NotApplied(shown),",
+          "replace": "Proof::Lost => Standing::Unknown(shown),",
+          "defect": "Leaves a doubt about a write that is proved lost."
+        },
+        "an_equal_tag_is_not_an_equal_write": {
+          "function": "rtdb_store::register::answer_step::same_record",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "{ same_tag && same_write }",
+          "replace": "{ same_tag || same_write }",
+          "defect": "Takes an equal tag alone for the same write."
+        },
+        "a_pending_write_has_not_failed": {
+          "function": "rtdb_store::register::answer_step::settled_landing",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Standing::NotApplied(_) => SettledLanding::NotLanded,\n        Standing::Pending(_) | Standing::Unknown(_) => SettledLanding::Unknown,",
+          "replace": "Standing::NotApplied(_) | Standing::Pending(_) => SettledLanding::NotLanded,\n        Standing::Unknown(_) => SettledLanding::Unknown,",
+          "defect": "Reports a write that may still land as one that did not."
+        },
+        "an_unknown_write_is_not_refused": {
+          "function": "rtdb_store::register::answer_step::unwritten_answer",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "if unknown_write { Answer::Unanswered }",
+          "replace": "if unknown_write { Answer::Refused }",
+          "defect": "Takes an error that leaves the write unknown for a refusal."
+        },
+        "a_limit_of_attempts_is_kept": {
+          "function": "rtdb_store::register::exchange::Rounds::begin",
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "{ Self { left: attempts, pause_micros: 100 } }",
+          "replace": "{\n        let left = match attempts {\n            Attempts::UpTo(_) => Attempts::UpTo(1),\n            Attempts::Unbounded => Attempts::Unbounded,\n        };\n        Self { left, pause_micros: 100 }\n    }",
+          "defect": "Allows only one attempt, whatever the limit."
+        },
+        "each_attempt_is_spent": {
+          "function": "rtdb_store::register::exchange::Rounds::next",
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "self.left = Attempts::UpTo(left - 1);",
+          "replace": "self.left = Attempts::UpTo(left);",
+          "defect": "Spends no attempt, so that the rounds never end."
+        },
+        "a_copied_ruling_still_refuses": {
+          "function": "rtdb_store::register::exchange::Ruling::cloned",
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "Self::Write(lent) => Ruling::Write(lent.clone()),\n            Self::Refuse(refusal) => Ruling::Refuse(refusal),",
+          "replace": "Self::Write(lent) => Ruling::Write(lent.clone()),\n            Self::Refuse(_) => Ruling::Keep,",
+          "defect": "Drops the refusal of a ruling that it copies."
+        },
+        "a_mapped_ruling_still_writes": {
+          "function": "rtdb_store::register::exchange::Ruling::map",
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "Self::Write(next) => Ruling::Write(form(next)),",
+          "replace": "Self::Write(next) => {\n                form(next);\n                Ruling::Keep\n            }",
+          "defect": "Drops the write of a ruling whose value it forms."
+        },
+        "a_kept_record_is_the_one_read": {
+          "function": "rtdb_store::register::exchange::judge",
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "Ruling::Keep => Judged::Kept(held),",
+          "replace": "Ruling::Keep => Judged::Kept(None),",
+          "defect": "Loses the record that the step keeps."
         }
       }
     },
@@ -122979,6 +123077,167 @@
           "find": "const fn ordinal(self) -> u16 {\n        match self {\n            Self::Read => 0,",
           "replace": "const fn ordinal(self) -> u16 {\n        match self {\n            Self::Read => 1,",
           "defect": "Gives two rights the same place."
+        },
+        "two_accesses_keep_what_either_holds": {
+          "function": "rtdb_trust::access::bits::Access::union",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "Self(self.0 | other.0)",
+          "replace": "Self(self.0 & other.0)",
+          "defect": "Leaves the union of two accesses only what both hold."
+        },
+        "a_part_of_an_access_does_not_hold_the_whole": {
+          "function": "rtdb_trust::access::bits::Access::contains",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "{ self.0 & other.0 == other.0 }",
+          "replace": "{ self.0 & other.0 == self.0 }",
+          "defect": "Finds the bits of the first access in the second, and not the reverse."
+        },
+        "recover_admits_no_other_verb": {
+          "function": "rtdb_trust::access::bits::Access::admits",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "{ access_step::admits(self.0, verb) }",
+          "replace": "{ self.0 & access_step::RECOVER != 0 || access_step::admits(self.0, verb) }",
+          "defect": "Admits every verb to an access with Recover."
+        },
+        "a_copy_export_needs_shape": {
+          "function": "rtdb_trust::access::bits::Access::admits_copy_export",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "self.0 & access_step::READ != 0 && self.0 & access_step::SHAPE != 0 && self.0",
+          "replace": "self.0 & access_step::READ != 0 && self.0",
+          "defect": "Admits the export of a copy without Shape."
+        },
+        "the_export_bit_keeps_no_erase": {
+          "function": "rtdb_trust::access::bits::Access::database_rights",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "if self.0 & access_step::ERASE != 0 {",
+          "replace": "if self.0 & access_step::EXPORT != 0 {",
+          "defect": "Keeps the right to erase for an access that may only export."
+        },
+        "shape_alone_keeps_a_feed": {
+          "function": "rtdb_trust::access::bits::Access::feed_rights",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "if self.admits(AccessVerb::Feed) { rights",
+          "replace": "if self.admits(AccessVerb::Read) { rights",
+          "defect": "Takes the feed from an access with Shape alone."
+        },
+        "a_role_without_an_access_keeps_its_rights": {
+          "function": "rtdb_trust::access::bits::RoleRights::within_access",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "None => rights,",
+          "replace": "None => RightSet::empty(),",
+          "defect": "Takes every right from a role that has no access field."
+        },
+        "some_birth_extends_the_erase": {
+          "function": "rtdb_trust::access::bits::RoleRights::at_some_birth",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "{ self.within_access(self.signed) }",
+          "replace": "{ self.within_access(self.signed.without(self.gated)) }",
+          "defect": "Denies the rights that wait for a birth, though some birth extends them."
+        },
+        "an_export_birth_extends_no_erase": {
+          "function": "rtdb_trust::access::bits::RoleRights::at_birth",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "if erase { waiting",
+          "replace": "if erase || export { waiting",
+          "defect": "Gives the right to erase at a birth that extends only the export."
+        },
+        "rights_on_a_database_stay_within_the_access": {
+          "function": "rtdb_trust::access::bits::RoleRights::on",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "(Asked::Feed | Asked::Other, _) => self.within_access(rights),",
+          "replace": "(Asked::Feed | Asked::Other, _) => rights,",
+          "defect": "Leaves rights on a database that the access takes away."
+        },
+        "shape_admits_a_fork": {
+          "function": "rtdb_trust::access_step::admits",
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "bits & SHAPE != 0 || bits & RECOVER != 0,",
+          "replace": "bits & RECOVER != 0,",
+          "defect": "Refuses a fork to an access with Shape."
+        },
+        "raising_the_floor_is_an_act": {
+          "function": "rtdb_trust::access_step::is_act",
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": " | AccessVerb::RaiseFloor => true,\n        AccessVerb::Read |",
+          "replace": " => true,\n        AccessVerb::RaiseFloor | AccessVerb::Read |",
+          "defect": "Lets a role over the whole cell raise the floor of a database."
+        },
+        "retiring_pools_beside_a_right_still_orders": {
+          "function": "rtdb_trust::access_step::orders_databases",
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "rights & !RETIRE_POOL != 0",
+          "replace": "rights & RETIRE_POOL == 0",
+          "defect": "Refuses a role that may retire pools and also holds another right."
+        },
+        "an_order_needs_a_right_and_its_access": {
+          "function": "rtdb_trust::access_step::lifecycle_holds",
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "orders_databases(rights) && admits(bits, verb)",
+          "replace": "orders_databases(rights) || admits(bits, verb)",
+          "defect": "Holds a verb by its access alone, or by a right alone."
+        },
+        "a_rest_of_one_byte_is_a_name": {
+          "function": "rtdb_trust::access_step::is_name_under",
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "name.len() - owner.len() < 2",
+          "replace": "name.len() - owner.len() < 3",
+          "defect": "Refuses a name with one byte behind the dot."
+        },
+        "an_identifier_with_a_nonzero_byte_is_nonzero": {
+          "function": "rtdb_trust::authorization::decision::is_nonzero",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "            return true;\n        }\n        i += 1;",
+          "replace": "            return false;\n        }\n        i += 1;",
+          "defect": "Says that an identifier with a nonzero byte has none."
+        },
+        "a_member_page_needs_both_checks": {
+          "function": "rtdb_trust::authorization::decision::member_page_admitted",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "is_nonzero(member) && expires_at > now",
+          "replace": "is_nonzero(member) || expires_at > now",
+          "defect": "Admits a page of the zero member, and one of a role that has expired."
+        },
+        "the_default_stands_under_the_star": {
+          "function": "rtdb_trust::principal::policy_step::deciding",
+          "file": "rust/crates/trust/src/principal/policy_step.rs",
+          "find": "None => (\"*\", default),",
+          "replace": "None => (database, default),",
+          "defect": "Names the default entry after the database that has none."
+        },
+        "the_charge_of_a_role_has_its_overhead": {
+          "function": "rtdb_trust::principal::principal_step::role_heap_bytes",
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "        s2 + 256\n",
+          "replace": "        s2 + 255\n",
+          "defect": "Charges a role one byte less than it holds."
+        },
+        "the_charge_of_an_account_has_its_entry": {
+          "function": "rtdb_trust::principal::principal_step::configured_heap_bytes",
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "        ab + entry_bytes\n",
+          "replace": "        ab\n",
+          "defect": "Leaves the entry of a configured principal uncharged."
+        },
+        "the_charge_of_a_range_has_its_overhead": {
+          "function": "rtdb_trust::principal::principal_step::key_range_memory_bytes",
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "        s + 48\n",
+          "replace": "        s + 47\n",
+          "defect": "Charges a key range one byte less than it holds."
+        },
+        "a_set_with_two_rights_contains_each": {
+          "function": "rtdb_trust::rights::set::RightSet::contains",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "Self::only(right).is_subset_of(self)",
+          "replace": "self.is_subset_of(Self::only(right))",
+          "defect": "Finds a right only in a set that holds no other."
+        },
+        "a_shared_right_makes_no_subset": {
+          "function": "rtdb_trust::rights::set::RightSet::is_subset_of",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "ceiling.0 & self.0 == self.0",
+          "replace": "ceiling.0 & self.0 != 0",
+          "defect": "Takes a set that shares one right with the ceiling for one below it."
         }
       },
       "areas_only": [
@@ -136339,6 +136598,167 @@
           "find": "TimeoutUnit::Minute => 'M',",
           "replace": "TimeoutUnit::Minute => 'm',",
           "defect": "A minute is written with the letter of a millisecond."
+        },
+        "an_item_without_pages_is_not_ordinary": {
+          "function": "rtdb_wire::admission_rule::delivery_limit",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "return DeliveryLimit::NonPage;",
+          "replace": "return DeliveryLimit::Ordinary;",
+          "defect": "Drops an item of a class that has no pages."
+        },
+        "bytes_of_the_exact_length_are_an_array": {
+          "function": "rtdb_wire::admission_rule::exact_bytes",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "proof! { assert(arr@ =~= bytes@); }\n    Some(arr)",
+          "replace": "proof! { assert(arr@ =~= bytes@); }\n    None",
+          "defect": "Refuses bytes that have the exact length."
+        },
+        "a_recipe_alone_is_a_record": {
+          "function": "rtdb_wire::admission_rule::has_record",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "answer != 0 || recipe != 0 || contributors",
+          "replace": "answer != 0 || (recipe != 0 && contributors)",
+          "defect": "Finds no record in a recipe without a contributor page."
+        },
+        "a_witnessed_record_is_permitted": {
+          "function": "rtdb_wire::admission_rule::permits_record",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "!(unwitnessed && recorded)",
+          "replace": "!(unwitnessed || recorded)",
+          "defect": "Refuses a record that has its witness."
+        },
+        "a_failed_authentication_names_its_root": {
+          "function": "rtdb_wire::error_codec::table::admits_rejected_grant_root",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed) => true,",
+          "replace": "Kind::Forbidden(ForbiddenKind::PermissionDenied) => true,",
+          "defect": "Hides the rejected root of a failed authentication."
+        },
+        "a_duration_below_a_second_is_read": {
+          "function": "rtdb_wire::error_codec::table::duration_from_wire",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "if seconds < 0 || nanos < 0",
+          "replace": "if seconds <= 0 || nanos < 0",
+          "defect": "Refuses a duration shorter than a second."
+        },
+        "a_duration_too_long_stays_the_longest": {
+          "function": "rtdb_wire::error_codec::table::duration_to_wire",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "let seconds = if secs <= i64::MAX as u64 { secs as i64 } else { i64::MAX };",
+          "replace": "let seconds = if secs <= i64::MAX as u64 { secs as i64 } else { i64::MAX - 1 };",
+          "defect": "Sends a duration that is too long as one second less than the longest."
+        },
+        "no_effect_has_its_own_number": {
+          "function": "rtdb_wire::error_codec::table::effect_number",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "OutcomeEffect::NotApplied => 1,",
+          "replace": "OutcomeEffect::NotApplied => 2,",
+          "defect": "Says of a write that was not applied that it may have been."
+        },
+        "an_incorrect_request_is_an_invalid_argument": {
+          "function": "rtdb_wire::error_codec::table::grpc_code_number",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "pub fn grpc_code_number(kind: &Kind, detail: Option<public::Detail>) -> i32 {\n    match kind {\n        Kind::Incorrect(_) => 3,",
+          "replace": "pub fn grpc_code_number(kind: &Kind, detail: Option<public::Detail>) -> i32 {\n    match kind {\n        Kind::Incorrect(_) => 13,",
+          "defect": "Reports an incorrect request as a fault of the server."
+        },
+        "an_erased_unit_tells_no_position": {
+          "function": "rtdb_wire::error_codec::table::kind_form",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Some(*position),\n        _ => None,",
+          "replace": "Some(*position),\n        _ => Some(0),",
+          "defect": "Tells a receipt position for an anomaly that has none."
+        },
+        "the_limit_of_pins_reads_back": {
+          "function": "rtdb_wire::error_codec::table::limit_number",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "LimitKind::PinCount => 18,",
+          "replace": "LimitKind::PinCount => 10,",
+          "defect": "Writes the limit of pins with a number that no reader knows."
+        },
+        "an_effect_already_in_doubt_is_not_marked": {
+          "function": "rtdb_wire::error_codec::table::marks_prior_use_unknown",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "(OutcomeEffect::NotApplied, OutcomeEffect::MayHaveApplied) => true,",
+          "replace": "(_, OutcomeEffect::MayHaveApplied) => true,",
+          "defect": "Marks an anomaly whose own effect is already in doubt."
+        },
+        "an_absent_digest_is_not_refused": {
+          "function": "rtdb_wire::error_codec::table::optional_exact32",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "None => Some(None),",
+          "replace": "None => None,",
+          "defect": "Refuses a message that carries no digest."
+        },
+        "an_overload_of_forks_reads_back": {
+          "function": "rtdb_wire::error_codec::table::overload_number",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Overload::Forks => 3,",
+          "replace": "Overload::Forks => 4,",
+          "defect": "Writes too many forks as too many connections."
+        },
+        "a_refused_batch_size_reads_back": {
+          "function": "rtdb_wire::error_codec::table::refused_limit_number",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "LimitKind::BatchSize => 8,",
+          "replace": "LimitKind::BatchSize => 7,",
+          "defect": "Writes the refused size of a batch with a number that no reader knows."
+        },
+        "a_moved_predecessor_reads_back": {
+          "function": "rtdb_wire::error_codec::table::remedy_form",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Remedy::PredecessorMoved => RemedyForm { cause: 11,",
+          "replace": "Remedy::PredecessorMoved => RemedyForm { cause: 12,",
+          "defect": "Tells a moved predecessor as a lowered bound."
+        },
+        "each_byte_has_its_charge": {
+          "function": "rtdb_wire::fields_rule::charge_bytes",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "memory.saturating_add(per_byte.saturating_mul(consumed))",
+          "replace": "memory.saturating_add(per_byte.saturating_add(consumed))",
+          "defect": "Adds the charge of one byte to the length instead of multiplying them."
+        },
+        "a_map_entry_is_a_map": {
+          "function": "rtdb_wire::fields_rule::field_kind_of",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "pub fn field_kind_of(proto_type: i32, map: bool) -> WireFieldKind {\n    match proto_type {\n        11 => if map { WireFieldKind::Map } else { WireFieldKind::Message },",
+          "replace": "pub fn field_kind_of(proto_type: i32, map: bool) -> WireFieldKind {\n    match proto_type {\n        11 => if map { WireFieldKind::Message } else { WireFieldKind::Map },",
+          "defect": "Charges a map as a message and a message as a map."
+        },
+        "a_single_field_grows_no_list": {
+          "function": "rtdb_wire::fields_rule::listed_bytes",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "if repeated { GROWTH.saturating_mul(size) } else { 0 }",
+          "replace": "if repeated { GROWTH.saturating_mul(size) } else { size }",
+          "defect": "Charges a single field for a list."
+        },
+        "a_packed_bool_costs_one_byte": {
+          "function": "rtdb_wire::fields_rule::memory_of",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "per_byte: listed_bytes(repeated, 1),",
+          "replace": "per_byte: listed_bytes(repeated, 2),",
+          "defect": "Charges two bytes for each byte of a packed list of booleans."
+        },
+        "a_named_cut_tells_its_position": {
+          "function": "rtdb_wire::told::cut::named_form",
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "find": "position: Some(cut.position), time_micros: cut.time_micros }",
+          "replace": "position: None, time_micros: cut.time_micros }",
+          "defect": "Leaves out the position of the cut."
+        },
+        "a_cut_of_another_database_is_refused": {
+          "function": "rtdb_wire::told::cut::named_of",
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "find": "    if !same {",
+          "replace": "    if same {",
+          "defect": "Takes the cut of another database and refuses its own."
+        },
+        "a_number_that_no_table_has_is_no_extension": {
+          "function": "rtdb_wire::told::table::field_at",
+          "file": "rust/crates/wire/src/told/table.rs",
+          "find": "None => Err(Outside::NoField),",
+          "replace": "None => Err(Outside::Extension),",
+          "defect": "Calls an unknown field an extension."
         }
       },
       "features": [
