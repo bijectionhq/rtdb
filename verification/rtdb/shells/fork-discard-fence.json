@@ -169,7 +169,7 @@
         "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
-        "a stored fork source carries only its parent and the terminal cut": "\\#\\[serde\\(deny_unknown_fields\\)\\]\\s+pub\\s+struct\\s+ForkSource\\s+\\{\\s+pub\\s+parent:\\s+Db,\\s+pub\\s+cut:\\s+rtdb_value::coord::TerminalCut,\\s+\\}"
+        "a stored fork source carries only its parent and the terminal cut": "\\#\\[serde\\(deny_unknown_fields\\)\\]\\s+pub\\s+struct\\s+ForkSource\\s+\\{\\s+pub\\s+parent:\\s+Db,\\s+pub\\s+cut:\\s+rtdb_storage_encoding::coord::TerminalCut,\\s+\\}"
       }
     },
     {

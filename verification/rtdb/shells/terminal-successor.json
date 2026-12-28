@@ -430,7 +430,7 @@
       ],
       "require": {
         "only a confirmed drop create may answer with the proposed deadline": "let key = self\\.drop_key\\(pool, db\\)\\?;\\s*match create_row\\(&self\\.drops\\(\\), &key, record\\)\\.await \\{\\s*Ok\\(Created::Mine\\(_\\)\\) => Ok\\(record\\.clone\\(\\)\\),\\s*Ok\\(Created::Theirs\\(existing\\)\\) => Ok\\(existing\\.value\\),\\s*Err\\(Unfinished::Vanished\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_store::errors::OUTCOME_UNKNOWN,[\\s\\S]*?Err\\(Unfinished::Unsettled\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_store::errors::OUTCOME_UNKNOWN,",
-        "a statement over the head alone, or over another restore, is refused": "Self::Ordered\\(statement\\) => statement\\.restore,\\s*Self::Unbound => None,\\s*\\};\\s*let Err\\(current\\) = drop_step::check_restore\\(named, hidden\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*Err\\(Anomaly::from_code\\(crate::errors::DROP_RESTORE, match current \\{[\\s\\S]*?\\.with_remedy\\(rtdb_value::error::Remedy::HoldsOverRestore \\{ restore: current \\}\\)"
+        "a drop record keeps the ordered head revision or the unbound basis with its caller origin": "pub origin: DropOrigin,\\s*pub basis: DropBasis,\\s*pub counters: DropCounters,[\\s\\S]*?pub enum DropBasis \\{\\s*Ordered \\{ expected_version: u64 \\},\\s*Unbound,\\s*\\}[\\s\\S]*?pub fn stamp\\([^)]*origin: DropOrigin, basis: DropBasis\\) -> Result<Self> \\{[\\s\\S]*?Ok\\(Self \\{\\s*unreadable_by_micros: deadline\\.0, admitted_at_micros: Some\\(fork_time_lo_micros\\),\\s*origin, basis, counters: DropCounters::default\\(\\),\\s*\\}\\)"
       }
     },
     {

@@ -4441,7 +4441,6 @@ rust/crates/cell-registers/src/records.rs	create_imported	shell	thin control-rec
 rust/crates/cell-registers/src/records.rs	create_named	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	create_row	shell	Drives create_row_run with the supplied register and forwards the exact end of the run.
 rust/crates/cell-registers/src/records.rs	create_row_act	shell	Performs the requested create, read or settlement and returns the original prepared write on an unknown send.
-rust/crates/cell-registers/src/records.rs	custody	shell	reads the custody of a stated birth; a missing or unstated record is refused
 rust/crates/cell-registers/src/records.rs	database	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	decode_deltas	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	decode_summary	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
@@ -4615,14 +4614,10 @@ rust/crates/cell-registers/src/records/drop.rs	drop_caller_label	shell	label_fit
 rust/crates/cell-registers/src/records/drop.rs	drop_key	shell	names the DropEvidence register of the database
 rust/crates/cell-registers/src/records/drop.rs	dropped	shell	one read of the drop
 rust/crates/cell-registers/src/records/drop.rs	drops	shell	opens the DropEvidence register
-rust/crates/cell-registers/src/records/drop.rs	fence_told	shell	projects the statement of an order
 rust/crates/cell-registers/src/records/drop.rs	forget_drop	shell	one delete of the drop
-rust/crates/cell-registers/src/records/drop.rs	ordered	shell	require_dropped decides; open callees: require_dropped (this file)
+rust/crates/cell-registers/src/records/drop.rs	ordered	shell	Initializes DropCounters with the supplied abandonment flag and no loss count.
 rust/crates/cell-registers/src/records/drop.rs	record_drop	shell	Uses create_row_run for the first drop and maps the winning row or the precise unfinished outcome.
-rust/crates/cell-registers/src/records/drop.rs	require_restore	shell	Projects the order's restore and formats the current retry digest or its absence returned by check_restore.
-rust/crates/cell-registers/src/records/drop.rs	require_writer	shell	names_its_writer decides; refuses with without_writer
 rust/crates/cell-registers/src/records/drop.rs	stamp	shell	legal_erase_by_bound decides the deadline; fills the record
-rust/crates/cell-registers/src/records/drop.rs	without_writer	shell	constructs DROP_WRITER for a missing writer epoch
 rust/crates/cell-registers/src/records/due_reports.rs	apply_due_report	shell	asks for the end before and after the exchange; due_reports_step::told decides
 rust/crates/cell-registers/src/records/due_reports.rs	due_items	shell	opens the DueItemState register
 rust/crates/cell-registers/src/records/due_reports.rs	due_report_key	shell	names the register of the database by its id
@@ -4916,7 +4911,7 @@ rust/crates/cell-registers/src/records/receipt_reclamation.rs	sweep_is_idle	shel
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	swept_row	shell	builds the next row from `pass_bound`, `swept_through` and `sweeps_again`
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	unreferred_receipt	shell	Reports the route reference and turns a single unreadable route into a deferred receipt without hiding store errors.
 rust/crates/cell-registers/src/records/receipts.rs	new	shell	encodes the principal digest and retry key using the shared lowercase hexadecimal codec
-rust/crates/cell-registers/src/records/restore.rs	admit	shell	Maps owner_evidence to custody.admits and passes the named ground and observed standing to admit_restore.
+rust/crates/cell-registers/src/records/restore.rs	admit	shell	Projects the requested database, suspension or last commit, sender and observed standing for admit_restore.
 rust/crates/cell-registers/src/records/restore.rs	later_commit	shell	Builds the typed head-moved refusal and remedy for a commit mismatch selected by admit_restore.
 rust/crates/cell-registers/src/records/restore.rs	marker_lsn	shell	Delegates the source checkpoint successor to segment_log::next and converts the LSN.
 rust/crates/cell-registers/src/records/restore.rs	refused_for_good	shell	Projects whether the order names a suspension and passes the refusal to restore_step::refused_for_good.
