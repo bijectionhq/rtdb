@@ -32,6 +32,17 @@ fn a_rule_naming_a_cidr_block_matches_every_caller_inside_it() {
 }
 
 #[test]
+fn decimal_prefixes_preserve_place_value_and_leading_zeroes() {
+    let local = AddressBlock::parse("192.0.2.0/024").unwrap();
+    assert!(local.contains("192.0.2.255".parse().unwrap()));
+    assert!(!local.contains("192.0.3.0".parse().unwrap()));
+    let pair = AddressBlock::parse("2001:db8::/127").unwrap();
+    assert!(pair.contains("2001:db8::1".parse().unwrap()));
+    assert!(!pair.contains("2001:db8::2".parse().unwrap()));
+    assert!(AddressBlock::parse("::/0012").is_err());
+}
+
+#[test]
 fn ipv6_rules_match_the_callers_address_whichever_form_either_is_written_in() {
     let fallback = MethodRule::any(Method::Password);
     for (address, caller) in [("::1", "0:0:0:0:0:0:0:1"), ("0:0:0:0:0:0:0:1", "::1"), ("2001:db8::/32", "2001:0db8:ffff::1"), ("fe80::/10", "febf::1")] {

@@ -190,6 +190,23 @@
         }
       ]
     },
+    "auth_decimal_hundreds": {
+      "defect": "Drops the hundreds digit of a three-digit CIDR prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "d0 * 100 + d1 * 10 + d2",
+          "replace": "d1 * 10 + d2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "parse_cidr_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "parse_cidr_prefix_accepts_empty": {
       "defect": "Prefix parser ignores length > 3 bound.",
       "mutate": [
@@ -203,6 +220,23 @@
         {
           "file": "rust/crates/auth/src/auth_step.rs",
           "function": "parse_cidr_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "auth_explicit_prefix": {
+      "defect": "Treats every explicit prefix as a single host.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "Some(bytes) => parse_cidr_prefix(bytes, max_prefix),",
+          "replace": "Some(_) => Some(max_prefix),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "resolve_prefix_length",
           "category": "postcondition not satisfied"
         }
       ]

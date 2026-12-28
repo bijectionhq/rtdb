@@ -64,22 +64,35 @@ pub fn cidr_prefix_max(is_ipv4: bool) -> u8 {
     if is_ipv4 { 32 } else { 128 }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn decimal_prefix(bytes: Seq<u8>, limit: u8) -> Option<u8> {
+    if bytes.len() < 1 || bytes.len() > 3
+        || !(b'0' <= bytes[0] <= b'9')
+        || (bytes.len() >= 2 && !(b'0' <= bytes[1] <= b'9'))
+        || (bytes.len() == 3 && !(b'0' <= bytes[2] <= b'9'))
+    {
+        None
+    } else {
+        let first = bytes[0] as int - b'0' as int;
+        let value = if bytes.len() == 1 {
+            first
+        } else {
+            let pair = first * 10 + (bytes[1] as int - b'0' as int);
+            if bytes.len() == 2 { pair } else { pair * 10 + (bytes[2] as int - b'0' as int) }
+        };
+        if value <= limit as int { Some(value as u8) } else { None }
+    }
+}
+
+}
+
 /// Parses a 1..=3 ASCII decimal digit CIDR prefix length bounded by `max_prefix`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Some(v) ==> (
-            v <= max_prefix
-            && 1 <= prefix@.len() <= 3
-            && (forall|i: int| 0 <= i < prefix@.len() ==> b'0' <= prefix@[i] && prefix@[i] <= b'9')
-        ),
-        (prefix@.len() < 1 || prefix@.len() > 3) ==> out is None,
-        (prefix@.len() == 1 && b'0' <= prefix@[0] && prefix@[0] <= b'9') ==> (
-            if (prefix@[0] - b'0') <= max_prefix as int {
-                out == Some((prefix@[0] - b'0') as u8)
-            } else {
-                out is None
-            }
-        ),
+        out == decimal_prefix(prefix@, max_prefix),
+        out matches Some(v) ==> v <= max_prefix,
 ))]
 pub fn parse_cidr_prefix(prefix: &[u8], max_prefix: u8) -> Option<u8> {
     let len = prefix.len();
@@ -121,6 +134,7 @@ pub fn parse_cidr_prefix(prefix: &[u8], max_prefix: u8) -> Option<u8> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         prefix is None ==> out == Some(if is_ipv4 { 32u8 } else { 128u8 }),
+        prefix matches Some(bytes) ==> out == decimal_prefix(bytes@, if is_ipv4 { 32u8 } else { 128u8 }),
         out matches Some(v) ==> v <= if is_ipv4 { 32u8 } else { 128u8 },
 ))]
 pub fn resolve_prefix_length(is_ipv4: bool, prefix: Option<&[u8]>) -> Option<u8> {

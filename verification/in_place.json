@@ -7623,6 +7623,20 @@
         "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs"
       },
       "controls": {
+        "auth_decimal_hundreds": {
+          "function": "rtdb_auth::auth_step::parse_cidr_prefix",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "d0 * 100 + d1 * 10 + d2",
+          "replace": "d1 * 10 + d2",
+          "defect": "Drops the hundreds digit of a three-digit CIDR prefix."
+        },
+        "auth_explicit_prefix": {
+          "function": "rtdb_auth::auth_step::resolve_prefix_length",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "Some(bytes) => parse_cidr_prefix(bytes, max_prefix),",
+          "replace": "Some(_) => Some(max_prefix),",
+          "defect": "Treats every explicit prefix as a single host."
+        },
         "auth_step_cidr_prefix_max_wrong_v4": {
           "function": "rtdb_auth::auth_step::cidr_prefix_max",
           "file": "rust/crates/auth/src/auth_step.rs",
