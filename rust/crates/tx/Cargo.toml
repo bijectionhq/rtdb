@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = ["rtdb-fold-persisted/test-support"]
-verus = ["rtdb-schema/verus", "rtdb-format-keys/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-query/verus", "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["rtdb-schema/verus", "rtdb-format-keys/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-query/verus", "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-ipc/verus", "rtdb-token-issuer/verus", "rtdb-index/verus", "rtdb-index-witness/verus", "rtdb-text-epochs/verus", "rtdb-keys/verus", "rtdb-unit-store/verus", "rtdb-catalog/verus"]
 
 [dependencies]
 rtdb-bounds.workspace = true

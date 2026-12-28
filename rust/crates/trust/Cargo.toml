@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-budget/verus", "bijection-effects/verus", "rtdb-crypto/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "bijection-effects/verus", "rtdb-crypto/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-identity?/verus"]
 test-support = []
 relay = ["dep:rtdb-identity"]
 

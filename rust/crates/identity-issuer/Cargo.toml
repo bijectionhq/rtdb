@@ -20,8 +20,7 @@ verus = [
     "rtdb-identity/verus",
     "rtdb-identity-aws/verus",
     "rtdb-net/verus",
-    "rtdb-value/verus",
-]
+    "rtdb-value/verus", "rtdb-s3/verus"]
 
 # Lambda's `provided.al2023` runtime runs the executable named `bootstrap`.
 [[bin]]
