@@ -12,6 +12,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::principal_w46_step::grant_control": "rust/crates/trust/src/principal/principal_w46_step.rs",
+    "proof::principal_w46_step::allows_control": "rust/crates/trust/src/principal/principal_w46_step.rs",
     "proof::laws::binding_witnesses_a_table_role": "verification/verus/w46_a07_steps/laws.rs",
     "proof::laws::an_empty_request_cannot_bind": "verification/verus/w46_a07_steps/laws.rs",
     "proof::laws::only_reading_shows_can_redeem_a_cursor": "verification/verus/w46_a07_steps/laws.rs",
@@ -20,6 +22,40 @@
     "proof::principal_w46_step::has_table_role": "rust/crates/trust/src/principal/principal_w46_step.rs"
   },
   "controls": {
+    "trust_table_reader_claims_control": {
+      "defect": "Allows a single-table reader to acquire database control.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "if has_table_role(Some(tables)) { None } else { Some(DatabaseControl::Granted) }",
+          "replace": "if tables > 1 { None } else { Some(DatabaseControl::Granted) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "function": "grant_control",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_role_claims_control": {
+      "defect": "Allows a bearer without a configured grant to control a database.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "    matches!(mark, Some(DatabaseControl::Granted))",
+          "replace": "    !matches!(mark, Some(DatabaseControl::Denied))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "function": "allows_control",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w46-a07-cursor-inspection": {
       "defect": "Admits an inline SHOW on the read cursor.",
       "mutate": [

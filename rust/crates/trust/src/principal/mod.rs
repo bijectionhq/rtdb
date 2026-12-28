@@ -15,6 +15,7 @@ mod principal_w46_step;
 pub mod errors;
 
 use std::collections::{BTreeMap, BTreeSet};
+use principal_w46_step::DatabaseControl;
 use rtdb_domain::typed_tables::TableName;
 use std::sync::Arc;
 
@@ -96,12 +97,6 @@ pub struct PolicyGrant {
     read_tables: BTreeSet<TableName>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DatabaseControl {
-    Denied,
-    Granted,
-}
-
 impl PolicyGrant {
     pub fn rights(rights: RightSet) -> Self {
         Self { rights, control: DatabaseControl::Denied, read_tables: BTreeSet::new() }
@@ -132,15 +127,14 @@ impl PolicyGrant {
 
     /// Control authorizes whole-database operator actions.
     pub fn with_control(mut self) -> Result<Self> {
-        if principal_w46_step::has_table_role(Some(self.read_tables.len())) {
-            return Err(Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, "A table role cannot control the database"));
-        }
-        self.control = DatabaseControl::Granted;
+        self.control = principal_w46_step::grant_control(self.read_tables.len()).ok_or_else(|| {
+            Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, "A table role cannot control the database")
+        })?;
         Ok(self)
     }
 
     /// Whether it authorizes whole-database operator actions.
-    pub fn controls(&self) -> bool { self.control == DatabaseControl::Granted }
+    pub fn controls(&self) -> bool { principal_w46_step::allows_control(Some(self.control)) }
 
     fn memory_bytes(&self) -> usize {
         self.read_tables.iter().fold(0usize, |bytes, table| {
@@ -672,14 +666,17 @@ impl Principal {
     }
 
     pub fn authorize_control(&self, database: &str) -> Result<()> {
-        if let Authority::Configured { policy, cell, .. } = &self.authority {
-            if let Some(cell) = cell {
-                cell.check()?;
+        let mark = match &self.authority {
+            Authority::Configured { policy, cell, .. } => {
+                if let Some(cell) = cell {
+                    cell.check()?;
+                }
+                Some(policy.grant_on(database).control)
             }
-            let grant = policy.grant_on(database);
-            if principal_step::over_whole_database(true, grant.control == DatabaseControl::Granted) {
-                return Ok(());
-            }
+            Authority::Role { .. } => None,
+        };
+        if principal_w46_step::allows_control(mark) {
+            return Ok(());
         }
         Err(Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, "Database control is required"))
     }
@@ -723,6 +720,17 @@ pub fn authentication_required() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_database_control_is_explicit_and_unavailable_to_table_readers() {
+        let grant = PolicyGrant::rights(RightSet::ALL);
+        assert!(!grant.controls());
+        assert!(grant.with_control().unwrap().controls());
+        let table = TableName { schema: "public".into(), name: "orders".into() };
+        let reader = PolicyGrant::table_reader(BTreeSet::from([table])).unwrap();
+        assert!(!reader.controls());
+        assert!(reader.with_control().is_err());
+    }
 
     #[test]
     fn embedded_ownership_identifies_a_member_without_proving_credentials() {

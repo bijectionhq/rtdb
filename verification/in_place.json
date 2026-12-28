@@ -110861,6 +110861,8 @@
     },
     "rust/crates/trust": {
       "required": {
+        "rtdb_trust::principal::principal_w46_step::grant_control": "rust/crates/trust/src/principal/principal_w46_step.rs",
+        "rtdb_trust::principal::principal_w46_step::allows_control": "rust/crates/trust/src/principal/principal_w46_step.rs",
         "rtdb_trust::authorization::decision::CopyActor::matches_member": "rust/crates/trust/src/authorization/decision.rs",
         "rtdb_trust::acl::coverage::Coverage::reach": "rust/crates/trust/src/acl/coverage.rs",
         "rtdb_trust::acl::coverage::AccessTarget::is_feed": "rust/crates/trust/src/acl/coverage.rs",
@@ -110955,6 +110957,20 @@
         "rtdb_trust::operator_step::operator_admitted": "rust/crates/trust/src/operator_step.rs"
       },
       "controls": {
+        "trust_table_reader_claims_control": {
+          "function": "rtdb_trust::principal::principal_w46_step::grant_control",
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "if has_table_role(Some(tables)) { None } else { Some(DatabaseControl::Granted) }",
+          "replace": "if tables > 1 { None } else { Some(DatabaseControl::Granted) }",
+          "defect": "Allows a single-table reader to acquire database control."
+        },
+        "trust_role_claims_control": {
+          "function": "rtdb_trust::principal::principal_w46_step::allows_control",
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "    matches!(mark, Some(DatabaseControl::Granted))",
+          "replace": "    !matches!(mark, Some(DatabaseControl::Denied))",
+          "defect": "Allows a bearer without a configured grant to control a database."
+        },
         "trust_copy_key_ignores_last_byte": {
           "function": "rtdb_trust::authorization::decision::CopyActor::matches_member",
           "file": "rust/crates/trust/src/authorization/decision.rs",

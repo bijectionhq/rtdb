@@ -33172,7 +33172,7 @@ rust/crates/trust/src/principal/mod.rs	admit	shell	Charges the checked principal
 rust/crates/trust/src/principal/mod.rs	as_str	shell	Borrows the stored username or OIDC subject as a string.
 rust/crates/trust/src/principal/mod.rs	authentication_required	shell	Constructs the typed no matching rule refusal.
 rust/crates/trust/src/principal/mod.rs	authority_heap_bytes	shell	Projects account, entry, policy, coverage and token sizes for configured_heap_bytes and role_heap_bytes.
-rust/crates/trust/src/principal/mod.rs	authorize_control	shell	Checks the cell revision and submits the configured control mark to over_whole_database.
+rust/crates/trust/src/principal/mod.rs	authorize_control	shell	Checks the cell revision and submits the deciding control mark or its absence to allows_control.
 rust/crates/trust/src/principal/mod.rs	authorize_scoped	shell	Checks the configuration revision and renders the RightSet::grant outcome or the role target refusal.
 rust/crates/trust/src/principal/mod.rs	authorize_whole	shell	Delegates the named right to authorize_scoped and discards the scope.
 rust/crates/trust/src/principal/mod.rs	bind_table_read	shell	Checks the cell policy and submits request presence and membership to allows_table_read before constructing a call-local principal.
@@ -33181,7 +33181,7 @@ rust/crates/trust/src/principal/mod.rs	configured	shell	Packages the configured 
 rust/crates/trust/src/principal/mod.rs	configured_account	shell	Borrows the configured account for test support.
 rust/crates/trust/src/principal/mod.rs	configured_footprint	shell	authorize_whole decides
 rust/crates/trust/src/principal/mod.rs	configured_read	shell	Wraps the scope returned by authorize_scoped for Read.
-rust/crates/trust/src/principal/mod.rs	controls	shell	compares the control mark of a grant
+rust/crates/trust/src/principal/mod.rs	controls	shell	Supplies the grant control mark to allows_control.
 rust/crates/trust/src/principal/mod.rs	coverage_memory_bytes	shell	Projects the birth buffer or folds range charges with key_range_memory_bytes and charged.
 rust/crates/trust/src/principal/mod.rs	deciding	shell	Forwards the default and override map to policy_step::deciding.
 rust/crates/trust/src/principal/mod.rs	decision_visibility	shell	Projects the configured or signed rights into their decision scope.
@@ -33221,7 +33221,7 @@ rust/crates/trust/src/principal/mod.rs	superuser	shell	Constructs the root polic
 rust/crates/trust/src/principal/mod.rs	table_reader	shell	Constructs a read-only grant after has_table_role accepts its named tables.
 rust/crates/trust/src/principal/mod.rs	tenant_member	shell	Uses identifies_member for configured accounts and projects authenticated bearer accounts or cell-qualified subject keys.
 rust/crates/trust/src/principal/mod.rs	user_id	shell	Projects the subject of an available account.
-rust/crates/trust/src/principal/mod.rs	with_control	shell	Checks for a table role with has_table_role before attaching the control mark.
+rust/crates/trust/src/principal/mod.rs	with_control	shell	Installs the mark returned by grant_control for the table count or renders the table role refusal.
 rust/crates/trust/src/rights.rs	deserialize	shell	deserializes Vec<Right> and delegates duplicate check to verified RightSet::from_distinct
 rust/crates/trust/src/rights.rs	from	shell	Converts one right with RightSet::only.
 rust/crates/trust/src/rights.rs	from_iter	shell	folds iterator of Right using verified RightSet::with

@@ -38,9 +38,42 @@ pub(super) fn allows_table_read(nonempty: bool, covered: bool) -> bool {
     covered && nonempty
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum DatabaseControl {
+    Denied,
+    Granted,
+}
+
+/// A grant with a named table cannot acquire whole-database control.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if tables == 0 { Some(DatabaseControl::Granted) } else { None },
+))]
+pub(super) fn grant_control(tables: usize) -> Option<DatabaseControl> {
+    if has_table_role(Some(tables)) { None } else { Some(DatabaseControl::Granted) }
+}
+
+/// Only an explicit control mark on the deciding configured entry suffices.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> mark == Some(DatabaseControl::Granted),
+))]
+pub(super) fn allows_control(mark: Option<DatabaseControl>) -> bool {
+    matches!(mark, Some(DatabaseControl::Granted))
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::{allows_table_read, has_table_role};
+    use super::{DatabaseControl, allows_control, allows_table_read, grant_control, has_table_role};
+
+    #[test]
+    fn neither_an_absent_grant_nor_a_table_role_controls_a_database() {
+        assert!(!allows_control(None));
+        assert!(!allows_control(Some(DatabaseControl::Denied)));
+        assert!(allows_control(grant_control(0)));
+        assert!(grant_control(1).is_none());
+        assert!(grant_control(usize::MAX).is_none());
+    }
 
     #[test]
     fn only_a_named_grant_checks_tables_and_only_a_covered_nonempty_read_binds() {
