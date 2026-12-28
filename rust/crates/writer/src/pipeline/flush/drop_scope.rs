@@ -108,6 +108,30 @@ pub(super) fn owes_retirement(owed: bool, end: Option<u64>, given_up: u64) -> bo
     owed || match end { Some(end) => end > given_up, None => false }
 }
 
+/// Resume an owed pass even without a new boundary, never below the durable row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (owed || (boundary matches Some(end) && end > recorded)),
+    out matches Some(through) ==> recorded <= through &&
+        (boundary matches Some(end) ==> end <= through) &&
+        (through == recorded || boundary == Some(through)),
+))]
+pub(super) fn retirement_step(owed: bool, boundary: Option<u64>, recorded: u64) -> Option<u64> {
+    if !owes_retirement(owed, boundary, recorded) { return None; }
+    match boundary {
+        Some(end) if end > recorded => Some(end),
+        _ => Some(recorded),
+    }
+}
+
+/// A park already archived exactly the segment named by its seal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (parked != Some(ended))))]
+pub(super) fn archive_step(parked: Option<u128>, ended: u128) -> bool {
+    match parked {
+        Some(id) => id != ended,
+        None => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Boundary, Rest, drop_through, owes_retirement, rests_on};

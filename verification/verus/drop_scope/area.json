@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::drop_scope::archive_step": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+    "proof::drop_scope::retirement_step": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::drop_scope::drop_end": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::drop_scope::drop_through": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::laws::the_tail_drop_ends_at_a_protected_root": "verification/verus/drop_scope/laws.rs",
@@ -14,6 +16,57 @@
     "proof::drop_scope::rests_on": "rust/crates/writer/src/pipeline/flush/drop_scope.rs"
   },
   "controls": {
+    "retirement_forgets_owed": {
+      "defect": "Skips an interrupted retirement without a newer boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "if !owes_retirement(owed, boundary, recorded)",
+          "replace": "if !owes_retirement(false, boundary, recorded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "retirement_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_moves_back": {
+      "defect": "Regresses behind a newer retirement recorded by another writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "Some(end) if end > recorded => Some(end),",
+          "replace": "Some(end) => Some(end),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "retirement_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_skips_other_segment": {
+      "defect": "A parked seal exempts every ended segment from archival.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "Some(id) => id != ended,",
+          "replace": "Some(id) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "archive_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_floor_moves_to_an_unprotected_boundary": {
       "defect": "The log begins after a segment without a kept root, and a recovery that finds a trust record there refuses to open.",
       "mutate": [

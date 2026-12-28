@@ -106,7 +106,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "each ended segment has its evidence archived before the log is given up through its end": "for \\(ended, end\\) in log\\.ended_segments\\(row\\.through\\(\\), through\\)\\.await\\?\\.iter\\(\\)\\.rev\\(\\) \\{(?:\\s*//[^\\n]*)*\\s*if parked\\.is_none_or\\(\\|seal\\| seal\\.genesis\\(\\)\\.id\\(\\) != ended\\.id\\) \\{\\s*writes\\.keep_segment_evidence\\(writer_epoch, log, ended, \\*end\\)\\.await\\?;\\s*\\}\\s*\\}\\s*let row = writes\\.give_up_through\\(log, &basis, through\\)\\.await\\?;"
+        "each ended segment has its evidence archived before the log is given up through its end": "if\\s+!basis\\.covers\\(\\&rtdb_log::log_address::log_ref\\(\\&log\\.db\\),\\s+through\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+writes\\s+=\\s+self\\.database\\.write_view\\(\\);\\s+for\\s+\\(ended,\\s+end\\)\\s+in\\s+log\\.ended_segments\\(from,\\s+through\\)\\.await\\?\\.iter\\(\\)\\.rev\\(\\)\\s+\\{\\s+if\\s+drop_scope::archive_step\\(parked\\.map\\(\\|seal\\|\\s+seal\\.genesis\\(\\)\\.id\\(\\)\\.0\\),\\s+ended\\.id\\.0\\)\\s+\\{\\s+writes\\.keep_segment_evidence\\(writer_epoch,\\s+log,\\s+ended,\\s+\\*end\\)\\.await\\?;\\s+\\}\\s+\\}\\s+let\\s+row\\s+=\\s+writes\\.give_up_through\\(log,\\s+\\&basis,\\s+through\\)\\.await\\?;\\s+seat\\.writer\\.forget\\(\\&given_up\\(stand,\\s+row\\.through\\(\\)\\)\\);\\s+Ok\\(\\(\\)\\)"
       }
     },
     {

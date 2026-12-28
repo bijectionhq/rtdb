@@ -42737,6 +42737,7 @@ rust/crates/writer/src/pipeline/flush.rs	cut_upload	shell	thin async I/O orchest
 rust/crates/writer/src/pipeline/flush.rs	derived_refusal	shell	Translates each derived_run refusal to its typed anomaly.
 rust/crates/writer/src/pipeline/flush.rs	drain_publication	shell	publishes the catalog for Catch or the current root for Found and Publish, returning the position only for Publish
 rust/crates/writer/src/pipeline/flush.rs	drain_refusal	shell	maps each drain_run refusal to its writer anomaly
+rust/crates/writer/src/pipeline/flush.rs	drop_boundaries	shell	Projects predecessor and registered tail boundaries for drop_through.
 rust/crates/writer/src/pipeline/flush.rs	drop_covered_segments	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	drop_inherited_sketches	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	drop_prepared_segments	shell	Passes a permanent journal anomaly and the fresh sweep result to sweep_result for precedence.
@@ -42757,8 +42758,9 @@ rust/crates/writer/src/pipeline/flush.rs	flush_start	shell	thin delegation and s
 rust/crates/writer/src/pipeline/flush.rs	follow_root	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	forget_taken_files	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	fork_scan	shell	thin delegation and state projection shell
-rust/crates/writer/src/pipeline/flush.rs	give_up_covered	shell	chooses the covering root of the writer and passes it to give_up_through
+rust/crates/writer/src/pipeline/flush.rs	give_up_covered	shell	Reads the register and retirement row, checks the restore and obtains the selected trim basis before give_up_range.
 rust/crates/writer/src/pipeline/flush.rs	give_up_parked	shell	runs one covered pass for the segments below a park
+rust/crates/writer/src/pipeline/flush.rs	give_up_range	shell	Checks the basis covers the requested end, archives the segments required by archive_step and forgets only the resulting durable prefix.
 rust/crates/writer/src/pipeline/flush.rs	given_up	shell	filters the rolled segments by their end
 rust/crates/writer/src/pipeline/flush.rs	has_upload_lease_margin	shell	claim_outlasts decides; open callees: commit_margin (this file)
 rust/crates/writer/src/pipeline/flush.rs	history_floor_in_force	shell	thin async I/O orchestration shell
@@ -42786,6 +42788,7 @@ rust/crates/writer/src/pipeline/flush.rs	overtaken_checkpoint	shell	builds the c
 rust/crates/writer/src/pipeline/flush.rs	page_cache	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	park	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	park_as	shell	thin shell; delegates decision to verified drain_run
+rust/crates/writer/src/pipeline/flush.rs	parked_checkpoint	shell	Projects the matching database checkpoint from the oldest segment of the stand.
 rust/crates/writer/src/pipeline/flush.rs	parked_head	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	pending_tip	shell	thin shell; verified plan_step::pending_tip_matches decides
 rust/crates/writer/src/pipeline/flush.rs	place	shell	thin async I/O orchestration shell
@@ -42857,6 +42860,7 @@ rust/crates/writer/src/pipeline/flush.rs	stage_root	shell	thin async I/O orchest
 rust/crates/writer/src/pipeline/flush.rs	tail_ends	shell	pairs each rolled segment with the base of the next one
 rust/crates/writer/src/pipeline/flush.rs	tell_time_ahead	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	tracked_tag	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	trim_coverage	shell	Passes exact publication and seal registration to rests_on and pairs the selected cut with its evidence.
 rust/crates/writer/src/pipeline/flush.rs	trimmed	shell	plan_step::needs_deadline_trim decides; trims the cuts through the deadline index
 rust/crates/writer/src/pipeline/flush.rs	unflushed	shell	thin shell; delegates decision to verified drain_run
 rust/crates/writer/src/pipeline/flush.rs	upload	shell	thin async I/O orchestration shell

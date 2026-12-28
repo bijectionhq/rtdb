@@ -118178,6 +118178,8 @@
         "rtdb_writer::pipeline::flush::drain_run::DrainRun::step": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
         "rtdb_writer::pipeline::flush::drain_run::a_segment_goes_only_below_a_published_root": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
         "rtdb_writer::pipeline::flush::drain_run::begin": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+        "rtdb_writer::pipeline::flush::drop_scope::archive_step": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+        "rtdb_writer::pipeline::flush::drop_scope::retirement_step": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
         "rtdb_writer::pipeline::flush::drop_scope::drop_end": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
         "rtdb_writer::pipeline::flush::drop_scope::drop_through": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
         "rtdb_writer::pipeline::flush::flush_step::asks_claims": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
@@ -119030,6 +119032,27 @@
         "rtdb_writer::recovery::recovery_step::is_kept": "rust/crates/writer/src/recovery/recovery_step.rs"
       },
       "controls": {
+        "retirement_forgets_owed": {
+          "function": "rtdb_writer::pipeline::flush::drop_scope::retirement_step",
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "if !owes_retirement(owed, boundary, recorded)",
+          "replace": "if !owes_retirement(false, boundary, recorded)",
+          "defect": "Skips an interrupted retirement without a newer boundary."
+        },
+        "retirement_moves_back": {
+          "function": "rtdb_writer::pipeline::flush::drop_scope::retirement_step",
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "Some(end) if end > recorded => Some(end),",
+          "replace": "Some(end) => Some(end),",
+          "defect": "Regresses behind a newer retirement recorded by another writer."
+        },
+        "archive_skips_other_segment": {
+          "function": "rtdb_writer::pipeline::flush::drop_scope::archive_step",
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "Some(id) => id != ended,",
+          "replace": "Some(id) => false,",
+          "defect": "A parked seal exempts every ended segment from archival."
+        },
         "restore_ignores_private_binding": {
           "function": "rtdb_writer::pipeline::restore::show_step::bound_log_step",
           "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",

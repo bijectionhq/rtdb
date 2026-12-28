@@ -1166,7 +1166,7 @@ class ReclamationShellTests(ShellCase):
             ("each ended segment has its evidence archived before the log is given up through its end",
              "writes.keep_segment_evidence(writer_epoch, log, ended, *end).await?;", ""),
             ("each ended segment has its evidence archived before the log is given up through its end",
-             "if parked.is_none_or(|seal| seal.genesis().id() != ended.id) {", "if parked.is_none() {"),
+             "if drop_scope::archive_step(parked.map(|seal| seal.genesis().id().0), ended.id.0) {", "if parked.is_none() {"),
             ("archive retirement applies to birth packs", retired,
              "manifest.packs[..manifest.seek(floor)].iter().filter(|pack| !pack.birth).map(|pack| self.key(pack.range))"),
             ("disposal sweeps the archive under the tombstone, after every leased swap claim of it is closed", "claims.iter().any(leased_swap_claim).then_some(key)",

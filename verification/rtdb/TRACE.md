@@ -1042,7 +1042,7 @@ The table says what is registered. A run record says what passed.
 | [`drop_read`](../verus/drop_read/area.json) | 8 | 12 | `rust/crates/log/src/ended/drop_read.rs` |
 | [`drop_row_run`](../verus/drop_row_run/area.json) | 9 | 14 | `rust/crates/cell-registers/src/records/drop_row_run.rs` |
 | [`drop_run`](../verus/drop_run/area.json) | 7 | 11 | `rust/crates/cell/src/lifecycle/acts/drop_run.rs` |
-| [`drop_scope`](../verus/drop_scope/area.json) | 5 | 4 | `rust/crates/writer/src/pipeline/flush/drop_scope.rs` |
+| [`drop_scope`](../verus/drop_scope/area.json) | 7 | 7 | `rust/crates/writer/src/pipeline/flush/drop_scope.rs` |
 | [`due_arming`](../verus/due_arming/area.json) | 8 | 4 | `rust/crates/cell/src/maintenance/arm_step.rs` |
 | [`due_asked`](../verus/due_asked/area.json) | 8 | 6 | `rust/crates/cell/src/maintenance/asked_step.rs` |
 | [`due_backoff`](../verus/due_backoff/area.json) | 11 | 6 | `rust/crates/cell/src/maintenance/backoff.rs` |
