@@ -42,6 +42,7 @@
     "proof::aggregate_op::AggregateOp::id": "rust/crates/plan/src/relation/aggregate_op.rs",
     "proof::aggregate_op::AggregateOp::name": "rust/crates/plan/src/relation/aggregate_op.rs",
     "proof::aggregate_op::AggregateOp::supports_distinct": "rust/crates/plan/src/relation/aggregate_op.rs",
+    "proof::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs",
     "proof::scalar_id::ScalarId::compares_in_session_zone": "rust/crates/lang/src/scalar_id.rs",
     "proof::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs",
     "proof::call_step::temporal_syntax_step": "rust/crates/sql/src/expression/call_step.rs",
@@ -196,6 +197,11 @@
       "defect": "A discrete percentile is described as interpolating.",
       "mutate": [{"file": "rust/crates/plan/src/relation/aggregate_op.rs", "find": "Discrete, .. } => \"percentile_disc\",", "replace": "Discrete, .. } => \"percentile_cont\","}],
       "expect": [{"file": "rust/crates/plan/src/relation/aggregate_op.rs", "function": "name", "category": "postcondition not satisfied"}]
+    },
+    "a_distinct_collection_keeps_an_order": {
+      "defect": "A collection without repeated members takes the order of the ones that it dropped.",
+      "mutate": [{"file": "rust/crates/plan/src/relation/aggregate_op.rs", "find": "Self::StCollect | Self::StMakeLine => !distinct,", "replace": "Self::StCollect | Self::StMakeLine => true,"}],
+      "expect": [{"file": "rust/crates/plan/src/relation/aggregate_op.rs", "function": "takes_order", "category": "postcondition not satisfied"}]
     },
     "distinct_star": {
       "defect": "COUNT(*) admits DISTINCT without an argument.",

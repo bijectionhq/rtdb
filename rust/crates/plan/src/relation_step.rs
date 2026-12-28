@@ -210,30 +210,6 @@ pub(crate) fn aggregate_distinct_allowed(distinct: bool, supports_distinct: bool
     !distinct || supports_distinct
 }
 
-/// How a spatial aggregate takes the order of its input.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum InputOrder {
-    /// The answer does not depend on it: an extent or a union.
-    Unused,
-    /// The members of the answer have it, unless `DISTINCT` drops some.
-    Kept,
-    /// The aggregate is not spatial, and other rules speak of its order.
-    Unruled,
-}
-
-/// Whether an aggregate can have an `ORDER BY`.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (order_by_empty || order is Unruled || (order is Kept && !distinct)),
-))]
-pub(crate) fn input_order_valid(order: InputOrder, distinct: bool, order_by_empty: bool) -> bool {
-    order_by_empty || match order {
-        InputOrder::Unused => false,
-        InputOrder::Kept => !distinct,
-        InputOrder::Unruled => true,
-    }
-}
-
 /// Whether a percentile aggregate's `DISTINCT` and `ORDER BY` modifiers are both absent.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures

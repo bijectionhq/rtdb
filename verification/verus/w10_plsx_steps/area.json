@@ -58,7 +58,6 @@
     "proof::expr_step::concat_all_refused": "rust/crates/plan/src/expr_step.rs",
     "proof::expr_step::arithmetic_check_refused": "rust/crates/plan/src/expr_step.rs",
     "proof::expr_step::shifted_operand_needs_cast": "rust/crates/plan/src/expr_step.rs",
-    "proof::relation_step::input_order_valid": "rust/crates/plan/src/relation_step.rs",
     "proof::relation_step::classify_apply_schema": "rust/crates/plan/src/relation_step.rs",
     "proof::relation_step::apply_single_dependent_column_valid": "rust/crates/plan/src/relation_step.rs",
     "proof::relation_step::window_offset_valid": "rust/crates/plan/src/relation_step.rs",
@@ -166,7 +165,6 @@
     "proof::laws::flight_service_ticket_and_closed_session_sound": "verification/verus/w10_plsx_steps/laws.rs"
   },
   "controls": {
-    "a_distinct_collection_keeps_an_order": {"defect": "A collection without repeated members takes the order of the ones that it dropped.", "mutate": [{"file": "rust/crates/plan/src/relation_step.rs", "find": "InputOrder::Kept => !distinct,", "replace": "InputOrder::Kept => true,"}], "expect": [{"file": "rust/crates/plan/src/relation_step.rs", "function": "input_order_valid", "category": "postcondition not satisfied"}]},
     "cast_millis_become_micros": {
       "defect": "Three fractional places select a microsecond step.",
       "mutate": [{

@@ -92,6 +92,23 @@ impl<F> AggregateOp<F> {
             | Self::ArrayAgg | Self::StExtent | Self::StCollect | Self::StUnion | Self::StMakeLine)
     }
 
+    /// Whether the aggregate can have an `ORDER BY`.
+    /// An extent and a union answer alike in every order. The members of a collection and of a line keep the order of
+    /// their inputs, unless `DISTINCT` drops some. Other rules speak of an aggregate that is not spatial.
+    #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
+        ok <==> (order_by_empty
+            || !(catalog(*self) is StExtent || catalog(*self) is StUnion
+                || catalog(*self) is StCollect || catalog(*self) is StMakeLine)
+            || (!distinct && (catalog(*self) is StCollect || catalog(*self) is StMakeLine))),
+    ))]
+    pub(crate) fn takes_order(&self, distinct: bool, order_by_empty: bool) -> bool {
+        order_by_empty || match self {
+            Self::StExtent | Self::StUnion => false,
+            Self::StCollect | Self::StMakeLine => !distinct,
+            _ => true,
+        }
+    }
+
     /// The factory symbol in a plan description agrees with the catalog identity.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         match catalog(*self) {
@@ -165,5 +182,21 @@ fn aggregate_identity_and_distinct_depend_on_the_operation() {
         (A::Percentile { kind: PercentileKind::Discrete, fraction: 2, descending: true }, I::PercentileDisc, "percentile_disc", false),
     ] {
         assert_eq!((op.id(), op.name(), op.supports_distinct()), (id, name, distinct));
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_a_collection_without_distinct_keeps_the_order_of_its_inputs() {
+    use AggregateOp as A;
+    for (op, plain, distinct) in [
+        (A::<u8>::StExtent, false, false),
+        (A::StUnion, false, false),
+        (A::StCollect, true, false),
+        (A::StMakeLine, true, false),
+        (A::ArrayAgg, true, true),
+    ] {
+        assert_eq!((op.takes_order(false, false), op.takes_order(true, false)), (plain, distinct));
+        assert!(op.takes_order(true, true));
     }
 }

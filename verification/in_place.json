@@ -89716,7 +89716,7 @@
         "rtdb_plan::tests_beneath::point_operand": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::split_candidates": "rust/crates/plan/src/tests_beneath.rs",
-        "rtdb_plan::relation_step::input_order_valid": "rust/crates/plan/src/relation_step.rs"
+        "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
         "a_join_shows_only_its_keys": {
@@ -91997,10 +91997,10 @@
           "defect": "Blames the router for a section that has no places."
         },
         "a_distinct_collection_keeps_an_order": {
-          "function": "rtdb_plan::relation_step::input_order_valid",
-          "file": "rust/crates/plan/src/relation_step.rs",
-          "find": "InputOrder::Kept => !distinct,",
-          "replace": "InputOrder::Kept => true,",
+          "function": "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order",
+          "file": "rust/crates/plan/src/relation/aggregate_op.rs",
+          "find": "Self::StCollect | Self::StMakeLine => !distinct,",
+          "replace": "Self::StCollect | Self::StMakeLine => true,",
           "defect": "A collection without repeated members takes the order of the ones that it dropped."
         },
         "a_selection_crosses_an_apply_from_its_dependent": {

@@ -24964,6 +24964,8 @@ rust/crates/plan/src/access.rs	point_clause	shell	Projects equality, list or ID 
 rust/crates/plan/src/access.rs	point_id	shell	Unwraps one UUID cast and passes the operand to literal or bound parameter lookup.
 rust/crates/plan/src/access.rs	selected_ids	shell	Walks single-column disjunctions, decodes the point_read operands and expands each key through equal_ids only after every disjunct supplied its IDs.
 rust/crates/plan/src/access.rs	union	shell	Unites the sets returned by union_inputs and rechecks the deduplicated sizes through bounded.
+rust/crates/plan/src/access.rs	value_array	shell	Projects NULL to ParameterArray::Null and a list to its length and view, which array_points admits, and refuses every other value
+rust/crates/plan/src/access.rs	value_id	shell	Converts a value to its entity ID, or under a UUID cast parses text or copies UUID bytes, and drops a failed conversion as no identity
 rust/crates/plan/src/allocation.rs	add	shell	ByteSum::plus and bytes_or decide overflow and invoke the schema refusal
 rust/crates/plan/src/allocation.rs	arguments_bound	shell	Accumulates expression charges in argument order
 rust/crates/plan/src/allocation.rs	between_bound	shell	Combines operand and both bounds with the expression overhead in evaluation order
@@ -25033,7 +25035,6 @@ rust/crates/plan/src/candidates.rs	build	shell	reserves reservation_bytes and ap
 rust/crates/plan/src/candidates.rs	candidate	shell	reads a row admitted by row_at in big-endian IID order
 rust/crates/plan/src/candidates.rs	contains	shell	dispatches membership to the selected storage or a singleton interval
 rust/crates/plan/src/candidates.rs	from_set	shell	passes the sorted ids and their count to the Arrow builder
-rust/crates/plan/src/candidates.rs	iid_at	shell	reads a fixed-width Arrow value as an IID
 rust/crates/plan/src/candidates.rs	intersects	shell	Passes bounds to scope_intersects for the set or Arrow probe. Arrow checks the first candidate at or above the lower bound with within_upper.
 rust/crates/plan/src/candidates.rs	is_empty	shell	passes the storage length to the empty test
 rust/crates/plan/src/candidates.rs	iter	shell	borrows the selected storage and yields its ids in order
@@ -25068,6 +25069,7 @@ rust/crates/plan/src/catalog.rs	is_empty	shell	thin planner catalog/schema/looku
 rust/crates/plan/src/catalog.rs	is_external	shell	reads the External discriminant of the table source
 rust/crates/plan/src/catalog.rs	is_stored	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	is_system	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
+rust/crates/plan/src/catalog.rs	key_side_of	shell	Projects the volatility and column scope of each operand of an equality into side_of and hands both answers to key_side
 rust/crates/plan/src/catalog.rs	lookup	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	lookup_entry_retained_bytes	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	matches	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
@@ -25288,6 +25290,7 @@ rust/crates/plan/src/expr.rs	composite_collection_type	shell	thin planner expres
 rust/crates/plan/src/expr.rs	composite_data_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	composite_pair_nullable	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	concatenated	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	conjuncts	shell	Flattens nested AND nodes with a stack and gives each operand once, in written order
 rust/crates/plan/src/expr.rs	data_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	data_type_at	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	data_type_with	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
@@ -25532,7 +25535,6 @@ rust/crates/plan/src/rules.rs	broken	shell	thin planner rewrite shell delegating
 rust/crates/plan/src/rules.rs	build_test	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	condition_below_join	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	condition_by_conjuncts	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
-rust/crates/plan/src/rules.rs	conjuncts	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	encode_join_run	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	from_the_leaves	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	from_the_root	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
@@ -25543,7 +25545,6 @@ rust/crates/plan/src/rules.rs	has_volatile_input	shell	thin planner rewrite shel
 rust/crates/plan/src/rules.rs	intern_expr	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	joins_reordered	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	keeps_each_draw	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
-rust/crates/plan/src/rules.rs	key_side_of	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	materialize	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	materialize_join	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	materialize_other	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
