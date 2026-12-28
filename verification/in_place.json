@@ -102491,6 +102491,20 @@
           "replace": "            Self::Lost(..) => None,\n            Self::Empty",
           "defect": "A claim under a loss is not standing."
         },
+        "w37_c06_ledger_record_epoch": {
+          "function": "rtdb_served::served::ledger::rows::ServedRecord::epoch",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "            | ServedRecord::Revoked { epoch, .. } => *epoch,",
+          "replace": "            | ServedRecord::Revoked { epoch, .. } => WriterEpoch(epoch.0 / 2),",
+          "defect": "A revocation names another writer epoch."
+        },
+        "w37_c06_ledger_tail_epoch": {
+          "function": "rtdb_served::served::ledger::rows::ServedTail::epoch",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "{ self.epoch }",
+          "replace": "{ WriterEpoch(self.epoch.0 / 2) }",
+          "defect": "A tail names another writer epoch."
+        },
         "w37_c06_ledger_record_db": {
           "function": "rtdb_served::served::ledger::rows::ServedRecord::db",
           "file": "rust/crates/served/src/served/ledger/rows.rs",
