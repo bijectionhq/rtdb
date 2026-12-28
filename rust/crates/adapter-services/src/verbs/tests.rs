@@ -1213,7 +1213,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
         event_pages: Some(proto::ChangePageOptions { limit_events: 1, limit_bytes, after: None }),
         ..feed_open(0)
     }).unwrap();
-    data::change_page(&page, &open(bytes), 0, None, &interests).unwrap();
+    assert_eq!(data::change_page(&page, &open(bytes), 0, None, &interests).unwrap(), 1);
     data::change_page(&page, &open(bytes - 1), 0, None, &interests).unwrap();
 
     page.groups[0].events[1].interest = None;

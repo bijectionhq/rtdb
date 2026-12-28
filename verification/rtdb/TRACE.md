@@ -986,7 +986,7 @@ The table says what is registered. A run record says what passed.
 | [`create_row_run`](../verus/create_row_run/area.json) | 7 | 9 | `rust/crates/cell-registers/src/records/create_row_run.rs` |
 | [`create_run`](../verus/create_run/area.json) | 9 | 12 | `rust/crates/cell/src/lifecycle/acts/create_run.rs` |
 | [`credential_life`](../verus/credential_life/area.json) | 6 | 7 | `rust/crates/outbound/src/refresh/life_step.rs` |
-| [`cursor_acknowledgement`](../verus/cursor_acknowledgement/area.json) | 4 | 4 | `rust/crates/adapter-services/src/verbs/acknowledge_step.rs` |
+| [`cursor_acknowledgement`](../verus/cursor_acknowledgement/area.json) | 5 | 5 | `rust/crates/adapter-services/src/verbs/acknowledge_step.rs` |
 | [`cursor_binding`](../verus/cursor_binding/area.json) | 9 | 9 | `rust/crates/typed-model/src/query/binding.rs` |
 | [`cut_attempt`](../verus/cut_attempt/area.json) | 14 | 10 | `rust/crates/writer/src/pipeline/writer/cut_attempt.rs`, `rust/crates/writer/src/pipeline/writer/cut_slot.rs` |
 | [`cut_census`](../verus/cut_census/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/census/counted.rs` |

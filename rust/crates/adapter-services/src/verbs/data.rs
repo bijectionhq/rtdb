@@ -181,7 +181,7 @@ fn change_frontier<'a>(
 pub(crate) fn change_page<A>(
     page: &proto::RowChangePage, open: &DecodedChangesOpen, after: u64,
     after_event: Option<&proto::ChangeEventPosition>, interests: &InterestIndex<A>,
-) -> Result<(), Status> {
+) -> Result<u64, Status> {
     let invalid = || internal("invalid adapter changes page");
     let (cut, through) = change_frontier(page, open, after)?;
     let window = rtdb_typed_model::changes::page::Window { after, through: open.through, groups: open.limit_groups };
@@ -204,7 +204,8 @@ pub(crate) fn change_page<A>(
             }
         }
     }
-    change_groups(page, interests, through)
+    change_groups(page, interests, through)?;
+    Ok(through)
 }
 
 /// A raise's answer: it goes no higher than it asked, a clamp lies below the ask and is where it went, and the floor in

@@ -7,12 +7,30 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::acknowledge_step::event_reach": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
     "proof::laws::events_at_one_commit": "verification/verus/cursor_acknowledgement/laws.rs",
     "proof::laws::part_cannot_cover_whole": "verification/verus/cursor_acknowledgement/laws.rs",
     "proof::laws::coverage_preserves_commit_order": "verification/verus/cursor_acknowledgement/laws.rs",
     "proof::acknowledge_step::covers": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs"
   },
   "controls": {
+    "feed_partial_covers_whole": {
+      "defect": "A partial page covers an already completed commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
+          "find": "Some(None) => Reach::Part,",
+          "replace": "Some(None) => Reach::Reaches,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
+          "function": "event_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "violate_events_at_one_commit": {
       "defect": "Forget the order of events within a commit.",
       "mutate": [

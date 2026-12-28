@@ -5,7 +5,8 @@
 //! only decodes the request and encodes the reply (Pass N §3.3: decode, then port). A cell verb's port is its bound
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
-use acknowledge_step::Reach;
+use acknowledge_step::event_reach;
+use rtdb_typed_model::changes::assembly::DeliveryPosition;
 use answer_step::{Met, Next, Progress, proceed, progress, restore_meets, rose};
 use submitted::submit_reply;
 use rtdb_query::interest::PrefixRows;
@@ -286,18 +287,6 @@ pub(crate) fn floors_rose(previous: &proto::RestorableFloors, next: &proto::Rest
             let before = previous.incarnations.iter().find(|before| before.incarnation == entry.incarnation);
             rose(before.map(|before| position(before.floor.as_ref())), position(entry.floor.as_ref()))
         })
-}
-
-/// How the event that `through` ends at stands to the one that `after` ends at, for two cursors of one commit.
-fn reach(through: &FeedCursor, after: &FeedCursor) -> Reach {
-    match (&through.event, &after.event) {
-        (None, _) => Reach::Whole,
-        (Some(_), None) => Reach::Part,
-        (Some(through), Some(after)) => {
-            use rtdb_typed_model::changes::assembly::DeliveryPosition;
-            if through.precedes(after) { Reach::Short } else { Reach::Reaches }
-        }
-    }
 }
 
 /// Passive state of the feed: the invalidations of the witnesses that still owe rows, in the order in which they were
@@ -595,11 +584,9 @@ pub fn change_feed<P: ChangeFeedPort>(
                                 break;
                             }
                         };
-                        data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
-                        let through = page.through.as_ref().and_then(|cut| cut.position).unwrap_or(position);
-                        let ends = FeedCursor { position: through, event: page.through_event.clone() };
-                        let cursor = FeedCursor { position, event: after_event.clone() };
-                        let progress = progress(position, through, reach(&ends, &cursor), ends.event == cursor.event);
+                        let through = data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
+                        let comparison = page.through_event.as_ref().map(|end| after_event.as_ref().map(|start| end.precedes(start)));
+                        let progress = progress(position, through, event_reach(comparison), page.through_event == after_event);
                         if matches!(progress, Progress::Regresses) {
                             Err(internal_status("a change page ends before its cursor", RefusalEffect::NotApplied))?;
                         }

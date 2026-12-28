@@ -3675,6 +3675,7 @@
         "rust/crates/adapter-services/src/protocol/native/typed_rights.rs"
       ],
       "required": {
+        "rtdb_adapter_services::verbs::acknowledge_step::event_reach": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
         "rtdb_adapter_services::protocol::interests::admission_step::entry_charge": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
         "rtdb_adapter_services::protocol::interests::admission_step::indexed_basis": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
         "rtdb_adapter_services::protocol::interests::admission_step::registration_fits": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
@@ -4332,6 +4333,12 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "feed_partial_covers_whole": {
+          "function": "rtdb_adapter_services::verbs::acknowledge_step::event_reach",
+          "file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
+          "find": "Some(None) => Reach::Part,",
+          "replace": "Some(None) => Reach::Reaches,"
+        },
         "feed_omits_retained_copies": {
           "function": "rtdb_adapter_services::protocol::interests::admission_step::entry_charge",
           "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
