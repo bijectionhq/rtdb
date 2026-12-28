@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for whole digits, vector declarations, pool move controls, held answer names, maintenance orders and forwarded change feeds.",
   "caller_sources": [
+    "rust/crates/adapter-services/src/admin/commands.rs",
     "rust/crates/storage-encoding/src/exact_sum/wide.rs",
     "rust/crates/format/src/vector_index_spec.rs",
     "rust/crates/cell/src/lifecycle/move_fence.rs",

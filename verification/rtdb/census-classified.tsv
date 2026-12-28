@@ -1658,6 +1658,36 @@ rust/crates/adapter-server/src/dispatch.rs	unary	shell	forwards the call extensi
 rust/crates/adapter-server/src/lib.rs	register	shell	registers the five admitted services on the shared router
 rust/crates/adapter-services/src/admin/cell_operator.rs	not_applied	shell	words the status of an anomaly whose effect was not applied
 rust/crates/adapter-services/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
+rust/crates/adapter-services/src/admin/commands.rs	db	shell	Wraps the validated UUID as a database.
+rust/crates/adapter-services/src/admin/commands.rs	id	shell	Copies the database UUID bytes.
+rust/crates/adapter-services/src/admin/commands.rs	optional	shell	Passes presence and the nested decode result to optional_field.
+rust/crates/adapter-services/src/admin/commands.rs	pool	shell	Wraps the supplied pool name.
+rust/crates/adapter-services/src/admin/commands.rs	uuid	shell	Builds the UUID from the exact nonzero bytes admitted by named_database.
+rust/crates/adapter-services/src/admin/commands/evidence.rs	bytes	shell	Copies the UUID bytes into the wire field.
+rust/crates/adapter-services/src/admin/commands/evidence.rs	decode_reply	shell	Decodes the tagged quarantine or lost erase reply through db, optional and the nested evidence codecs.
+rust/crates/adapter-services/src/admin/commands/evidence.rs	disposed	shell	Rebuilds disposed intervals and collects the decoded ranges and relatives.
+rust/crates/adapter-services/src/admin/commands/evidence.rs	encode_reply	shell	Encodes quarantine and lost erase replies with their database or the explicit Gone alternative.
+rust/crates/adapter-services/src/admin/commands/evidence.rs	incident	shell	Encodes the quarantine status, bound and accepted successor under the matching wire variant.
+rust/crates/adapter-services/src/admin/commands/evidence.rs	owed	shell	Projects the erase debts, named rows, ranges and relatives into wire collections.
+rust/crates/adapter-services/src/admin/commands/evidence.rs	owed_erase	shell	Collects named erasures and propagates any failed UUID or range decode.
+rust/crates/adapter-services/src/admin/commands/evidence.rs	quarantine	shell	Decodes the tagged incident with a required accepted bound and fixed-width successor.
+rust/crates/adapter-services/src/admin/commands/evidence.rs	range	shell	Copies interval bounds and the attestation or successor into the proof field.
+rust/crates/adapter-services/src/admin/commands/evidence.rs	unread	shell	Copies the disposed intervals, ranges and UUIDs into the reply.
+rust/crates/adapter-services/src/admin/commands/evidence.rs	unreadable	shell	Reads the proof variant and decodes declared successors through uuid.
+rust/crates/adapter-services/src/admin/commands/members.rs	advertised	shell	Calls member_role, member_standing and uuid before rebuilding the advertised member.
+rust/crates/adapter-services/src/admin/commands/members.rs	decode_reply	shell	Reassembles membership and key replies with advertised, optional and kek, propagating conversion failures.
+rust/crates/adapter-services/src/admin/commands/members.rs	encode_reply	shell	Maps pool lists, populations, settled members and key orders to their matching wire replies.
+rust/crates/adapter-services/src/admin/commands/members.rs	kek	shell	Reads the ordered and optional settled author records with the pool and key generations.
+rust/crates/adapter-services/src/admin/commands/members.rs	member	shell	Encodes each role and standing as its corresponding protobuf variant and copies the instance and evidence.
+rust/crates/adapter-services/src/admin/commands/members.rs	order	shell	Copies the key order, its author and optional settlement into wire fields.
+rust/crates/adapter-services/src/admin/commands/restoration.rs	cut	shell	Maps the restore proof variant and copies the source, marker and cut fields.
+rust/crates/adapter-services/src/admin/commands/restoration.rs	cut_seal	shell	Converts the frame digest to the fixed array and carries the sealed bytes.
+rust/crates/adapter-services/src/admin/commands/restoration.rs	decode_reply	shell	Rebuilds the typed outcome from the required scopes, optional restored cut and wire marks.
+rust/crates/adapter-services/src/admin/commands/restoration.rs	encode_reply	shell	Encodes creation after creation_scope, restore points and restore receipts or the matching Gone alternative.
+rust/crates/adapter-services/src/admin/commands/restoration.rs	restored	shell	Decodes the proof and required marker with fixed-width source root and cut seal digests.
+rust/crates/adapter-services/src/admin/commands/restoration.rs	scope	shell	Copies the serving scope and database identity to the operator wire.
+rust/crates/adapter-services/src/admin/commands/restoration.rs	seal	shell	Copies the frame digest and sealed bytes.
+rust/crates/adapter-services/src/admin/commands/restoration.rs	serving	shell	Builds the scope using db for its database and the supplied epoch, cell and pool.
 rust/crates/adapter-services/src/admin/database.rs	database_id	shell	maps named_database rejection to the admin RPC status
 rust/crates/adapter-services/src/admin/maintenance.rs	alpn	shell	names the maintenance protocol of the peer listener
 rust/crates/adapter-services/src/admin/maintenance.rs	apply	shell	rechecks the Control registration before the one named effect; reports_flush decides the answer; open callees: transfer (this file)
@@ -1687,11 +1717,9 @@ rust/crates/adapter-services/src/admin/mod.rs	written	shell	ending decides; give
 rust/crates/adapter-services/src/admin/operator.rs	database_id	shell	maps named_database rejection to the operator RPC status
 rust/crates/adapter-services/src/admin/operator.rs	digest	shell	hashes the message name and encoded request in the operator domain
 rust/crates/adapter-services/src/admin/operator.rs	dispatch	shell	binds each RPC to its typed target and permit, passes both codec limits from message_limit and takes the flush credential from flush_account
-rust/crates/adapter-services/src/admin/operator.rs	limits	shell	converts nonzero charging limits and projects the recorded edit
 rust/crates/adapter-services/src/admin/operator.rs	node	shell	parses a UUID and checks its canonical representation before binding the node
 rust/crates/adapter-services/src/admin/operator.rs	operator	shell	reads the authenticated operator extension or reports missing identity
-rust/crates/adapter-services/src/admin/operator.rs	retire	shell	sends the validated mode, pool, key and chain through the operator permit and encodes the desk outcome or typed order refusal
-rust/crates/adapter-services/src/admin/operator.rs	retirement_chain	shell	reads the capability header and passes the decoded typed reason to retirement_grant after chain_only
+rust/crates/adapter-services/src/admin/operator.rs	retire	shell	Passes the permit, pool, validated mode and retry key to the desk and encodes its outcome or typed refusal.
 rust/crates/adapter-services/src/admin/operator.rs	retirement_mode	shell	passes the optional epoch, wire tag and both desk commands to retirement and maps rejection to InvalidRequest
 rust/crates/adapter-services/src/admin/region_admin.rs	carry_out	shell	passes each order to the recovery port
 rust/crates/adapter-services/src/admin/region_admin.rs	certified_cut	shell	reads the latest certificate; verify_latest_cell_cut judges it
@@ -2526,10 +2554,8 @@ rust/crates/adapter-services/src/idle_owner.rs	connect_info	shell	Returns the un
 rust/crates/adapter-services/src/idle_owner.rs	mark	shell	Sends the requested version over the budgeted channel and returns the peer’s in-band anomaly or both mark fields.
 rust/crates/adapter-services/src/idle_owner.rs	non_mark_refusal	shell	Builds the fixed permission-denied status for other methods.
 rust/crates/adapter-services/src/idle_owner.rs	serve	shell	Serves one supplied stream and logs a connection failure selected by idle_owner_step::session_failure.
-rust/crates/adapter-services/src/idle_owner/mark_codec.rs	decode	shell	Copies the frame and calls the field checker before Prost. The checked frame and decode result follow mark_codec_step.
 rust/crates/adapter-services/src/idle_owner/mark_codec.rs	decode	shell	charges the frame and checked fields before decoding the bytes accepted by mark_codec_step
 rust/crates/adapter-services/src/idle_owner/mark_codec.rs	decoder	shell	Selects the strict Mark decoder for the response type.
-rust/crates/adapter-services/src/idle_owner/mark_codec.rs	encoder	shell	returns the Prost codec encoder
 rust/crates/adapter-services/src/idle_owner/mark_codec.rs	encoder	shell	returns the Prost encoder for the selected message types
 rust/crates/adapter-services/src/ingress.rs	admit_answer	shell	adapts response headers to ingress_step::answer and validates and fences the unique witness through RelayAnswer
 rust/crates/adapter-services/src/ingress.rs	admit_route	shell	authorizes the resolved home and binds it to the private request origin
@@ -2997,8 +3023,8 @@ rust/crates/adapter-services/src/verbs.rs	read_pin_register	shell	thin verb disp
 rust/crates/adapter-services/src/verbs.rs	read_refusal_with_work	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	read_suspension	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	register	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	register_target	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	register_selection_target	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	register_target	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	release_feed_pin	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	replies	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	reply	shell	projects the one reply of a step

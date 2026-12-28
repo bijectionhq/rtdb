@@ -7,12 +7,14 @@ use rtdb_storage_encoding::coord::TerminalCut;
 use tonic::{Status, transport::Channel};
 use uuid::Uuid;
 
+use super::operator::operator_step as step;
+
 mod evidence;
 mod members;
 mod restoration;
 
 pub(super) fn uuid(bytes: Vec<u8>) -> Option<Uuid> {
-    Uuid::from_slice(&bytes).ok().filter(|id| !id.is_nil())
+    super::maintenance::named_database(&bytes).map(Uuid::from_bytes)
 }
 
 pub(super) fn db(bytes: Vec<u8>) -> Option<Db> { uuid(bytes).map(Db) }
@@ -173,7 +175,7 @@ impl Answer for p::Resolved {
 }
 
 fn optional<T, U>(value: Option<T>, decode: impl FnOnce(T) -> Option<U>) -> Option<Option<U>> {
-    match value { Some(v) => decode(v).map(Some), None => Some(None) }
+    step::optional_field(value.map(decode))
 }
 
 impl Answer for p::StaleWorkBound {
@@ -270,6 +272,15 @@ impl Answer for p::StoreAdmission {
 #[cfg(test)]
 mod tests {
     use super::{Answer, Db, Reply, Uuid, p};
+
+    #[test]
+    fn absent_and_invalid_optional_ids_are_distinct() {
+        assert_eq!(super::optional(None, super::db), Some(None));
+        assert_eq!(super::optional(Some(vec![0; 16]), super::db), None);
+        assert_eq!(super::optional(Some(vec![1; 15]), super::db), None);
+        let id = Uuid::from_u128(17);
+        assert_eq!(super::optional(Some(id.as_bytes().to_vec()), super::db), Some(Some(Db(id))));
+    }
 
     #[test]
     fn operator_quarantine_binds_the_revision_even_without_the_incident_record() {

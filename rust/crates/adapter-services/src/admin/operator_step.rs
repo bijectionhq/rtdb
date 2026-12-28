@@ -131,3 +131,60 @@ pub(super) fn flush_account<A>(capability: bool, first: Option<A>, another: bool
         Some(_) | None => FlushAccount::WrongCount,
     }
 }
+
+/// Missing is valid, but a present field whose decoder failed invalidates the reply.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    decoded is None ==> out == Some(None),
+    decoded matches Some(value) ==> out == match value {
+        Some(item) => Some(Some(item)),
+        None => None,
+    },
+))]
+pub(crate) fn optional_field<T>(decoded: Option<Option<T>>) -> Option<Option<T>> {
+    match decoded {
+        None => Some(None),
+        Some(None) => None,
+        Some(Some(item)) => Some(Some(item)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> created == serving))]
+pub(crate) fn creation_scope(created: u128, serving: u128) -> bool {
+    created == serving
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> tag < 1 || tag > 5,
+    tag == 1 ==> out == Some(node),
+    tag == 2 ==> out == Some(worker),
+    tag == 3 ==> out == Some(control),
+    tag == 4 ==> out == Some(follower),
+    tag == 5 ==> out == Some(reader),
+))]
+pub(crate) fn member_role<T>(tag: i32, node: T, worker: T, control: T, follower: T, reader: T) -> Option<T> {
+    match tag {
+        1 => Some(node),
+        2 => Some(worker),
+        3 => Some(control),
+        4 => Some(follower),
+        5 => Some(reader),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> tag < 1 || tag > 4,
+    tag == 1 ==> out == Some(current),
+    tag == 2 ==> out == Some(draining),
+    tag == 3 ==> out == Some(lapsed),
+    tag == 4 ==> out == Some(ended),
+))]
+pub(crate) fn member_standing<T>(tag: i32, current: T, draining: T, lapsed: T, ended: T) -> Option<T> {
+    match tag {
+        1 => Some(current),
+        2 => Some(draining),
+        3 => Some(lapsed),
+        4 => Some(ended),
+        _ => None,
+    }
+}

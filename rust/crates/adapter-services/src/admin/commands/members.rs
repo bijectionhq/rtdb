@@ -2,8 +2,15 @@ use rtdb_cell::admin::Reply;
 use rtdb_cell_membership::membership::{AdvertisedMember, AdvertisedRole, AdvertisedStanding, PoolPopulation};
 use rtdb_cell_registers::records::{EndEvidence, NodeId, OperatorRequest, PoolKekOrder};
 
-use super::{Answer, optional, p, pool, uuid};
+use super::{Answer, optional, p, pool, step, uuid};
 use p::member::{Role, Standing};
+
+const _: () = {
+    assert!(Role::Node as i32 == 1 && Role::Worker as i32 == 2 && Role::Control as i32 == 3);
+    assert!(Role::Follower as i32 == 4 && Role::AnalyticalReader as i32 == 5);
+    assert!(Standing::Current as i32 == 1 && Standing::Draining as i32 == 2);
+    assert!(Standing::Lapsed as i32 == 3 && Standing::Ended as i32 == 4);
+};
 
 fn member(v: AdvertisedMember) -> p::Member {
     p::Member {
@@ -29,21 +36,14 @@ fn member(v: AdvertisedMember) -> p::Member {
 fn advertised(v: p::Member) -> Option<AdvertisedMember> {
     Some(AdvertisedMember {
         node: NodeId::new(v.node), instance: uuid(v.instance)?, revision: v.revision,
-        role: match Role::try_from(v.role).ok()? {
-            Role::Node => AdvertisedRole::Node,
-            Role::Worker => AdvertisedRole::Worker,
-            Role::Control => AdvertisedRole::Control,
-            Role::Follower => AdvertisedRole::Follower,
-            Role::AnalyticalReader => AdvertisedRole::AnalyticalReader,
-            Role::Unspecified => return None,
-        },
-        standing: match Standing::try_from(v.standing).ok()? {
-            Standing::Current => AdvertisedStanding::Current,
-            Standing::Draining => AdvertisedStanding::Draining,
-            Standing::Lapsed => AdvertisedStanding::Lapsed,
-            Standing::Ended => AdvertisedStanding::Ended,
-            Standing::Unknown => return None,
-        },
+        role: step::member_role(
+            v.role, AdvertisedRole::Node, AdvertisedRole::Worker, AdvertisedRole::Control,
+            AdvertisedRole::Follower, AdvertisedRole::AnalyticalReader,
+        )?,
+        standing: step::member_standing(
+            v.standing, AdvertisedStanding::Current, AdvertisedStanding::Draining,
+            AdvertisedStanding::Lapsed, AdvertisedStanding::Ended,
+        )?,
         expires_at_millis: v.expires_at_millis,
         evidence: v.evidence.map(|e| EndEvidence { because: e.because, by: e.by, at: e.at }),
     })
@@ -118,4 +118,29 @@ impl Answer for p::KekOrder {
         Some(order(v))
     }
     fn decode_reply(self) -> Option<Reply> { Some(Reply::PoolKekRotated { order: kek(self)? }) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn membership_requires_a_known_role_and_standing_and_nonzero_instance() {
+        let wire = p::Member {
+            instance: vec![1; 16], role: Role::Worker as i32, standing: Standing::Lapsed as i32,
+            ..Default::default()
+        };
+        for role in 1..=5 {
+            for standing in 1..=4 {
+                let record = p::Member { role, standing, ..wire.clone() };
+                assert_eq!(member(advertised(record.clone()).unwrap()), record);
+            }
+        }
+        for tag in [-1, 0, 6, i32::MAX] {
+            assert!(advertised(p::Member { role: tag, ..wire.clone() }).is_none());
+            assert!(advertised(p::Member { standing: tag, ..wire.clone() }).is_none());
+        }
+        assert!(advertised(p::Member { standing: 5, ..wire.clone() }).is_none());
+        assert!(advertised(p::Member { instance: vec![0; 16], ..wire }).is_none());
+    }
 }

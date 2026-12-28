@@ -1,6 +1,10 @@
 {
   "summary": "Diagnostic projection, operator admission, terminal evidence, lineage readers and float layouts.",
   "caller_sources": [
+    "rust/crates/adapter-services/src/admin/commands/evidence.rs",
+    "rust/crates/adapter-services/src/admin/commands/members.rs",
+    "rust/crates/adapter-services/src/admin/commands/restoration.rs",
+    "rust/crates/adapter-services/src/admin/commands.rs",
     "rust/crates/value/src/diagnostics.rs",
     "rust/crates/adapter-services/src/admin/operator.rs",
     "rust/crates/log/src/terminal_register.rs",
@@ -16,6 +20,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::operator_step::optional_field": "rust/crates/adapter-services/src/admin/operator_step.rs",
+    "proof::operator_step::creation_scope": "rust/crates/adapter-services/src/admin/operator_step.rs",
+    "proof::operator_step::member_role": "rust/crates/adapter-services/src/admin/operator_step.rs",
+    "proof::operator_step::member_standing": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::diagnostics_step::include_context": "rust/crates/value/src/diagnostics_step.rs",
     "proof::diagnostics_step::include_code": "rust/crates/value/src/diagnostics_step.rs",
     "proof::diagnostics_step::child_depth": "rust/crates/value/src/diagnostics_step.rs",
@@ -32,7 +40,7 @@
     "proof::operator_step::begin_drain": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::operator_step::retirement": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::operator_step::flush_account": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::laws::flush_and_retirement_exclude_each_other": "verification/verus/w21_c16_steps/laws.rs",
+    "proof::laws::flush_requires_one_header": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::retirement_is_independent_of_writers": "verification/verus/w21_c16_steps/laws.rs",
     "proof::operator_step::refusal": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::terminal_register_step::successor_terms": "rust/crates/log/src/terminal_register_step.rs",
@@ -80,6 +88,26 @@
     "proof::laws::one_more_row_costs_one_cell": "verification/verus/w21_c16_steps/laws.rs"
   },
   "controls": {
+    "operator_optional_field_defect": {
+      "defect": "An invalid optional field is treated as absent.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "Some(None) => None,", "replace": "Some(None) => Some(None),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "optional_field", "category": "postcondition not satisfied"}]
+    },
+    "operator_creation_scope_defect": {
+      "defect": "A creation reply names a different database than the serving scope.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "    created == serving\n", "replace": "    created != serving\n"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "creation_scope", "category": "postcondition not satisfied"}]
+    },
+    "operator_member_role_defect": {
+      "defect": "A worker is advertised as a control process.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "2 => Some(worker),", "replace": "2 => Some(control),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "member_role", "category": "postcondition not satisfied"}]
+    },
+    "operator_member_standing_defect": {
+      "defect": "A lapsed member is reported as current.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "3 => Some(lapsed),", "replace": "3 => Some(current),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "member_standing", "category": "postcondition not satisfied"}]
+    },
     "terminal_head_accepts_another_position": {
       "defect": "The same memo at another log position authenticates the decision.",
       "mutate": [

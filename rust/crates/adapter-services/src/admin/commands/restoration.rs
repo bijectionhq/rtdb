@@ -4,7 +4,7 @@ use rtdb_cell_registers::records::{Cell, RestoreReceipt, RestoredCut, ScopeRef, 
 use rtdb_history::lineage::restore::{ExactRestoreCut, RestoreCutProof, RestoredCutSeal};
 use rtdb_storage_encoding::coord::{Lsn, Version};
 
-use super::{Answer, db, id, optional, p, pool};
+use super::{Answer, db, id, optional, p, pool, step};
 
 fn scope(v: ServingScope) -> p::ServingScope {
     p::ServingScope {
@@ -23,7 +23,7 @@ impl Answer for p::Creation {
     fn encode_reply(reply: Reply) -> Option<Self> {
         use p::creation::Outcome;
         Some(Self { outcome: Some(match reply {
-            Reply::Created { name, db, scope: v } if v.r#ref.database_id == db =>
+            Reply::Created { name, db, scope: v } if step::creation_scope(db.0.as_u128(), v.r#ref.database_id.0.as_u128()) =>
                 Outcome::Created(p::Created { name, scope: Some(scope(v)) }),
             Reply::Gone => Outcome::Gone(p::Empty {}),
             _ => return None,

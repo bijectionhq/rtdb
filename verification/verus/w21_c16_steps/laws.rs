@@ -5,13 +5,13 @@ use vstd::prelude::*;
 
 verus! {
 
-/// One set of request headers can never authorize both a flush and pool retirement.
-fn flush_and_retirement_exclude_each_other(account: Option<u64>, another: bool, chain: Option<u64>) {
-    let flush = operator_step::flush_account(chain.is_some(), account, another);
-    let chain_only = operator_step::chain_only(account.is_some());
-    let grant = operator_step::retirement_grant(Ok(chain), 0u64);
-    assert(flush is One ==> !chain_only && grant is Err);
-    assert(chain_only && grant is Ok ==> flush is Capability);
+/// The operator listener passes a credential through only for a singleton header.
+fn flush_requires_one_header(account: Option<u64>, another: bool) {
+    let flush = operator_step::flush_account(false, account, another);
+    assert(flush is One <==> account is Some && !another);
+    if let Some(value) = account {
+        assert(!another ==> flush == operator_step::FlushAccount::One(value));
+    }
 }
 
 /// No retirement mode can consume an epoch, even when the epoch is zero.
