@@ -37,7 +37,7 @@ arrow-schema = { workspace = true, features = ["ffi"] }
 arrow-data.workspace = true
 arrow-buffer.workspace = true
 rtdb-arrow-ipc.workspace = true
-logkeeper-durable.workspace = true
+rtdb-blob.workspace = true
 parking_lot.workspace = true
 tokio = { workspace = true, optional = true }
 tokio-util = { workspace = true, optional = true }

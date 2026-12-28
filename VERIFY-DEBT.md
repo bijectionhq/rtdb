@@ -12609,6 +12609,11 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Recheck code generation, shell checks and applicable Lean, Verus and TLA+ obligations.
     The pinned f1d2d1eca6bf tree still names the simulation package logkeeper-wire-sim.
 
+- [ ] refactor(store-fs): own durable publication and conditional local buckets (Wave 37 Lane 5, unverified)
+  - [ ] Reconcile the lockfiles and run targeted builds, tests, type, lint and crate graph checks for blob, store-fs, read-tiers, keys-fs, ffi-core, deploy and host.
+    Qualify directory barriers on Apple, Linux and Windows, interrupted staging and CAS, local key paths shared with the keeper, pagination and directory reopen.
+    Refresh code generation and proof coverage, then run the applicable Verus, Lean, TLA+, shell and mutation checks.
+
 - [ ] dev(crate-graph): enforce the Band 2 Logkeeper boundary (Wave 37 Lane 5, unverified)
   - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
     Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.

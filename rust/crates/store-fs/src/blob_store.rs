@@ -16,7 +16,7 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use logkeeper_durable::{Disk, Media, Synced, Written};
+use rtdb_blob::durable::{Barriers, SyncPolicy, Synced, Written};
 use bijection_effects::Entropy;
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
@@ -205,7 +205,7 @@ fn sweep_stage_dir(root: &Path, apple_sync: AppleSync) -> Result<()> {
 }
 
 /// A synced object that waits for its name.
-struct Staged<M: Media> {
+struct Staged<M: Barriers> {
     file: Synced<M>,
     digest: [u8; 32],
     size: u64,
@@ -214,7 +214,7 @@ struct Staged<M: Media> {
 }
 
 /// Writes `payload` with its metadata and syncs it, for the name `live` on `media`.
-fn prepare_stage<M: Media<File = File>>(
+fn prepare_stage<M: Barriers>(
     media: M, live: &Path, root: &Path, generation: Uuid, payload: StagePayload,
 ) -> Result<Staged<M>> {
     let (staged, digest, size) = write_stage(root, generation, payload)?;
@@ -839,12 +839,12 @@ impl BlobStore for FsBlobStore {
         let generation = drawn(self.entropy.as_ref())?;
         self.io.run(&ReadContext::foreground(), move || {
             let path = stage_path(&root, generation);
-            let staged = prepare_stage(Disk(apple_sync.into()), &path, &root, generation, payload)?;
+            let staged = prepare_stage(SyncPolicy::from(apple_sync), &path, &root, generation, payload)?;
             let _guard = lock.lock(Custody::Durable)?;
             let failed = |error| Error::io(&path, error);
             let published = staged.file.publish_new().map_err(failed)?
                 .ok_or_else(|| failed(std::io::ErrorKind::AlreadyExists.into()))?;
-            published.settle().map(drop).map_err(failed)?;
+            published.settle().map_err(failed)?;
             Ok(UploadToken::mint(namespace, key, STAGED_UPLOAD, generation.as_bytes()))
         }).await
     }

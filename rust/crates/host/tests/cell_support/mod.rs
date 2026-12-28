@@ -831,7 +831,7 @@ impl Cell {
     /// tombstones included. The raw home listing includes every key object.
     pub async fn segment_keys(&self) -> Result<Vec<(Db, SegmentId)>> {
         use bijection_object_store::Bucket as _;
-        let primary = logkeeper_objects_fs::FileKeyBucket::new("primary", self.key_files.0.join("primary"), rtdb_effects::system::monotonic());
+        let primary = rtdb_store_fs::bucket::FileBucket::new("primary", self.key_files.0.join("primary"), Default::default(), rtdb_effects::system::monotonic());
         let home = logkeeper_proto::key_home_prefix(DOMAIN);
         let names = primary.list(&format!("{home}log/")).await
             .map_err(|error| Anomaly::from_code(KEY_HOME, format!("{error:?}")))?;
@@ -996,8 +996,8 @@ impl Cell {
         let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key"), rtdb_effects::system::entropy()).map_err(key_home)?);
         let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open_on(
             DOMAIN,
-            Arc::new(logkeeper_objects_fs::FileKeyBucket::new("primary", root.join("primary"), rtdb_effects::system::monotonic())),
-            Arc::new(logkeeper_objects_fs::FileKeyBucket::new("secondary", root.join("secondary"), rtdb_effects::system::monotonic())),
+            Arc::new(rtdb_store_fs::bucket::FileBucket::new("primary", root.join("primary"), Default::default(), rtdb_effects::system::monotonic())),
+            Arc::new(rtdb_store_fs::bucket::FileBucket::new("secondary", root.join("secondary"), Default::default(), rtdb_effects::system::monotonic())),
             &rtdb_keys::keyrings::HomeMedium::LocalFiles,
             keyhome::KeyRuntime::host(),
         ).await.map_err(key_home)?);

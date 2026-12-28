@@ -190,7 +190,7 @@ rtdb-crypto.workspace = true
 [dev-dependencies]
 rtdb-keys-fs.workspace = true
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
-logkeeper-objects-fs.workspace = true
+rtdb-store-fs.workspace = true
 rtdb-lineage.workspace = true
 rtdb-flush-cut.workspace = true
 rtdb-cell-bridge = { workspace = true, features = ["writer"] }

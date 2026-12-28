@@ -65,7 +65,7 @@ LOCAL_LOG_USES = {
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the engine,
 # its database in memory, the session and the owner principal of its ephemeral database.
-FFI_USES = {'adapter-api', 'client-api', 'embedded', 'engine', 'engine-memory', 'session', 'trust'}
+FFI_USES = {'adapter-api', 'blob', 'client-api', 'embedded', 'engine', 'engine-memory', 'session', 'trust'}
 # A git source identifies a repository, not a package boundary.
 SHARED_FOUNDATION = {
     'bijection-effects', 'bijection-outbound', 'bijection-object-store', 'bijection-sim-wire', 'dst-engine', 'fault-sites',
@@ -123,7 +123,7 @@ USES = {
     'gcs': 'blob outbound',
     's3': 'blob identity-records outbound',
     'aws-dr': 'dr-recovery keys',  # The keystore over KMS and the recovery witness over DynamoDB.
-    'keys-fs': 'keys',
+    'keys-fs': 'blob keys',
     'store-fs': 'blob',
     'erasure': 'file-rewrite gc',  # It carries out what collection decides.
     'maintenance': 'file-rewrite tx',  # It derives the sections of the typed tables with the derivation of the write path.

@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 use std::{fs::{self, File, OpenOptions, TryLockError}, io::{self, Read as _, Write as _}, path::{Path, PathBuf}};
-use logkeeper_durable::{Disk, SyncPolicy, sync_entry};
+use rtdb_blob::durable::{SyncPolicy, sync_entry};
 use zeroize::Zeroizing;
 use crate::{errors, fault::{Answer, Fault}, keystore::{Bridge, HostKey, MAX_WRAPPED, WRAP_AES_256_GCM, WRAP_CHACHA20_POLY1305}, wire};
 use super::{absent, already_open, storage};
@@ -106,7 +106,7 @@ impl<'a> Place<'a> {
     fn publish(&self, wrapped: &[u8]) -> io::Result<()> {
         let mut options = private();
         options.write(true).create(true).truncate(true);
-        let mut staged = Disk(SyncPolicy::Full).create(&options, self.root.join(NEW_KEY), self.root.join(KEY))?;
+        let mut staged = SyncPolicy::Full.create(&options, self.root.join(NEW_KEY), self.root.join(KEY))?;
         staged.file().write_all(&[self.head().as_slice(), wrapped].concat())?;
         staged.sync()?.publish()?.settle()?;
         Ok(())

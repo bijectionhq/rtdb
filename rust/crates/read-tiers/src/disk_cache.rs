@@ -1015,7 +1015,7 @@ fn hash_skipped_bytes(
 /// Waits until the medium holds `file`.
 #[cfg(not(feature = "sim"))]
 fn flush(file: &File) -> io::Result<()> {
-    logkeeper_durable::sync_file(file, logkeeper_durable::SyncPolicy::Full)
+    rtdb_blob::durable::sync_file(file, rtdb_blob::durable::SyncPolicy::Full)
 }
 
 /// A simulated crash ends a node and never the host, so it loses nothing that the host still has to write. The flush

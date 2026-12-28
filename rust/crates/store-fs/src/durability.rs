@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::path::Path;
 
-use logkeeper_durable::{Disk, Media, Step, SyncPolicy};
+use rtdb_blob::durable::{Barriers, SyncPolicy};
 use rtdb_blob::{
     Durability,
     error::{Error, Result},
@@ -97,7 +97,7 @@ impl From<AppleSync> for SyncPolicy {
 pub fn sync_file(file: &File, policy: AppleSync) -> std::io::Result<()> {
     #[cfg(test)]
     BARRIERS.set(BARRIERS.get() + 1);
-    logkeeper_durable::sync_file(file, policy.into())
+    rtdb_blob::durable::sync_file(file, policy.into())
 }
 
 /// Files whose names are object keys under `root`. The directories of a key can be new, so the entry of each one up to
@@ -107,22 +107,12 @@ pub(crate) struct Publication<'a> {
     pub(crate) apple_sync: AppleSync,
 }
 
-impl Media for Publication<'_> {
-    type File = File;
-
-    fn sync_file(&self, _: &Step, file: &File) -> std::io::Result<()> {
+impl Barriers for Publication<'_> {
+    fn sync_file(&self, file: &File) -> std::io::Result<()> {
         sync_file(file, self.apple_sync)
     }
 
-    fn rename(&self, step: &Step, from: &Path, to: &Path) -> std::io::Result<()> {
-        Disk(self.apple_sync.into()).rename(step, from, to)
-    }
-
-    fn link(&self, step: &Step, from: &Path, to: &Path) -> std::io::Result<()> {
-        Disk(self.apple_sync.into()).link(step, from, to)
-    }
-
-    fn sync_entry(&self, _: &Step, live: &Path) -> std::io::Result<()> {
+    fn sync_entry(&self, live: &Path) -> std::io::Result<()> {
         sync_publication_parents(live, self.root, self.apple_sync).map_err(|error| match error {
             Error::Io { source, .. } => std::io::Error::new(source.kind(), source),
             error => std::io::Error::other(error),

@@ -15,7 +15,7 @@ use std::{
     sync::Weak,
 };
 
-use logkeeper_durable::Synced;
+use rtdb_blob::durable::Synced;
 use parking_lot::{Mutex, MutexGuard};
 use rtdb_blob::{
     BlobMeta, ObjectKey,
@@ -305,7 +305,7 @@ mod tests {
         let path = root.join("staged");
         fs::write(&path, b"x").unwrap();
         let file = File::options().write(true).open(&path).unwrap();
-        logkeeper_durable::Written::opened(Publication { root, apple_sync: FSYNC }, &path, &root.join(key.as_str()), file)
+        rtdb_blob::durable::Written::opened(Publication { root, apple_sync: FSYNC }, &path, &root.join(key.as_str()), file)
             .sync().unwrap()
     }
 

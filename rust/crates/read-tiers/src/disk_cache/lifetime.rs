@@ -56,9 +56,9 @@ fn keep_lifetime(staged: &Path, path: &Path, id: NodeId) -> std::io::Result<()> 
 
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
-    let mut written = logkeeper_durable::Disk(logkeeper_durable::SyncPolicy::Full).create(&options, staged, path)?;
+    let mut written = rtdb_blob::durable::SyncPolicy::Full.create(&options, staged, path)?;
     written.file().write_all(id.as_uuid().hyphenated().to_string().as_bytes())?;
-    written.sync()?.publish()?.settle().map(drop)
+    written.sync()?.publish()?.settle()
 }
 
 fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(PEER_CACHE, error.to_string()) }

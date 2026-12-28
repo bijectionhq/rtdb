@@ -10,6 +10,7 @@
 pub mod contract;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod contract_step;
+pub mod durable;
 pub mod error;
 #[cfg(any(test, feature = "test-support"))]
 pub mod consulted;

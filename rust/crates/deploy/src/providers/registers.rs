@@ -120,10 +120,10 @@ pub(super) async fn with_log_objects(
         Deployment::Local(local) => {
             let controls = super::register_store(bound).await?;
             let root = local.directory.join("logkeeper");
-            let heads = Arc::new(logkeeper_objects_fs::FileKeyBucket::with_sync_policy(
+            let heads = Arc::new(rtdb_store_fs::bucket::FileBucket::new(
                 "logkeeper-heads",
                 &root,
-                super::keyhome_sync_policy()?,
+                super::apple_sync()?,
                 Arc::clone(bound.effects().monotonic()),
             ));
             let hints = Arc::new(HintReader(bijection_object_store::fs::FileObjects::new(root, Arc::clone(bound.effects().monotonic()))));

@@ -19,9 +19,11 @@ rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 async-trait.workspace = true
-logkeeper-durable.workspace = true
 bijection-effects.workspace = true
 bytes.workspace = true
+bijection-object-store.workspace = true
+futures.workspace = true
+sha2.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 tempfile.workspace = true

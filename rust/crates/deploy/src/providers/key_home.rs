@@ -72,13 +72,13 @@ fn distinct(home: Home) -> Result<Home> {
 type Home = (Arc<dyn bijection_object_store::Bucket>, Arc<dyn bijection_object_store::Bucket>, HomeMedium, Arc<dyn Kms>);
 
 fn local_home(bound: &Bound<'_>, path: &std::path::Path) -> Result<Home> {
-    let sync = super::keyhome_sync_policy()?;
+    let sync = super::apple_sync()?;
     let kms = keyhome::FileKms::open(path.join(step::kms_file()), bound.effects().entropy().clone())
         .map_err(|error| map_keyhome_error("local domain key", error))?;
     let primary = step::primary_directory();
     let replica = step::replica_directory();
-    Ok((Arc::new(logkeeper_objects_fs::FileKeyBucket::with_tree(primary, path.join(primary), sync, logkeeper_proto::SEGMENT_TREE, Arc::clone(bound.effects().monotonic()))),
-        Arc::new(logkeeper_objects_fs::FileKeyBucket::with_tree(replica, path.join(replica), sync, logkeeper_proto::SEGMENT_TREE, Arc::clone(bound.effects().monotonic()))),
+    Ok((Arc::new(rtdb_store_fs::bucket::FileBucket::new(primary, path.join(primary), sync, Arc::clone(bound.effects().monotonic()))),
+        Arc::new(rtdb_store_fs::bucket::FileBucket::new(replica, path.join(replica), sync, Arc::clone(bound.effects().monotonic()))),
         HomeMedium::LocalFiles, Arc::new(kms)))
 }
 

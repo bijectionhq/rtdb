@@ -12,7 +12,7 @@ verify = true
 [features]
 verus = [
     "bijection-effects/verus",
-    "logkeeper-durable/verus",
+    "rtdb-blob/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-keys/verus",
@@ -24,7 +24,7 @@ verus = [
 [dependencies]
 async-trait.workspace = true
 bijection-effects.workspace = true
-logkeeper-durable.workspace = true
+rtdb-blob.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects.workspace = true
 rtdb-keys.workspace = true

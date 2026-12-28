@@ -10,7 +10,7 @@
 //! `rtdb-deploy` opens it, whose processes listen on loopback alone.
 //!
 //! Every write goes to a temp file that is fsynced, bound under its name, and
-//! then the directory is fsynced: the states of `logkeeper_durable`. A create binds with a hard link, so it stays
+//! then the directory is fsynced: the states of `rtdb_blob::durable`. A create binds with a hard link, so it stays
 //! create-only; a replace binds with a rename. A destroy is a replace with the
 //! tombstone in both directories, which unlinks the generation's file and every temp file that a stopped create of it
 //! left there.
@@ -40,7 +40,7 @@ use rtdb_keys::{BucketKeyService, BucketPosture, KeyBucket, KeyPosture, Keystore
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_keys::{DataKey, KeyFailure, data_key, random_key};
 use bijection_effects::{Entropy, Monotonic, run_offloaded};
-use logkeeper_durable::{Disk, SyncPolicy, Synced, sync_directory};
+use rtdb_blob::durable::{SyncPolicy, Synced, sync_directory};
 
 const FILE_KMS: &str = "rtdb/file-kms/v1";
 const PRIMARY_REGION: &str = "local-primary";
@@ -260,7 +260,7 @@ fn replace_file(root: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy, p
     let published = staged.publish().inspect_err(|_| {
         let _ = fs::remove_file(&temp);
     })?;
-    published.settle().map(drop)
+    published.settle()
 }
 
 /// Removes the files of `directory` whose names begin with `left`.
@@ -283,7 +283,7 @@ fn temp_prefix(path: &Path) -> io::Result<String> {
 }
 
 /// A synced file of `bytes` for the name `path`, and the temporary name that its caller removes.
-fn write_temp(directory: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy, policy: SyncPolicy) -> io::Result<(PathBuf, Synced<Disk>)> {
+fn write_temp(directory: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy, policy: SyncPolicy) -> io::Result<(PathBuf, Synced<SyncPolicy>)> {
     let unique = uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(|error| io::Error::other(error.to_string()))?);
     let temp = directory.join(format!("{}{unique}", temp_prefix(path)?));
     let mut options = fs::OpenOptions::new();
@@ -293,7 +293,7 @@ fn write_temp(directory: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut written = Disk(policy).create(&options, &temp, path)?;
+    let mut written = policy.create(&options, &temp, path)?;
     let filled = written.file().write_all(bytes);
     match filled.and_then(|()| written.sync()) {
         Ok(synced) => Ok((temp, synced)),
