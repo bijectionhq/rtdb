@@ -66,10 +66,10 @@ fn series_type(
     }
 }
 
-fn element(start: &ScalarType, end: &ScalarType, stride: &ScalarType) -> Result<ScalarType> {
+fn series_input(ty: &ScalarType) -> crate::series_args_step::SeriesInput<'_> {
     use ScalarType as S;
-    use crate::series_args_step::{Member, SeriesInput as I, member};
-    let [a, b, step] = [start, end, stride].map(|ty| match ty {
+    use crate::series_args_step::SeriesInput as I;
+    match ty {
         S::I8 | S::I16 | S::I32 | S::I64 => I::Signed,
         S::DateDay => I::Date,
         S::Timestamp { unit, timezone } => I::Timestamp(*unit, timezone.as_deref()),
@@ -78,7 +78,13 @@ fn element(start: &ScalarType, end: &ScalarType, stride: &ScalarType) -> Result<
         S::IntervalMonthDayMicro => I::MonthDayMicro,
         S::Interval(IntervalUnit::MonthDayNano) => I::MonthDayNano,
         _ => I::Other,
-    });
+    }
+}
+
+fn element(start: &ScalarType, end: &ScalarType, stride: &ScalarType) -> Result<ScalarType> {
+    use ScalarType as S;
+    use crate::series_args_step::{Member, member};
+    let [a, b, step] = [start, end, stride].map(series_input);
     match member(a, b, step) {
         Member::Integer => Ok(S::I64),
         Member::Date => Ok(S::DateDay),
@@ -95,6 +101,17 @@ pub enum Series {
     Temporal(TemporalSeries),
 }
 
+fn series_value(value: &Value) -> SeriesValue {
+    match *value {
+        Value::Null | Value::Undefined => SeriesValue::Absent,
+        Value::I8(value) => SeriesValue::Signed(i64::from(value)),
+        Value::I16(value) => SeriesValue::Signed(i64::from(value)),
+        Value::I32(value) => SeriesValue::Signed(i64::from(value)),
+        Value::I64(value) => SeriesValue::Signed(value),
+        _ => SeriesValue::Other,
+    }
+}
+
 /// Prepare one series from evaluated arguments. A two-argument series has unit stride.
 pub fn prepare(arguments: &[Value], scope: &AllocationScope) -> Result<Series> {
     let default_step = Value::I64(1);
@@ -105,15 +122,7 @@ pub fn prepare(arguments: &[Value], scope: &AllocationScope) -> Result<Series> {
         Value::Null | Value::Undefined => Argument::Null,
         _ => Argument::Mismatch,
     };
-    let input = |value: &Value| match *value {
-        Value::Null | Value::Undefined => SeriesValue::Absent,
-        Value::I8(value) => SeriesValue::Signed(i64::from(value)),
-        Value::I16(value) => SeriesValue::Signed(i64::from(value)),
-        Value::I32(value) => SeriesValue::Signed(i64::from(value)),
-        Value::I64(value) => SeriesValue::Signed(value),
-        _ => SeriesValue::Other,
-    };
-    match series_route(input(start), input(end), input(step), flag) {
+    match series_route(series_value(start), series_value(end), series_value(step), flag) {
         SeriesRoute::Null => Ok(Series::Null),
         SeriesRoute::BadFlag => Err(mismatch()),
         SeriesRoute::Integer { start, end, step, inclusive } => {
@@ -246,7 +255,13 @@ impl TemporalSeries {
             CalendarStep::TooMany => return Err(overflow()),
             CalendarStep::Emit { last, .. } => last,
         };
-        let result = match &mut self.position {
+        self.position.emit(last, self.cursor.way, scope).map(Some)
+    }
+}
+
+impl Position {
+    fn emit(&mut self, last: bool, way: crate::series_members::Direction, scope: &AllocationScope) -> Result<Value> {
+        let result = match self {
             Position::Date {
                 current, months, ..
             } => {
@@ -268,23 +283,27 @@ impl TemporalSeries {
             } => {
                 let value = series_ticks(*current, *unit).ok_or_else(overflow)?;
                 if !last {
-                    let second = current.0;
-                    let stepped = if series_step::move_calendar(stride.months, stride.days) {
-                        zone.unwrap_or_else(ZoneId::utc).moved(second, i64::from(stride.months), i64::from(stride.days))?
-                    } else {
-                        second
-                    };
-                    *current = match clock_step(self.cursor.way, *current, stepped, stride.nanos) {
-                        ClockStep::Overflow => return Err(overflow()),
-                        ClockStep::WrongDirection => return Err(mismatch()),
-                        ClockStep::Move(next) => next,
-                    };
+                    *current = advance_timestamp(way, *current, stride, *zone)?;
                 }
                 scope.reserve(timezone.as_ref().map_or(0, String::len))?;
                 Value::timestamp(value, *unit, timezone.clone())?
             }
         };
-        Ok(Some(result))
+        Ok(result)
+    }
+}
+
+fn advance_timestamp(way: crate::series_members::Direction, current: Point, stride: &Stride, zone: Option<ZoneId>) -> Result<Point> {
+    let second = current.0;
+    let stepped = if series_step::move_calendar(stride.months, stride.days) {
+        zone.unwrap_or_else(ZoneId::utc).moved(second, i64::from(stride.months), i64::from(stride.days))?
+    } else {
+        second
+    };
+    match clock_step(way, current, stepped, stride.nanos) {
+        ClockStep::Overflow => Err(overflow()),
+        ClockStep::WrongDirection => Err(mismatch()),
+        ClockStep::Move(next) => Ok(next),
     }
 }
 
@@ -299,15 +318,29 @@ fn timestamp(value: &Value, date_unit: TimeUnit) -> Result<Point> {
     Ok(series_point(value, unit))
 }
 
+fn reserve_slots(values: &mut Vec<Value>, additional: usize, context: &EvalContext<'_>) -> Result<()> {
+    context.reserve(series_step::reservation_bytes(additional, size_of::<Value>()).ok_or_else(overflow)?)?;
+    values.try_reserve_exact(additional).map_err(|_| overflow())
+}
+
+fn append_temporal(values: &mut Vec<Value>, series: &mut TemporalSeries, context: &EvalContext<'_>) -> Result<()> {
+    while let Some(value) = series.next_value(context.allocation)? {
+        let additional = series_step::additional_slots(values.len(), values.capacity());
+        if additional != 0 { reserve_slots(values, additional, context)?; }
+        if series_step::check_due(values.len()) {
+            context.check_cancelled()?;
+        }
+        values.push(value);
+    }
+    Ok(())
+}
+
 pub(crate) fn materialize(arguments: &[Value], context: &EvalContext<'_>) -> Result<Value> {
     let mut values = Vec::new();
     match prepare(arguments, context.allocation)? {
         Series::Null => return Ok(Value::Null),
         Series::Integer(series) => {
-            context.reserve(series_step::reservation_bytes(series.row_count(), size_of::<Value>()).ok_or_else(overflow)?)?;
-            values
-                .try_reserve_exact(series.row_count())
-                .map_err(|_| overflow())?;
+            reserve_slots(&mut values, series.row_count(), context)?;
             for index in 0..series.row_count() {
                 if series_step::check_due(index) {
                     context.check_cancelled()?;
@@ -316,19 +349,7 @@ pub(crate) fn materialize(arguments: &[Value], context: &EvalContext<'_>) -> Res
             }
         }
         Series::Temporal(mut series) => {
-            while let Some(value) = series.next_value(context.allocation)? {
-                let additional = series_step::additional_slots(values.len(), values.capacity());
-                if additional != 0 {
-                    context.reserve(series_step::reservation_bytes(additional, size_of::<Value>()).ok_or_else(overflow)?)?;
-                    values
-                        .try_reserve_exact(additional)
-                        .map_err(|_| overflow())?;
-                }
-                if series_step::check_due(values.len()) {
-                    context.check_cancelled()?;
-                }
-                values.push(value);
-            }
+            append_temporal(&mut values, &mut series, context)?;
         }
     }
     Ok(Value::list(values))
