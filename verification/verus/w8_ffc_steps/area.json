@@ -102,6 +102,7 @@
     "proof::store_step::settled_sample_decode_needed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::table_names_nonempty": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::transaction_follows_floor": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::block_registration_step": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::release_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs"
   },
   "controls": {
@@ -1665,6 +1666,57 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
           "function": "transaction_follows_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_series_ignore_origins": {
+      "defect": "Accepts a block whose samples fall outside its creation interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "if !origins_fit || !block_base_retraction_allowed",
+          "replace": "if !block_base_retraction_allowed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "block_registration_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_series_ignore_base": {
+      "defect": "Accepts a base mask above the retained floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "!origins_fit || !block_base_retraction_allowed(created_at, floor, base_empty)",
+          "replace": "!origins_fit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "block_registration_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_series_skip_first_delta": {
+      "defect": "Skips the position check for a single mask delta.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "else if deltas > 0 {",
+          "replace": "else if deltas > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "block_registration_step",
           "category": "postcondition not satisfied"
         }
       ]

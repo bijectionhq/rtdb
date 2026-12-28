@@ -37019,6 +37019,7 @@
         "rtdb_fold_persisted::persisted::timeseries_store::slot_end::mask_follows": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::slot_end::masks": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::standing_slot::standing": "rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_registration_step": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::release_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_base_retraction_allowed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
@@ -37338,6 +37339,27 @@
           "find": "else if count <= 4 { 4 }",
           "replace": "else if count <= 4 { 2 }",
           "defect": "Undercharges the initial four slots."
+        },
+        "fold_series_ignore_origins": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_registration_step",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "if !origins_fit || !block_base_retraction_allowed",
+          "replace": "if !block_base_retraction_allowed",
+          "defect": "Accepts a block whose samples fall outside its creation interval."
+        },
+        "fold_series_ignore_base": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_registration_step",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "!origins_fit || !block_base_retraction_allowed(created_at, floor, base_empty)",
+          "replace": "!origins_fit",
+          "defect": "Accepts a base mask above the retained floor."
+        },
+        "fold_series_skip_first_delta": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_registration_step",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "else if deltas > 0 {",
+          "replace": "else if deltas > 1 {",
+          "defect": "Skips the position check for a single mask delta."
         },
         "fold_series_release_charge": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::release_charge",

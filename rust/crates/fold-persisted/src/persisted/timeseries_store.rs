@@ -67,6 +67,7 @@ mod standing_slot;
 use standing_slot::standing;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod store_step;
+use store_step::Registration;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod timeseries_store_w39_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -441,18 +442,14 @@ impl PersistedTimeSeriesStore {
         // A run packs consecutive, disjoint creation intervals. Purge can
         // remove its newest row without changing its physical upper bound.
         let prior = self.blocks.last().map(|prior| prior.created_at);
-        let base_ok = store_step::block_base_retraction_allowed(
-            entry.created_at.0,
-            floor,
-            entry.retractions.base().is_empty(),
-        );
-        if !all_fit(origins, registered_at, prior, entry.created_at, floor) || !base_ok {
-            return Err(invalid("Invalid packed transaction creation interval"));
-        }
-        // SlotEnds needs the checked, budgeted row count. Establish one displacement
-        // per slot before copying any masks or settling to the catalog reservation.
-        if !entry.retractions.deltas().is_empty() {
-            entry.inline_mask_positions(Version(floor))?;
+        let origins_fit = all_fit(origins, registered_at, prior, entry.created_at, floor);
+        match store_step::block_registration_step(
+            origins_fit, entry.created_at.0, floor, entry.retractions.base().is_empty(), entry.retractions.deltas().len(),
+        ) {
+            Registration::InvalidInterval => return Err(invalid("Invalid packed transaction creation interval")),
+            // Establish one displacement per slot before copying masks or settling the reservation.
+            Registration::CheckPositions => { entry.inline_mask_positions(Version(floor))?; }
+            Registration::NoDeltas => {}
         }
         let canonical = PersistedTimeSeriesBlock::sample_columns(samples, origins.iter().map(|v| v.0 as i64).collect())?;
         let mut descriptor = PersistedTimeSeriesBlock::describe_samples(entry.created_at, samples, &canonical, entry.bytes.clone());

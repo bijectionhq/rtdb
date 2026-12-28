@@ -114,6 +114,40 @@ pub fn block_base_retraction_allowed(
     created_at <= retained_floor || base_is_empty
 }
 
+pub(super) enum Registration {
+    InvalidInterval,
+    CheckPositions,
+    NoDeltas,
+}
+
+/// Check displacements only for a valid creation interval with mask deltas.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is InvalidInterval <==> (!origins_fit || (created_at > floor && !base_empty)),
+    out is CheckPositions <==> (origins_fit && (created_at <= floor || base_empty) && deltas > 0),
+    out is NoDeltas <==> (origins_fit && (created_at <= floor || base_empty) && deltas == 0),
+))]
+pub(super) fn block_registration_step(
+    origins_fit: bool, created_at: u64, floor: u64, base_empty: bool, deltas: usize,
+) -> Registration {
+    if !origins_fit || !block_base_retraction_allowed(created_at, floor, base_empty) {
+        Registration::InvalidInterval
+    } else if deltas > 0 {
+        Registration::CheckPositions
+    } else {
+        Registration::NoDeltas
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn registration_checks_the_interval_before_displacements() {
+    use Registration::*;
+    assert!(matches!(block_registration_step(false, 5, 5, true, 1), InvalidInterval));
+    assert!(matches!(block_registration_step(true, 6, 5, false, 1), InvalidInterval));
+    assert!(matches!(block_registration_step(true, 5, 5, false, 1), CheckPositions));
+    assert!(matches!(block_registration_step(true, 6, 5, true, 0), NoDeltas));
+}
+
 /// Whether the manifest's retained floor lies within `[floor, head]`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (floor <= retained_floor && retained_floor <= head),
