@@ -12374,3 +12374,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(transaction): use one ordered operation and guard vocabulary (unverified)
   - [ ] Regenerate v1 bindings and the crate-graph snapshot. Compile and lint adapters, native API and host consumers. Run targeted field admission, transaction branches, guard counts, erasure authority, SQL declaration, retry and mixed-operation regressions. Recheck Verus told obligations and protocol controls.
+
+- [ ] refactor(read): require complete query witnesses for live replay (unverified)
+  - [ ] Regenerate bindings and check builds, types and lint for hosted and embedded witness consumers. Run typed memory and engine replay tests, scoped erasure, indexed lookups, aggregate and host equivalence tests. Recheck answer-guard and derived-read-footprint shell mutations, census, and proof obligations for replay and retention.

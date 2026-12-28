@@ -5546,8 +5546,7 @@ fn complete_groups_redeem_a_value_witness_beyond_the_inline_cap() {
     assert_eq!(groups.last().unwrap().key, [Value::Int64(limit as i64)]);
     assert!(read.witnesses[0].is_none());
     let held = read.recorded_answers[0].as_ref().unwrap();
-    assert!(db.register_held_witness(&held.sealed, None, &scope, true).is_err());
-    let registration = db.register_held_witness(&held.sealed, Some(&held.recipe), &scope, true).unwrap();
+    let registration = db.register_query_witness(held, &scope, true).unwrap();
     assert!(registration.0.evidence.footprint().summary_section().is_some());
     apply(&mut db, 91, vec![indexed(limit, b"unit/unit", b"outside")]);
     assert_eq!(db.witness_changes(&registration, &scope, Timestamp(91)).unwrap(), None);
@@ -5556,8 +5555,8 @@ fn complete_groups_redeem_a_value_witness_beyond_the_inline_cap() {
     drop(registration);
     let mut damaged = held.recipe.clone();
     damaged.pop();
-    assert!(db.register_held_witness(&held.sealed, Some(&damaged), &scope, true).is_err());
-    let reopened = db.register_held_witness(&held.sealed, Some(&held.recipe), &scope, true).unwrap();
+    assert!(db.register_query_witness(&QueryWitness { recipe: damaged, ..held.clone() }, &scope, true).is_err());
+    let reopened = db.register_query_witness(held, &scope, true).unwrap();
     let first_change = db.cut().basis.version();
     apply(&mut db, 93, vec![indexed(limit, b"unit/unit", b"one")]);
     assert_eq!(db.witness_changes(&reopened, &scope, Timestamp(93)).unwrap(), Some(first_change));
@@ -6659,11 +6658,11 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
     });
     let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(1), None)).unwrap();
     let answer = read.recorded_answers[0].as_ref().unwrap();
-    assert!(db.register_held_witness(&answer.sealed, Some(&answer.recipe), &ScopeFilter::PublicOnly, true)
+    assert!(db.register_query_witness(answer, &ScopeFilter::PublicOnly, true)
         .err().unwrap().is(&AnswerReadToken::invalid().kind));
 
     apply(&mut db, 2, vec![put(1, "match", b"unit/one"), put(2, "excluded", b"unit/two"), put(3, "match", b"unit/three")]);
-    let watch = db.register_held_witness(&answer.sealed, Some(&answer.recipe), &scope, true).unwrap();
+    let watch = db.register_query_witness(answer, &scope, true).unwrap();
     assert_eq!(db.witness_gap(&watch, Version(1), Version(2), &scope, Timestamp(2)).unwrap(),
         FeedSpan::Covered(Some(Version(2))));
     assert!(db.witness_gap(&watch, Version(0), Version(2), &scope, Timestamp(2)).is_err());
@@ -6683,7 +6682,7 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
 
     // A row source and a positioned interest must finish the same commit
     // even when one native delivery exhausts a transport page.
-    let notice = db.register_held_witness(&answer.sealed, Some(&answer.recipe), &scope, false).unwrap();
+    let notice = db.register_query_witness(answer, &scope, false).unwrap();
     let rows = || feeds::Source::Rows(Selection {
         table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: BTreeSet::new(),
         filter: None, projection: ChangeProjection::Full,
@@ -6706,7 +6705,7 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
         FeedSpan::Covered(feeds::Delivery::Invalidated { source: 0, .. })));
 
     db.reclaim(Version(2)).unwrap();
-    assert!(db.register_held_witness(&answer.sealed, Some(&answer.recipe), &scope, true)
+    assert!(db.register_query_witness(answer, &scope, true)
         .err().unwrap().is(&AnswerReadToken::invalid().kind));
 }
 
@@ -7671,7 +7670,7 @@ fn a_key_in_deduplicates_before_count_and_witnesses_each_selector() {
     let seal = initial.witnesses[0].as_ref().unwrap();
     let watch = db.register_witness(seal, &scope).unwrap();
     let recorded = initial.recorded_answers[0].as_ref().unwrap();
-    let held = db.register_held_witness(&recorded.sealed, None, &scope, true).unwrap();
+    let held = db.register_query_witness(recorded, &scope, true).unwrap();
     let inline = db.register_positioned_witness(unsigned_seal, &scope).unwrap();
     assert_eq!(held.0.rows(), inline.0.rows());
     assert_eq!(watch.0.evidence.footprint().memberships().count(), 3);
@@ -7907,7 +7906,7 @@ fn complete_summaries_keep_quiet_until_values_or_contributors_change() {
     let register = |db: &MemoryDatabase, sealed: &Option<Vec<u8>>| db.register_witness(sealed.as_ref().unwrap(), &scope).unwrap();
     let [count, total, groups] = [count, total, groups].map(|sealed| register(&db, sealed));
     let held = read.recorded_answers[1].as_ref().unwrap();
-    let held_total = db.register_held_witness(&held.sealed, Some(&held.recipe), &scope, true).unwrap();
+    let held_total = db.register_query_witness(held, &scope, true).unwrap();
     let registrations = [count, total, groups, held_total];
 
     let Mutation::Put { table, mut row } = put_n(4, 8, b"unit/one") else { unreachable!() };

@@ -66,8 +66,8 @@ impl Reference for Embedded {
     }
 
     fn watch(&self, held: &Guard, scope: &ScopeFilter) -> Watch {
-        let Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe }) = held else { panic!("a guard over an answer") };
-        self.0.watch(sealed, recipe, scope).unwrap()
+        let Guard::Query(dependency) = held else { panic!("a guard over an answer") };
+        self.0.watch(dependency, scope).unwrap()
     }
 
     fn verdict(&self, watch: &Watch, scope: &ScopeFilter, now: Timestamp) -> Result<Option<Timestamp>, u64> {

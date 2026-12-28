@@ -2363,22 +2363,14 @@ impl MemoryDatabase {
         self.admit_witness_interest(interest, scope)
     }
 
-    pub fn register_held_witness(
-        &self, sealed: &[u8], recipe: Option<&[u8]>, scope: &ScopeFilter, positioned: bool,
+    pub fn register_query_witness(
+        &self, dependency: &QueryWitness, scope: &ScopeFilter, positioned: bool,
     ) -> Result<RegisteredWitness> {
         self.require_ordinary_history()?;
-        let sealer = TokenSealer::new(self.id);
-        let address = sealer.open::<AnswerReadToken>(0, &self.key, GuardToken::open(sealed)?)?;
-        let handle = AnswerHandle::from_bytes(&address)?;
-        let recipe = recipe.map(|recipe| sealer.open::<AnswerRecipeToken>(0, &self.key, recipe)).transpose()?;
         let ledger = self.erasures.lock().expect("memory erase ledger");
         let erased = ledger.closed_units(DatabaseId(self.id));
-        let answers = self.answers.lock().expect("memory answer holds");
-        let held = answers.get(&handle).ok_or_else(AnswerReadToken::invalid)?;
-        let check_erasure = |erasure: &AnswerErasure, _: rtdb_storage_encoding::coord::Version| erasure.check(|unit| erased.contains(unit), |_, _| false);
-        let (witness, filter) = RecordedAnswer::open_live_witness(
-            handle, &held.body, recipe.as_ref().map(|recipe| recipe.as_slice()), check_erasure,
-        )?;
+        let replay = self.open_recorded_answer(&dependency.sealed, &dependency.recipe, &erased)?;
+        let (witness, filter) = replay.into_live_witness(|erasure, _| erasure.check(|unit| erased.contains(unit), |_, _| false))?;
         self.admit_witness_interest(WitnessInterest::new(witness, filter, positioned), scope)
     }
 

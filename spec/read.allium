@@ -1020,7 +1020,9 @@ entity TypedRead {
     -- Embedded reads publish held records only for observations returned to the caller, including fused components.
     -- A refused or cancelled batch publishes none.
     -- Exhausting a page neither consumes earlier observation handles nor prevents the final page from issuing its own.
-    -- The caller echoes the separately authenticated replay recipe, whose digest the held record binds.
+    -- The caller presents a query witness containing both the handle and the authenticated replay recipe, whose digest the held record binds.
+    -- An indexed membership uses the same witness validation as every other predicate.
+    -- A handle alone cannot register an interest.
     -- Membership replay reads the held registry ranges under their original valid window and effective authority.
     -- The held record stores no query operands, grouped values, row images or key material.
     -- Its erasure premise names the unit digests and opaque version identities of admitted data and registry inputs.
