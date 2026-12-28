@@ -506,8 +506,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/id/placement_rule.rs",
-          "find": "if bytes[0] == b'_' && column != ID_COLUMN {",
-          "replace": "if bytes[0] == b'_' {"
+          "find": "if reserved_column(column) && column != ID_COLUMN {",
+          "replace": "if reserved_column(column) {"
         }
       ],
       "expect": [
