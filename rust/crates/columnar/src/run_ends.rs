@@ -142,9 +142,46 @@ impl RunEnds {
     }
 }
 
+/// The end of a run as a 16-bit index. `None` where it does not fit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> end <= i16::MAX,
+        out matches Some(stored) ==> stored == end,
+))]
+pub(crate) fn run_end16(end: usize) -> Option<i16> {
+    if end <= i16::MAX as usize { Some(end as i16) } else { None }
+}
+
+/// The end of a run as a 32-bit index. `None` where it does not fit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> end <= i32::MAX,
+        out matches Some(stored) ==> stored == end,
+))]
+pub(crate) fn run_end32(end: usize) -> Option<i32> {
+    if end <= i32::MAX as usize { Some(end as i32) } else { None }
+}
+
+/// The end of a run as a 64-bit index. `None` where it does not fit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> end <= i64::MAX,
+        out matches Some(stored) ==> stored == end,
+))]
+pub(crate) fn run_end64(end: usize) -> Option<i64> {
+    if end as u64 <= i64::MAX as u64 { Some(end as i64) } else { None }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_end_fits_up_to_the_largest_index_of_its_width() {
+        assert_eq!([32767, 32768].map(run_end16), [Some(i16::MAX), None]);
+        assert_eq!([2147483647, 2147483648].map(run_end32), [Some(i32::MAX), None]);
+        assert_eq!([i64::MAX as usize, i64::MAX as usize + 1].map(run_end64), [Some(i64::MAX), None]);
+    }
 
     #[test]
     fn a_repeated_tail_still_ends_at_the_logical_length() {

@@ -5,7 +5,7 @@ use arrow_schema::DataType;
 use rtdb_storage_encoding::id::{Iid, IidReader};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::{LogicalType, RunEndWidth, ScalarType}};
 
-use crate::{RunEnds, values_funded::values_funded_step as step};
+use crate::{RunEnds, run_ends::{run_end16, run_end32, run_end64}};
 
 pub enum IidView<'a> {
     Plain(&'a FixedSizeBinaryArray),
@@ -110,15 +110,15 @@ pub fn build_iids(iids: &[Iid], encoding: Option<RunEndWidth>) -> Result<ArrayRe
 fn pack_runs(width: RunEndWidth, ends: Vec<usize>, values: FixedSizeBinaryArray) -> Result<ArrayRef> {
     let runs: ArrayRef = match width {
         RunEndWidth::I16 => {
-            let ends = ends.into_iter().map(step::run_end16).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
+            let ends = ends.into_iter().map(run_end16).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
             Arc::new(RunArray::<Int16Type>::try_new(&Int16Array::from(ends), &values).map_err(super::arrow_error)?)
         }
         RunEndWidth::I32 => {
-            let ends = ends.into_iter().map(step::run_end32).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
+            let ends = ends.into_iter().map(run_end32).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
             Arc::new(RunArray::<Int32Type>::try_new(&Int32Array::from(ends), &values).map_err(super::arrow_error)?)
         }
         RunEndWidth::I64 => {
-            let ends = ends.into_iter().map(step::run_end64).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
+            let ends = ends.into_iter().map(run_end64).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
             Arc::new(RunArray::<Int64Type>::try_new(&Int64Array::from(ends), &values).map_err(super::arrow_error)?)
         }
     };

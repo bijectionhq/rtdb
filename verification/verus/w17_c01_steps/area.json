@@ -40,6 +40,7 @@
     "proof::parts_step::lies_within": "rust/crates/columnar/src/parts_step.rs",
     "proof::parts_step::shifted": "rust/crates/columnar/src/parts_step.rs",
     "proof::parts_step::end_of_row": "rust/crates/columnar/src/parts_step.rs",
+    "proof::parts_step::stated_type": "rust/crates/columnar/src/parts_step.rs",
     "proof::column_bindings_step::is_named": "rust/crates/sql/src/column_bindings_step.rs",
     "proof::column_bindings_step::is_starred": "rust/crates/sql/src/column_bindings_step.rs",
     "proof::column_bindings_step::behind_group": "rust/crates/sql/src/column_bindings_step.rs",
@@ -56,6 +57,23 @@
     "proof::laws::an_internal_column_is_found_by_nothing": "verification/verus/w17_c01_steps/laws.rs"
   },
   "controls": {
+    "w17_c01_parts_stated_type": {
+      "defect": "Gives a cell of a leg the type of a run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/parts_step.rs",
+          "find": "    if in_leg { leg } else { run }\n",
+          "replace": "    if in_leg { run } else { leg }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/parts_step.rs",
+          "function": "stated_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w17_c01_rule_window_of": {
       "defect": "Takes a pin that lasts too long for one that ends too early.",
       "mutate": [

@@ -11,6 +11,11 @@ verus! {
 pub open spec fn held(row: int, length: usize) -> bool {
     0 <= row < length
 }
+
+/// Positions are ordered by batch, then by row.
+pub open spec fn before(left: (usize, usize), right: (usize, usize)) -> bool {
+    left.0 < right.0 || (left.0 == right.0 && left.1 < right.1)
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -106,4 +111,36 @@ pub(crate) fn starts_run(previous: Option<usize>, current: usize) -> bool {
         None => true,
         Some(last) => last != current,
     }
+}
+
+/// Whether each position lies before all that follow it, so that sorted positions name no row twice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (forall|i: int, j: int| 0 <= i < j < rows@.len() ==> before(#[trigger] rows@[i], #[trigger] rows@[j])),
+))]
+pub(crate) fn strictly_ordered(rows: &[(usize, usize)]) -> bool {
+    if rows.len() == 0 { return true; }
+    let mut at = 1usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= at <= rows@.len(),
+            forall|i: int, j: int| 0 <= i < j < at ==> before(#[trigger] rows@[i], #[trigger] rows@[j]),
+        decreases rows@.len() - at,
+    ))]
+    while at < rows.len() {
+        let last = rows[at - 1];
+        let next = rows[at];
+        if !(last.0 < next.0 || (last.0 == next.0 && last.1 < next.1)) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!before(rows@[at - 1], rows@[at as int])); }
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < at implies before(#[trigger] rows@[i], rows@[at as int]) by {
+                if i < at - 1 { assert(before(rows@[i], rows@[at - 1])); }
+            }
+        }
+        at += 1;
+    }
+    true
 }

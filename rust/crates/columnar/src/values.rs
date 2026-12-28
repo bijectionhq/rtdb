@@ -7,7 +7,7 @@ use arrow_data::transform::MutableArrayData;
 use arrow_schema::{DataType, Field, UnionMode};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{list_value::{ListBuilder, ListValue}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, ScalarType}, period_relation::Period, value::Value}};
 
-use crate::{EntityIdRef, cell_ranges::{CellRange, CellRanges}, entity_id::borrow_id_scalar, from_field, leg_name, parts::held_type, raw_cell::{self, Raw}, to_field, union_legs::LegPicks, values_step};
+use crate::{EntityIdRef, cell_ranges::{CellRange, CellRanges}, entity_id::borrow_id_scalar, from_field, leg_name, parts::held_type, raw_cell::{self, Raw}, run_ends::{run_end16, run_end32, run_end64}, to_field, union_legs::LegPicks, values_step};
 
 /// Whether values belong to a column type: joining a value's type into the column's leaves it unchanged.
 /// Built once per column so that each value is checked against the type without re-deriving it.
@@ -900,15 +900,15 @@ pub fn pack_runs(
 ) -> Result<ArrayRef> {
     let run_ends: ArrayRef = match width {
         rtdb_storage_encoding::logical::RunEndWidth::I16 => {
-            let ends = ends.into_iter().map(|end| i16::try_from(end).ok()).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
+            let ends = ends.into_iter().map(run_end16).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
             Arc::new(arrow_array::Int16Array::from(ends))
         }
         rtdb_storage_encoding::logical::RunEndWidth::I32 => {
-            let ends = ends.into_iter().map(|end| i32::try_from(end).ok()).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
+            let ends = ends.into_iter().map(run_end32).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
             Arc::new(arrow_array::Int32Array::from(ends))
         }
         rtdb_storage_encoding::logical::RunEndWidth::I64 => {
-            let ends = ends.into_iter().map(|end| i64::try_from(end).ok()).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
+            let ends = ends.into_iter().map(run_end64).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
             Arc::new(arrow_array::Int64Array::from(ends))
         }
     };

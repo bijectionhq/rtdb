@@ -38,7 +38,7 @@ pub trait NullableSpanRuns: Send + Sync {
 #[doc(hidden)]
 pub trait ApplyRowSelection: Send + Sync {
     fn len(&self) -> usize;
-    fn is_empty(&self) -> bool { self.len() == 0 }
+    fn is_empty(&self) -> bool { crate::selection_step::selects_none(self.len()) }
     fn retained_bytes(&self) -> Result<usize>;
     fn owners(&self) -> Box<dyn Iterator<Item = &Arc<MemoryReservation>> + '_>;
     fn slice(&self, rows: &Range<usize>) -> Option<Arc<dyn ApplyRowSelection>>;

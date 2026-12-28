@@ -27,6 +27,7 @@
     "proof::kernel_step::run_scratch": "rust/crates/columnar/src/kernel/kernel_step.rs",
     "proof::kernel_step::scalar_run_bound": "rust/crates/columnar/src/kernel/kernel_step.rs",
     "proof::kernel_step::starts_run": "rust/crates/columnar/src/kernel/kernel_step.rs",
+    "proof::kernel_step::strictly_ordered": "rust/crates/columnar/src/kernel/kernel_step.rs",
     "proof::shape_step::needs_nulls": "rust/crates/columnar/src/documents/shape/shape_step.rs",
     "proof::shape_step::same_layout": "rust/crates/columnar/src/documents/shape/shape_step.rs",
     "proof::shape_step::nullable_field": "rust/crates/columnar/src/documents/shape/shape_step.rs",
@@ -87,6 +88,8 @@
     "proof::physical_step::eligible_leg": "rust/crates/columnar/src/conform/physical/physical_step.rs",
     "proof::physical_step::accepts_inline": "rust/crates/columnar/src/conform/physical/physical_step.rs",
     "proof::laws::held_prefix": "verification/verus/w13_c04_steps/laws.rs",
+    "proof::laws::ordered_positions_are_distinct": "verification/verus/w13_c04_steps/laws.rs",
+    "proof::laws::an_unordered_pair_repeats_a_position": "verification/verus/w13_c04_steps/laws.rs",
     "proof::laws::absent_field_widens": "verification/verus/w13_c04_steps/laws.rs",
     "proof::laws::gap_fits_source": "verification/verus/w13_c04_steps/laws.rs",
     "proof::laws::routed_null_is_writable": "verification/verus/w13_c04_steps/laws.rs",
@@ -97,6 +100,23 @@
     "proof::laws::undefined_event_has_no_readable_cell": "verification/verus/w13_c04_steps/laws.rs"
   },
   "controls": {
+    "w13_c04_kernel_strictly_ordered": {
+      "defect": "Admits a repeated position.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "rows@[at as int])); }\n            return false;\n",
+          "replace": "rows@[at as int])); }\n            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "function": "strictly_ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w13_c04_kernel_charge_buffer": {
       "defect": "Charges inherited buffers twice.",
       "mutate": [

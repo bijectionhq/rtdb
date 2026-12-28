@@ -74,3 +74,13 @@ pub(crate) fn shifted(offset: usize, start: usize, end: usize) -> Option<(usize,
 pub(crate) fn end_of_row(row: usize) -> Option<usize> {
     if row < usize::MAX { Some(row + 1) } else { None }
 }
+
+/// The type that a union or a run-end type states for a cell in it. A leg speaks only for a cell in a leg, and the value
+/// of the runs only for one in a run. `None` where the type states nothing, so the field of the cell does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    in_leg ==> out == leg,
+    !in_leg ==> out == run,
+))]
+pub(crate) fn stated_type<T>(run: Option<T>, leg: Option<T>, in_leg: bool) -> Option<T> {
+    if in_leg { leg } else { run }
+}

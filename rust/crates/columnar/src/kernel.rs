@@ -599,17 +599,16 @@ impl FundedBatch {
             Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection has no input batch")
         })?;
         let schema = first.schema();
-        for source in sources.iter().skip(1) {
-            if source.schema() != schema {
-                return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Input batch schemas differ"));
-            }
+        if sources.iter().any(|source| source.schema() != schema) {
+            return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Input batch schemas differ"));
         }
         let held = crate::picks::all_held(rows, sources.len(), |batch| sources.get(batch).map_or(0, |source| source.num_rows()));
-        let mut seen = std::collections::BTreeSet::new();
-        if !held || !rows.iter().all(|row| seen.insert(row)) {
+        let mut ordered = rows.to_vec();
+        ordered.sort_unstable();
+        if !held || !kernel_step::strictly_ordered(&ordered) {
             return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection contains an invalid or repeated position"));
         }
-        drop(seen);
+        drop(ordered);
         if schema.fields().is_empty() {
             return Self::zero_columns(Arc::clone(schema), rows.len());
         }
@@ -697,6 +696,19 @@ fn mul_bound(left: usize, right: usize) -> Result<usize> {
 mod tests {
     use super::*;
     use arrow_array::Int32Array;
+
+    #[test]
+    fn sorted_positions_are_distinct_exactly_when_they_strictly_rise() {
+        for (rows, distinct) in [
+            (&[][..], true),
+            (&[(3, 7)], true),
+            (&[(0, 9), (1, 0), (1, 1)], true),
+            (&[(0, 1), (0, 1)], false),
+            (&[(0, 0), (1, 5), (1, 5), (2, 0)], false),
+        ] {
+            assert_eq!(kernel_step::strictly_ordered(rows), distinct, "{rows:?}");
+        }
+    }
 
     #[test]
     fn borrowed_kernel_retains_and_releases_a_single_input_concat() {

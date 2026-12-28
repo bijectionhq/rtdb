@@ -28030,6 +28030,7 @@
         "rtdb_columnar::kernel::kernel_step::run_scratch": "rust/crates/columnar/src/kernel/kernel_step.rs",
         "rtdb_columnar::kernel::kernel_step::scalar_run_bound": "rust/crates/columnar/src/kernel/kernel_step.rs",
         "rtdb_columnar::kernel::kernel_step::starts_run": "rust/crates/columnar/src/kernel/kernel_step.rs",
+        "rtdb_columnar::kernel::kernel_step::strictly_ordered": "rust/crates/columnar/src/kernel/kernel_step.rs",
         "rtdb_columnar::kernel::kernel_step::take_offsets": "rust/crates/columnar/src/kernel/kernel_step.rs",
         "rtdb_columnar::kernel::kernel_step::within_reservation": "rust/crates/columnar/src/kernel/kernel_step.rs",
         "rtdb_columnar::layout::layout_step::capture_child": "rust/crates/columnar/src/layout_step.rs",
@@ -28069,6 +28070,7 @@
         "rtdb_columnar::parts::parts_step::offsets_of": "rust/crates/columnar/src/parts_step.rs",
         "rtdb_columnar::parts::parts_step::place_of": "rust/crates/columnar/src/parts_step.rs",
         "rtdb_columnar::parts::parts_step::shifted": "rust/crates/columnar/src/parts_step.rs",
+        "rtdb_columnar::parts::parts_step::stated_type": "rust/crates/columnar/src/parts_step.rs",
         "rtdb_columnar::parts::parts_step::width_of": "rust/crates/columnar/src/parts_step.rs",
         "rtdb_columnar::picks::NullFilled::finish": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::NullFilled::new": "rust/crates/columnar/src/picks.rs",
@@ -28168,6 +28170,9 @@
         "rtdb_columnar::run_ends::RunEnds::new": "rust/crates/columnar/src/run_ends.rs",
         "rtdb_columnar::run_ends::RunEnds::row": "rust/crates/columnar/src/run_ends.rs",
         "rtdb_columnar::run_ends::opened_grows": "rust/crates/columnar/src/run_ends.rs",
+        "rtdb_columnar::run_ends::run_end16": "rust/crates/columnar/src/run_ends.rs",
+        "rtdb_columnar::run_ends::run_end32": "rust/crates/columnar/src/run_ends.rs",
+        "rtdb_columnar::run_ends::run_end64": "rust/crates/columnar/src/run_ends.rs",
         "rtdb_columnar::run_slice::run_end_within": "rust/crates/columnar/src/run_slice.rs",
         "rtdb_columnar::run_slice::run_ends_within": "rust/crates/columnar/src/run_slice.rs",
         "rtdb_columnar::run_slice::runs_of_rows": "rust/crates/columnar/src/run_slice.rs",
@@ -28252,9 +28257,6 @@
         "rtdb_columnar::values_funded::values_funded_step::list_slots": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::offset_room": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::padding": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
-        "rtdb_columnar::values_funded::values_funded_step::run_end16": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
-        "rtdb_columnar::values_funded::values_funded_step::run_end32": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
-        "rtdb_columnar::values_funded::values_funded_step::run_end64": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::summed": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::time32": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_w29_step::keeps_layout": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
@@ -28902,6 +28904,27 @@
           "find": "covers(0, reserved, 0, bytes)",
           "replace": "covers(0, reserved, 0, reserved)"
         },
+        "the_last_16_bit_run_end_is_refused": {
+          "function": "rtdb_columnar::run_ends::run_end16",
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "if end <= i16::MAX as usize {",
+          "replace": "if end < i16::MAX as usize {",
+          "defect": "The last end that fits is refused."
+        },
+        "the_last_32_bit_run_end_is_refused": {
+          "function": "rtdb_columnar::run_ends::run_end32",
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "if end <= i32::MAX as usize {",
+          "replace": "if end < i32::MAX as usize {",
+          "defect": "The last end that fits is refused."
+        },
+        "the_last_64_bit_run_end_is_refused": {
+          "function": "rtdb_columnar::run_ends::run_end64",
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "if end as u64 <= i64::MAX as u64 {",
+          "replace": "if (end as u64) < i64::MAX as u64 {",
+          "defect": "The last end that fits is refused."
+        },
         "third_field_copy_is_last": {
           "function": "rtdb_columnar::charge_step::add_field_copies",
           "file": "rust/crates/columnar/src/charge_step.rs",
@@ -29469,6 +29492,13 @@
           "replace": "Some(last) => last == current",
           "defect": "Merges distinct consecutive runs."
         },
+        "w13_c04_kernel_strictly_ordered": {
+          "function": "rtdb_columnar::kernel::kernel_step::strictly_ordered",
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "rows@[at as int])); }\n            return false;\n",
+          "replace": "rows@[at as int])); }\n            return true;\n",
+          "defect": "Admits a repeated position."
+        },
         "w13_c04_kernel_take_offsets": {
           "function": "rtdb_columnar::kernel::kernel_step::take_offsets",
           "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
@@ -29959,27 +29989,6 @@
           "replace": "if width > 0 => 0,",
           "defect": "An absent list of a fixed width gets no children."
         },
-        "w16_c05_values_funded_run_end16": {
-          "function": "rtdb_columnar::values_funded::values_funded_step::run_end16",
-          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
-          "find": "if end <= i16::MAX as usize {",
-          "replace": "if end < i16::MAX as usize {",
-          "defect": "The last end that fits is refused."
-        },
-        "w16_c05_values_funded_run_end32": {
-          "function": "rtdb_columnar::values_funded::values_funded_step::run_end32",
-          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
-          "find": "if end <= i32::MAX as usize {",
-          "replace": "if end < i32::MAX as usize {",
-          "defect": "The last end that fits is refused."
-        },
-        "w16_c05_values_funded_run_end64": {
-          "function": "rtdb_columnar::values_funded::values_funded_step::run_end64",
-          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
-          "find": "if end as u64 <= i64::MAX as u64 {",
-          "replace": "if (end as u64) < i64::MAX as u64 {",
-          "defect": "The last end that fits is refused."
-        },
         "w16_c05_values_funded_summed": {
           "function": "rtdb_columnar::values_funded::values_funded_step::summed",
           "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
@@ -30029,6 +30038,13 @@
           "file": "rust/crates/columnar/src/parts_step.rs",
           "find": "        (Some(start), Some(end)) => Some((start, end)),\n",
           "replace": "        (Some(start), Some(_)) => Some((start, end)),\n"
+        },
+        "w17_c01_parts_stated_type": {
+          "function": "rtdb_columnar::parts::parts_step::stated_type",
+          "file": "rust/crates/columnar/src/parts_step.rs",
+          "find": "    if in_leg { leg } else { run }\n",
+          "replace": "    if in_leg { run } else { leg }\n",
+          "defect": "Gives a cell of a leg the type of a run."
         },
         "w17_c01_parts_width_of": {
           "function": "rtdb_columnar::parts::parts_step::width_of",

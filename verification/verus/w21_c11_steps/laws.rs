@@ -2,7 +2,7 @@
 
 use crate::{
     authority_step, columnar_step, domain_step, partner_node_step,
-    read_rules, run_ends::RunEnds, values_funded_step, values_step,
+    read_rules, run_ends::{RunEnds, run_end16, run_end32, run_end64}, values_step,
 };
 use vstd::prelude::*;
 
@@ -23,9 +23,9 @@ fn a_run_end_is_readable_only_before_the_final_run(runs: RunEnds, rows: usize, r
     let ends = runs.ends();
     let last = ends[ends.len() - 1];
     let outside = values_step::row_out_of_bounds(row, rows);
-    let small = values_funded_step::run_end16(last);
-    let medium = values_funded_step::run_end32(last);
-    let large = values_funded_step::run_end64(last);
+    let small = run_end16(last);
+    let medium = run_end32(last);
+    let large = run_end64(last);
     assert((small is Some) == (rows <= i16::MAX));
     assert((medium is Some) == (rows <= i32::MAX));
     assert((large is Some) == (rows <= i64::MAX));

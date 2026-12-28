@@ -9094,7 +9094,7 @@ rust/crates/columnar/src/kernel.rs	index_column	shell	Arrow kernel dispatch and 
 rust/crates/columnar/src/kernel.rs	interleave_arrays_bound	shell	Delegates to kernel_step::row_held, kernel_step::bitmap_bytes
 rust/crates/columnar/src/kernel.rs	interleave_batches	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	interleave_batches_bound	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
-rust/crates/columnar/src/kernel.rs	interleave_distinct_rows	shell	refuses no input, unequal schemas and a position that all_held or the ordered set of positions rejects, then hands the rows to interleave_batches and clears what lies under a null
+rust/crates/columnar/src/kernel.rs	interleave_distinct_rows	shell	all_held and kernel_step::strictly_ordered over the sorted positions decide; refuses no input and unequal schemas, then copies the rows and clears what lies under a null
 rust/crates/columnar/src/kernel.rs	interleave_from_arrays	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	mul_bound	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	prep_null_mask_filter_bound	shell	Delegates to kernel_step::bitmap_bytes
@@ -9145,7 +9145,7 @@ rust/crates/columnar/src/parts.rs	cast	shell	takes Arrow arrays apart and maps a
 rust/crates/columnar/src/parts.rs	children	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	fixed_bytes	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	held	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
-rust/crates/columnar/src/parts.rs	held_type	shell	takes the value type of a run or the leg type of the same name, and else decodes the field of the cell
+rust/crates/columnar/src/parts.rs	held_type	shell	parts_step::stated_type decides; finds the leg by its name, and else decodes the field of the cell
 rust/crates/columnar/src/parts.rs	id_count	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	layout	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	leg	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
@@ -9404,7 +9404,7 @@ rust/crates/columnar/src/values.rs	mixed_row_types	shell	thin columnar value-cod
 rust/crates/columnar/src/values.rs	new	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	numeric_aliases_agree	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	numeric_list_span	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
-rust/crates/columnar/src/values.rs	pack_runs	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
+rust/crates/columnar/src/values.rs	pack_runs	shell	maps run_end16, run_end32 or run_end64 over every end and assembles the run array
 rust/crates/columnar/src/values.rs	packable_list_children	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	push_mixed_scalar_row	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	read	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
@@ -9459,7 +9459,7 @@ rust/crates/columnar/src/values_funded.rs	build_interval	shell	one funded builde
 rust/crates/columnar/src/values_funded.rs	build_list	shell	writes the children and the end of each row; list_slots counts them and list_end ends them
 rust/crates/columnar/src/values_funded.rs	build_packed_lists	shell	values_funded_w29_step::needs_cells sends a mixed column to the cell writer; adds each row and joins the children
 rust/crates/columnar/src/values_funded.rs	build_ready_lists	shell	tries the float layout, then the packed one where values_funded_w29_step::takes_packed admits a value
-rust/crates/columnar/src/values_funded.rs	build_run_ends	shell	one funded builder for each run-end width; values_funded_step::run_end16, run_end32 and run_end64 decide the range
+rust/crates/columnar/src/values_funded.rs	build_run_ends	shell	one funded builder for each run-end width; run_ends::run_end16, run_end32 and run_end64 decide the range
 rust/crates/columnar/src/values_funded.rs	build_runs	shell	RunEnds::row decides where a run starts; keeps the first value of each run
 rust/crates/columnar/src/values_funded.rs	build_scalar	shell	one builder for each family of scalar types
 rust/crates/columnar/src/values_funded.rs	build_signed	shell	one funded builder for each signed width and catalog name

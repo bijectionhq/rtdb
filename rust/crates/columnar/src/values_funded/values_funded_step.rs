@@ -137,33 +137,3 @@ pub(super) fn has_parts(groups: usize) -> bool {
 pub(super) fn time32(value: i64) -> Option<i32> {
     if value < i32::MIN as i64 || value > i32::MAX as i64 { None } else { Some(value as i32) }
 }
-
-/// The end of a run as a 16-bit index. `None` where it does not fit.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> end <= i16::MAX,
-        out matches Some(stored) ==> stored == end,
-))]
-pub(crate) fn run_end16(end: usize) -> Option<i16> {
-    if end <= i16::MAX as usize { Some(end as i16) } else { None }
-}
-
-/// The end of a run as a 32-bit index. `None` where it does not fit.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> end <= i32::MAX,
-        out matches Some(stored) ==> stored == end,
-))]
-pub(crate) fn run_end32(end: usize) -> Option<i32> {
-    if end <= i32::MAX as usize { Some(end as i32) } else { None }
-}
-
-/// The end of a run as a 64-bit index. `None` where it does not fit.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> end <= i64::MAX,
-        out matches Some(stored) ==> stored == end,
-))]
-pub(crate) fn run_end64(end: usize) -> Option<i64> {
-    if end as u64 <= i64::MAX as u64 { Some(end as i64) } else { None }
-}

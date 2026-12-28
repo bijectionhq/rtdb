@@ -8,8 +8,6 @@ mod read_rules;
 mod run_ends;
 #[path = "../../../rust/crates/columnar/src/values_step.rs"]
 mod values_step;
-#[path = "../../../rust/crates/columnar/src/values_funded/values_funded_step.rs"]
-mod values_funded_step;
 #[path = "../../../rust/crates/tx/src/typed/cells/columnar_step.rs"]
 mod columnar_step;
 #[path = "../../../rust/crates/cell/src/control/partner_node_step.rs"]

@@ -18,6 +18,9 @@
     "proof::run_ends::RunEnds::new": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::row": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::ends": "rust/crates/columnar/src/run_ends.rs",
+    "proof::run_ends::run_end16": "rust/crates/columnar/src/run_ends.rs",
+    "proof::run_ends::run_end32": "rust/crates/columnar/src/run_ends.rs",
+    "proof::run_ends::run_end64": "rust/crates/columnar/src/run_ends.rs",
     "proof::union_places::UnionPlaces::new": "rust/crates/columnar/src/union_places.rs",
     "proof::union_places::UnionPlaces::leg_rows": "rust/crates/columnar/src/union_places.rs",
     "proof::laws::finished_leg_counts_its_tags": "verification/verus/value_columns/laws.rs",
@@ -30,6 +33,57 @@
     "proof::laws::the_ends_written_separate_the_runs": "verification/verus/value_columns/laws.rs"
   },
   "controls": {
+    "the_last_16_bit_run_end_is_refused": {
+      "defect": "The last end that fits is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "if end <= i16::MAX as usize {",
+          "replace": "if end < i16::MAX as usize {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "function": "run_end16",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_32_bit_run_end_is_refused": {
+      "defect": "The last end that fits is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "if end <= i32::MAX as usize {",
+          "replace": "if end < i32::MAX as usize {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "function": "run_end32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_64_bit_run_end_is_refused": {
+      "defect": "The last end that fits is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "if end as u64 <= i64::MAX as u64 {",
+          "replace": "if (end as u64) < i64::MAX as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "function": "run_end64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "null_child_is_always_empty": {
       "defect": "The finished child has no rows even after taking a tag.",
       "mutate": [{"file": "rust/crates/columnar/src/union_places.rs", "find": "Some(rows as usize)", "replace": "Some(0usize)"}],

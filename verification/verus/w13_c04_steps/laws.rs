@@ -58,4 +58,22 @@ proof fn undefined_event_has_no_readable_cell(null_type: bool, nullable: bool, v
         !float_vector_step::null_target(null_type, nullable),
 {}
 
+/// Strictly ordered positions name no row twice.
+proof fn ordered_positions_are_distinct(rows: Seq<(usize, usize)>, i: int, j: int)
+    requires
+        0 <= i < j < rows.len(),
+        forall|a: int, b: int| 0 <= a < b < rows.len() ==> kernel_step::before(#[trigger] rows[a], #[trigger] rows[b]),
+    ensures rows[i] != rows[j],
+{
+    assert(kernel_step::before(rows[i], rows[j]));
+}
+
+/// Two sorted neighbours that are not strictly ordered are one position.
+proof fn an_unordered_pair_repeats_a_position(left: (usize, usize), right: (usize, usize))
+    requires !kernel_step::before(left, right), !kernel_step::before(right, left),
+    ensures left == right,
+{
+    assert(left == (left.0, left.1) && right == (right.0, right.1));
+}
+
 }

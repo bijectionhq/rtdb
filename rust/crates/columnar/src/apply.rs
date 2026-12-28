@@ -145,7 +145,7 @@ impl ApplyRowSelection for ApplySelection {
     fn retained_bytes(&self) -> Result<usize> { self.retained_bytes() }
     fn owners(&self) -> Box<dyn Iterator<Item = &Arc<MemoryReservation>> + '_> { Box::new(self.owners()) }
     fn slice(&self, rows: &Range<usize>) -> Option<Arc<dyn ApplyRowSelection>> {
-        self.slice(rows).map(|selection| Arc::new(selection) as Arc<dyn ApplyRowSelection>)
+        Some(Arc::new(self.slice(rows)?))
     }
     fn get(&self, row: usize) -> Option<(usize, usize)> { self.get(row) }
     fn iter(&self) -> Box<dyn Iterator<Item = (usize, usize)> + '_> { Box::new(self.iter()) }

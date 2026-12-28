@@ -39,6 +39,7 @@ use crate::{
     FundedTimestampNanosecondBuilder, FundedTimestampSecondBuilder, FundedUInt8Builder,
     FundedUInt16Builder, FundedUInt32Builder, FundedUInt64Builder, FundedUnionBuilder, from_field,
     struct_field_cell, to_field,
+    run_ends::{run_end16, run_end32, run_end64},
     values::{Admission, decimal_width, layout_error, run_overflow},
 };
 
@@ -1091,21 +1092,21 @@ pub(crate) fn build_run_ends(width: RunEndWidth, ends: &[usize], credit: &Credit
         RunEndWidth::I16 => {
             let mut builder = FundedInt16Builder::with_capacity(credit, ends.len())?;
             for &end in ends {
-                builder.append_value(step::run_end16(end).ok_or_else(run_overflow)?)?;
+                builder.append_value(run_end16(end).ok_or_else(run_overflow)?)?;
             }
             builder.finish()
         }
         RunEndWidth::I32 => {
             let mut builder = FundedInt32Builder::with_capacity(credit, ends.len())?;
             for &end in ends {
-                builder.append_value(step::run_end32(end).ok_or_else(run_overflow)?)?;
+                builder.append_value(run_end32(end).ok_or_else(run_overflow)?)?;
             }
             builder.finish()
         }
         RunEndWidth::I64 => {
             let mut builder = FundedInt64Builder::with_capacity(credit, ends.len())?;
             for &end in ends {
-                builder.append_value(step::run_end64(end).ok_or_else(run_overflow)?)?;
+                builder.append_value(run_end64(end).ok_or_else(run_overflow)?)?;
             }
             builder.finish()
         }
