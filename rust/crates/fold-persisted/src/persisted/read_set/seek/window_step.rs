@@ -6,8 +6,20 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Minimum IID-partitioned persisted trie leaf blocks a bounded row window may scan.
+/// Covers a depth-2 4-way IID radix trie (16 leaves) even for `limit = 1` non-point range seeks.
+const MIN_PERSISTED_WINDOW_BLOCKS: usize = 16;
+
+/// Maximum IID-partitioned persisted trie leaf blocks a bounded row window may scan.
+/// Keeps unindexed persisted range scans bounded even for large page limits.
+const MAX_PERSISTED_WINDOW_BLOCKS: usize = 256;
+
 #[cfg(verus_keep_ghost)]
 verus! {
+pub(super) open spec fn blocks(limit: usize) -> int {
+    if limit + 1 < 16 { 16 } else if limit + 1 > 256 { 256 } else { limit + 1 }
+}
+
 /// `value`, or the greatest count where it is past every count.
 pub(super) open spec fn capped(value: int) -> int { if value > usize::MAX { usize::MAX as int } else { value } }
 
@@ -15,6 +27,35 @@ pub(super) open spec fn capped(value: int) -> int { if value > usize::MAX { usiz
 pub(super) open spec fn resumed(restored: u64) -> int {
     if restored == 0 { 0 } else if restored == u64::MAX { u64::MAX as int } else { restored + 1 }
 }
+}
+
+/// Include one lookahead block within the persisted scan bounds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == blocks(limit),
+    16 <= out <= 256,
+))]
+fn persisted_blocks(limit: usize) -> usize {
+    let wanted = capped_sum(limit, 1);
+    if wanted < MIN_PERSISTED_WINDOW_BLOCKS { MIN_PERSISTED_WINDOW_BLOCKS }
+    else if wanted > MAX_PERSISTED_WINDOW_BLOCKS { MAX_PERSISTED_WINDOW_BLOCKS }
+    else { wanted }
+}
+
+/// Live rows, versions and headers share the first limit. Persisted rows use the second.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 as int == capped(limit + page_limit),
+    out.1 as int == capped(blocks(limit) * page_limit),
+))]
+pub(super) fn window_limits(limit: usize, page_limit: usize) -> (usize, usize) {
+    (capped_sum(limit, page_limit), capped_product(persisted_blocks(limit), page_limit))
+}
+
+/// A later charge that fits cannot reopen a spent window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (!over && admitted),
+))]
+pub(super) fn over_after_charge(over: bool, admitted: bool) -> bool {
+    over || !admitted
 }
 
 /// Whether a window ends before its limit. One that gave no key out reads on.

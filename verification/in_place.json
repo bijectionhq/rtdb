@@ -36960,6 +36960,9 @@
         "rtdb_fold_persisted::persisted::read_set::seek::window_step::past_cell_rows": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
         "rtdb_fold_persisted::persisted::read_set::seek::window_step::probed_ids": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
         "rtdb_fold_persisted::persisted::read_set::seek::window_step::stands_by": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::seek::window_step::over_after_charge": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::seek::window_step::persisted_blocks": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::seek::window_step::window_limits": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
         "rtdb_fold_persisted::persisted::read_set::seek::window_step::window_ended": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
         "rtdb_fold_persisted::persisted::read_set::selection::selection_step::kept_entry": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
         "rtdb_fold_persisted::persisted::read_set::selection::selection_step::precedes": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
@@ -40636,6 +40639,55 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
           "find": "    written <= cut\n",
           "replace": "    written < cut\n"
+        },
+        "window_no_minimum": {
+          "function": "rtdb_fold_persisted::persisted::read_set::seek::window_step::persisted_blocks",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "{ MIN_PERSISTED_WINDOW_BLOCKS }",
+          "replace": "{ wanted }",
+          "defect": "A small seek can stop before it examines a full depth-two trie."
+        },
+        "window_no_maximum": {
+          "function": "rtdb_fold_persisted::persisted::read_set::seek::window_step::persisted_blocks",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "{ MAX_PERSISTED_WINDOW_BLOCKS }",
+          "replace": "{ wanted }",
+          "defect": "A large request lifts the bound on scanned blocks."
+        },
+        "window_no_lookahead": {
+          "function": "rtdb_fold_persisted::persisted::read_set::seek::window_step::persisted_blocks",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "let wanted = capped_sum(limit, 1);",
+          "replace": "let wanted = limit;",
+          "defect": "The scan has no lookahead block between the bounds."
+        },
+        "window_short_live": {
+          "function": "rtdb_fold_persisted::persisted::read_set::seek::window_step::window_limits",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "capped_sum(limit, page_limit)",
+          "replace": "limit",
+          "defect": "The live budget omits the extra page."
+        },
+        "window_unbounded_persisted": {
+          "function": "rtdb_fold_persisted::persisted::read_set::seek::window_step::window_limits",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "capped_product(persisted_blocks(limit), page_limit)",
+          "replace": "capped_product(limit, page_limit)",
+          "defect": "The persisted budget bypasses the block bounds."
+        },
+        "window_reopens": {
+          "function": "rtdb_fold_persisted::persisted::read_set::seek::window_step::over_after_charge",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "    over || !admitted\n",
+          "replace": "    !admitted\n",
+          "defect": "A successful charge reopens a spent window."
+        },
+        "window_ignores_failed_charge": {
+          "function": "rtdb_fold_persisted::persisted::read_set::seek::window_step::over_after_charge",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "    over || !admitted\n",
+          "replace": "    over\n",
+          "defect": "The first refused charge leaves the window unspent."
         },
         "w15_c05_seek_window_ended": {
           "function": "rtdb_fold_persisted::persisted::read_set::seek::window_step::window_ended",

@@ -354,14 +354,6 @@ pub async fn seek_iid_window<T: Send>(
     Ok(IidWindow { histories: iids.into_iter().zip(histories).collect(), next })
 }
 
-/// Minimum IID-partitioned persisted trie leaf blocks a bounded row window may scan.
-/// Covers a depth-2 4-way IID radix trie (16 leaves) even for `limit = 1` non-point range seeks.
-const MIN_PERSISTED_WINDOW_BLOCKS: usize = 16;
-
-/// Maximum IID-partitioned persisted trie leaf blocks a bounded row window may scan.
-/// Keeps unindexed persisted range scans bounded even for large page limits.
-const MAX_PERSISTED_WINDOW_BLOCKS: usize = 256;
-
 /// The most keys that wait in a spent window, and that it looks at while it finds no row.
 pub(super) const SPENT_WINDOW_KEYS: usize = 1 << 16;
 
@@ -403,12 +395,7 @@ impl RowWindowAllowance {
 
     pub fn new(limit: std::num::NonZeroUsize) -> Self {
         let page_limit = rtdb_format::trie::TrieConfig::default().page_limit();
-        let rows = limit.get().saturating_add(page_limit);
-        let persisted_blocks = limit
-            .get()
-            .saturating_add(1)
-            .clamp(MIN_PERSISTED_WINDOW_BLOCKS, MAX_PERSISTED_WINDOW_BLOCKS);
-        let persisted_rows = persisted_blocks.saturating_mul(page_limit);
+        let (rows, persisted_rows) = step::window_limits(limit.get(), page_limit);
         Self {
             live_rows: Budget::new(rows as u64),
             persisted_rows: Budget::new(persisted_rows as u64),
@@ -429,14 +416,22 @@ impl RowWindowAllowance {
     pub(super) fn ended(&self) -> bool { step::window_ended(self.gave, self.over) }
 
     /// Charges live keys that were nominated.
-    pub(super) fn read(&mut self, rows: usize) { self.over |= !self.live_rows.spend(rows as u64); }
+    pub(super) fn read(&mut self, rows: usize) {
+        self.over = step::over_after_charge(self.over, self.live_rows.spend(rows as u64));
+    }
 
     /// Charges the rows of a persisted page.
-    pub(super) fn read_persisted(&mut self, rows: usize) { self.over |= !self.persisted_rows.spend(rows as u64); }
+    pub(super) fn read_persisted(&mut self, rows: usize) {
+        self.over = step::over_after_charge(self.over, self.persisted_rows.spend(rows as u64));
+    }
 
-    pub(super) fn retain(&mut self) { self.over |= !self.kept.spend(1); }
+    pub(super) fn retain(&mut self) {
+        self.over = step::over_after_charge(self.over, self.kept.spend(1));
+    }
 
-    pub(super) fn examine_history_header(&mut self) { self.over |= !self.history.spend(1); }
+    pub(super) fn examine_history_header(&mut self) {
+        self.over = step::over_after_charge(self.over, self.history.spend(1));
+    }
 }
 
 pub(super) fn row_window_exhausted() -> Anomaly {
@@ -535,4 +530,29 @@ fn repeated_history_refuses_before_delivering_an_unfunded_copy() {
     });
     assert_eq!(charges, 2);
     assert_eq!(result.unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+}
+
+#[test]
+fn persisted_window_bounds_include_lookahead_and_saturate() {
+    assert_eq!(step::window_limits(1, 10), (11, 160));
+    assert_eq!(step::window_limits(16, 10), (26, 170));
+    assert_eq!(step::window_limits(256, 10), (266, 2560));
+    assert_eq!(step::window_limits(usize::MAX, 10), (usize::MAX, 2560));
+    assert_eq!(step::window_limits(1, usize::MAX), (usize::MAX, usize::MAX));
+}
+
+#[test]
+fn a_failed_charge_still_allows_progress_but_cannot_be_forgotten() {
+    let mut window = RowWindowAllowance::new(std::num::NonZeroUsize::MIN);
+    window.read_persisted(usize::MAX);
+    assert!(window.spent());
+    assert!(!window.ended());
+    window.read(1);
+    window.retain();
+    window.examine_history_header();
+    window.gave();
+    assert!(window.ended());
+    assert_eq!(window.live_rows.spent(), 1);
+    assert_eq!(window.kept.spent(), 1);
+    assert_eq!(window.history.spent(), 1);
 }

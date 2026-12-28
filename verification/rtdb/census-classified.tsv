@@ -16110,18 +16110,18 @@ rust/crates/fold-persisted/src/persisted/read_set/seek.rs	batch_label	shell	hide
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	batch_labels	shell	reads the labels of a cell; anything that is no list of labels is the unknown label
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	copy_charged	shell	charges each row before it copies the list
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	exact_binary_point	shell	key_bound::is_point decides over the payload bounds
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	examine_history_header	shell	charges one row; Budget::spend decides whether it fits
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	examine_history_header	shell	Charges one history header and records the result with over_after_charge.
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	files_at	shell	current_may_need and kept decide
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	gave	shell	notes that a key was given out
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	missing_history	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	new	shell	gives each budget the rows or the persisted blocks of its window; Budget::new states each
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	new	shell	Constructs four budgets from window_limits with the configured trie page size.
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	nomination_id	shell	hands on the id and names its absence
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	nominee	shell	asked decides; hands on the key bytes of the id
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	payload	shell	key_bound::payload decides over the ends of the range and the tags of the two byte types
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	read	shell	gives back what `charge` answers for its own arguments and fields
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	read_persisted	shell	gives back what `charge` answers for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	read	shell	Charges nominated live rows and records the result with over_after_charge.
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	read_persisted	shell	Charges persisted page rows and records the result with over_after_charge.
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	restore_order	shell	puts each history that `restored` gives at its place
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	retain	shell	charges one row; Budget::spend decides whether it fits
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	retain	shell	Charges one kept version and records the result with over_after_charge.
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	row_window_exhausted	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	seek_at	shell	hands one seek to the reader with a charge for each event
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	seek_iid_window	shell	one_dense_cell, next_cell, probed_ids and past_cell_rows decide where the page ends

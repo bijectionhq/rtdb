@@ -2209,12 +2209,12 @@ rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs	rust/crates
 rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs	rust/crates/fold-persisted	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w48_a04_steps
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	rust/crates/fold-persisted	kernel+test	38	0	0	0	0	0	0	32	4	2	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs	rust/crates/fold-persisted	kernel	14	12	0	0	0	0	0	0	0	2	12	0	w15_c02_steps
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	rust/crates/fold-persisted	kernel+test	34	0	0	4	0	0	0	28	2	0	0	0	-
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	rust/crates/fold-persisted	kernel+test	36	0	0	4	0	0	0	28	4	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs	rust/crates/fold-persisted	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	read_caps
 rust/crates/fold-persisted/src/persisted/read_set/seek/counted.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	settled_values
 rust/crates/fold-persisted/src/persisted/read_set/seek/distinct.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	settled_values
 rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs	rust/crates/fold-persisted	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	settled_values
-rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs	rust/crates/fold-persisted	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w15_c05_steps
+rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs	rust/crates/fold-persisted	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w15_c05_steps
 rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w22_c01_steps
 rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	settled_values
 rust/crates/fold-persisted/src/persisted/read_set/shown.rs	rust/crates/fold-persisted	kernel+test	12	0	0	0	0	0	0	4	8	0	0	0	-

@@ -15,6 +15,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::window_step::over_after_charge": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+    "proof::window_step::persisted_blocks": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+    "proof::window_step::window_limits": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
     "proof::window_step::window_ended": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
     "proof::window_step::capped_sum": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
     "proof::window_step::capped_product": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
@@ -92,6 +95,125 @@
         {
           "file": "rust/crates/tx/src/transact/transact_step.rs",
           "function": "guard_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_no_minimum": {
+      "defect": "A small seek can stop before it examines a full depth-two trie.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "{ MIN_PERSISTED_WINDOW_BLOCKS }",
+          "replace": "{ wanted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "function": "persisted_blocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_no_maximum": {
+      "defect": "A large request lifts the bound on scanned blocks.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "{ MAX_PERSISTED_WINDOW_BLOCKS }",
+          "replace": "{ wanted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "function": "persisted_blocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_no_lookahead": {
+      "defect": "The scan has no lookahead block between the bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "let wanted = capped_sum(limit, 1);",
+          "replace": "let wanted = limit;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "function": "persisted_blocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_short_live": {
+      "defect": "The live budget omits the extra page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "capped_sum(limit, page_limit)",
+          "replace": "limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "function": "window_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_unbounded_persisted": {
+      "defect": "The persisted budget bypasses the block bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "capped_product(persisted_blocks(limit), page_limit)",
+          "replace": "capped_product(limit, page_limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "function": "window_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_reopens": {
+      "defect": "A successful charge reopens a spent window.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "    over || !admitted\n",
+          "replace": "    !admitted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "function": "over_after_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_ignores_failed_charge": {
+      "defect": "The first refused charge leaves the window unspent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "find": "    over || !admitted\n",
+          "replace": "    over\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs",
+          "function": "over_after_charge",
           "category": "postcondition not satisfied"
         }
       ]
