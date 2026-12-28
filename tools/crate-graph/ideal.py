@@ -31,7 +31,7 @@ BANDS = {
     'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell head-look cell-ingress cell-custody pool-feed',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight native-api pgwire',
-    'Provider leaves': 'aws-dr azure gcs identity-aws s3 store-fs telemetry',
+    'Provider leaves': 'aws-dr azure gcs identity-aws keys-fs s3 store-fs telemetry',
     'Assembly': 'deploy deploy-config engine engine-memory ffi-core host iam',
     'Artifacts': 'acceptance cli conformance ffi ffi-ephemeral ffi-sql identity-issuer sim testkit',
 }
@@ -121,6 +121,7 @@ USES = {
     'gcs': 'blob outbound',
     's3': 'blob identity outbound',
     'aws-dr': 'dr-recovery keys',  # The keystore over KMS and the recovery witness over DynamoDB.
+    'keys-fs': 'keys',
     'store-fs': 'blob',
     'erasure': 'file-rewrite gc',  # It carries out what collection decides.
     'maintenance': 'file-rewrite tx',  # It derives the sections of the typed tables with the derivation of the write path.
@@ -400,6 +401,8 @@ def permits(src_crate, dst_crate, kind):
         return dst in SIM_USES
     if dst in EXCLUSIVE:
         return src in EXCLUSIVE[dst]
+    if src == 'cell' and dst == 'keys-fs':
+        return kind == 'dev'  # Regional recovery exercises real single-host custody.
     if points_upward(src_crate, dst_crate):
         return False
     if src == 'typed-memory':

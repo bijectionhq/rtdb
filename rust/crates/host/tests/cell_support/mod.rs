@@ -920,7 +920,7 @@ impl Cell {
         incidents: Arc<dyn rtdb_observe::IncidentSink>, logs: &Arc<dyn PoolLogs>,
     ) -> Result<(DatabaseOpener, Arc<rtdb_erasure::DomainCollection>, Arc<rtdb_maintenance::jobs::DomainJobs>, Arc<UnitKeyrings>)> {
         let domain = rtdb_domain::storage_domain::StorageDomain::new(DOMAIN)?;
-        let keys = rtdb_keys::BucketKeyService::files(domain.clone(), self.key_files.0.clone(), Default::default(), &rtdb_effects::system::effects()).await?;
+        let keys = rtdb_keys_fs::files(domain.clone(), self.key_files.0.clone(), Default::default(), &rtdb_effects::system::effects()).await?;
         let (home, kms) = self.key_home().await?;
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));

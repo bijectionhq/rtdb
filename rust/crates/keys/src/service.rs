@@ -29,7 +29,7 @@ pub fn random_key(entropy: &dyn Entropy) -> Result<DataKey> {
 ///
 /// Durable custody and irreversible destruction are not asked of a service: the deployment settles them where it opens
 /// one. A cloud deployment opens [`crate::BucketKeyService::open`], which refuses media that keep old versions, replicate,
-/// lock objects or share a region. A local deployment opens [`crate::BucketKeyService::files`], which promises neither.
+/// lock objects or share a region. A local deployment opens `rtdb_keys_fs::files`, which promises neither.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Qualification {
     /// The recovery-region replica holds every generation the primary holds,

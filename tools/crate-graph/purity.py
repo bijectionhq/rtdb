@@ -58,6 +58,11 @@ NON_DECIDING = {f'rtdb-{name}' for name in (
     's3', 'store-fs', 'telemetry', 'wire-build',
 )}
 DECIDING = BELOW_ROOTS - NON_DECIDING
+# Only these storage implementations resolve paths (local log, log memory media,
+# disk tiers, spill files and staged artefacts). The blob port may borrow an open File.
+FILELESS_STORAGE = {name for name, band in ideal.MAP.items() if band == 'Storage and log'} - {
+    'rtdb-local-log', 'rtdb-log', 'rtdb-read-tiers', 'rtdb-scratch', 'rtdb-unit-store',
+}
 CLOCKLESS = BELOW_ROOTS - set(CLOCK_READERS)
 # The one crate below the roots that may reach the runtime's `spawn` and an ambient source of identities.
 PORTS = {'rtdb-effects'}
@@ -136,8 +141,7 @@ def forbidden(crate_name):
     kinds = set(EFFECTS) - {'clock', 'hash_order'} if crate_name in PURE else set()
     if crate_name in BELOW_ROOTS - PORTS:
         kinds |= {'spawn', 'identity', 'runtime_access', 'host_effects'}
-    if crate_name == 'rtdb-blob':
-        # The fs provider may lend an open File, but the blob port never resolves a path.
+    if crate_name in FILELESS_STORAGE:
         kinds |= {'fs', 'tokio_fs'}
     if crate_name in DECIDING:
         kinds |= {'hash_order', 'random'}
@@ -374,7 +378,8 @@ def selftest():
     mutants.append(('runtime probe', 'rtdb-blob', 'src/object.rs', 'tokio::runtime::Handle::try_current()', 'runtime_access'))
     for source, kind in [('std::fs::read(path)', 'fs'), ('tokio::fs::read(path).await', 'tokio_fs'),
                          ('use tokio::{sync, fs};', 'tokio_fs'), ('File::open(path)', 'fs')]:
-        mutants.append((source, 'rtdb-blob', 'src/object.rs', source, kind))
+        for crate in ('rtdb-blob', 'rtdb-keys', 'rtdb-dr-recovery', 'rtdb-store'):
+            mutants.append((source, crate, 'src/object.rs', source, kind))
     for crate in ('rtdb-dr-recovery', 'rtdb-cell', 'rtdb-store-fs', 'rtdb-client', 'rtdb-local-log'):
         for source in ('rtdb_effects::system::entropy()', 'use rtdb_effects::{Effects, system as os};',
                        'logkeeper_effects::Host::new()', 'use logkeeper_effects::{Entropy, Host};',

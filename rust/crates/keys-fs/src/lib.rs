@@ -15,6 +15,11 @@
 //! tombstone in both directories, which unlinks the generation's file and every temp file that a stopped create of it
 //! left there.
 
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+#![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic))]
+
 use std::{
     fs,
     io::{self, Read, Write},
@@ -26,15 +31,14 @@ use async_trait::async_trait;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 use rtdb_seal::{KeyMaterial, NonceMode, Record, Sealed};
-use super::{DomainMaterial, bind};
+use rtdb_keys::bucket::{DomainMaterial, bind};
 
-#[path = "file_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod file_step;
 
-use crate::bucket::{BucketKeyService, BucketPosture, KeyBucket, KeyPosture, Keystore, Medium, WrapContext};
+use rtdb_keys::{BucketKeyService, BucketPosture, KeyBucket, KeyPosture, Keystore, Medium, WrapContext};
 use rtdb_domain::storage_domain::StorageDomain;
-use crate::{DataKey, KeyFailure, data_key, random_key, service::Qualification};
+use rtdb_keys::{DataKey, KeyFailure, data_key, random_key};
 use bijection_effects::{Entropy, Monotonic, run_offloaded};
 use logkeeper_durable::{Disk, SyncPolicy, Synced, sync_directory};
 
@@ -43,30 +47,28 @@ const PRIMARY_REGION: &str = "local-primary";
 const REPLICA_REGION: &str = "local-replica";
 const KEY_FILE: &str = "domain.key";
 
-impl BucketKeyService {
-    /// Single node and development only. Generations live under
-    /// `root/primary` and `root/replica`, and the wrapping key in
-    /// `root/domain.key`, created with mode 0600 if absent. Every write is
-    /// fsynced and bound atomically, so keys last as long as this one disk.
-    /// `qualification()` reports no replica in step.
-    pub async fn files(domain: StorageDomain, root: impl Into<PathBuf>, policy: SyncPolicy, effects: &rtdb_effects::Effects) -> Result<Self> {
-        let root = root.into();
-        let runtime = effects.monotonic().clone();
-        let entropy = effects.entropy().clone();
-        let (primary, replica) = offload(effects.monotonic().as_ref(), move || -> Result<(Medium, Medium)> {
-            fs::create_dir_all(&root).map_err(|error| io_failure("create the key directory", &error))?;
-            let key = root.join(KEY_FILE);
-            let medium = |directory: &str, region: &str| -> Result<Medium> {
-                Ok(Medium {
-                    bucket: Arc::new(FileBucket::open(root.join(directory), region, runtime.clone(), entropy.clone(), policy)?),
-                    keystore: Arc::new(FileKeystore::open(&key, region, entropy.clone(), policy)?),
-                })
-            };
-            Ok((medium("primary", PRIMARY_REGION)?, medium("replica", REPLICA_REGION)?))
-        })
-        .await??;
-        Self::open_with_ceiling(domain, primary, replica, Qualification { replica_in_step: false }, effects).await
-    }
+/// Single node and development only. Generations live under
+/// `root/primary` and `root/replica`, and the wrapping key in
+/// `root/domain.key`, created with mode 0600 if absent. Every write is
+/// fsynced and bound atomically, so keys last as long as this one disk.
+/// `qualification()` reports no replica in step.
+pub async fn files(domain: StorageDomain, root: impl Into<PathBuf>, policy: SyncPolicy, effects: &rtdb_effects::Effects) -> Result<BucketKeyService> {
+    let root = root.into();
+    let runtime = effects.monotonic().clone();
+    let entropy = effects.entropy().clone();
+    let (primary, replica) = offload(effects.monotonic().as_ref(), move || -> Result<(Medium, Medium)> {
+        fs::create_dir_all(&root).map_err(|error| io_failure("create the key directory", &error))?;
+        let key = root.join(KEY_FILE);
+        let medium = |directory: &str, region: &str| -> Result<Medium> {
+            Ok(Medium {
+                bucket: Arc::new(FileBucket::open(root.join(directory), region, runtime.clone(), entropy.clone(), policy)?),
+                keystore: Arc::new(FileKeystore::open(&key, region, entropy.clone(), policy)?),
+            })
+        };
+        Ok((medium("primary", PRIMARY_REGION)?, medium("replica", REPLICA_REGION)?))
+    })
+    .await??;
+    BucketKeyService::open_local(domain, primary, replica, effects).await
 }
 
 /// A key bucket on a local directory.
@@ -99,7 +101,7 @@ impl FileBucket {
         let strays = relative.components().filter(|component| !matches!(component, Component::Normal(_))).count();
         if !file_step::is_plain_name(name.is_empty(), strays) {
             return Err(Anomaly::from_code(
-                crate::errors::KEY_OBJECT_NAME,
+                rtdb_keys::errors::KEY_OBJECT_NAME,
                 "A key object name is a relative path of plain components",
             ));
         }
@@ -340,18 +342,53 @@ async fn blocking<T: Send + 'static>(
 
 fn io_failure(action: &str, error: &io::Error) -> Anomaly {
     Anomaly::from_code(
-        crate::errors::KEY_FILE,
+        rtdb_keys::errors::KEY_FILE,
         format!("Could not {action}: {error}"),
     )
 }
 
 fn task_failure() -> Anomaly {
-    Anomaly::from_code(crate::errors::KEY_FILE_TASK, "A key file task did not complete")
+    Anomaly::from_code(rtdb_keys::errors::KEY_FILE_TASK, "A key file task did not complete")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, ProcessIdentity, Seed};
+    use rtdb_keys::{FaultyKeyService, KeyService, contract::exercise};
+    use rtdb_storage_encoding::coord::{DatabaseId, SpaceId};
+
+    #[tokio::test]
+    async fn file_backed_bucket_key_service_passes_contract_suite() {
+        let directory = tempfile::tempdir().unwrap();
+        let domain = StorageDomain::new("key-service-contract").unwrap();
+        let service = files(domain, directory.path(), Default::default(), &rtdb_effects::system::effects())
+            .await
+            .unwrap();
+        assert!(!service.qualification().replica_in_step);
+        exercise(&service, SpaceId::catalog(DatabaseId([1; 16]))).await;
+        directory.close().unwrap();
+    }
+
+    #[test]
+    fn faulty_file_backed_bucket_key_service_passes_contract_suite() {
+        let directory = tempfile::tempdir().unwrap();
+        let det = DeterministicEffects::new(Seed(30), FaultPlan::empty()).unwrap();
+        det.block_on(async {
+            let domain = StorageDomain::new("key-service-contract").unwrap();
+            let service = files(domain, directory.path(), Default::default(), &rtdb_effects::system::effects())
+                .await
+                .unwrap();
+            let faulty = FaultyKeyService::new(
+                Arc::new(service),
+                det.consultation(),
+                ProcessIdentity::new("n1"),
+            );
+            exercise(&faulty, SpaceId::catalog(DatabaseId([1; 16]))).await;
+        });
+        assert!(!det.trace().is_empty());
+        directory.close().unwrap();
+    }
 
     #[tokio::test]
     async fn a_replace_removes_the_copy_that_a_stopped_create_left() {

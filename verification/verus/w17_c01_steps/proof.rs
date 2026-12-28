@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/history/src/history_pin_rule_step.rs"]
 mod history_pin_rule_step;
-#[path = "../../../rust/crates/keys/src/bucket/file_step.rs"]
+#[path = "../../../rust/crates/keys-fs/src/file_step.rs"]
 mod file_step;
 #[path = "../../../rust/crates/cell/src/peer/control_client_step.rs"]
 mod control_client_step;

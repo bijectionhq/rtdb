@@ -9,7 +9,7 @@
   "subtle": ["auth", "crypto", "keys", "seal"]
  },
  "X-6": {
-  "zeroize": ["auth", "cell", "crypto", "dr-export", "dr-recovery", "embedded", "flight-sql", "grpc", "identity", "keys", "local-log", "read-token", "record-payload", "seal", "token-issuer", "unit-store"]
+  "zeroize": ["auth", "cell", "crypto", "dr-export", "dr-recovery", "embedded", "flight-sql", "grpc", "identity", "keys", "keys-fs", "local-log", "read-token", "record-payload", "seal", "token-issuer", "unit-store"]
  },
  "L-shape": {
   "async-stream": ["adapter-services", "flight-sql", "native-api", "query"],

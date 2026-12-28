@@ -283,7 +283,7 @@ mod tests {
     use std::sync::atomic::AtomicI64;
 
     use rtdb_effects::manual::SharedWall;
-    use rtdb_keys::{BucketKeyService, GenerationState, KeyService};
+    use rtdb_keys::{GenerationState, KeyService};
     use rtdb_dr_recovery::family_head::recovery::{
         buckets::generation_name, cell::keeper_rounds::round_at, witness::{WitnessTime, memory::MemoryWitnessTable},
     };
@@ -360,7 +360,7 @@ mod tests {
             ));
             witness.enroll_cell(CELL, Uuid::from_u128(2), NonZeroU64::MIN).await.unwrap();
             let keys = tempfile::tempdir().unwrap();
-            let (service, retirement) = BucketKeyService::files(domain.clone(), keys.path(), Default::default(), &rtdb_effects::system::effects()).await.unwrap().with_retirement();
+            let (service, retirement) = rtdb_keys_fs::files(domain.clone(), keys.path(), Default::default(), &rtdb_effects::system::effects()).await.unwrap().with_retirement();
             let generations = Arc::new(BucketGenerations::new(domain, Arc::new(retirement)));
             Self {
                 ledger: BucketLedger { witness, cell: Cell::new(CELL.to_owned()), schedule, generations },

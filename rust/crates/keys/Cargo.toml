@@ -14,7 +14,6 @@ test-support = ["dep:logkeeper-proto"]
 verus = ["logkeeper-primitives/verus", "bijection-object-store/verus",
     "bijection-effects/verus",
     "keyhome/verus",
-    "logkeeper-durable/verus",
     "logkeeper-proto?/verus",
     "logkeeper-segment-keys/verus",
     "rtdb-blob/verus",
@@ -47,7 +46,6 @@ rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 bytes.workspace = true
 keyhome.workspace = true
-logkeeper-durable.workspace = true
 logkeeper-proto = { workspace = true, optional = true }
 logkeeper-segment-keys.workspace = true
 parking_lot.workspace = true
@@ -58,7 +56,6 @@ zeroize.workspace = true
 [dev-dependencies]
 rtdb-columnar.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
-tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 

@@ -64035,15 +64035,6 @@
         "rtdb_keys::bucket::end_runs::StateRun::step": "rust/crates/keys/src/bucket/end_runs.rs",
         "rtdb_keys::bucket::end_runs::destroy": "rust/crates/keys/src/bucket/end_runs.rs",
         "rtdb_keys::bucket::end_runs::state": "rust/crates/keys/src/bucket/end_runs.rs",
-        "rtdb_keys::bucket::file::file_step::adopts_other": "rust/crates/keys/src/bucket/file_step.rs",
-        "rtdb_keys::bucket::file::file_step::ends_walk": "rust/crates/keys/src/bucket/file_step.rs",
-        "rtdb_keys::bucket::file::file_step::is_left_over": "rust/crates/keys/src/bucket/file_step.rs",
-        "rtdb_keys::bucket::file::file_step::is_missing": "rust/crates/keys/src/bucket/file_step.rs",
-        "rtdb_keys::bucket::file::file_step::is_plain_name": "rust/crates/keys/src/bucket/file_step.rs",
-        "rtdb_keys::bucket::file::file_step::is_removed": "rust/crates/keys/src/bucket/file_step.rs",
-        "rtdb_keys::bucket::file::file_step::is_whole_key": "rust/crates/keys/src/bucket/file_step.rs",
-        "rtdb_keys::bucket::file::file_step::others_may_use": "rust/crates/keys/src/bucket/file_step.rs",
-        "rtdb_keys::bucket::file::file_step::read_bound": "rust/crates/keys/src/bucket/file_step.rs",
         "rtdb_keys::bucket::make_run::MakeRun::step": "rust/crates/keys/src/bucket/make_run.rs",
         "rtdb_keys::bucket::make_run::begin": "rust/crates/keys/src/bucket/make_run.rs",
         "rtdb_keys::bucket::media_step::drift": "rust/crates/keys/src/bucket/media_step.rs",
@@ -64432,60 +64423,6 @@
           "file": "rust/crates/keys/src/memory/memory_step.rs",
           "find": "Some(false) => Standing::Destroyed",
           "replace": "Some(false) => Standing::Live"
-        },
-        "w17_c01_file_adopts_other": {
-          "function": "rtdb_keys::bucket::file::file_step::adopts_other",
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
-          "find": "    !bound\n",
-          "replace": "    bound\n"
-        },
-        "w17_c01_file_ends_walk": {
-          "function": "rtdb_keys::bucket::file::file_step::ends_walk",
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
-          "find": "    is_root || !inside\n",
-          "replace": "    !inside\n"
-        },
-        "w17_c01_file_is_left_over": {
-          "function": "rtdb_keys::bucket::file::file_step::is_left_over",
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
-          "find": "        if name[seen] != prefix[seen] {\n            return false;",
-          "replace": "        if name[seen] != prefix[seen] {\n            return true;"
-        },
-        "w17_c01_file_is_missing": {
-          "function": "rtdb_keys::bucket::file::file_step::is_missing",
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
-          "find": "        Some(absent) => absent,\n        None => false,\n",
-          "replace": "        Some(_absent) => true,\n        None => false,\n"
-        },
-        "w17_c01_file_is_plain_name": {
-          "function": "rtdb_keys::bucket::file::file_step::is_plain_name",
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
-          "find": "    !empty && strays == 0\n",
-          "replace": "    !empty\n"
-        },
-        "w17_c01_file_is_removed": {
-          "function": "rtdb_keys::bucket::file::file_step::is_removed",
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
-          "find": "        Some(absent) => absent,\n        None => true,\n",
-          "replace": "        Some(_absent) => true,\n        None => true,\n"
-        },
-        "w17_c01_file_is_whole_key": {
-          "function": "rtdb_keys::bucket::file::file_step::is_whole_key",
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
-          "find": "    read == 32\n",
-          "replace": "    read <= 32\n"
-        },
-        "w17_c01_file_others_may_use": {
-          "function": "rtdb_keys::bucket::file::file_step::others_may_use",
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
-          "find": "    mode % 8 != 0 || (mode / 8) % 8 != 0\n",
-          "replace": "    mode % 8 != 0\n"
-        },
-        "w17_c01_file_read_bound": {
-          "function": "rtdb_keys::bucket::file::file_step::read_bound",
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
-          "find": "    33\n",
-          "replace": "    32\n"
         },
         "w17_c09_bucket_is_in_step": {
           "function": "rtdb_keys::bucket::bucket_step::is_in_step",
@@ -65044,6 +64981,75 @@
           "file": "rust/crates/keys/src/database_keys/series_runs.rs",
           "find": "if !own_service || !own_series {",
           "replace": "if !own_series {"
+        }
+      }
+    },
+    "rust/crates/keys-fs": {
+      "required": {
+        "rtdb_keys_fs::file_step::adopts_other": "rust/crates/keys-fs/src/file_step.rs",
+        "rtdb_keys_fs::file_step::ends_walk": "rust/crates/keys-fs/src/file_step.rs",
+        "rtdb_keys_fs::file_step::is_left_over": "rust/crates/keys-fs/src/file_step.rs",
+        "rtdb_keys_fs::file_step::is_missing": "rust/crates/keys-fs/src/file_step.rs",
+        "rtdb_keys_fs::file_step::is_plain_name": "rust/crates/keys-fs/src/file_step.rs",
+        "rtdb_keys_fs::file_step::is_removed": "rust/crates/keys-fs/src/file_step.rs",
+        "rtdb_keys_fs::file_step::is_whole_key": "rust/crates/keys-fs/src/file_step.rs",
+        "rtdb_keys_fs::file_step::others_may_use": "rust/crates/keys-fs/src/file_step.rs",
+        "rtdb_keys_fs::file_step::read_bound": "rust/crates/keys-fs/src/file_step.rs"
+      },
+      "controls": {
+        "w17_c01_file_adopts_other": {
+          "function": "rtdb_keys_fs::file_step::adopts_other",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "find": "    !bound\n",
+          "replace": "    bound\n"
+        },
+        "w17_c01_file_ends_walk": {
+          "function": "rtdb_keys_fs::file_step::ends_walk",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "find": "    is_root || !inside\n",
+          "replace": "    !inside\n"
+        },
+        "w17_c01_file_is_left_over": {
+          "function": "rtdb_keys_fs::file_step::is_left_over",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "find": "        if name[seen] != prefix[seen] {\n            return false;",
+          "replace": "        if name[seen] != prefix[seen] {\n            return true;"
+        },
+        "w17_c01_file_is_missing": {
+          "function": "rtdb_keys_fs::file_step::is_missing",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "find": "        Some(absent) => absent,\n        None => false,\n",
+          "replace": "        Some(_absent) => true,\n        None => false,\n"
+        },
+        "w17_c01_file_is_plain_name": {
+          "function": "rtdb_keys_fs::file_step::is_plain_name",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "find": "    !empty && strays == 0\n",
+          "replace": "    !empty\n"
+        },
+        "w17_c01_file_is_removed": {
+          "function": "rtdb_keys_fs::file_step::is_removed",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "find": "        Some(absent) => absent,\n        None => true,\n",
+          "replace": "        Some(_absent) => true,\n        None => true,\n"
+        },
+        "w17_c01_file_is_whole_key": {
+          "function": "rtdb_keys_fs::file_step::is_whole_key",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "find": "    read == 32\n",
+          "replace": "    read <= 32\n"
+        },
+        "w17_c01_file_others_may_use": {
+          "function": "rtdb_keys_fs::file_step::others_may_use",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "find": "    mode % 8 != 0 || (mode / 8) % 8 != 0\n",
+          "replace": "    mode % 8 != 0\n"
+        },
+        "w17_c01_file_read_bound": {
+          "function": "rtdb_keys_fs::file_step::read_bound",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "find": "    33\n",
+          "replace": "    32\n"
         }
       }
     },

@@ -7,6 +7,7 @@ use crate::{GenerationState, KeyFailure, KeyService, random_key};
 
 /// Exercises generation creation (including idempotency), three-way state, wrap/unwrap round-trip,
 /// AAD context binding, and unknown generation refusal over any [`KeyService`].
+#[allow(clippy::unwrap_used, reason = "This test contract asserts each service operation succeeds.")]
 pub async fn exercise(service: &dyn KeyService, domain: SpaceId) {
     let gen1 = ServiceGeneration::token(domain, 1);
     let missing = ServiceGeneration::token(domain, 99);
@@ -57,37 +58,6 @@ mod tests {
             exercise(&faulty, SpaceId([2; 32])).await;
         });
         assert!(!det.trace().is_empty());
-    }
-
-    #[tokio::test]
-    async fn file_backed_bucket_key_service_passes_contract_suite() {
-        let directory = tempfile::tempdir().unwrap();
-        let domain = StorageDomain::new("key-service-contract").unwrap();
-        let service = BucketKeyService::files(domain, directory.path(), Default::default(), &rtdb_effects::system::effects())
-            .await
-            .unwrap();
-        exercise(&service, SpaceId::catalog(DatabaseId([1; 16]))).await;
-        directory.close().unwrap();
-    }
-
-    #[test]
-    fn faulty_file_backed_bucket_key_service_passes_contract_suite() {
-        let directory = tempfile::tempdir().unwrap();
-        let det = DeterministicEffects::new(Seed(30), FaultPlan::empty()).unwrap();
-        det.block_on(async {
-            let domain = StorageDomain::new("key-service-contract").unwrap();
-            let service = BucketKeyService::files(domain, directory.path(), Default::default(), &rtdb_effects::system::effects())
-                .await
-                .unwrap();
-            let faulty = FaultyKeyService::new(
-                Arc::new(service),
-                det.consultation(),
-                ProcessIdentity::new("n1"),
-            );
-            exercise(&faulty, SpaceId::catalog(DatabaseId([1; 16]))).await;
-        });
-        assert!(!det.trace().is_empty());
-        directory.close().unwrap();
     }
 
     #[tokio::test]

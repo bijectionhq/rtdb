@@ -2,7 +2,7 @@
 
 [Embedded composition](embedded.md) specifies the target contract for typed decisions over one local keeper.
 
-Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Storage` · Crates: `rtdb-blob`, `rtdb-format`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`.
+Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Storage` · Crates: `rtdb-blob`, `rtdb-format`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-keys-fs`, `rtdb-s3`, `rtdb-aws-dr`.
 
 ## Registered maintenance
 
@@ -151,7 +151,7 @@ The wrapping key never enters RTDB, and the port has no call that creates, rotat
 | Implementation | Where its key is | Who opens it |
 |---|---|---|
 | `rtdb_aws_dr::key_bucket::KmsKeystore` | A multi-Region KMS key | A cloud deployment |
-| `rtdb_keys::bucket::FileKeystore` | A local key file | A local deployment |
+| `rtdb_keys_fs::FileKeystore` | A local key file | A local deployment |
 | `rtdb_keys::bucket::MemoryKeystore` | Memory | Tests and memory media |
 
 The context of a call is associated data, so a wrapped key opens only under the context that it was wrapped under.
@@ -280,7 +280,7 @@ A second bucket that does not answer leaves the open standing, and no generation
 A posture that was shown is not read again; the bucket policies keep it from changing afterwards.
 Nobody is denied `s3:PutBucketPolicy` or `s3:DeleteBucketPolicy` on a key bucket, and either right can remove those denials.
 Premise X-9 therefore covers every principal that holds one of them, not only the role that applies the module.
-A local deployment opens `BucketKeyService::files` on one disk, and its processes listen on loopback only.
+A local deployment opens `rtdb_keys_fs::files` on one disk, and its processes listen on loopback only.
 Its keys last as long as that disk, and the disk may keep a readable copy of a destroyed key, so premise X-9 does not hold there and an erasure settled in a local cell is no evidence of physical erasure.
 
 **Premise: only RTDB's own server roles write the key buckets, each on its own paths.**

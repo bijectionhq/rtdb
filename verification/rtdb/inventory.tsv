@@ -5477,8 +5477,8 @@ rust/crates/keys/src/bucket.rs	stored_key	verus	keep	r-w1-core	A slot's bytes sa
 rust/crates/keys/src/bucket.rs	w17_c09_steps	verus	keep	r-w1-core	W17-C09: Pure decisions for Arrow IPC columns, erase records, instant edits, cube-face cells and key-domain names. (w17_c09_steps)	inferred	active
 rust/crates/keys/src/bucket/bucket_step.rs	w17_c09_steps	verus	keep	r-w1-core	W17-C09: Pure decisions for Arrow IPC columns, erase records, instant edits, cube-face cells and key-domain names. (w17_c09_steps)	design	active
 rust/crates/keys/src/bucket/end_runs.rs	end_runs	verus	keep	r-w1-core	A generation is destroyed only in both regions (end_runs)	design	active
-rust/crates/keys/src/bucket/file.rs	w17_c01_steps	verus	keep	r-w1-core	W17-C01: Pure decisions for pin windows, file key media, deadline reservations, calls to Control, Arrow parts and column scopes. (w17_c01_steps)	inferred	active
-rust/crates/keys/src/bucket/file_step.rs	w17_c01_steps	verus	keep	r-w1-core	W17-C01: Pure decisions for pin windows, file key media, deadline reservations, calls to Control, Arrow parts and column scopes. (w17_c01_steps)	design	active
+rust/crates/keys-fs/src/lib.rs	w17_c01_steps	verus	keep	r-w1-core	W17-C01: Pure decisions for pin windows, file key media, deadline reservations, calls to Control, Arrow parts and column scopes. (w17_c01_steps)	inferred	active
+rust/crates/keys-fs/src/file_step.rs	w17_c01_steps	verus	keep	r-w1-core	W17-C01: Pure decisions for pin windows, file key media, deadline reservations, calls to Control, Arrow parts and column scopes. (w17_c01_steps)	design	active
 rust/crates/keys/src/bucket/make_run.rs	make_run	verus	keep	r-w1-core	A generation is made only in both regions (make_run)	design	active
 rust/crates/keys/src/bucket/media_step.rs	media_step	verus	keep	r-w1-core	Two key buckets forget a destroyed key in two regions (media_step)	design	active
 rust/crates/keys/src/bucket/memory.rs	w23_c12_steps	verus	keep	r-w1-core	W23-C12: Stage retirements, artefact reads, receipt policy, inherited erase records, memory buckets and scan partitioning. (w23_c12_steps)	inferred	active

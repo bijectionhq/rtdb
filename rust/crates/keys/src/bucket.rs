@@ -53,7 +53,6 @@ use {
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod end_runs;
-mod file;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod make_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -64,18 +63,19 @@ mod stored_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bucket_step;
 
-pub use file::{FileBucket, FileKeystore};
 pub use memory::{MemoryBucket, MemoryKeystore};
 
 use end_runs::Region;
 use stored_key::StoredKey;
 
-struct DomainMaterial;
+/// Sealing domain shared by the in-memory and filesystem keystores.
+pub struct DomainMaterial;
 impl KeySource for DomainMaterial {
     const DOMAIN: &'static str = "rtdb/keys/local-domain-key/v1";
 }
 
-fn bind(label: &'static str, context: &WrapContext) -> Binding {
+/// Bind each wrap-context pair in canonical order under the medium's label.
+pub fn bind(label: &'static str, context: &WrapContext) -> Binding {
     context.iter().fold(Binding::new(label), |binding, (key, value)| {
         binding.with_str(key).with_str(value)
     })
@@ -228,6 +228,11 @@ impl BucketKeyService {
             effects,
         )
         .await
+    }
+
+    /// Two media on a single host can never attest independent regional custody.
+    pub async fn open_local(domain: StorageDomain, primary: Medium, replica: Medium, effects: &rtdb_effects::Effects) -> Result<Self> {
+        Self::open_with_ceiling(domain, primary, replica, Qualification::DRIFTED, effects).await
     }
 
     async fn open_with_ceiling(

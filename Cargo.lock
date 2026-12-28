@@ -4119,6 +4119,7 @@ dependencies = [
  "rtdb-identity",
  "rtdb-index",
  "rtdb-keys",
+ "rtdb-keys-fs",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
@@ -4574,6 +4575,7 @@ dependencies = [
  "rtdb-identity",
  "rtdb-identity-aws",
  "rtdb-keys",
+ "rtdb-keys-fs",
  "rtdb-log",
  "rtdb-net",
  "rtdb-outbound",
@@ -5423,6 +5425,7 @@ dependencies = [
  "rtdb-index-witness",
  "rtdb-ipc",
  "rtdb-keys",
+ "rtdb-keys-fs",
  "rtdb-lang",
  "rtdb-lineage",
  "rtdb-log",
@@ -5648,7 +5651,6 @@ dependencies = [
  "bytes",
  "futures",
  "keyhome",
- "logkeeper-durable",
  "logkeeper-primitives",
  "logkeeper-proto",
  "logkeeper-segment-keys",
@@ -5666,6 +5668,24 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "subtle",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "rtdb-keys-fs"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bijection-effects",
+ "logkeeper-durable",
+ "rtdb-domain",
+ "rtdb-effects",
+ "rtdb-keys",
+ "rtdb-seal",
+ "rtdb-storage-encoding",
+ "rtdb-value",
  "tempfile",
  "tokio",
  "uuid",

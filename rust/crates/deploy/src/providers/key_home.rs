@@ -129,7 +129,7 @@ pub(super) fn medium(bound: &Bound<'_>, bucket: &str, key: &KmsKeyArn) -> Result
 pub(super) async fn key_service(bound: &Bound<'_>) -> Result<BucketKeyService> {
     let domain = StorageDomain::new(bound.deployment().domain())?;
     match bound.deployment() {
-        Deployment::Local(local) => BucketKeyService::files(domain, local.keys.directory.clone(), super::apple_sync()?.into(), bound.effects()).await,
+        Deployment::Local(local) => rtdb_keys_fs::files(domain, local.keys.directory.clone(), super::apple_sync()?.into(), bound.effects()).await,
         Deployment::Cloud(cloud) => {
             let ((name, key), (other, backup)) = routes(&cloud.keys);
             let primary = medium(bound, name, key)?;

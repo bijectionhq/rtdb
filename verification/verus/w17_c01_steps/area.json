@@ -2,7 +2,7 @@
   "summary": "Pure decisions for pin windows, file key media, deadline reservations, calls to Control, Arrow parts and column scopes.",
   "caller_sources": [
     "rust/crates/history/src/history_pin.rs",
-    "rust/crates/keys/src/bucket/file.rs",
+    "rust/crates/keys-fs/src/lib.rs",
     "rust/crates/cell/src/peer/control_client.rs",
     "rust/crates/columnar/src/parts.rs",
     "rust/crates/sql/src/column_bindings.rs"
@@ -20,15 +20,15 @@
     "proof::history_pin_rule_step::pin_feed_refused_check": "rust/crates/history/src/history_pin_rule_step.rs",
     "proof::history_pin_rule_step::is_closed": "rust/crates/history/src/history_pin_rule_step.rs",
     "proof::history_pin_rule_step::is_one_tombstone": "rust/crates/history/src/history_pin_rule_step.rs",
-    "proof::file_step::is_plain_name": "rust/crates/keys/src/bucket/file_step.rs",
-    "proof::file_step::others_may_use": "rust/crates/keys/src/bucket/file_step.rs",
-    "proof::file_step::read_bound": "rust/crates/keys/src/bucket/file_step.rs",
-    "proof::file_step::is_whole_key": "rust/crates/keys/src/bucket/file_step.rs",
-    "proof::file_step::is_missing": "rust/crates/keys/src/bucket/file_step.rs",
-    "proof::file_step::is_removed": "rust/crates/keys/src/bucket/file_step.rs",
-    "proof::file_step::adopts_other": "rust/crates/keys/src/bucket/file_step.rs",
-    "proof::file_step::ends_walk": "rust/crates/keys/src/bucket/file_step.rs",
-    "proof::file_step::is_left_over": "rust/crates/keys/src/bucket/file_step.rs",
+    "proof::file_step::is_plain_name": "rust/crates/keys-fs/src/file_step.rs",
+    "proof::file_step::others_may_use": "rust/crates/keys-fs/src/file_step.rs",
+    "proof::file_step::read_bound": "rust/crates/keys-fs/src/file_step.rs",
+    "proof::file_step::is_whole_key": "rust/crates/keys-fs/src/file_step.rs",
+    "proof::file_step::is_missing": "rust/crates/keys-fs/src/file_step.rs",
+    "proof::file_step::is_removed": "rust/crates/keys-fs/src/file_step.rs",
+    "proof::file_step::adopts_other": "rust/crates/keys-fs/src/file_step.rs",
+    "proof::file_step::ends_walk": "rust/crates/keys-fs/src/file_step.rs",
+    "proof::file_step::is_left_over": "rust/crates/keys-fs/src/file_step.rs",
     "proof::control_client_step::is_registered": "rust/crates/cell/src/peer/control_client_step.rs",
     "proof::control_client_step::is_reported": "rust/crates/cell/src/peer/control_client_step.rs",
     "proof::control_client_step::is_drained": "rust/crates/cell/src/peer/control_client_step.rs",
@@ -145,14 +145,14 @@
       "defect": "Takes a name that climbs out of the medium.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "find": "    !empty && strays == 0\n",
           "replace": "    !empty\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "function": "is_plain_name",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "Takes a key file that its group can read.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "find": "    mode % 8 != 0 || (mode / 8) % 8 != 0\n",
           "replace": "    mode % 8 != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "function": "others_may_use",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "Reads no byte past a key, so a longer file passes for one.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "find": "    33\n",
           "replace": "    32\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "function": "read_bound",
           "category": "postcondition not satisfied"
         }
@@ -196,14 +196,14 @@
       "defect": "Takes the beginning of a key for a whole one.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "find": "    read == 32\n",
           "replace": "    read <= 32\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "function": "is_whole_key",
           "category": "postcondition not satisfied"
         }
@@ -213,14 +213,14 @@
       "defect": "Takes a file that cannot be read for a missing one.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "find": "        Some(absent) => absent,\n        None => false,\n",
           "replace": "        Some(_absent) => true,\n        None => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "function": "is_missing",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "Goes on where a left copy could not be removed.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "find": "        Some(absent) => absent,\n        None => true,\n",
           "replace": "        Some(_absent) => true,\n        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "function": "is_removed",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "Keeps a key that lost to an earlier one.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "find": "    !bound\n",
           "replace": "    bound\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "function": "adopts_other",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "Walks on past the root of the medium.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "find": "    is_root || !inside\n",
           "replace": "    !inside\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "function": "ends_walk",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "Removes a file of another object.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "find": "        if name[seen] != prefix[seen] {\n            return false;",
           "replace": "        if name[seen] != prefix[seen] {\n            return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
           "function": "is_left_over",
           "category": "postcondition not satisfied"
         }

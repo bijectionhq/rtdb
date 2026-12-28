@@ -176,6 +176,9 @@ class Architecture(unittest.TestCase):
         self.assertTrue(ideal.permits('rtdb-acceptance', 'rtdb-host', 'dev'))
         self.assertFalse(ideal.permits('rtdb-pgwire', 'rtdb-host', 'dev'))
         self.assertFalse(ideal.permits('rtdb-reclaim', 'rtdb-store-fs', 'dev'))
+        self.assertTrue(ideal.permits('rtdb-cell', 'rtdb-keys-fs', 'dev'))
+        self.assertFalse(ideal.permits('rtdb-cell', 'rtdb-keys-fs', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-keys', 'rtdb-keys-fs', 'dev'))
 
     def test_the_two_storage_side_bands_are_level_and_name_every_edge_between_them(self):
         self.assertEqual(ideal.BAND_RANK['Transport and security'], ideal.BAND_RANK['Storage and log'])

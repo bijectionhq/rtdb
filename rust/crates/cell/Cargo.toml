@@ -107,6 +107,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-keys-fs.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }
 rtdb-cell = { path = ".", features = ["test-support"] }
 bijection-object-store.workspace = true

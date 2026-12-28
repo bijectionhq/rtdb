@@ -30,6 +30,7 @@ verus = ["logkeeper-primitives/verus", "logkeeper-pki/verus", "logkeeper-objects
     "rtdb-host/verus",
     "rtdb-identity/verus",
     "rtdb-keys/verus",
+    "rtdb-keys-fs/verus",
     "rtdb-log/verus",
     "rtdb-recovery-proof/verus",
     "rtdb-store/verus",
@@ -85,6 +86,7 @@ rtdb-host.workspace = true
 rtdb-identity.workspace = true
 rtdb-identity-aws.workspace = true
 rtdb-keys.workspace = true
+rtdb-keys-fs.workspace = true
 rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-recovery-proof.workspace = true

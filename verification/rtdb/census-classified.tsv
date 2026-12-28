@@ -21371,6 +21371,7 @@ rust/crates/keys/src/bucket.rs	object	shell	passes the domain and the generation
 rust/crates/keys/src/bucket.rs	object_name	shell	formats the name of one key object
 rust/crates/keys/src/bucket.rs	of_recovery	shell	one read of the recovery region against a time limit; the class of its error names the refusal
 rust/crates/keys/src/bucket.rs	open	shell	passes its arguments to a constructor, or asks the keystore for one stored master
+rust/crates/keys/src/bucket.rs	open_local	shell	opens both local media with the single-host qualification ceiling
 rust/crates/keys/src/bucket.rs	open_with_ceiling	shell	builds the service as drifted and requalifies it
 rust/crates/keys/src/bucket.rs	pair_drift	shell	words the drift that media_step::drift finds
 rust/crates/keys/src/bucket.rs	qualification	shell	reads the drift under its lock; bucket_step::is_in_step decides
@@ -21384,29 +21385,29 @@ rust/crates/keys/src/bucket.rs	unwrap	shell	fetches the master and passes it to 
 rust/crates/keys/src/bucket.rs	unwrap_to_lease	shell	passes the call to unwrap_master and copies the end of the lease
 rust/crates/keys/src/bucket.rs	with_retirement	shell	passes the service to KeyRetirement::for_service
 rust/crates/keys/src/bucket.rs	wrap	shell	fetches the master and passes it to wrap_with_key
-rust/crates/keys/src/bucket/file.rs	absence	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	blocking	shell	runs one blocking operation through offload and names the action in its error; open callees: offload (this file)
-rust/crates/keys/src/bucket/file.rs	create	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	create_file	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	create_key	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	ensure_directory	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	files	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	get	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	io_failure	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	offload	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	open	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	parent	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	path	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	posture	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	read_key	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	remove_left_overs	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	replace	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	replace_file	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	task_failure	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	temp_prefix	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	unwrap	shell	one Record::open call, which decides whether the record is authentic; data_key takes only a whole key; open callees: open (this file), bind (keys/src/bucket.rs)
-rust/crates/keys/src/bucket/file.rs	wrap	shell	one Record::seal call; open callees: bind (keys/src/bucket.rs)
-rust/crates/keys/src/bucket/file.rs	write_temp	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	absence	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	blocking	shell	runs one blocking operation through offload and names the action in its error; open callees: offload (this file)
+rust/crates/keys-fs/src/lib.rs	create	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	create_file	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	create_key	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	ensure_directory	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	files	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	get	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	io_failure	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	offload	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	open	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	parent	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	path	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	posture	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	read_key	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	remove_left_overs	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	replace	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	replace_file	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	task_failure	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	temp_prefix	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	unwrap	shell	one Record::open call, which decides whether the record is authentic; data_key takes only a whole key; open callees: open (this file), bind (keys/src/bucket.rs)
+rust/crates/keys-fs/src/lib.rs	wrap	shell	one Record::seal call; open callees: bind (keys/src/bucket.rs)
+rust/crates/keys-fs/src/lib.rs	write_temp	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/memory.rs	create	shell	inserts the admitted bytes while holding the name lock
 rust/crates/keys/src/bucket/memory.rs	get	shell	one lookup under the lock
 rust/crates/keys/src/bucket/memory.rs	memory	shell	opens the service with two regional media and the replication ceiling
