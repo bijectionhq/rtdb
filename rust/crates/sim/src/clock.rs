@@ -67,6 +67,7 @@ impl Future for Sleep<'_> {
         let seat = match step::registration(line.now.as_nanos(), self.deadline.as_nanos(), self.seat, &mut line.seats) {
             Wait::Ready => return Poll::Ready(()),
             Wait::Pending(seat) => seat,
+            #[expect(clippy::panic, reason = "Sleep has no error channel and must stop before a sleeper takes the wake sentinel.")]
             Wait::Exhausted => panic!("simulated clock exhausted its sleeper seats"),
         };
         line.sleepers.insert((self.deadline, seat), context.waker().clone());
@@ -146,6 +147,19 @@ mod tests {
             drop(running);
             assert!(answer.await.is_err());
         });
+    }
+
+    #[test]
+    #[should_panic(expected = "simulated clock exhausted its sleeper seats")]
+    fn the_clock_stops_before_a_wait_can_take_the_split_sentinel() {
+        let clock = SimClock::new();
+        clock.line.lock().seats = u64::MAX - 1;
+        let mut context = Context::from_waker(Waker::noop());
+        let mut last = clock.sleep(Duration::from_secs(1));
+        assert!(last.as_mut().poll(&mut context).is_pending());
+        assert!(last.as_mut().poll(&mut context).is_pending());
+        let mut another = clock.sleep(Duration::from_secs(1));
+        let _ = another.as_mut().poll(&mut context);
     }
 
     #[test]
