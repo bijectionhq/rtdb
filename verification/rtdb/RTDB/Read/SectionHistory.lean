@@ -26,8 +26,8 @@ has the entry of each event that it owns. This file shows that each step that ma
   (`a_carried_section_names_no_erased_version`, `a_carry_keeps_each_count`).
 * What such a merge leaves out changes no read beside the files that it did not read, where the mask of the read covers
   the mask of the merge (`a_merge_beside_unread_files_reads_alike`).
-* Where each run has the section or predates the generation, no read is refused (`a_covered_index_is_served`). An
-  activation asks for this (`an_activated_index_is_served`), but a wrong answer to it costs a repair and never a row.
+* Where each run has the section or predates the generation, no read is refused (`a_covered_index_is_served`).
+  The owner's coverage counts establish this premise (`complete_coverage_serves_the_index`).
 * A read takes the newest router of a place that was activated at or below its cut (`the_newest_router_is_chosen`,
   `the_chosen_serves`).
 
@@ -350,21 +350,8 @@ theorem a_served_section_holds_each_row_of_its_cut [DecidableEq Version] {genera
     net cut row.version served = if row.life.stands cut then 1 else 0 :=
   a_standing_row_is_posted_once ⟨once, later, fun run among => a_made_run_is_kept (made run among), whole⟩ answer cut row held
 
-/-- `Preparation`: a stage that is still live, a typed evolution without one, or a SQL declaration without one. -/
-inductive Prepared where
-  | staged
-  | evolved
-  | declared
-
 /-- Rust `activation_step::covered`, by link area `section_activation`. -/
 def covered (owners missing : Nat) : Bool := decide (0 < owners) && decide (missing = 0)
-
-/-- Rust `activation_step::activates`, by link area `section_activation`. -/
-def activates (prepared : Prepared) (held missing owners : Nat) : Bool :=
-  covered owners missing && match prepared with
-    | .staged => true
-    | .evolved => false
-    | .declared => decide (held = 0)
 
 /-- Whether a router that is active since `activated` serves a read at `cut`. Rust `activation_step::serves`, by link area
 `section_activation`. -/
@@ -495,13 +482,10 @@ theorem none_lacks {generation : Nat} : ∀ {runs : List (Run Version)}, lacking
       omega
     · exact none_lacks (by omega) run later
 
-/-- Where the coverage counts every run of the cut, an index that becomes active refuses no read of them. -/
-theorem an_activated_index_is_served {generation : Nat} {runs : List (Run Version)} {prepared : Prepared}
-    {held owners : Nat} (active : activates prepared held (lacking generation runs) owners = true) :
+/-- Where the missing count includes every run of the cut, complete coverage suffices to read the index. -/
+theorem complete_coverage_serves_the_index {generation : Nat} {runs : List (Run Version)}
+    {owners : Nat} (complete : covered owners (lacking generation runs) = true) :
     ∃ served, OrderedPostings.read generation runs = some served := by
-  have complete : covered owners (lacking generation runs) = true := by
-    unfold activates at active
-    exact (Bool.and_eq_true_iff.mp active).1
   exact a_covered_index_is_served runs (none_lacks (of_decide_eq_true (Bool.and_eq_true_iff.mp complete).2))
 
 /-! ## Controls -/
@@ -532,7 +516,7 @@ theorem a_backfill_with_an_older_mask_is_refused :
 #print axioms a_merge_of_whole_inputs_is_made
 #print axioms a_served_section_holds_each_row_of_its_cut
 #print axioms a_covered_index_is_served
-#print axioms an_activated_index_is_served
+#print axioms complete_coverage_serves_the_index
 #print axioms no_erased_sample_keeps_its_model
 #print axioms no_model_outlives_a_removed_row
 #print axioms retraining_threshold

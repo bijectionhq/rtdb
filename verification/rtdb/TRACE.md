@@ -1665,7 +1665,7 @@ The table says what is registered. A run record says what passed.
 | [`seat_tenure`](../verus/seat_tenure/area.json) | 14 | 9 | `rust/crates/writer/src/pipeline/seat/occupancy.rs`, `rust/crates/writer/src/pipeline/seat/tenure_step.rs` |
 | [`seat_turn`](../verus/seat_turn/area.json) | 19 | 19 | `rust/crates/log/src/seat/turn.rs` |
 | [`seat_view`](../verus/seat_view/area.json) | 17 | 17 | `rust/crates/writer/src/pipeline/seat/view.rs` |
-| [`section_activation`](../verus/section_activation/area.json) | 15 | 7 | `rust/crates/index/src/activation_step.rs` |
+| [`section_activation`](../verus/section_activation/area.json) | 16 | 9 | `rust/crates/index/src/activation_step.rs`, `rust/crates/index/src/lifecycle.rs` |
 | [`section_blocks`](../verus/section_blocks/area.json) | 23 | 17 | `rust/crates/index/src/section/blocks.rs`, `rust/crates/index/src/section/clock.rs` |
 | [`section_carry`](../verus/section_carry/area.json) | 10 | 7 | `rust/crates/maintenance/src/carry_step.rs` |
 | [`section_failure`](../verus/section_failure/area.json) | 5 | 11 | `rust/crates/maintenance/src/jobs/section_step.rs` |

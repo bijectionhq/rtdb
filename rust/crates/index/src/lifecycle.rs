@@ -1,11 +1,14 @@
 //! Passive admission rules shared by typed and SQL index declarations.
 
-use serde::{Deserialize, Serialize};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 use crate::activation_step;
 
 /// Counts observed for a projection at the caller's selected cut.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct SectionCoverage {
     pub held: u64,
     pub missing: u64,
@@ -13,6 +16,9 @@ pub struct SectionCoverage {
 }
 
 impl SectionCoverage {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == activation_step::covered_spec(self.owners, self.missing),
+    ))]
     pub fn complete(self) -> bool { activation_step::covered(self.owners, self.missing) }
 }
 

@@ -1,14 +1,15 @@
-use crate::production::{covered, outlives_rows, serves, takes_model, takes_over, trains_again};
+use crate::activation_step::{outlives_rows, serves, takes_model, takes_over, trains_again};
+use crate::lifecycle::SectionCoverage;
 use vstd::prelude::*;
 
 verus! {
 
-/// Coverage requires an answer from an owner and no missing runs.
-pub fn an_uncovered_index_stays_inactive(missing: u64, owners: u32)
-    requires missing > 0 || owners == 0,
+/// No number of held sections can compensate for an absent owner answer or a missing run.
+pub fn coverage_ignores_held_sections(held: u64, missing: u64, owners: u32) -> (out: bool)
+    ensures out == (owners > 0 && missing == 0),
 {
-    let out = covered(owners, missing);
-    assert(!out);
+    let counts = SectionCoverage { held, missing, owners };
+    counts.complete()
 }
 
 /// LAW: a router serves at no cut below its activation, and at each cut from there on.

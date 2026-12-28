@@ -60529,6 +60529,7 @@
         "rtdb_index::kept_total::kept_total_step::has_payload": "rust/crates/index/src/kept_total_step.rs",
         "rtdb_index::kept_total::kept_total_step::retained": "rust/crates/index/src/kept_total_step.rs",
         "rtdb_index::kept_total::kept_total_step::unexpired": "rust/crates/index/src/kept_total_step.rs",
+        "rtdb_index::lifecycle::SectionCoverage::complete": "rust/crates/index/src/lifecycle.rs",
         "rtdb_index::moved_entry::holds_version": "rust/crates/index/src/moved_entry.rs",
         "rtdb_index::moved_entry::moved": "rust/crates/index/src/moved_entry.rs",
         "rtdb_index::moved_entry::replace_version": "rust/crates/index/src/moved_entry.rs",
@@ -60824,6 +60825,12 @@
           "file": "rust/crates/index/src/activation_step.rs",
           "find": "-> bool { owners > 0 && missing == 0 }",
           "replace": "-> bool { missing == 0 }"
+        },
+        "coverage_ignores_missing_sections": {
+          "function": "rtdb_index::lifecycle::SectionCoverage::complete",
+          "file": "rust/crates/index/src/lifecycle.rs",
+          "find": "activation_step::covered(self.owners, self.missing)",
+          "replace": "activation_step::covered(self.owners, 0)"
         },
         "kept_whole_hole": {
           "function": "rtdb_index::kept_total::coverage::ErasedColumns::covers",

@@ -1,7 +1,7 @@
 {
   "summary": "When an index becomes active and from which cut on an active router serves. Coverage requires at least one owner and no missing runs, and a router serves at no cut below its activation. A read takes the newest router that serves at its cut. An erase takes each model that its rows or units can have trained, and a place is trained again only after a pause.",
   "caller_sources": [
-    "rust/crates/index/src/lifecycle.rs",
+    "rust/crates/index/src/generation.rs",
     "rust/crates/index/src/router.rs",
     "rust/crates/tx/src/transact/decide/router.rs",
     "rust/crates/tx/src/typed/router_maintenance.rs"
@@ -10,21 +10,22 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::production::covered": "rust/crates/index/src/activation_step.rs",
-    "proof::production::serves": "rust/crates/index/src/activation_step.rs",
-    "proof::laws::an_uncovered_index_stays_inactive": "verification/verus/section_activation/laws.rs",
+    "proof::activation_step::covered": "rust/crates/index/src/activation_step.rs",
+    "proof::activation_step::serves": "rust/crates/index/src/activation_step.rs",
+    "proof::laws::coverage_ignores_held_sections": "verification/verus/section_activation/laws.rs",
     "proof::laws::a_router_serves_from_its_activation_on": "verification/verus/section_activation/laws.rs",
-    "proof::production::takes_over": "rust/crates/index/src/activation_step.rs",
+    "proof::activation_step::takes_over": "rust/crates/index/src/activation_step.rs",
     "proof::laws::the_newer_router_is_chosen_in_either_order": "verification/verus/section_activation/laws.rs",
     "proof::laws::a_later_router_hides_none": "verification/verus/section_activation/laws.rs",
-    "proof::production::takes_model": "rust/crates/index/src/activation_step.rs",
-    "proof::production::outlives_rows": "rust/crates/index/src/activation_step.rs",
-    "proof::production::trains_again": "rust/crates/index/src/activation_step.rs",
+    "proof::activation_step::takes_model": "rust/crates/index/src/activation_step.rs",
+    "proof::activation_step::outlives_rows": "rust/crates/index/src/activation_step.rs",
+    "proof::activation_step::trains_again": "rust/crates/index/src/activation_step.rs",
     "proof::laws::an_erase_takes_the_model_of_its_sample": "verification/verus/section_activation/laws.rs",
     "proof::laws::an_earlier_generation_is_taken_whole": "verification/verus/section_activation/laws.rs",
     "proof::laws::an_erase_elsewhere_takes_no_model": "verification/verus/section_activation/laws.rs",
     "proof::laws::no_model_outlives_a_removed_row": "verification/verus/section_activation/laws.rs",
-    "proof::laws::a_place_waits_once": "verification/verus/section_activation/laws.rs"
+    "proof::laws::a_place_waits_once": "verification/verus/section_activation/laws.rs",
+    "proof::lifecycle::SectionCoverage::complete": "rust/crates/index/src/lifecycle.rs"
   },
   "controls": {
     "an_unanswered_coverage_is_complete": {
@@ -142,6 +143,40 @@
         {
           "file": "rust/crates/index/src/activation_step.rs",
           "function": "trains_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_sections_count_as_missing": {
+      "defect": "Test held sections in place of missing sections.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/lifecycle.rs",
+          "find": "activation_step::covered(self.owners, self.missing)",
+          "replace": "activation_step::covered(self.owners, self.held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/lifecycle.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_section_substitutes_for_an_owner": {
+      "defect": "Allow any held section to stand in for an owner answer.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_activation/laws.rs",
+          "find": "    counts.complete()",
+          "replace": "    held > 0 || counts.complete()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_activation/laws.rs",
+          "function": "coverage_ignores_held_sections",
           "category": "postcondition not satisfied"
         }
       ]

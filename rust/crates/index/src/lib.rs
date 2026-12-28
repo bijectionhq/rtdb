@@ -28,6 +28,7 @@ pub mod errors;
 pub mod generation;
 pub mod guard_token;
 pub mod kept_total;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod lifecycle;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

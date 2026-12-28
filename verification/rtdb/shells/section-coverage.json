@@ -92,12 +92,10 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/lifecycle.rs"
+        "rust/crates/index/src/generation.rs"
       ],
       "require": {
-        "typed coverage is complete only with an owner answer and no missing section (SHARD-v2 ix-guard)": "impl SectionCoverage \\{\\s*pub fn complete\\(self\\) -> bool \\{ activation_step::covered\\(self\\.owners, self\\.missing\\) \\}",
-        "preparation ends at the exclusive history-time deadline": "pub fn stage_live_at\\(decision_time: i64, expires_at_micros: i64\\) -> bool \\{\\s*router_rules::before_deadline\\(decision_time, expires_at_micros\\)\\s*\\}",
-        "the shared activation rule checks coverage and the dialect's preparation requirement": "activation_step::activates\\(self, coverage\\.held, coverage\\.missing, coverage\\.owners\\)"
+        "router activation uses the staged generation and the observed section coverage": "pub fn activate\\(self, at: Version, coverage: SectionCoverage\\) -> Result<Self> \\{\\s*let state = router_rules::activated\\(self\\.state, self\\.id\\.staged_at, at, coverage\\.complete\\(\\)\\)\\.map_err"
       }
     },
     {
