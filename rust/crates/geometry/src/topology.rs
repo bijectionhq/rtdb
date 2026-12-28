@@ -19,6 +19,8 @@ mod relation_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod sectors;
 
+use std::collections::BTreeSet;
+
 use regions::{
     inside_other,
     lying,
@@ -529,12 +531,48 @@ pub(crate) fn antipodal_edge(
     arcs::antipodal_vertices(arcs::embed(frame, a), arcs::embed(frame, b), work)
 }
 
-/// The pairs (a, b), a < b, of rings whose boundaries meet.
-pub(crate) fn meeting_rings(
+/// A contact joins the rings incident there. A second path between two
+/// rings separates the polygon interior. Group by vertex first so even
+/// three or more rings at a single point make just one junction.
+fn disconnected(
+    count: usize, contacts: BTreeSet<([u64; 3], usize)>, work: &mut GeometryWork,
+) -> Result<bool, GeometryRefusal> {
+    if contacts.is_empty() {
+        return Ok(false);
+    }
+    work.allocate(count.saturating_mul(std::mem::size_of::<usize>()))?;
+    let mut parent: Vec<_> = (0..count).collect();
+    let mut previous = None;
+    for (point, ring) in contacts {
+        work.charge(1)?;
+        let mut root = ring;
+        while parent[root] != root {
+            work.charge(1)?;
+            parent[root] = parent[parent[root]];
+            root = parent[root];
+        }
+        if let Some((last, group)) = previous
+            && last == point
+        {
+            if group == root {
+                return Ok(true);
+            }
+            parent[root] = group;
+        } else {
+            previous = Some((point, root));
+        }
+    }
+    Ok(false)
+}
+
+/// Collect every incidence, including a vertex on the interior of an edge.
+/// A proper crossing is a constructed point, a shared arc has two ends.
+/// Neither can be an isolated tangency.
+fn meeting_rings(
     geographic: bool,
-    rings: &[&Ring],
+    rings: &[Ring],
     work: &mut GeometryWork,
-) -> Result<std::collections::BTreeSet<(usize, usize)>, GeometryRefusal> {
+) -> Result<Option<BTreeSet<(usize, usize)>>, GeometryRefusal> {
     let mut edges = Vec::new();
     let mut owners = Vec::new();
     for (r, ring) in rings.iter().enumerate() {
@@ -551,25 +589,40 @@ pub(crate) fn meeting_rings(
         .map(|(a, b)| arcs::arc_box(geographic, *a, *b))
         .collect();
     let index = ArcIndex::new(geographic, &boxes, work)?;
-    let mut out = std::collections::BTreeSet::new();
+    let mut conflicts = BTreeSet::new();
+    let mut contacts = BTreeSet::new();
     index.pairs(
         &mut |i, j, work| {
             let (a, b) = (owners[i], owners[j]);
             let pair = topology_step::ring_pair(a, b);
-            if topology_step::new_contact(a, b, out.contains(&pair)) {
-                let p = |v: Vector| Point::vertex(v);
-                if !arcs::meet(&p(edges[i].0), &p(edges[i].1), &p(edges[j].0), &p(edges[j].1), work)?
-                    .is_empty()
-                {
-                    work.allocate(64)?;
-                    out.insert(pair);
+            if !topology_step::new_contact(a, b, conflicts.contains(&pair)) {
+                return Ok(false);
+            }
+            let p = Point::vertex;
+            let met = arcs::meet(&p(edges[i].0), &p(edges[i].1), &p(edges[j].0), &p(edges[j].1), work)?;
+            if met.is_empty() {
+                return Ok(false);
+            }
+            if let [point] = met.as_slice()
+                && let Some(vertex) = point.as_vertex()
+            {
+                for ring in [a, b] {
+                    if contacts.insert((arcs::vertex_key(vertex), ring)) {
+                        work.allocate(64)?;
+                    }
                 }
+            } else {
+                work.allocate(64)?;
+                conflicts.insert(pair);
             }
             Ok(false)
         },
         work,
     )?;
-    Ok(out)
+    if conflicts.is_empty() && disconnected(rings.len(), contacts, work)? {
+        return Ok(None);
+    }
+    Ok(Some(conflicts))
 }
 
 /// The rings of one polygon under admission, its shell first.
@@ -580,24 +633,31 @@ struct Lying<'a> {
     /// The boxes at which each region is tried: a ring at one side of the
     /// antimeridian can touch one at the other side.
     boxes: Vec<Vec<[f64; 4]>>,
-    /// The pairs of rings that touch, the lower one first.
-    meeting: std::collections::BTreeSet<(usize, usize)>,
+    /// Pairs that cross or overlap, the lower one first.
+    conflicts: BTreeSet<(usize, usize)>,
     work: &'a mut GeometryWork,
 }
 
 impl Lying<'_> {
-    /// Where the first vertex of ring `of` lies in the region of ring `other`.
+    /// After excluding crossings and contact cycles, two simple rings
+    /// share at most one point. Removing it leaves each rim connected,
+    /// so the first vertex off the other rim decides its entire open side.
     fn start(&mut self, of: usize, other: usize) -> Result<Rel, GeometryRefusal> {
-        let side = self.rings[other].locate_direction(self.rings[of].vertices()[0], self.work)?;
-        Ok(region_relation(side, self.sides[other]))
+        for &vertex in self.rings[of].vertices().iter().take(2) {
+            let side = self.rings[other].locate_direction(vertex, self.work)?;
+            if side != Rel::Boundary {
+                return Ok(region_relation(side, self.sides[other]));
+            }
+        }
+        Ok(Rel::Boundary)
     }
 
     /// Whether ring `i` lies `inside` the region of ring `j`, or else off it, and ring `j` off that of ring `i`.
     fn lie(&mut self, i: usize, j: usize, inside: bool) -> Result<bool, GeometryRefusal> {
-        let touch = self.meeting.contains(&topology_step::ring_pair(i, j));
+        let conflict = self.conflicts.contains(&topology_step::ring_pair(i, j));
         let (mut first, mut other) = (None, None);
         loop {
-            match lying(touch, first, other, inside) {
+            match lying(conflict, first, other, inside) {
                 Lie::Told(so) => return Ok(so),
                 Lie::AskFirst => first = Some(self.start(i, j)?),
                 Lie::AskOther => other = Some(self.start(j, i)?),
@@ -607,7 +667,8 @@ impl Lying<'_> {
 }
 
 /// Why a polygon's admitted rings do not form a polygon: a hole must lie
-/// inside its shell, and holes apart, none touching another ring.
+/// inside its shell and holes have disjoint interiors. Isolated tangencies
+/// are allowed only while the polygon interior stays connected.
 pub(crate) fn polygon_defect(
     geographic: bool,
     rings: &[Ring],
@@ -616,8 +677,9 @@ pub(crate) fn polygon_defect(
     if !topology_step::check_holes(rings.len()) {
         return Ok(None);
     }
-    let refs: Vec<&Ring> = rings.iter().collect();
-    let meeting = meeting_rings(geographic, &refs, work)?;
+    let Some(conflicts) = meeting_rings(geographic, rings, work)? else {
+        return Ok(Some("disconnected polygon interior"));
+    };
     let sides: Vec<bool> = rings
         .iter()
         .enumerate()
@@ -628,7 +690,7 @@ pub(crate) fn polygon_defect(
         .zip(&sides)
         .map(|(ring, left)| arcs::turns(geographic, ring.bounds(*left)))
         .collect();
-    let mut lying = Lying { rings, sides, boxes, meeting, work };
+    let mut lying = Lying { rings, sides, boxes, conflicts, work };
     check_rings(&mut lying)
 }
 
@@ -642,7 +704,8 @@ fn check_rings(lying: &mut Lying<'_>) -> Result<Option<&'static str>, GeometryRe
             }
             RingCheck::Near(i, j) => {
                 lying.work.charge(1)?;
-                crate::boxes::some_boxes_meet(&lying.boxes[i], &lying.boxes[j])
+                lying.conflicts.contains(&topology_step::ring_pair(i, j))
+                    || crate::boxes::some_boxes_meet(&lying.boxes[i], &lying.boxes[j])
             }
             RingCheck::Apart(i, j) => {
                 lying.work.charge(lying.rings[i].vertices().len() + lying.rings[j].vertices().len())?;
@@ -650,7 +713,7 @@ fn check_rings(lying: &mut Lying<'_>) -> Result<Option<&'static str>, GeometryRe
             }
             RingCheck::Done(found) => {
                 return Ok(found.map(|defect| match defect {
-                    Defect::Shell => "hole outside or touching shell",
+                    Defect::Shell => "hole outside or crossing shell",
                     Defect::Holes => "overlapping holes",
                 }));
             }

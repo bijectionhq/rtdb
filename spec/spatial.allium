@@ -11,6 +11,11 @@ use "./read.allium" as read
 -- XYZ output charges the entire " Z" marker before writing it and stops with SpatialWorkLimit if the remaining step budget cannot cover it.
 -- Typed EMPTY members survive formatting even when all members are empty.
 -- Trailing input, unsupported dimensions and malformed topology are refused.
+-- Each polygon ring is simple and the polygon interior is connected.
+-- Holes lie inside the shell and have disjoint interiors.
+-- Distinct rings may meet tangentially at isolated points without crossing or sharing an edge.
+-- A cycle through distinct ring contacts disconnects the interior, while several rings at a single point form one junction.
+-- Overlay and buffer boundaries split at repeated vertices into simple rings before grouping shells and holes.
 -- Admission preserves kind, dimensions, typed empties and the distinction between absent geometry and unknown position accuracy.
 -- Exact evaluation and its portable binding use the same operation arity, operand rules and typed refusals.
 -- SQL constructive operations decode both recorded positions and tagged geometries at the large tier.

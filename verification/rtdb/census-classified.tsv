@@ -18505,6 +18505,7 @@ rust/crates/geometry/src/arcs.rs	valid_ring_position	shell	checks finite longitu
 rust/crates/geometry/src/arcs.rs	validate_bounds_space	shell	validates uniform coordinate space across geometries for bounds calculation
 rust/crates/geometry/src/arcs.rs	value	shell	reads exact `BigInt` coordinates from a `Point` variant
 rust/crates/geometry/src/arcs.rs	values	shell	flattens exact rational coordinates for primitive scaling
+rust/crates/geometry/src/arcs.rs	vertex_key	shell	uses the embedded binary64 words with signed zeros normalized
 rust/crates/geometry/src/arcs.rs	widest_gap	shell	finds widest complementary longitude gap using verified `arc_step::covering_gap_next`
 rust/crates/geometry/src/arcs.rs	without_seam_cuts	shell	filters out antimeridian seam-cut helper edges
 rust/crates/geometry/src/binding.rs	admit	shell	Forwards declaration validation and native geometry admission.
@@ -18925,6 +18926,7 @@ rust/crates/geometry/src/overlay.rs	rings	shell	is_ring of the verified overlay_
 rust/crates/geometry/src/overlay.rs	see_side	shell	arcs::contains and topology::aligned decide; it marks the side of the interior
 rust/crates/geometry/src/overlay.rs	sharpest_left	shell	takes the least turn of the ways on, by heading, and the first of equal ones
 rust/crates/geometry/src/overlay.rs	sides	shell	asks inside once for each ordered pair of rings
+rust/crates/geometry/src/overlay.rs	split_pinches	shell	closes repeated-vertex suffixes of the successor walk before simplifying each ring
 rust/crates/geometry/src/overlay.rs	successors	shell	gives each piece the way on that sharpest_left picks; a missing or repeated one is refused
 rust/crates/geometry/src/overlay.rs	take_edge	shell	may_stay and may_touch of the verified overlay_step decide; takes the piece between each two cuts
 rust/crates/geometry/src/overlay.rs	take_piece	shell	holds and piece_use of the verified overlay_step decide what the piece is
@@ -19245,6 +19247,7 @@ rust/crates/geometry/src/topology.rs	coplanar_edges	shell	coordinates exact arc 
 rust/crates/geometry/src/topology.rs	cuts	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	degrees_at_the_poles	shell	collects per-pole sides and sums the resulting angular sectors
 rust/crates/geometry/src/topology.rs	degrees_covered	shell	normalizes longitude runs and sums their union through counted_once
+rust/crates/geometry/src/topology.rs	disconnected	shell	detects cycles in the incidence graph of rings and distinct contact vertices
 rust/crates/geometry/src/topology.rs	edge_cuts	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	has_areas	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	index	shell	coordinates exact arc predicates and charges the geometry work account
@@ -19252,7 +19255,7 @@ rust/crates/geometry/src/topology.rs	interior_left	shell	coordinates exact arc p
 rust/crates/geometry/src/topology.rs	interior_pieces	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	lie	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	meet	shell	coordinates exact arc predicates and charges the geometry work account
-rust/crates/geometry/src/topology.rs	meeting_rings	shell	coordinates exact arc predicates and charges the geometry work account
+rust/crates/geometry/src/topology.rs	meeting_rings	shell	classifies exact arc contacts and rejects contact cycles across simple rings
 rust/crates/geometry/src/topology.rs	new	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	of_rings	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	on_boundary	shell	coordinates exact arc predicates and charges the geometry work account
@@ -19268,7 +19271,7 @@ rust/crates/geometry/src/topology.rs	polygon_of	shell	coordinates exact arc pred
 rust/crates/geometry/src/topology.rs	polygon_relations	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	ray_box	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	region_left	shell	coordinates exact arc predicates and charges the geometry work account
-rust/crates/geometry/src/topology.rs	start	shell	coordinates exact arc predicates and charges the geometry work account
+rust/crates/geometry/src/topology.rs	start	shell	locates a vertex off the other rim after ruling out multiple contacts
 rust/crates/geometry/src/topology.rs	twice_ring_area	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	visible_sides	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	visit_boundary	shell	coordinates exact arc predicates and charges the geometry work account

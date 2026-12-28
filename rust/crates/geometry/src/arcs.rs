@@ -104,6 +104,11 @@ pub(crate) fn embed(frame: &CoordinateFrame, p: Pos) -> Vector {
     }
 }
 
+/// The identity of an embedded vertex, independent of signed zero.
+pub(crate) fn vertex_key(vertex: Vector) -> [u64; 3] {
+    vertex.map(|x| (x + 0.0).to_bits())
+}
+
 /// The metres an auxiliary-sphere radian spans at most in a geographic
 /// frame: the semi-major axis on WGS84; on a sphere of radius R, R stretched
 /// by the z-scaling between the two directions (at most 1 / (1 − f)²).

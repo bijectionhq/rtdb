@@ -473,3 +473,7 @@ fn coordinate_map_admits_limits_and_rejects_flat_extents() {
     map.target_extent = Some([Finite(0.0), Finite(0.0), Finite(1.0), Finite(0.0)]);
     assert!(map.validate().is_err());
 }
+
+#[cfg(test)]
+#[path = "operations_tests.rs"]
+mod tests;

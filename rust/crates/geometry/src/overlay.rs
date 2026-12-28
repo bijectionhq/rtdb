@@ -109,7 +109,7 @@ fn refused(message: impl std::fmt::Display) -> GeometryRefusal {
 /// The vertex key of a position: equal for positions naming one vertex
 /// (±180 are one meridian).
 pub(crate) fn key(frame: &CoordinateFrame, p: Pos) -> [u64; 3] {
-    arcs::embed(frame, p).map(|x| (x + 0.0).to_bits())
+    arcs::vertex_key(arcs::embed(frame, p))
 }
 
 /// Which sides of a directed piece (whose left normal is `normal`) an
@@ -524,7 +524,43 @@ fn successors(frame: &CoordinateFrame, pieces: &[Piece], work: &mut GeometryWork
         taken[j] = true;
         next.push(j);
     }
+    if outgoing.values().any(|ways| ways.len() > 1) {
+        split_pinches(frame, pieces, &mut next, work)?;
+    }
     Ok(next)
+}
+
+/// Left turns follow one connected interior, whose walk can visit a pinch
+/// twice. Close each repeated vertex's suffix as its own simple cycle and
+/// splice it out of the open path before dropping any same-edge cuts.
+fn split_pinches(
+    frame: &CoordinateFrame, pieces: &[Piece], next: &mut [usize], work: &mut GeometryWork,
+) -> Result<(), GeometryRefusal> {
+    work.charge(pieces.len().saturating_mul(3))?;
+    work.allocate(pieces.len().saturating_mul(96))?;
+    let mut seen = vec![false; pieces.len()];
+    let mut path = Vec::new();
+    let mut starts = BTreeMap::new();
+    for first in 0..pieces.len() {
+        let mut i = first;
+        while !seen[i] {
+            seen[i] = true;
+            let onward = next[i];
+            starts.insert(key(frame, pieces[i].start), path.len());
+            path.push(i);
+            if let Some(&at) = starts.get(&key(frame, pieces[i].end)) {
+                next[i] = path[at];
+                for edge in path.drain(at..) {
+                    starts.remove(&key(frame, pieces[edge].start));
+                }
+                if let Some(&previous) = path.last() {
+                    next[previous] = onward;
+                }
+            }
+            i = onward;
+        }
+    }
+    Ok(())
 }
 
 /// The one of `ways` on from the end of `piece` that turns left the most, and the first of several such.

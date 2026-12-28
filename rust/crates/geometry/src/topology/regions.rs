@@ -372,8 +372,8 @@ pub(crate) enum Lie {
 verus! {
 
 /// The first ring lies in the region of the other, or off it where not `inside`, and the other one off that of the first.
-pub open spec fn lie(touch: bool, first: Rel, other: Rel, inside: bool) -> bool {
-    !touch && other is Outside && if inside { first is Inside } else { first is Outside }
+pub open spec fn lie(conflict: bool, first: Rel, other: Rel, inside: bool) -> bool {
+    !conflict && other is Outside && if inside { first is Inside } else { first is Outside }
 }
 
 /// The relation is the one that was told, or none was told yet.
@@ -381,16 +381,17 @@ pub open spec fn fits(told: Option<Rel>, relation: Rel) -> bool { told matches S
 
 }
 
-/// Whether two rings lie apart, or the first one `inside` the other, from whether they touch and from where each starts in
-/// the region of the other. It tells as soon as nothing that is still unknown can change the answer.
+/// Decide containment or separation from a crossing or overlap and the
+/// side of each rim away from any isolated point of tangency.
+/// The caller checks connectedness across all ring contacts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Lie::Told(so) ==> forall|f: Rel, o: Rel| #[trigger] fits(first, f) && #[trigger] fits(other, o) ==> so == lie(touch, f, o, inside),
+        out matches Lie::Told(so) ==> forall|f: Rel, o: Rel| #[trigger] fits(first, f) && #[trigger] fits(other, o) ==> so == lie(conflict, f, o, inside),
         out is AskFirst ==> first is None,
         out is AskOther ==> first is Some && other is None,
 ))]
-pub(crate) fn lying(touch: bool, first: Option<Rel>, other: Option<Rel>, inside: bool) -> Lie {
-    if touch {
+pub(crate) fn lying(conflict: bool, first: Option<Rel>, other: Option<Rel>, inside: bool) -> Lie {
+    if conflict {
         return Lie::Told(false);
     }
     let Some(start) = first else { return Lie::AskFirst };
@@ -439,7 +440,7 @@ enum CheckPhase {
     Clean,
 }
 
-/// Steps through the holes of a polygon (ring 0 is the shell): each hole lies in the shell, and no two holes have a common point.
+/// Steps through the holes of a polygon (ring 0 is the shell): each hole lies in the shell, and no two holes overlap in area or along an edge.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct PolygonCheck {
