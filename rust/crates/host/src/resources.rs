@@ -132,16 +132,16 @@ pub struct NodeKeyHome {
 
 /// The two key buckets of one key home, which opens when it is first used.
 #[derive(Clone)]
-struct KeyBuckets {
+struct KeyBuckets<H> {
     runtime: keyhome::KeyRuntime,
     domain: rtdb_domain::storage_domain::StorageDomain,
-    home: Arc<tokio::sync::OnceCell<Arc<rtdb_keys::keyrings::PublicationKeyHome>>>,
+    home: Arc<tokio::sync::OnceCell<H>>,
     primary: Arc<dyn bijection_object_store::Bucket>,
     secondary: Arc<SecondKeyBucket>,
     medium: rtdb_keys::keyrings::HomeMedium,
 }
 
-impl KeyBuckets {
+impl<H> KeyBuckets<H> {
     fn new(
         domain: rtdb_domain::storage_domain::StorageDomain,
         primary: Arc<dyn bijection_object_store::Bucket>,
@@ -157,7 +157,22 @@ impl KeyBuckets {
     fn secondary(&self) -> Arc<dyn bijection_object_store::Bucket> {
         Arc::clone(&self.secondary) as Arc<dyn bijection_object_store::Bucket>
     }
+}
 
+impl KeyBuckets<logkeeper_segment_keys::SegmentKeyHome> {
+    async fn segment_home(&self) -> Result<&logkeeper_segment_keys::SegmentKeyHome> {
+        self.home.get_or_try_init(|| async {
+            let secondary = self.secondary();
+            self.medium.check_open(self.primary.as_ref(), secondary.as_ref(), self.runtime.monotonic.as_ref()).await
+                .map_err(|error| map_keyhome_error("log key home", error))?;
+            logkeeper_segment_keys::SegmentKeyHome::open(
+                self.domain.as_str(), Arc::clone(&self.primary), secondary, keyhome::ReplicaPolicy::DeferredFollow, self.runtime.clone(),
+            ).await.map_err(|error| map_keyhome_error("log key home", error))
+        }).await
+    }
+}
+
+impl KeyBuckets<Arc<rtdb_keys::keyrings::PublicationKeyHome>> {
     async fn home(&self) -> Result<&Arc<rtdb_keys::keyrings::PublicationKeyHome>> {
         self.home.get_or_try_init(|| async {
             rtdb_keys::keyrings::PublicationKeyHome::open_on(
@@ -178,7 +193,7 @@ impl KeyBuckets {
 /// seals or opens log records opens it.
 #[derive(Clone)]
 pub struct LogKeyMedia {
-    buckets: KeyBuckets,
+    buckets: KeyBuckets<logkeeper_segment_keys::SegmentKeyHome>,
     kms: Arc<dyn keyhome::Kms>,
 }
 
@@ -214,12 +229,14 @@ impl LogKeyMedia {
     }
 
     /// The key home of a node, with what this process sees of its second bucket.
-    pub async fn node_home(&self) -> Result<NodeKeyHome> { self.buckets.node_home().await }
+    pub async fn node_home(&self) -> Result<NodeKeyHome> {
+        Ok(NodeKeyHome { home: Arc::clone(self.buckets.segment_home().await?.home()), second: Arc::clone(&self.buckets.secondary) })
+    }
 
     /// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in
     /// this key home (IDEAL §0.1).
     pub async fn segment_keys(&self) -> Result<Arc<logkeeper_segment_keys::SegmentKeys>> {
-        let segments = self.buckets.home().await?.segments().clone();
+        let segments = self.buckets.segment_home().await?.clone();
         Ok(Arc::new(logkeeper_segment_keys::SegmentKeys::new(segments, Arc::clone(&self.kms))))
     }
 }
@@ -229,7 +246,7 @@ impl LogKeyMedia {
 /// `rtdb-deploy` opens a real key home; memory media hold a memory one.
 #[derive(Clone)]
 pub struct KeyHomeMedia {
-    buckets: KeyBuckets,
+    buckets: KeyBuckets<Arc<rtdb_keys::keyrings::PublicationKeyHome>>,
     kms: Arc<dyn keyhome::Kms>,
 }
 

@@ -150,8 +150,14 @@ impl<R> InMemoryHostedHarness<R> {
         };
         let units = rtdb_unit_store::memory::units();
         let domain = rtdb_domain::storage_domain::StorageDomain::new("domain").unwrap();
+        let log_home = logkeeper_segment_keys::SegmentKeyHome::open(
+            domain.as_str(), Arc::new(keyhome::MemoryKeyBucket::new("primary")), Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
+            keyhome::ReplicaPolicy::Synchronous, rtdb_keys::keyrings::key_runtime(&effects),
+        ).await.unwrap();
+        let master = rtdb_keys::random_key(effects.entropy().as_ref()).unwrap();
+        let kms = rtdb_keys::memory::memory_kms(&master, effects.entropy().clone());
         let keepers = KeeperCell::simulated(
-            CellLimits::TEST_DEFAULT.quiet(), rtdb_keys::memory::memory_segment_keys(domain.as_str()).unwrap(),
+            CellLimits::TEST_DEFAULT.quiet(), Arc::new(logkeeper_segment_keys::SegmentKeys::new(log_home, kms)),
             effects.monotonic().clone(), effects.entropy().clone(),
         ).unwrap();
         keepers.set_time(1);

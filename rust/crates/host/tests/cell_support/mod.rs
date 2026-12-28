@@ -637,8 +637,7 @@ impl Cell {
         config.fresh_deadline = Duration::from_secs(3);
         if let Some(lifetime) = options.segment_lifetime { config.segment_lifetime = lifetime; }
         if let Some(records) = options.max_segment_records { config.max_segment_records = records; }
-        let (home, kms) = self.key_home().await?;
-        let kept_keys = Arc::new(logkeeper_segment_keys::SegmentKeys::new(home.segments().clone(), kms));
+        let kept_keys = self.log_keys().await?;
         let pool_keks = rtdb_host::LogKeyMedia::pool_keks(Arc::clone(&kept_keys));
         let segment_keys = Arc::new(CreatedKeys {
             home: kept_keys,
@@ -793,8 +792,7 @@ impl Cell {
     /// K_S of `segment` of `db` under `pool`'s KEK, read through the key home's segment-key client
     /// (`logkeeper_segment_keys::SegmentKeys`, a fresh one with nothing cached) from `keys/e2e/log/<log>/seg/<segment>`.
     pub async fn segment_key(&self, pool: &str, db: Db, segment: SegmentId) -> Result<SegmentKey> {
-        let (home, kms) = self.key_home().await?;
-        match logkeeper_segment_keys::SegmentKeys::new(home.segments().clone(), kms).segment_key(pool, log_address::log_id(db.0), segment).await {
+        match self.log_keys().await?.segment_key(pool, log_address::log_id(db.0), segment).await {
             Ok(key) => Ok(SegmentKey::Present(key)),
             Err(keyhome::Error::Punctured) => Ok(SegmentKey::Retired),
             Err(keyhome::Error::NotFound(_)) => Ok(SegmentKey::Absent),
@@ -901,9 +899,8 @@ impl Cell {
     pub async fn witness(&self, pool: &str) -> Result<TimeWitness> {
         let group = log_address::group_ref(&fixture_scope(pool)?);
         let port: Arc<dyn KeeperPort> = self.keepers.port([0xE2; 32], KeeperNodeId(0), group.cluster.clone(), group.owner.clone());
-        let (home, kms) = self.key_home().await?;
         let log = logkeeper::Log::new(
-            port, self.head_registers(), Arc::new(logkeeper_segment_keys::SegmentKeys::new(home.segments().clone(), kms)),
+            port, self.head_registers(), self.log_keys().await?,
             logkeeper::KeeperSet::new(self.keepers.members()), group.cluster.clone(), group.owner.clone(), LogConfig::new(Q),
             self.keepers.identities(),
             rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
@@ -990,17 +987,31 @@ impl Cell {
     }
 
     /// The domain's key home over the cell's key files, as each node opens it: segment keys and lineage secrets alike.
+    fn bucket(&self, name: &str) -> Arc<rtdb_store_fs::bucket::FileBucket> {
+        Arc::new(rtdb_store_fs::bucket::FileBucket::new(
+            name, self.key_files.0.join(name), Default::default(), rtdb_effects::system::monotonic(),
+        ))
+    }
+
+    fn kms(&self) -> Result<Arc<dyn keyhome::Kms>> {
+        let kms = keyhome::FileKms::open(self.key_files.0.join("kms.key"), rtdb_effects::system::entropy())
+            .map_err(|error| Anomaly::from_code(KEY_HOME, error.to_string()))?;
+        Ok(Arc::new(kms))
+    }
+
+    async fn log_keys(&self) -> Result<Arc<logkeeper_segment_keys::SegmentKeys>> {
+        rtdb_host::LogKeyMedia::new(
+            rtdb_domain::storage_domain::StorageDomain::new(DOMAIN)?, self.bucket("primary"), self.bucket("secondary"),
+            rtdb_keys::keyrings::HomeMedium::LocalFiles, self.kms()?, &rtdb_effects::system::effects(),
+        ).segment_keys().await
+    }
+
     async fn key_home(&self) -> Result<(Arc<rtdb_keys::keyrings::PublicationKeyHome>, Arc<dyn keyhome::Kms>)> {
-        let key_home = |error: keyhome::Error| Anomaly::from_code(KEY_HOME, error.to_string());
-        let root = &self.key_files.0;
-        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key"), rtdb_effects::system::entropy()).map_err(key_home)?);
+        let kms = self.kms()?;
         let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open_on(
-            DOMAIN,
-            Arc::new(rtdb_store_fs::bucket::FileBucket::new("primary", root.join("primary"), Default::default(), rtdb_effects::system::monotonic())),
-            Arc::new(rtdb_store_fs::bucket::FileBucket::new("secondary", root.join("secondary"), Default::default(), rtdb_effects::system::monotonic())),
-            &rtdb_keys::keyrings::HomeMedium::LocalFiles,
-            keyhome::KeyRuntime::host(),
-        ).await.map_err(key_home)?);
+            DOMAIN, self.bucket("primary"), self.bucket("secondary"),
+            &rtdb_keys::keyrings::HomeMedium::LocalFiles, keyhome::KeyRuntime::host(),
+        ).await.map_err(|error| Anomaly::from_code(KEY_HOME, error.to_string()))?);
         Ok((home, kms))
     }
 }

@@ -81,8 +81,8 @@ pub(super) struct Storage {
 
 /// The keys of the database, which end with the process.
 struct Keys {
-    primary: Arc<MemoryKeyBucket>,
-    secondary: Arc<MemoryKeyBucket>,
+    log_primary: Arc<MemoryKeyBucket>,
+    log_secondary: Arc<MemoryKeyBucket>,
     kms: Arc<dyn Kms>,
     home: Arc<PublicationKeyHome>,
 }
@@ -92,8 +92,12 @@ impl Keys {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
         let secondary = Arc::new(MemoryKeyBucket::new("secondary"));
         let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::random_key(effects.entropy().as_ref())?, Arc::clone(effects.entropy()));
-        let home = PublicationKeyHome::open(DOMAIN, primary.clone(), secondary.clone(), key_runtime(effects)).await.map_err(unfit)?;
-        Ok(Self { primary, secondary, kms, home: Arc::new(home) })
+        let home = PublicationKeyHome::open(DOMAIN, primary, secondary, key_runtime(effects)).await.map_err(unfit)?;
+        Ok(Self {
+            log_primary: Arc::new(MemoryKeyBucket::new("log-primary")),
+            log_secondary: Arc::new(MemoryKeyBucket::new("log-secondary")),
+            kms, home: Arc::new(home),
+        })
     }
 
     fn units(&self, effects: &Effects) -> Arc<UnitKeyrings> {
@@ -145,7 +149,10 @@ impl NodeLog {
         let verifier = boundary.verifier(ports.verifier());
         let parent_roots = Arc::new(ParentRoots::reading(Arc::clone(&verifier)));
         let heads: Arc<dyn Objects> = Arc::new(MemoryKeyBucket::new("logkeeper"));
-        let segment_keys = Arc::new(SegmentKeys::new(keys.home.segments().clone(), Arc::clone(&keys.kms)));
+        let log_home = logkeeper_segment_keys::SegmentKeyHome::open(
+            DOMAIN, keys.log_primary.clone(), keys.log_secondary.clone(), keyhome::ReplicaPolicy::DeferredFollow, key_runtime(effects),
+        ).await.map_err(unfit)?;
+        let segment_keys = Arc::new(SegmentKeys::new(log_home, Arc::clone(&keys.kms)));
         let tier = LogTier::new(
             boundary, heads, cell.clone(), pool.clone(), LIMITS.quiet_ms(), Scale::default().log_config(LogConfig::new(LIMITS.quiet())),
             verifier, segment_keys, node_ports(effects),
@@ -196,7 +203,7 @@ impl Storage {
         let keys = Keys::open(effects).await?;
         let (set, ports) = keepers(cell.clone(), media, effects, scratch)?;
         let copy = |bucket: &Arc<MemoryKeyBucket>| Arc::clone(bucket);
-        set.read_keys(rtdb_log::memory::key_copies(copy(&keys.primary), copy(&keys.secondary)));
+        set.read_keys(rtdb_log::memory::key_copies(copy(&keys.log_primary), copy(&keys.log_secondary)));
         let NodeLog { tier, parent_roots, pool, claims, segments } = NodeLog::open(cell, &ports, &keys, effects).await?;
 
         let domain = StorageDomain::new(DOMAIN)?;

@@ -259,13 +259,6 @@ pub fn memory_keyrings_on(clock: Arc<dyn KeyLeaseTime>, runtime: KeyRuntime) -> 
     Ok(Arc::new(UnitKeyrings::with_clock(lineages, clock)))
 }
 
-/// Open the keeper segment key service over a fresh pair of memory buckets.
-#[cfg(feature = "test-support")]
-pub fn memory_segment_keys(domain: &str) -> BlobResult<Arc<dyn logkeeper_proto::SegmentKeys>> {
-    let (home, kms) = memory_home(domain, crate::keyrings::key_runtime(&rtdb_effects::system::effects()))?;
-    Ok(Arc::new(logkeeper_segment_keys::SegmentKeys::new(home.segments().clone(), kms)))
-}
-
 fn memory_home(domain: &str, runtime: KeyRuntime) -> BlobResult<(Arc<PublicationKeyHome>, Arc<MemoryKms>)> {
     let (primary, secondary) = (Arc::new(MemoryKeyBucket::new("primary")), Arc::new(MemoryKeyBucket::new("secondary")));
     // MemoryKeyBucket::versioning is an immediate read. Poll the ordinary

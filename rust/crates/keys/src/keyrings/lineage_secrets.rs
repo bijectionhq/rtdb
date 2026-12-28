@@ -4,7 +4,6 @@
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use {keyhome::{Change, Error, Held, KeyHome, Kms, PrimaryReader, RecoveryReplica, ReplicaPolicy, Result}, logkeeper_primitives::Key32, crate::keyrings::KeyLeaseTime};
-use logkeeper_segment_keys::SegmentKeyHome;
 use rtdb_effects::plan::drive;
 use rtdb_domain::erasure_assurance::ErasureAssurance;
 use {rtdb_value::error::Anomaly, rtdb_storage_encoding::ordered_hex::hex_bytes};
@@ -42,6 +41,28 @@ struct Named {
 }
 
 impl HomeMedium {
+    /// Refuse a known drift before opening a home. A missing answer permits deferred follow,
+    /// but cannot be used to claim erasure assurance.
+    pub async fn check_open(
+        &self, primary: &dyn bijection_object_store::Bucket, replica: &dyn bijection_object_store::Bucket,
+        clock: &dyn bijection_effects::Monotonic,
+    ) -> Result<()> {
+        let named = Named { primary: primary.name().to_owned(), replica: replica.name().to_owned() };
+        self.opening_assurance(&named, clock).await.map(drop)
+    }
+
+    async fn opening_assurance(
+        &self, named: &Named, clock: &dyn bijection_effects::Monotonic,
+    ) -> Result<OnceCell<Option<ErasureAssurance>>> {
+        let assurance = OnceCell::new();
+        match self.assurance(named, clock).await {
+            Ok(stated) => drop(assurance.set(stated)),
+            Err(Unfit::Unanswered(_)) => {}
+            Err(Unfit::Refused(error)) => return Err(Error::Invalid(error.to_string())),
+        }
+        Ok(assurance)
+    }
+
     /// The class of assurance that this medium supports. The two-bucket checks stay here, and only their verdict leaves.
     /// The primary is judged first and alone, so an outage of the recovery region hides no drift of it.
     async fn assurance(
@@ -83,7 +104,7 @@ const SECONDARY_LIMIT: Duration = Duration::from_secs(5);
 /// It opens and creates keys while the recovery region does not answer ([`ReplicaPolicy::DeferredFollow`]). The secondary is
 /// then owed the new keys, and a task of the home brings it up to them. A replaced or retired key still waits for it.
 pub struct PublicationKeyHome {
-    keys: SegmentKeyHome,
+    keys: Arc<KeyHome>,
     primary: PrimaryReader,
     medium: HomeMedium,
     named: Named,
@@ -130,23 +151,15 @@ impl PublicationKeyHome {
         runtime: keyhome::KeyRuntime,
     ) -> Result<Self> {
         let named = Named { primary: primary.name().to_owned(), replica: replica.name().to_owned() };
-        let assurance = OnceCell::new();
-        match medium.assurance(&named, runtime.monotonic.as_ref()).await {
-            Ok(stated) => drop(assurance.set(stated)),
-            Err(Unfit::Unanswered(_)) => {}
-            Err(Unfit::Refused(error)) => return Err(Error::Invalid(error.to_string())),
-        }
+        let assurance = medium.opening_assurance(&named, runtime.monotonic.as_ref()).await?;
         let deciding = PrimaryReader::open(domain, Arc::clone(&primary))?;
-        let keys = SegmentKeyHome::open(domain, primary, replica, policy, runtime).await?;
+        // Keep the reserved namespace unwritable even on shared test media.
+        let reserved = KeyHome::open_reserving(domain, primary, replica, policy, runtime, "log").await?;
+        let keys = Arc::clone(reserved.home());
         Ok(Self { keys, primary: deciding, medium: medium.clone(), named, assurance })
     }
 
     pub fn storage(&self) -> &Arc<KeyHome> {
-        self.keys.home()
-    }
-
-    /// The same home with the right to change the segment keys of the domain's log.
-    pub fn segments(&self) -> &SegmentKeyHome {
         &self.keys
     }
 
@@ -549,6 +562,18 @@ mod tests {
             &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
         ) -> BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
             self.bucket.list_page(prefix, after, limit)
+        }
+    }
+
+    #[tokio::test]
+    async fn publication_cannot_change_a_log_key_on_shared_media() {
+        let home = PublicationKeyHome::open_in_memory(
+            "domain", Arc::new(MemoryKeyBucket::new("primary")), Arc::new(MemoryKeyBucket::new("secondary")),
+            keyhome::KeyRuntime::host(),
+        ).await.unwrap();
+        home.storage().commit("ring", Change::Create(b"unit")).await.unwrap();
+        for change in [Change::Create(b"segment"), Change::Retire] {
+            assert!(matches!(home.storage().commit("log/7/seg/1", change).await, Err(Error::Invalid(_))));
         }
     }
 
