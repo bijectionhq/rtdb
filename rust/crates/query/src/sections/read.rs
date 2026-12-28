@@ -2665,7 +2665,7 @@ fn finish_aggregate(
     cut: Cut, context: impl FnOnce(&SectionKey) -> [u8; 32], stop: Option<Stop>, groups: Option<AggregateFold<'_>>,
     mass: AggregateMass,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
-    let AggregateMass { count, contributors, group_inputs, .. } = mass;
+    let AggregateMass { count, group_inputs, contributors, .. } = mass;
     let (ranges, resume) = aggregate_resume(&key, ranges, cut, context, stop);
     let residual = if plan.predicate_in_ranges { None } else { query.predicate.row_filter().cloned() };
     let covered = || CoveredInputs::new(plan.fields(), residual);
