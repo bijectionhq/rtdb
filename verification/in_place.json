@@ -76310,6 +76310,10 @@
         "rtdb_plan::optimize::optimize_step::joins_sides": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::keep_order": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::literal_total": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::direct_join_key": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::direct_pair": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::is_i64_key": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::copied_key": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::opposing_keys": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::order_pair": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::order_run": "rust/crates/plan/src/optimize_step.rs",
@@ -78010,6 +78014,36 @@
           "file": "rust/crates/plan/src/optimize_step.rs",
           "find": "    total.saturating_add(rows)",
           "replace": "    rows"
+        },
+        "plan_reject_uuid_key": {
+          "function": "rtdb_plan::optimize::optimize_step::direct_join_key",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "| ScalarType::Utf8 | ScalarType::Uuid))",
+          "replace": "| ScalarType::Utf8))"
+        },
+        "plan_reverse_direct_keys": {
+          "function": "rtdb_plan::optimize::optimize_step::direct_pair",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "Some((left.0, right.0))",
+          "replace": "Some((right.0, left.0))"
+        },
+        "plan_admit_non_equality": {
+          "function": "rtdb_plan::optimize::optimize_step::direct_pair",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "matches!(op, BinaryOp::Eq) && direct_join_key(left.1)",
+          "replace": "direct_join_key(left.1)"
+        },
+        "plan_count_narrow_keys": {
+          "function": "rtdb_plan::optimize::optimize_step::is_i64_key",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "matches!(key, KeyType::Scalar(ScalarType::I64))",
+          "replace": "matches!(key, KeyType::Scalar(ScalarType::I64 | ScalarType::I32))"
+        },
+        "plan_ignore_input_type": {
+          "function": "rtdb_plan::optimize::optimize_step::copied_key",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    if same_output && same_input { Some(id) }",
+          "replace": "    if same_output { Some(id) }"
         },
         "w13_c01_optimize_opposing_keys": {
           "function": "rtdb_plan::optimize::optimize_step::opposing_keys",

@@ -4,6 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use crate::binary_op::BinaryOp;
+use rtdb_value::logical::ScalarType;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -203,6 +204,56 @@ pub(crate) fn equality_divisor(distinct: Option<u64>) -> u64 {
         Some(0) => 1,
         Some(n) => n,
     }
+}
+
+/// The leaf after removing at most one nullable wrapper.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum KeyType<'a> { Null, Scalar(&'a ScalarType), Other }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn comparable_key(key: KeyType<'_>) -> bool {
+    match key {
+        KeyType::Null => true,
+        KeyType::Scalar(t) => (*t) is I8 || (*t) is I16 || (*t) is I32 || (*t) is I64
+            || (*t) is F32 || (*t) is F64 || (*t) is Bool || (*t) is Utf8 || (*t) is Uuid,
+        KeyType::Other => false,
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> comparable_key(key)))]
+fn direct_join_key(key: KeyType<'_>) -> bool {
+    matches!(key, KeyType::Null | KeyType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32
+        | ScalarType::I64 | ScalarType::F32 | ScalarType::F64 | ScalarType::Bool | ScalarType::Utf8 | ScalarType::Uuid))
+}
+
+/// Preserve the written order until the two schemas establish which input owns each key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (op is Eq && comparable_key(left.1) && comparable_key(right.1)),
+    out is Some ==> out->0 == (left.0, right.0),
+))]
+pub(super) fn direct_pair<T>(op: BinaryOp, left: (T, KeyType<'_>), right: (T, KeyType<'_>)) -> Option<(T, T)> {
+    if matches!(op, BinaryOp::Eq) && direct_join_key(left.1) && direct_join_key(right.1) {
+        Some((left.0, right.0))
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (key matches KeyType::Scalar(t) && (*t) is I64),
+))]
+pub(super) fn is_i64_key(key: KeyType<'_>) -> bool {
+    matches!(key, KeyType::Scalar(ScalarType::I64))
+}
+
+/// A direct copy can supply exact literal keys only across two type-preserving edges.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if same_output && same_input { Some(id) } else { None },
+))]
+pub(super) fn copied_key<T>(id: T, same_output: bool, same_input: bool) -> Option<T> {
+    if same_output && same_input { Some(id) } else { None }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

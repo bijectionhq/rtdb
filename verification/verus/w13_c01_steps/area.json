@@ -64,6 +64,10 @@
     "proof::optimize_step::literal_total": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::scan_estimate": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::equality_divisor": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::direct_join_key": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::direct_pair": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::is_i64_key": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::copied_key": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::opposing_keys": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::small_literal": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::reorder_without_stats": "rust/crates/plan/src/optimize_step.rs",
@@ -900,6 +904,91 @@
         {
           "file": "rust/crates/plan/src/optimize_step.rs",
           "function": "equality_divisor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_reject_uuid_key": {
+      "defect": "Rejects a UUID comparison supported by the direct join.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "| ScalarType::Utf8 | ScalarType::Uuid))",
+          "replace": "| ScalarType::Utf8))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "direct_join_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_reverse_direct_keys": {
+      "defect": "Exchanges the column IDs before their owning schemas are inspected.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "Some((left.0, right.0))",
+          "replace": "Some((right.0, left.0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "direct_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_admit_non_equality": {
+      "defect": "Treats inequalities as equijoins.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "matches!(op, BinaryOp::Eq) && direct_join_key(left.1)",
+          "replace": "direct_join_key(left.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "direct_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_count_narrow_keys": {
+      "defect": "Allows a signed 32-bit column in the exact 64-bit literal count.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "matches!(key, KeyType::Scalar(ScalarType::I64))",
+          "replace": "matches!(key, KeyType::Scalar(ScalarType::I64 | ScalarType::I32))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "is_i64_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_ignore_input_type": {
+      "defect": "Follows a projected key whose source type changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    if same_output && same_input { Some(id) }",
+          "replace": "    if same_output { Some(id) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "copied_key",
           "category": "postcondition not satisfied"
         }
       ]

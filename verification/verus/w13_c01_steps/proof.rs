@@ -8,6 +8,16 @@ mod mutation_encoding_step;
 mod birth_records_step;
 #[path = "../../../rust/crates/keys/src/family_secrets/family_secrets_step.rs"]
 mod family_secrets_step;
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+pub mod time_unit;
+#[path = "../../../rust/crates/value/src/logical/scalar_type.rs"]
+pub mod scalar_type;
+pub mod logical {
+    pub use crate::{scalar_type::ScalarType, time_unit::TimeUnit};
+}
+
 #[path = "../../../rust/crates/plan/src/binary_op.rs"]
 mod binary_op;
 #[path = "../../../rust/crates/plan/src/optimize_step.rs"]

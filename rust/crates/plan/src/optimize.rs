@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, QualifiedTable, Relation, RelationNode, Schema};
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
+use rtdb_value::{logical::LogicalType, error::Result, value::Value};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, with_children};
 use crate::can_fail::decides;
@@ -398,19 +398,22 @@ fn direct_equijoin(condition: &Expr, left: &Schema, right: &Schema) -> bool {
 }
 
 fn direct_join_columns(condition: &Expr) -> Option<(ColumnId, ColumnId)> {
-    let Expr::Binary { op: BinaryOp::Eq, left, right } = condition else { return None };
+    let Expr::Binary { op, left, right } = condition else { return None };
     let (Expr::Column { id: a, data_type: a_type }, Expr::Column { id: b, data_type: b_type }) =
         (left.as_ref(), right.as_ref()) else { return None };
-    (direct_join_key(a_type) && direct_join_key(b_type)).then_some((*a, *b))
+    step::direct_pair(*op, (*a, key_type(a_type)), (*b, key_type(b_type)))
 }
 
-fn direct_join_key(data_type: &LogicalType) -> bool {
+fn key_type(data_type: &LogicalType) -> step::KeyType<'_> {
     let ty = match data_type {
         LogicalType::Maybe(inner) => inner.as_ref(),
         ty => ty,
     };
-    matches!(ty, LogicalType::Null | LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
-        | ScalarType::F32 | ScalarType::F64 | ScalarType::Bool | ScalarType::Utf8 | ScalarType::Uuid))
+    match ty {
+        LogicalType::Null => step::KeyType::Null,
+        LogicalType::Scalar(scalar) => step::KeyType::Scalar(scalar),
+        _ => step::KeyType::Other,
+    }
 }
 
 fn literal_equijoin_rows(left: &Relation, right: &Relation, condition: Option<&Expr>) -> Option<u64> {
@@ -432,7 +435,7 @@ fn literal_i64_keys(mut relation: &Relation, mut key: ColumnId) -> Option<(&[Vec
 
     loop {
         let field = relation.schema().get(key)?;
-        if !is_i64_key(&field.data_type) { return None; }
+        if !step::is_i64_key(key_type(&field.data_type)) { return None; }
         match relation.node() {
             RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
                 key = literal_source(input, expressions, key, &field.data_type)?;
@@ -446,19 +449,10 @@ fn literal_i64_keys(mut relation: &Relation, mut key: ColumnId) -> Option<(&[Vec
     }
 }
 
-fn is_i64_key(data_type: &LogicalType) -> bool {
-    let ty = match data_type {
-        LogicalType::Maybe(inner) => inner.as_ref(),
-        ty => ty,
-    };
-    *ty == LogicalType::Scalar(ScalarType::I64)
-}
-
 fn literal_source(input: &Relation, expressions: &[NamedExpr], key: ColumnId, expected: &LogicalType) -> Option<ColumnId> {
     let named = expressions.iter().find(|named| named.field.id == key)?;
     let Expr::Column { id, data_type } = &named.expr else { return None; };
-    if data_type != expected || input.schema().get(*id)?.data_type != *data_type { return None; }
-    Some(*id)
+    step::copied_key(*id, data_type == expected, input.schema().get(*id)?.data_type == *data_type)
 }
 
 fn literal_column<'a>(relation: &Relation, rows: &'a [Vec<Expr>], key: ColumnId) -> Option<(&'a [Vec<Expr>], usize)> {
@@ -1110,6 +1104,37 @@ mod tests {
             assert_eq!(right.schema().ids(), BTreeSet::from([c.id]));
             assert_eq!(join_evidence(&planned), Some(evidence));
         }
+    }
+
+    #[test]
+    fn direct_join_requires_equality_and_two_supported_keys_in_written_order() {
+        let a = field(4);
+        let mut b = field(2);
+        b.data_type = LogicalType::Scalar(ScalarType::Uuid).maybe();
+        let pair = |op, left: &Field, right: &Field| {
+            direct_join_columns(&Expr::binary(op, left.expression(), right.expression()))
+        };
+        assert_eq!(pair(BinaryOp::Eq, &a, &b), Some((a.id, b.id)));
+        assert_eq!(pair(BinaryOp::IsNotDistinctFrom, &a, &b), None);
+        assert!(step::is_i64_key(key_type(&a.data_type)));
+        assert!(!step::is_i64_key(key_type(&b.data_type)));
+        b.data_type = LogicalType::Null;
+        assert_eq!(pair(BinaryOp::Eq, &b, &a), Some((b.id, a.id)));
+        b.data_type = LogicalType::Scalar(ScalarType::U64);
+        assert_eq!(pair(BinaryOp::Eq, &a, &b), None);
+        assert_eq!(pair(BinaryOp::Eq, &b, &a), None);
+    }
+
+    #[test]
+    fn a_literal_key_requires_matching_input_expression_and_output_types() {
+        let source = field(1);
+        let input = base_scan(vec![source.clone()]);
+        let output = field(2);
+        let projection = |expr| [NamedExpr { field: output.clone(), expr }];
+        let other = LogicalType::Scalar(ScalarType::I32);
+        assert_eq!(literal_source(&input, &projection(source.expression()), output.id, &output.data_type), Some(source.id));
+        assert_eq!(literal_source(&input, &projection(source.expression()), output.id, &other), None);
+        assert_eq!(literal_source(&input, &projection(Expr::column(source.id, other.clone())), output.id, &other), None);
     }
 
     #[test]
