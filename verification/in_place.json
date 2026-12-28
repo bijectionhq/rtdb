@@ -56751,6 +56751,48 @@
           "file": "rust/crates/head-look/src/told_end.rs",
           "find": "EndKind::Terminal { named: true } | EndKind::Split => EndRead::Ended,",
           "replace": "EndKind::Terminal { named: true } | EndKind::Split => EndRead::Dropped,"
+        },
+        "reported_kind_confuses_dropped_with_ended": {
+          "function": "rtdb_head_look::look_step::reported_kind_tag",
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "EndKindTag::Dropped => ReportKindTag::Dropped,",
+          "replace": "EndKindTag::Dropped => ReportKindTag::Ended,",
+          "defect": "A dropped end is reported as ended."
+        },
+        "the_birth_key_admits": {
+          "function": "rtdb_head_look::told_end::hears_end",
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "same_birth && matches!(audience, AudienceRead::Admits) && covered",
+          "replace": "same_birth",
+          "defect": "Whoever names the birth key hears the end."
+        },
+        "another_version_is_the_named_end": {
+          "function": "rtdb_head_look::told_end::own_look",
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "if same_version && same_position {",
+          "replace": "if same_position {",
+          "defect": "An End at another version of the head passes for the one that was named."
+        },
+        "equal_end_kinds_disagree": {
+          "function": "rtdb_head_look::told_end::same_end",
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "| (EndRead::Lost, EndRead::Lost) | (EndRead::Unexplained, EndRead::Unexplained) => true,",
+          "replace": "| (EndRead::Lost, EndRead::Lost) | (EndRead::Unexplained, EndRead::Unexplained) => false,",
+          "defect": "Report a disagreement even when both end kinds are identical."
+        },
+        "another_kind_is_signed": {
+          "function": "rtdb_head_look::told_end::state_end",
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "if !same_facts || !same_end(end, kind)",
+          "replace": "if !same_facts",
+          "defect": "The kind of the head is signed although the record names another."
+        },
+        "a_freed_name_is_a_drop": {
+          "function": "rtdb_head_look::told_end::told_end",
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "(_, NameRead::Freed) => ToldEnd::UnderWay,",
+          "replace": "(_, NameRead::Freed) => ToldEnd::Dropped,",
+          "defect": "A name that is marked free tells of a drop, although a lost or a split database frees its name too."
         }
       }
     },

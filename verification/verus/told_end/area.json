@@ -20,6 +20,7 @@
     "proof::laws::the_birth_key_alone_admits_nobody": "verification/verus/told_end/laws.rs",
     "proof::laws::an_unrecorded_audience_hears_nothing": "verification/verus/told_end/laws.rs",
     "proof::laws::an_admitted_reader_hears_the_end": "verification/verus/told_end/laws.rs",
+    "proof::told_end::same_end": "rust/crates/head-look/src/told_end.rs",
     "proof::told_end::state_end": "rust/crates/head-look/src/told_end.rs",
     "proof::laws::an_unheard_caller_learns_nothing": "verification/verus/told_end/laws.rs",
     "proof::laws::a_record_alone_is_not_signed": "verification/verus/told_end/laws.rs",
