@@ -323,6 +323,7 @@
         "rtdb_adapter_api::typed::encode::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::guard_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+        "rtdb_adapter_api::typed::encode::encode_step::keyset_bound_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -542,6 +543,13 @@
           "find": "Some(public::OUT_OF_WINDOW) => QueryLeaf::Window,",
           "replace": "Some(public::OUT_OF_WINDOW) => QueryLeaf::Invalid,",
           "defect": "Drop the time bounds of an out-of-window request."
+        },
+        "adapter_keyset_omits_zero_side": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::keyset_bound_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "(Some(key), Some(if through { 1 } else { 0 }))",
+          "replace": "(Some(key), if through { Some(1) } else { None })",
+          "defect": "Omit the required zero tag on a strictly-after keyset bound."
         },
         "adapter_columns_become_ids": {
           "function": "rtdb_adapter_api::typed::encode::encode_step::change_fields",

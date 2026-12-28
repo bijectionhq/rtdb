@@ -94,6 +94,7 @@ class ProtocolsShellTests(ShellCase):
         shape = "Typed queries check the continuation, bind both total coordinates and keep predicates local to fusion components"
         total = "A present total frame uses the checked pair without defaults"
         for law, original, mutant in (
+            (filters, "KeysetSide::Through => true,", "KeysetSide::Through => false,"),
             (filters, "Wire::Or(filters(terms))", "Wire::And(filters(terms))"),
             (filters, "place_set_to_wire(membership, residual.as_deref())", "place_set_to_wire(membership, None)"),
             (shape, "check_continuation(query, section_after)?;", ""),

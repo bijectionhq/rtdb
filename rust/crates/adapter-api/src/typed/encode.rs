@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use rtdb_typed_model::{
-    filter::{Column, Filter, IndexedMembership, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, PlaceSetSelector, Predicate, ValidSelect},
+    filter::{Column, Filter, IndexedMembership, Keyset, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, PlaceSetSelector, Predicate, ValidSelect},
     interest::{ChangeProjection, Selection},
     query::{FuseComponent, FuseRank, JoinRight, Measure, Nearness, Projection, Query, Shape, SpatialArea, SpatialRelation, Staged},
     submit::Guard,
@@ -103,16 +103,12 @@ fn filter_area(area: &SpatialArea) -> proto::filter::spatial::Area {
 }
 
 fn compound_filter(filter: &Filter) -> Option<proto::filter::Filter> {
-    use proto::filter::{Filter as Wire, Filters, KeysetBound};
+    use proto::filter::{Filter as Wire, Filters};
     let filters = |terms: &[Filter]| Filters {
         filters: terms.iter().map(filter_to_wire).collect(),
     };
     Some(match filter {
-        Filter::Keyset { order, key, side } => Wire::Keyset(KeysetBound {
-            order: order_to_wire(order),
-            key: Some(keyset_to_wire(key)),
-            side: Some(side_to_wire(*side) as i32),
-        }),
+        Filter::Keyset { order, key, side } => Wire::Keyset(keyset_bound_to_wire(order, key, *side)),
         Filter::And(terms) => Wire::And(filters(terms)),
         Filter::Or(terms) => Wire::Or(filters(terms)),
         Filter::Not(term) => Wire::Not(Box::new(filter_to_wire(term))),
@@ -126,11 +122,17 @@ fn compound_filter(filter: &Filter) -> Option<proto::filter::Filter> {
     })
 }
 
-fn side_to_wire(side: KeysetSide) -> proto::KeysetSide {
-    match side {
-        KeysetSide::After => proto::KeysetSide::After,
-        KeysetSide::Through => proto::KeysetSide::Through,
-    }
+const _: () = {
+    assert!(proto::KeysetSide::After as i32 == 0);
+    assert!(proto::KeysetSide::Through as i32 == 1);
+};
+
+fn keyset_bound_to_wire(order: &[OrderKey], key: &Keyset, side: KeysetSide) -> proto::filter::KeysetBound {
+    let (key, side) = encode_step::keyset_bound_step(keyset_to_wire(key), match side {
+        KeysetSide::After => false,
+        KeysetSide::Through => true,
+    });
+    proto::filter::KeysetBound { order: order_to_wire(order), key, side }
 }
 
 fn selector_to_wire(selector: &PlaceSetSelector) -> proto::filter::place_set_union::Selector {
@@ -667,6 +669,17 @@ mod tests {
         assert!(matches!(continuation(None, cut, false), Continuation::Unpaged));
         assert!(matches!(continuation(None, cut, true), Continuation::Stands));
         assert!(matches!(continuation(None, None, false), Continuation::Stands));
+    }
+
+    #[test]
+    fn both_keyset_sides_carry_the_key_and_an_explicit_tag() {
+        let key = Keyset(vec![Value::Id(vec![4, 2])]);
+        for (side, tag) in [(KeysetSide::After, 0), (KeysetSide::Through, 1)] {
+            let filter = Filter::Keyset { order: Vec::new(), key: key.clone(), side };
+            let Some(proto::filter::Filter::Keyset(bound)) = filter_to_wire(&filter).filter else { panic!() };
+            assert_eq!(bound.key, Some(keyset_to_wire(&key)));
+            assert_eq!(bound.side, Some(tag));
+        }
     }
 
     #[test]

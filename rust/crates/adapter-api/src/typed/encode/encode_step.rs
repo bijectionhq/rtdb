@@ -151,3 +151,12 @@ pub(super) fn outer_predicate<P>(fused: bool, predicate: P) -> Option<P> {
 pub(super) fn series_direction(descending: bool) -> i32 {
     if descending { 2 } else { 1 }
 }
+
+/// Both fields are required. The zero tag means strictly after the key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == Some(key),
+    out.1 == if through { Some(1i32) } else { Some(0i32) },
+))]
+pub(super) fn keyset_bound_step<K>(key: K, through: bool) -> (Option<K>, Option<i32>) {
+    (Some(key), Some(if through { 1 } else { 0 }))
+}

@@ -708,6 +708,7 @@ rust/crates/adapter-api/src/typed/encode.rs	join_area_to_wire	shell	gives each a
 rust/crates/adapter-api/src/typed/encode.rs	join_cursor_to_wire	shell	copies the fields of a cursor
 rust/crates/adapter-api/src/typed/encode.rs	join_right_to_wire	shell	maps the parts of the right side
 rust/crates/adapter-api/src/typed/encode.rs	join_shape	shell	Encodes correlated and spatial joins through the checked operand codecs.
+rust/crates/adapter-api/src/typed/encode.rs	keyset_bound_to_wire	shell	Projects the order and passes the encoded key and exhaustive side selection to keyset_bound_step.
 rust/crates/adapter-api/src/typed/encode.rs	measure_to_wire	shell	one wire form for each measure
 rust/crates/adapter-api/src/typed/encode.rs	membership_range_to_wire	shell	maps the two optional endpoints through membership_tuple_to_wire
 rust/crates/adapter-api/src/typed/encode.rs	membership_tuple_to_wire	shell	maps each tuple element through value_to_wire
@@ -724,7 +725,6 @@ rust/crates/adapter-api/src/typed/encode.rs	registry_to_wire	shell	copies the fi
 rust/crates/adapter-api/src/typed/encode.rs	row_shape	shell	Maps each ordered, primary, unit or strict page to the wire with its projection and continuation.
 rust/crates/adapter-api/src/typed/encode.rs	selection_to_wire	shell	Copies the selection and renders the ID flag and optional column list from change_fields.
 rust/crates/adapter-api/src/typed/encode.rs	selector_to_wire	shell	one wire form for each selector
-rust/crates/adapter-api/src/typed/encode.rs	side_to_wire	shell	one wire form for each side
 rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_code	shell	one wire enum code for each spatial relation
 rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_to_wire	shell	one wire form for each spatial relation
 rust/crates/adapter-api/src/typed/encode.rs	staged_to_wire	shell	staged_form decides; builds the message of that form

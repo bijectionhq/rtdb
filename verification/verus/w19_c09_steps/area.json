@@ -18,6 +18,7 @@
   "required_functions": {
     "proof::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::guard_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+    "proof::encode_step::keyset_bound_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -79,6 +80,23 @@
         {
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
           "function": "guard_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_keyset_omits_zero_side": {
+      "defect": "Omit the required zero tag on a strictly-after keyset bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "(Some(key), Some(if through { 1 } else { 0 }))",
+          "replace": "(Some(key), if through { Some(1) } else { None })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "keyset_bound_step",
           "category": "postcondition not satisfied"
         }
       ]
