@@ -10,7 +10,7 @@ use rtdb_value::big_endian as word;
 #[cfg(verus_keep_ghost)]
 use super::boundary::positioned;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::head_word as word;
+use crate::scalar::big_endian as word;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

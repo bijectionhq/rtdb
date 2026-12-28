@@ -174,7 +174,6 @@ where
     F: Fn(u32) -> Result<[u8; 16], E>,
     D: FnOnce() -> E,
 {
-    #[cfg(verus_keep_ghost)]
     let _ = rows.len();
     let mut buckets = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
     #[cfg(verus_keep_ghost)]
@@ -214,7 +213,6 @@ where
             }
             return Ok(buckets);
         };
-        #[cfg(verus_keep_ghost)]
         let _ = rows.len();
         #[cfg(verus_keep_ghost)]
         proof! {

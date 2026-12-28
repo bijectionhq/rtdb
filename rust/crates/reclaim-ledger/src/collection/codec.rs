@@ -16,7 +16,7 @@ use super::register::{CoveredRoot, ImageConstraint, RegisteredEntry, RegisteredR
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_value::big_endian as word;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::head_word as word;
+use crate::scalar::big_endian as word;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

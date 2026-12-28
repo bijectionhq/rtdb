@@ -298,7 +298,6 @@ where
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost source = rows.remaining(); }
     let mut iter = rows;
-    #[cfg(verus_keep_ghost)]
     let _ = iter.len();
     let mut keyed = Vec::new();
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -325,7 +324,6 @@ where
             }
             return Ok(keyed);
         };
-        #[cfg(verus_keep_ghost)]
         let _ = iter.len();
         let observed = read_iid(row);
         #[cfg(verus_keep_ghost)]

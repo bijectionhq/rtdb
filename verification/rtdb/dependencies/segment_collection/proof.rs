@@ -112,6 +112,10 @@ pub mod coord {
 
 #[path = "../../../../rust/crates/scalar/src/big_endian.rs"]
 mod head_word;
+/// The shipped words by their shipped name. `crate::big_endian` is the module of Logkeeper.
+mod scalar {
+    pub(crate) use crate::head_word as big_endian;
+}
 
 #[path = "../../../../rust/crates/log/src/head_annex/control.rs"]
 mod control;
