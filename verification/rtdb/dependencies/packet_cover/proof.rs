@@ -4,8 +4,7 @@
 // the commit selected jointly by Cargo and Lake.
 extern crate self as logkeeper_law;
 extern crate self as logkeeper_contract;
-extern crate self as rtdb_frame_evidence;
-extern crate self as rtdb_history;
+extern crate self as logkeeper_proto;
 mod acceptance;
 mod acknowledged;
 mod append_checks;
@@ -62,16 +61,6 @@ pub use sign_kind::SignKind;
 pub use signed_positions::{SignedPosition, Stamps, ZERO_NONCE};
 pub use witnessed_time::*;
 
-extern crate self as rtdb_storage_encoding;
-
-#[path = "../../../../rust/crates/log/src/segment_log/cover.rs"]
-mod cover;
-#[path = "../../../../rust/crates/log/src/seat/selection.rs"]
-mod selection;
-#[path = "../../../../rust/crates/log/src/clock_envelope.rs"]
-mod clock_envelope;
-#[path = "../../../../rust/crates/log/src/segment_continuity/carried.rs"]
-mod carried;
 #[path = "../../../../rust/crates/frame-evidence/src/frame_header/commitment.rs"]
 pub(crate) mod commitment;
 mod frame_header { pub(crate) use crate::commitment; }
@@ -85,27 +74,5 @@ mod commit;
 use commit::{Standing, Unsettled, settle};
 #[path = "../../../../rust/crates/frame-evidence/src/writer_evidence/check.rs"]
 mod check;
-#[path = "../../../../rust/crates/pool-feed/src/advance.rs"]
-mod advance;
-#[path = "../../../../rust/crates/log/src/writer_seal/codec.rs"]
-mod codec;
-#[path = "../../../../rust/crates/log/src/seal_pack/window.rs"]
-mod window;
-#[path = "../../../../rust/crates/log/src/seal_pack/seek.rs"]
-mod seek;
-mod seek_laws;
-#[path = "../../../../rust/crates/log/src/seal_pack/cuts.rs"]
-mod cuts;
-mod cuts_laws;
-#[path = "../../../../rust/crates/log/src/seal_pack/header.rs"]
-mod header;
-mod handoff;
-
-extern crate self as rtdb_value;
-#[path = "../../../../rust/crates/storage-encoding/src/algebra/cut.rs"]
-pub mod algebra_cut;
-#[path = "../../../../rust/crates/storage-encoding/src/algebra/join.rs"]
-pub mod algebra_join;
-pub mod algebra { pub use crate::algebra_cut as cut; pub use crate::algebra_join as join; }
 
 fn main() {}
