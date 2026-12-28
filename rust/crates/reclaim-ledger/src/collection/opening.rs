@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_log::seat::Stand;
+use rtdb_log::DurableRoot;
 use rtdb_storage_encoding::counter::previous_or_first;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -10,9 +10,9 @@ use super::RegisteredRoot;
 use crate::root_history::{RootCheckpoint, RootHistory};
 
 /// The roots one opened writer accounts for: the publications its applied prefix replayed, the newest root it opened
-/// from or published, and the positions its floors and live segments still need.
+/// from or published, and the positions its floor and the installed root still need.
 ///
-/// All of them are read at once from that writer's state and stand, so a register edit and a root's checkpoint cannot
+/// All of them are read at once from that writer's state and log, so a register edit and a root's checkpoint cannot
 /// combine the inputs of two openings. Rival openings differ here, and the register orders them by epoch.
 pub struct WriterRoots<'a> {
     pub(super) history: &'a RootHistory,
@@ -23,16 +23,13 @@ pub struct WriterRoots<'a> {
 }
 
 impl<'a> WriterRoots<'a> {
-    /// `head` ends the applied prefix that `history` and `newest` come from, and `log_floor` is its retained start.
+    /// `head` ends the applied prefix that `history` and `newest` come from, and `log_floor` is its retained start. The log
+    /// replays from `installed`, so its image has to stay.
     pub fn opened(
-        history: &'a RootHistory, newest: Option<RegisteredRoot>, head: u64, log_floor: u64, stand: Option<&Stand>,
+        history: &'a RootHistory, newest: Option<RegisteredRoot>, head: u64, log_floor: u64, installed: Option<&DurableRoot>,
     ) -> Self {
         let mut required = BTreeSet::from([previous_or_first(log_floor)]);
-        if let Some(stand) = stand {
-            required.insert(previous_or_first(stand.floor().0));
-            required.extend(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
-                .map(|segment| segment.genesis.predecessor_end().0));
-        }
+        required.extend(installed.map(|root| root.cursor().through().0));
         Self { history, newest, staging: None, required, head }
     }
 

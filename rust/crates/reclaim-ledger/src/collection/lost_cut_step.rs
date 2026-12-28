@@ -14,9 +14,9 @@ pub(super) open spec fn same_loss_name_spec(expected: (u128, u128, u64), recorde
 
 // lean-link: loss_record = RTDB.Reclaim.LossRecord.corroborates
 pub(super) open spec fn corroborates_spec(
-    sealed: bool, no_later_ack: bool, recorded: u64, requested: Option<u64>,
+    recorded: u64, requested: Option<u64>,
 ) -> bool {
-    sealed == no_later_ack && match requested {
+    match requested {
         Some(version) => version == recorded,
         None => true,
     }
@@ -32,12 +32,11 @@ pub(super) fn same_loss_name(expected: (u128, u128, u64), recorded: (u128, u128,
     expected.0 == recorded.0 && expected.1 == recorded.1 && expected.2 == recorded.2
 }
 
-/// Every read has the loss certificate. An opening also has the version line of the lost log.
+/// Every read has the proven cut. Whoever records it also read the version at the end of the lost log.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> corroborates_spec(sealed, no_later_ack, recorded, requested),
+    out <==> corroborates_spec(recorded, requested),
 ))]
-pub(super) fn corroborates(sealed: bool, no_later_ack: bool, recorded: u64, requested: Option<u64>) -> bool {
-    if sealed != no_later_ack { return false; }
+pub(super) fn corroborates(recorded: u64, requested: Option<u64>) -> bool {
     match requested {
         None => true,
         Some(version) => recorded == version,

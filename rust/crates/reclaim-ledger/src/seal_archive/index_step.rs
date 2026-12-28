@@ -115,7 +115,7 @@ pub(super) fn seek(packs: &[Entry], retired: Lsn, position: Lsn) -> usize {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> a == b))]
 fn same(a: Entry, b: Entry) -> bool {
-    a.range.first.0 == b.range.first.0 && a.range.last.0 == b.range.last.0 && a.range.segment == b.range.segment
+    a.range.first.0 == b.range.first.0 && a.range.last.0 == b.range.last.0
         && a.birth == b.birth && a.bytes == b.bytes
 }
 

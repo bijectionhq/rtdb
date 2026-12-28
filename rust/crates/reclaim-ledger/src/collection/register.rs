@@ -5,6 +5,12 @@
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+use crate::root_history::coverage::names_root;
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use crate::root_history::coverage::NO_ROOT;
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+use crate::coverage::{NO_ROOT, names_root};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -74,7 +80,7 @@ impl RegisteredEntry {
     pub(super) open spec fn admissible(self) -> bool {
         match self.evidence {
             ImageConstraint::Catalog => self.root.0 < u64::MAX - 1,
-            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && object != logkeeper_contract::NO_ROOT,
+            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && object != NO_ROOT,
         }
     }
 
@@ -143,7 +149,7 @@ impl RegisteredEntry {
     pub(super) fn valid_entry(self) -> bool {
         match self.evidence {
             ImageConstraint::Catalog => self.root.0 < u64::MAX - 1,
-            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && logkeeper_contract::Checkpoint::names_root(&object),
+            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && names_root(&object),
         }
     }
 

@@ -6,8 +6,8 @@
 //! RTDB what follows from that.
 //!
 //! The record keeps the end in two numbers, because an imported database counts them apart. RTDB compares the position with
-//! records of the lost log. A caller is told the version. The `End` of the lost log can stand above it, where the segment
-//! before the last one was lost too.
+//! records of the lost log. A caller is told the version. The log proves the position alone. It never says that nothing was
+//! acknowledged above it, so a commit that a caller was told of can be among what was lost.
 //!
 //! A pin is lost if its caller may have been told that it was placed, or got no answer, for a commit that is lost
 //! ([`UnconfirmedHolds::kept`]). The record names it by the id that the caller chose. Its units are released with the same
@@ -19,19 +19,16 @@
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use logkeeper_proto::Cause;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
-use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_unit_store::lineage::{fork_fence::HoldRuling, unconfirmed_holds::{HoldRelease, SeenHolds, UnconfirmedHolds}};
-use rtdb_log::lost_end::LostEnd;
 use rtdb_unit_store::ending::{self, EndMark};
-use rtdb_storage_encoding::coord::Version;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_storage_encoding::coord::{Lsn, Version};
+use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::lost_cut_step::{self as step};
-use super::{COLLECTION_FORMAT, CollectionKey, CollectionRecords, DisposalEnd, StoredEnding, malformed_retirement};
+use super::{COLLECTION_FORMAT, busy, CollectionKey, CollectionRecords, DisposalEnd, StoredEnding, malformed_retirement};
 
 /// How many lost pins one cut names. A loss of more says that its list is not complete.
 pub const MAX_LOST_PINS: usize = 4096;
@@ -65,15 +62,31 @@ pub struct LostCut {
     /// The version up to which the successor continues the lost history. The control record of the lost log's own End says it,
     /// also after the successor is gone.
     pub end_version: Version,
-    /// The lost segment was sealed at the cut, so no commit above it was ever acknowledged. Otherwise the cut is the newest
-    /// durable point, and a quorum can have acknowledged later commits before it was lost.
-    pub sealed_at_end: bool,
     pub pins_lost: PinsLost,
 }
 
-/// The log position of the end of `lost`. Refuses a loss that does not say where its successor starts: nothing then says which
-/// commits exist nowhere else, so everything stays.
-fn end_at(lost: LostEnd) -> Result<u64> { lost.durable().ok_or_else(malformed_retirement) }
+/// A loss that the log proved, and the database that continues the lost history. Only a verified cut makes one, so nothing of a
+/// database goes on a caller's own belief that it was lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContinuedLoss { database: Uuid, end: Lsn, successor: Uuid }
+
+impl ContinuedLoss {
+    pub fn new(cut: &rtdb_log::LostCut, successor: Uuid) -> Result<Self> {
+        let database = cut.cursor().database().uuid();
+        if successor == database { return Err(malformed_retirement()); }
+        Ok(Self { database, end: cut.cursor().through(), successor })
+    }
+
+    pub fn database(self) -> Uuid { self.database }
+    pub fn successor(self) -> Uuid { self.successor }
+    /// The last position that survived.
+    pub fn end(self) -> Lsn { self.end }
+}
+
+/// A declared loss ends its log.
+impl From<ContinuedLoss> for rtdb_frame_evidence::ended::EndedIssuer {
+    fn from(lost: ContinuedLoss) -> Self { Self::attested(lost.database) }
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,38 +95,33 @@ struct StoredLostCut {
     successor: Uuid,
     end_at: u64,
     end_version: Version,
-    sealed_at_end: bool,
     pins_lost: PinsLost,
 }
 
 impl LostCut {
-    /// Whether this is the cut of `lost`. `line_version` is the version that the lost log gives the end, where that was read.
-    fn is_of(&self, lost: LostEnd, line_version: Option<Version>) -> Result<bool> {
+    /// Whether this is the cut of `lost`. `end_version` is the version at the end, where the caller read it.
+    fn is_of(&self, lost: ContinuedLoss, end_version: Option<Version>) -> bool {
         let same = step::same_loss_name(
-            (lost.db().as_u128(), lost.successor().as_u128(), end_at(lost)?),
+            (lost.database.as_u128(), lost.successor.as_u128(), lost.end.0),
             (self.database.as_u128(), self.successor.as_u128(), self.end_at),
         );
-        Ok(same && step::corroborates(
-            lost.sealed_at_end(), self.sealed_at_end, self.end_version.0, line_version.map(|version| version.0),
-        ))
+        same && step::corroborates(self.end_version.0, end_version.map(|version| version.0))
     }
 
     fn encode(&self) -> Result<Bytes> {
         serde_json::to_vec(&StoredLostCut {
             format: COLLECTION_FORMAT, successor: self.successor, end_at: self.end_at, end_version: self.end_version,
-            sealed_at_end: self.sealed_at_end, pins_lost: self.pins_lost.clone(),
+            pins_lost: self.pins_lost.clone(),
         }).map(Bytes::from).map_err(|_| malformed_retirement())
     }
 
     fn decode(database: Uuid, bytes: &[u8]) -> Result<Self> {
-        let StoredLostCut { format, successor, end_at, end_version, sealed_at_end, pins_lost } =
+        let StoredLostCut { format, successor, end_at, end_version, pins_lost } =
             serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
         if format != COLLECTION_FORMAT || pins_lost.pin_ids.len() > MAX_LOST_PINS { return Err(malformed_retirement()); }
-        Ok(Self { database, successor, end_at, end_version, sealed_at_end, pins_lost })
+        Ok(Self { database, successor, end_at, end_version, pins_lost })
     }
 }
-
-fn busy() -> Anomaly { rtdb_log::log_error(Cause::Busy) }
 
 impl CollectionRecords<'_> {
     /// What the loss of `database` lost. `None` until a pass recorded it.
@@ -128,28 +136,26 @@ impl CollectionRecords<'_> {
     }
 
     /// Whether the cut of `lost` is recorded. Refuses a record of another loss.
-    pub async fn has_lost_cut(&self, lost: LostEnd) -> Result<bool> {
-        match self.lost_cut(lost.db()).await? {
-            Some(cut) if !cut.is_of(lost, None)? => Err(malformed_retirement()),
+    pub async fn has_lost_cut(&self, lost: ContinuedLoss) -> Result<bool> {
+        match self.lost_cut(lost.database).await? {
+            Some(cut) if !cut.is_of(lost, None) => Err(malformed_retirement()),
             cut => Ok(cut.is_some()),
         }
     }
 
-    /// Records what `lost`, on the version `line` of its log, lost. The caller settled the lost database's part of the fence
+    /// Records what `lost`, whose last surviving record has `end_version`, lost. The caller settled the lost database's part of the fence
     /// slot of its family, so every pin of it is on the record of its lineage and no later one can come.
-    pub async fn record_lost_cut(&self, lost: LostEnd, line: FrameCoordinates) -> Result<()> {
-        let end_at = end_at(lost)?;
-        let end_version = line.version(rtdb_storage_encoding::coord::Lsn(end_at))?;
-        let (kept, readable) = UnconfirmedHolds::seen(self.store, lost.db()).await?.lost_requests();
+    pub async fn record_lost_cut(&self, lost: ContinuedLoss, end_version: Version) -> Result<()> {
+        let (kept, readable) = UnconfirmedHolds::seen(self.store, lost.database).await?.lost_requests();
         let cut = LostCut {
-            database: lost.db(), successor: lost.successor(), end_at, end_version, sealed_at_end: lost.sealed_at_end(),
+            database: lost.database, successor: lost.successor, end_at: lost.end.0, end_version,
             pins_lost: PinsLost { pin_ids: BTreeSet::new(), complete: true }.with(kept, readable),
         };
-        let key = CollectionKey::LostCut { database: lost.db() }.encode()?;
+        let key = CollectionKey::LostCut { database: lost.database }.encode()?;
         match self.store.create(&key, cut.encode()?).await? {
             CreateOutcome::Created(_) => Ok(()),
-            CreateOutcome::Occupied => match self.lost_cut(lost.db()).await? {
-                Some(recorded) if recorded.is_of(lost, Some(end_version))? => Ok(()),
+            CreateOutcome::Occupied => match self.lost_cut(lost.database).await? {
+                Some(recorded) if recorded.is_of(lost, Some(end_version)) => Ok(()),
                 Some(_) => Err(malformed_retirement()),
                 None => Err(busy()),
             },
@@ -214,7 +220,7 @@ mod tests {
 
     /// The cut of an imported database, whose versions lie 100 above the positions of its log.
     fn cut(pins_lost: PinsLost) -> LostCut {
-        LostCut { database: LOST, successor: Uuid::from_u128(2), end_at: 9, end_version: Version(109), sealed_at_end: false, pins_lost }
+        LostCut { database: LOST, successor: Uuid::from_u128(2), end_at: 9, end_version: Version(109), pins_lost }
     }
 
     fn pins(ids: impl IntoIterator<Item = u8>, complete: bool) -> PinsLost {
@@ -222,13 +228,16 @@ mod tests {
     }
 
     #[test]
-    fn a_loss_never_borrows_a_seal_or_a_version_from_a_different_opening() {
-        for sealed in [true, false] {
-            assert!(step::corroborates(sealed, sealed, 109, None));
-            assert!(step::corroborates(sealed, sealed, 109, Some(109)));
-            assert!(!step::corroborates(sealed, !sealed, 109, None));
-            assert!(!step::corroborates(sealed, !sealed, 109, Some(109)));
-            assert!(!step::corroborates(sealed, sealed, 109, Some(9)));
+    fn a_cut_is_of_one_loss_and_one_end_version() {
+        let loss = ContinuedLoss { database: LOST, end: Lsn(9), successor: Uuid::from_u128(2) };
+        let cut = cut(pins([], true));
+        assert!(cut.is_of(loss, None) && cut.is_of(loss, Some(Version(109))));
+        assert!(!cut.is_of(loss, Some(Version(9))));
+        for other in [
+            ContinuedLoss { database: Uuid::from_u128(3), ..loss }, ContinuedLoss { end: Lsn(8), ..loss },
+            ContinuedLoss { successor: Uuid::from_u128(3), ..loss },
+        ] {
+            assert!(!cut.is_of(other, None));
         }
     }
 

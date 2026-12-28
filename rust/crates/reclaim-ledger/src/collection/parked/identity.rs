@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{Checkpoint, Digest32, LogRef};
+use rtdb_log::DurableRoot;
 use rtdb_storage_encoding::coord::Lsn;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::collection::{CoveredRoot, ParkAdmission, RegisteredRoot};
@@ -21,10 +21,8 @@ use vstd::prelude::*;
 pub struct ParkedObject {
     database: u128,
     epoch: u64,
-    log_ref: LogRef,
     through: Lsn,
-    chain: Digest32,
-    root: Digest32,
+    root: [u8; 32],
 }
 
 pub(crate) enum ParkRefusal {
@@ -36,15 +34,13 @@ pub(crate) enum ParkRefusal {
 #[cfg(verus_keep_ghost)]
 verus! {
 impl ParkedObject {
-    /// The writer and the log, cut and root that the object was written for. The log's owner group counts.
-    pub(crate) closed spec fn held(self) -> (u128, u64, (Seq<char>, Seq<char>, Seq<char>, u128), u64, Digest32, Digest32) {
-        (self.database, self.epoch, self.log_ref.location(), self.through.0, self.chain, self.root)
+    /// The writer, the cut and the image that the object was written for.
+    pub(crate) closed spec fn held(self) -> (u128, u64, u64, [u8; 32]) {
+        (self.database, self.epoch, self.through.0, self.root)
     }
 
-    pub(crate) open spec fn names(self, database: u128, epoch: u64, checkpoint: Checkpoint) -> bool {
-        self.held() == (
-            database, epoch, checkpoint.log_ref.location(), checkpoint.through.0, checkpoint.chain, checkpoint.opaque_root_digest,
-        )
+    pub(crate) open spec fn names(self, database: u128, epoch: u64, installed: DurableRoot) -> bool {
+        self.held() == (database, epoch, installed.cursor().through().0, installed.digest())
     }
 }
 }
@@ -52,38 +48,34 @@ impl ParkedObject {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ParkedObject {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.names(database, epoch, *checkpoint),
+        out.held() == (database, epoch, through.0, root),
     ))]
-    pub(super) fn written(database: u128, epoch: u64, checkpoint: &Checkpoint) -> Self {
-        Self {
-            database, epoch, log_ref: checkpoint.log_ref.clone(), through: checkpoint.through, chain: checkpoint.chain,
-            root: checkpoint.opaque_root_digest,
-        }
+    pub(super) fn written(database: u128, epoch: u64, through: Lsn, root: [u8; 32]) -> Self {
+        Self { database, epoch, through, root }
     }
 
-    /// The caller authenticates the checkpoint and reads the catalog from its object.
+    /// The object is written before the park, so the root that the park installed has to name the same cut and image.
     /// A later register edit still has to recheck the epoch and the newest covered cut.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Ok <==> (coverage::bound(database, root, *checkpoint)
-            && admission.at() == (database, epoch, root.0) && self.names(database, epoch, *checkpoint)),
+        out is Ok <==> (coverage::bound(database, root, *installed)
+            && admission.at() == (database, epoch, root.0) && self.names(database, epoch, *installed)),
         out matches Ok(record) ==> record.well_formed()
-            && record == (CoveredRoot { root, evidence: Coverage::Seal { object: checkpoint.opaque_root_digest } }),
-        out matches Err(ParkRefusal::Checkpoint) <==> !coverage::bound(database, root, *checkpoint),
-        out matches Err(ParkRefusal::Admission) <==> (coverage::bound(database, root, *checkpoint)
+            && record == (CoveredRoot { root, evidence: Coverage::Seal { object: installed.digest() } }),
+        out matches Err(ParkRefusal::Checkpoint) <==> !coverage::bound(database, root, *installed),
+        out matches Err(ParkRefusal::Admission) <==> (coverage::bound(database, root, *installed)
             && admission.at() != (database, epoch, root.0)),
-        out matches Err(ParkRefusal::Storage) <==> (coverage::bound(database, root, *checkpoint)
-            && admission.at() == (database, epoch, root.0) && !self.names(database, epoch, *checkpoint)),
+        out matches Err(ParkRefusal::Storage) <==> (coverage::bound(database, root, *installed)
+            && admission.at() == (database, epoch, root.0) && !self.names(database, epoch, *installed)),
     ))]
     pub(crate) fn registration(
-        self, database: u128, epoch: u64, root: RegisteredRoot, checkpoint: &Checkpoint, admission: ParkAdmission,
+        self, database: u128, epoch: u64, root: RegisteredRoot, installed: &DurableRoot, admission: ParkAdmission,
     ) -> Result<CoveredRoot, ParkRefusal> {
-        let Some(record) = CoveredRoot::from_checkpoint(database, root, checkpoint) else {
+        let Some(record) = CoveredRoot::from_installed(database, root, installed) else {
             return Err(ParkRefusal::Checkpoint);
         };
         if !admission.names(database, epoch, root.0) { return Err(ParkRefusal::Admission); }
-        if self.database != database || self.epoch != epoch || self.log_ref != checkpoint.log_ref
-            || self.through.0 != checkpoint.through.0 || self.chain != checkpoint.chain
-            || self.root != checkpoint.opaque_root_digest
+        if self.database != database || self.epoch != epoch
+            || self.through.0 != installed.cursor().through().0 || self.root != installed.digest()
         {
             return Err(ParkRefusal::Storage);
         }

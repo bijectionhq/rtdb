@@ -1,4 +1,4 @@
-//! The stored form of the index of seal packs, behind its magic.
+//! The stored form of the index of packs, behind its magic.
 
 #![allow(unexpected_cfgs)]
 
@@ -14,7 +14,6 @@ pub struct Index {
 pub struct Pack {
     pub first: u64,
     pub last: u64,
-    pub segment: u128,
     pub birth: bool,
     pub bytes: u64,
 }

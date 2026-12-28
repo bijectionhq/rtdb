@@ -36,9 +36,8 @@ impl RootHistory {
             .then_some(()).ok_or_else(malformed)
     }
 
-    pub fn observe_seal(&mut self, database: uuid::Uuid, root: RegisteredRoot, seal: &logkeeper_contract::Checkpoint) -> Result<()> {
-        let installed = crate::collection::sealed_root(database, root, seal)?;
-        self.resume_seal(installed);
+    pub fn observe_seal(&mut self, database: uuid::Uuid, root: RegisteredRoot, installed: &rtdb_log::DurableRoot) -> Result<()> {
+        self.resume_seal(crate::collection::sealed_root(database, root, installed)?);
         Ok(())
     }
 
@@ -85,7 +84,7 @@ mod tests {
             covered: vec![CoveredRoot { root: (at, [0; 32]), evidence: Coverage::Seal { object } }],
             publication: None,
         }.resume(u64::MAX);
-        assert!(resume(7, logkeeper_contract::NO_ROOT).is_err());
+        assert!(resume(7, coverage::NO_ROOT).is_err());
         assert!(resume(u64::MAX, [3; 32]).is_err());
         assert!(resume(u64::MAX - 1, [3; 32]).unwrap().covers((u64::MAX - 1, [0; 32])));
     }

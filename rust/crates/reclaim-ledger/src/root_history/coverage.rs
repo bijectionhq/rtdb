@@ -3,15 +3,21 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::Checkpoint;
-#[cfg(verus_keep_ghost)]
-use logkeeper_contract::NO_ROOT;
+use rtdb_log::DurableRoot;
+use rtdb_storage_encoding::coord::DatabaseId;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::register::{Coverage, CoveredRoot, RegisteredRoot};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// The digest that stands for no image. The log installs no root under it.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const NO_ROOT: [u8; 32] = [0; 32];
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*digest != NO_ROOT)))]
+pub(crate) fn names_root(digest: &[u8; 32]) -> bool { *digest != NO_ROOT }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -74,11 +80,11 @@ impl CoveredRoot {
     }
 }
 
-pub(crate) open spec fn bound(database: u128, root: RegisteredRoot, cp: Checkpoint) -> bool {
-    &&& cp.log_ref.log.0 == database
-    &&& cp.through.0 == root.0
+pub(crate) open spec fn bound(database: u128, root: RegisteredRoot, installed: DurableRoot) -> bool {
+    &&& installed.cursor().database().log_number() == database
+    &&& installed.cursor().through().0 == root.0
     &&& root.0 < u64::MAX
-    &&& cp.opaque_root_digest != NO_ROOT
+    &&& installed.digest() != NO_ROOT
 }
 
 pub(crate) open spec fn ordered(s: Seq<CoveredRoot>) -> bool {
@@ -123,20 +129,20 @@ proof fn extend(s: Seq<CoveredRoot>, next: CoveredRoot)
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CoveredRoot {
-    /// The caller authenticates the checkpoint and reads the catalog
-    /// from its object. A bare terminal certificate supplies no object.
+    /// The log installed the root, and the caller reads the catalog from its object.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.is_some() == bound(database, root, *checkpoint),
+        out.is_some() == bound(database, root, *installed),
         out matches Some(record) ==> record.well_formed()
-            && record == (CoveredRoot { root, evidence: Coverage::Seal { object: checkpoint.opaque_root_digest } }),
+            && record == (CoveredRoot { root, evidence: Coverage::Seal { object: installed.digest() } }),
     ))]
-    pub(crate) fn from_checkpoint(database: u128, root: RegisteredRoot, checkpoint: &Checkpoint) -> Option<Self> {
-        if checkpoint.log_ref.log.0 != database || checkpoint.through.0 != root.0
-            || !checkpoint.valid_cut() || !checkpoint.has_root()
+    pub(crate) fn from_installed(database: u128, root: RegisteredRoot, installed: &DurableRoot) -> Option<Self> {
+        let cursor = installed.cursor();
+        if cursor.database() != DatabaseId::from_log_number(database) || cursor.through().0 != root.0
+            || root.0 == u64::MAX || !names_root(&installed.digest())
         {
             return None;
         }
-        Some(Self { root, evidence: Coverage::Seal { object: checkpoint.opaque_root_digest } })
+        Some(Self { root, evidence: Coverage::Seal { object: installed.digest() } })
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.control_seen(through)))]
@@ -149,7 +155,7 @@ impl CoveredRoot {
         match self.evidence {
             Coverage::Log { publication, covered } => self.root.0 < publication && publication < covered,
             Coverage::ImportedBirth => self.root.0 == 0,
-            Coverage::Seal { object } => self.root.0 < u64::MAX && Checkpoint::names_root(&object),
+            Coverage::Seal { object } => self.root.0 < u64::MAX && names_root(&object),
         }
     }
 }

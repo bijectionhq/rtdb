@@ -28,9 +28,8 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 
 use bytes::Bytes;
-use {logkeeper_proto::Cause, rtdb_storage_encoding::coord::Lsn};
+use rtdb_storage_encoding::coord::{Lsn, WriterEpoch};
 use rtdb_blob::{Dated, error::Error as StorageError, key::ObjectKey};
-use rtdb_log::AppendAuthority;
 use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_reclaim::decide_late_birth;
@@ -462,8 +461,8 @@ fn refused_edit(database: Uuid, epoch: u64, current: &RootRegister, refused: Ref
     }
 }
 
-pub(crate) fn sealed_root(database: Uuid, root: RegisteredRoot, checkpoint: &logkeeper_contract::Checkpoint) -> Result<CoveredRoot> {
-    CoveredRoot::from_checkpoint(database.as_u128(), root, checkpoint).ok_or_else(|| {
+pub(crate) fn sealed_root(database: Uuid, root: RegisteredRoot, installed: &rtdb_log::DurableRoot) -> Result<CoveredRoot> {
+    CoveredRoot::from_installed(database.as_u128(), root, installed).ok_or_else(|| {
         Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The checkpoint must name a root at this database and physical cut")
     })
 }
@@ -910,7 +909,7 @@ mod lost_cut_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod object_names;
 mod staged_payload;
-pub use lost_cut::{LostCut, MAX_LOST_PINS, PinsLost};
+pub use lost_cut::{ContinuedLoss, LostCut, MAX_LOST_PINS, PinsLost};
 pub use staged_payload::StagedPayloadKey;
 
 use rtdb_unit_store::ephemeral::WitnessChange;
@@ -932,31 +931,31 @@ impl<'a> CollectionRecords<'a> {
 
     /// `None` once a later cut is covered.
     pub async fn stage_boundary(
-        &self, database: Uuid, authority: AppendAuthority, root: RegisteredRoot,
+        &self, database: Uuid, writer: WriterEpoch, root: RegisteredRoot,
     ) -> Result<Option<StagedRoot>> {
-        let epoch = authority.epoch.0;
+        let epoch = writer.0;
         let (winner, staged) = self.edit_roots(database, epoch, RootEdit::Stage(root)).await?;
         Ok(winner.and(staged))
     }
 
     /// The predecessor's certified complete object binds this observation to a cut.
     pub async fn cover_boundary(
-        &self, database: Uuid, authority: AppendAuthority, root: RegisteredRoot, checkpoint: &logkeeper_contract::Checkpoint,
+        &self, database: Uuid, writer: WriterEpoch, root: RegisteredRoot, installed: &rtdb_log::DurableRoot,
     ) -> Result<Option<RegisteredRoot>> {
-        let record = sealed_root(database, root, checkpoint)?;
-        self.observe_boundary(database, authority, record, true).await
+        let record = sealed_root(database, root, installed)?;
+        self.observe_boundary(database, writer, record, true).await
     }
 
     pub async fn wake_checkpoint(
-        &self, database: Uuid, authority: AppendAuthority, root: RegisteredRoot, checkpoint: &logkeeper_contract::Checkpoint,
+        &self, database: Uuid, writer: WriterEpoch, root: RegisteredRoot, installed: &rtdb_log::DurableRoot,
     ) -> Result<Option<RegisteredRoot>> {
-        self.observe_boundary(database, authority, sealed_root(database, root, checkpoint)?, false).await
+        self.observe_boundary(database, writer, sealed_root(database, root, installed)?, false).await
     }
 
     async fn observe_boundary(
-        &self, database: Uuid, authority: AppendAuthority, record: CoveredRoot, requires_stage: bool,
+        &self, database: Uuid, writer: WriterEpoch, record: CoveredRoot, requires_stage: bool,
     ) -> Result<Option<RegisteredRoot>> {
-        self.edit_roots(database, authority.epoch.0, RootEdit::Boundary { record, requires_stage }).await.map(|(winner, _)| winner)
+        self.edit_roots(database, writer.0, RootEdit::Boundary { record, requires_stage }).await.map(|(winner, _)| winner)
     }
 
     /// The one durable root-register command. Each pass reads the register once, decides the edit on that
@@ -1055,21 +1054,21 @@ impl<'a> CollectionRecords<'a> {
     /// again would not bring back a file collection deleted in between. The second answer is there where the register now
     /// holds the root this writer stages.
     pub async fn register_writer_roots(
-        &self, database: Uuid, authority: AppendAuthority, roots: &WriterRoots<'_>,
+        &self, database: Uuid, writer: WriterEpoch, roots: &WriterRoots<'_>,
     ) -> Result<(Option<RegisteredRoot>, Option<StagedRoot>)> {
-        self.edit_roots(database, authority.epoch.0, RootEdit::Writer {
+        self.edit_roots(database, writer.0, RootEdit::Writer {
             history: roots.history, newest: roots.newest, staging: roots.staging, required: &roots.required,
             withheld: roots.withheld(),
         }).await
     }
 
-    /// Refuses with `ROOT_REGRESSED` a head that `authority` seals at `through` and whose [`Self::park_checkpoint`] would
+    /// Refuses with `ROOT_REGRESSED` a head that `writer` parks at `through` and whose [`Self::park_checkpoint`] would
     /// lower the newest covered cut, and with `WRITER_FENCED` a writer that a later one has replaced in the register. A
     /// park asks before its fence, so the refusal leaves a Hot head, its log and its writer. A restore asks before its
     /// claim and before its record, so the refusal leaves the parked head. The answer is one read of the register:
     /// [`ParkAdmission`] says until when it holds, for whom, and what checks it again.
-    pub async fn admit_park(&self, database: Uuid, authority: AppendAuthority, through: u64) -> Result<ParkAdmission> {
-        let (register, epoch) = (self.read_root_register(database).await?.unwrap_or_default(), authority.epoch.0);
+    pub async fn admit_park(&self, database: Uuid, writer: WriterEpoch, through: u64) -> Result<ParkAdmission> {
+        let (register, epoch) = (self.read_root_register(database).await?.unwrap_or_default(), writer.0);
         register.admit_park(database.as_u128(), epoch, through)
             .map_err(|refused| refused_edit(database, epoch, &register, refused))
     }
@@ -1078,16 +1077,16 @@ impl<'a> CollectionRecords<'a> {
     /// this epoch's claim, so the register never names an object that a recovery cannot open. `admission` says that
     /// the caller asked before its seal, and the edit decides again on the register it reads.
     pub async fn park_checkpoint(
-        &self, database: Uuid, authority: AppendAuthority, root: RegisteredRoot, checkpoint: &logkeeper_contract::Checkpoint,
+        &self, database: Uuid, writer: WriterEpoch, root: RegisteredRoot, installed: &rtdb_log::DurableRoot,
         admission: ParkAdmission, stored: ParkedObject,
     ) -> Result<()> {
-        let record = stored.registration(database.as_u128(), authority.epoch.0, root, checkpoint, admission)
+        let record = stored.registration(database.as_u128(), writer.0, root, installed, admission)
             .map_err(|refusal| Anomaly::from_code(crate::errors::ROOT_REGISTRY, match refusal {
                 parked::ParkRefusal::Checkpoint => "The checkpoint must name a root at this database and physical cut",
                 parked::ParkRefusal::Admission => "The sealed head was admitted for another writer or cut",
                 parked::ParkRefusal::Storage => "The stored root object belongs to another sealed head",
             }))?;
-        self.edit_roots(database, authority.epoch.0, RootEdit::Park(record)).await.map(drop)
+        self.edit_roots(database, writer.0, RootEdit::Park(record)).await.map(drop)
     }
 
     /// Takes a live database's register away, as a test's stand-in for losing it. Production has no such call.
@@ -1357,7 +1356,7 @@ impl<'a> CollectionRecords<'a> {
                     return result.map_err(lease_edit_error);
                 }
             }
-            Err(rtdb_log::log_error(Cause::Busy))
+            Err(busy())
         })
     }
 
@@ -1664,7 +1663,7 @@ impl<'a> CollectionRecords<'a> {
             }
             if self.write_disposal_ready_once(&key, record).await? { return Ok(()); }
         }
-        Err(rtdb_log::log_error(Cause::Busy))
+        Err(busy())
     }
 
     /// Preserves the settlement across a crash between removing the last tombstone and publishing the receipt.
@@ -1708,7 +1707,7 @@ impl<'a> CollectionRecords<'a> {
             }
             bound = made;
         }
-        Err(rtdb_log::log_error(Cause::Busy))
+        Err(busy())
     }
 
     /// Only publish after closing admission and recording the joined deadline. A retry can resume at any of these cuts.
@@ -1874,10 +1873,12 @@ impl RetiredKeyLeases {
     }
 }
 
+fn busy() -> Anomaly { Anomaly::from_code(rtdb_log::errors::LOG_BUSY, "Another edit of this record is in flight") }
+
 fn lease_edit_error(stop: lease_edit_run::Stop<Anomaly>) -> Anomaly {
     match stop {
         lease_edit_run::Stop::Failed(error) => error,
-        lease_edit_run::Stop::Sealed => rtdb_log::log_error(Cause::Busy),
+        lease_edit_run::Stop::Sealed => busy(),
         lease_edit_run::Stop::Mismatch => malformed_retirement(),
     }
 }
@@ -2218,16 +2219,23 @@ mod tests {
         records.write_root_register(db, 5, [held], Some(cut)).await.unwrap();
         let published = async || records.read_root_register(db).await.unwrap().unwrap().root_published().collect::<Vec<_>>();
 
-        assert!(records.stage_boundary(db, AppendAuthority::fixture(5), boundary).await.unwrap().is_some());
+        assert!(records.stage_boundary(db, WriterEpoch(5), boundary).await.unwrap().is_some());
         assert_eq!(published().await, vec![held], "no reader takes a root whose object has not landed for a published one");
         assert!(records.registered_root(db, boundary.0, boundary.1).await.unwrap(), "a pending root is protected from collection");
-        assert!(records.observe_boundary(db, AppendAuthority::fixture(5), test_seal(boundary), true).await.unwrap().is_some());
-        assert!(records.stage_boundary(db, AppendAuthority::fixture(5), boundary).await.unwrap().is_some());
+        assert!(records.observe_boundary(db, WriterEpoch(5), test_seal(boundary), true).await.unwrap().is_some());
+        assert!(records.stage_boundary(db, WriterEpoch(5), boundary).await.unwrap().is_some());
         assert_eq!(published().await, vec![held, boundary], "a published root never returns to pending");
         assert!(records.registered_root(db, cut.0, cut.1).await.unwrap(), "another cut's pending root stays protected");
 
-        let fenced = records.observe_boundary(db, AppendAuthority::fixture(4), test_seal((12, [4; 32])), true).await.unwrap_err();
+        let fenced = records.observe_boundary(db, WriterEpoch(4), test_seal((12, [4; 32])), true).await.unwrap_err();
         assert_eq!(fenced.code.name, crate::errors::WRITER_FENCED.name);
+    }
+
+    fn logged(root: RegisteredRoot) -> RootHistory {
+        let mut history = RootHistory::default();
+        history.publish(root.0 + 1, root).unwrap();
+        history.cover(root.0 + 2, root.0 + 1, root).unwrap();
+        history
     }
 
     /// C02-5: two recoveries derive different roots at one position. Whichever publishes first is the position's root for
@@ -2241,30 +2249,30 @@ mod tests {
             let records = CollectionRecords::new(&store);
             records.write_root_register(db, 5, [below], None).await.unwrap();
             for root in [left, right] {
-                assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(5), root).await.unwrap().map(|staged| staged.root()), Some(root));
+                assert_eq!(records.stage_boundary(db, WriterEpoch(5), root).await.unwrap().map(|staged| staged.root()), Some(root));
             }
-            assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(5), test_seal(first), true).await.unwrap(), Some(first));
+            assert_eq!(records.observe_boundary(db, WriterEpoch(5), test_seal(first), true).await.unwrap(), Some(first));
             for _ in 0..2 {
-                assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(5), test_seal(second), true).await.unwrap(), Some(first), "the loser continues the published root");
-                assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(5), test_seal(first), true).await.unwrap(), Some(first));
+                assert_eq!(records.observe_boundary(db, WriterEpoch(5), test_seal(second), true).await.unwrap(), Some(first), "the loser continues the published root");
+                assert_eq!(records.observe_boundary(db, WriterEpoch(5), test_seal(first), true).await.unwrap(), Some(first));
             }
             let register = records.read_root_register(db).await.unwrap().unwrap();
             assert_eq!(register.root_published().collect::<Vec<_>>(), vec![below, first]);
             assert!(register.protected().any(|root| *root == second), "an erase job still finds the loser's files");
 
             let parked = (15, [4; 32]);
-            let selected = records.register_writer_roots(db, AppendAuthority::fixture(5), &WriterRoots::fixture(&logged(first), Some(first), Some(parked), &BTreeSet::from([first.0]))).await.unwrap().0;
+            let selected = records.register_writer_roots(db, WriterEpoch(5), &WriterRoots::fixture(&logged(first), Some(first), Some(parked), &BTreeSet::from([first.0]))).await.unwrap().0;
             assert_eq!(selected, Some(first));
             let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
             let (bytes, tag) = store.get_tagged(&key).await.unwrap().unwrap();
             let (staged, _) = RootRegister::decode(&bytes).unwrap();
             assert_eq!(staged.root_published().collect::<Vec<_>>(), [first]);
             assert_eq!(staged.pending, [second, parked]);
-            assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(5), test_seal(second), true).await.unwrap(), Some(first));
+            assert_eq!(records.observe_boundary(db, WriterEpoch(5), test_seal(second), true).await.unwrap(), Some(first));
             assert_eq!(store.get_tagged(&key).await.unwrap(), Some((bytes, tag)));
 
             records.write_root_register(db, 5, [parked], None).await.unwrap();
-            assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(5), test_seal(second), true).await.unwrap(), None);
+            assert_eq!(records.observe_boundary(db, WriterEpoch(5), test_seal(second), true).await.unwrap(), None);
             let cold = records.read_root_register(db).await.unwrap().unwrap();
             assert_eq!(cold.protected().copied().collect::<Vec<_>>(), [parked]);
             assert!(cold.pending.is_empty());
@@ -2323,7 +2331,7 @@ mod tests {
         let (newest, staged, rival) = ((7, [1; 32]), (9, [2; 32]), (9, [3; 32]));
         let required = BTreeSet::from([9]);
         let history = RootHistory::default();
-        let project = async || records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&history, Some(newest), Some(staged), &required)).await.unwrap().0;
+        let project = async || records.register_writer_roots(db, WriterEpoch(2), &WriterRoots::fixture(&history, Some(newest), Some(staged), &required)).await.unwrap().0;
         assert_eq!(project().await, None);
         let (bytes, tag) = store.get_tagged(&key).await.unwrap().unwrap();
         assert_eq!(RootRegister::decode(&bytes).unwrap().0.pending(), &[newest, staged]);
@@ -2332,8 +2340,8 @@ mod tests {
         let swapped = RootRegister::default().for_writer(2, &history, Some(staged), Some(newest), &required).0;
         assert_eq!(swapped.pending(), &[newest, staged], "the order of the uploads is not stored");
 
-        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(2), rival).await.unwrap().map(|staged| staged.root()), Some(rival));
-        assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(2), test_seal(staged), true).await.unwrap(), Some(staged));
+        assert_eq!(records.stage_boundary(db, WriterEpoch(2), rival).await.unwrap().map(|staged| staged.root()), Some(rival));
+        assert_eq!(records.observe_boundary(db, WriterEpoch(2), test_seal(staged), true).await.unwrap(), Some(staged));
         assert_eq!(project().await, None);
         let current = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(current.pending(), &[newest, rival]);
@@ -2351,18 +2359,18 @@ mod tests {
         let (prior, proposed, rival, staged) = ((3, [1; 32]), (9, [2; 32]), (9, [3; 32]), (9, [4; 32]));
         let required = BTreeSet::from([3, 9]);
         let newest = Some(proposed);
-        assert!(records.stage_boundary(db, AppendAuthority::fixture(2), proposed).await.unwrap().is_some());
+        assert!(records.stage_boundary(db, WriterEpoch(2), proposed).await.unwrap().is_some());
         let (before, tag) = store.get_tagged(&key).await.unwrap().unwrap();
         let (stale, selected) = RootRegister::decode(&before).unwrap().0.for_writer(2, &logged(proposed), newest, None, &required);
         assert_eq!(selected, Some(proposed));
         for root in [prior, rival] {
-            assert!(records.stage_boundary(db, AppendAuthority::fixture(2), root).await.unwrap().is_some());
-            assert!(records.observe_boundary(db, AppendAuthority::fixture(2), test_seal(root), true).await.unwrap().is_some());
+            assert!(records.stage_boundary(db, WriterEpoch(2), root).await.unwrap().is_some());
+            assert!(records.observe_boundary(db, WriterEpoch(2), test_seal(root), true).await.unwrap().is_some());
         }
-        assert!(records.stage_boundary(db, AppendAuthority::fixture(2), staged).await.unwrap().is_some());
+        assert!(records.stage_boundary(db, WriterEpoch(2), staged).await.unwrap().is_some());
         assert_eq!(store.replace(&key, &tag, stale.encode(WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap()).unwrap()).await.unwrap(), ReplaceOutcome::Conflict);
 
-        let selected = records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&logged(proposed), newest, None, &required)).await.unwrap().0;
+        let selected = records.register_writer_roots(db, WriterEpoch(2), &WriterRoots::fixture(&logged(proposed), newest, None, &required)).await.unwrap().0;
         assert_eq!(selected, Some(rival));
         let current = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(current.root_published().collect::<Vec<_>>(), [prior, rival]);
@@ -2372,16 +2380,16 @@ mod tests {
         assert!(replayed.covers(rival));
         assert!(!replayed.covers(proposed));
         assert_eq!(current.for_writer(2, &replayed, newest, None, &required).0, current);
-        assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(2), test_seal(proposed), true).await.unwrap(), Some(rival));
+        assert_eq!(records.observe_boundary(db, WriterEpoch(2), test_seal(proposed), true).await.unwrap(), Some(rival));
 
         let later = (11, [5; 32]);
         let next = Some(later);
-        records.register_writer_roots(db, AppendAuthority::fixture(3), &WriterRoots::fixture(&RootHistory::default(), Some(proposed), Some(later), &required)).await.unwrap();
+        records.register_writer_roots(db, WriterEpoch(3), &WriterRoots::fixture(&RootHistory::default(), Some(proposed), Some(later), &required)).await.unwrap();
         let takeover = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(takeover.root_published().collect::<Vec<_>>(), [prior, rival]);
         assert_eq!(takeover.pending, [proposed, later]);
-        assert_eq!(records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&logged(proposed), newest, None, &required)).await.unwrap_err().code, crate::errors::WRITER_FENCED);
-        assert_eq!(records.register_writer_roots(db, AppendAuthority::fixture(3), &WriterRoots::fixture(&logged(later), next, None, &BTreeSet::from([9]))).await.unwrap().0, Some(later));
+        assert_eq!(records.register_writer_roots(db, WriterEpoch(2), &WriterRoots::fixture(&logged(proposed), newest, None, &required)).await.unwrap_err().code, crate::errors::WRITER_FENCED);
+        assert_eq!(records.register_writer_roots(db, WriterEpoch(3), &WriterRoots::fixture(&logged(later), next, None, &BTreeSet::from([9]))).await.unwrap().0, Some(later));
         let after = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(after.root_published().collect::<Vec<_>>(), [rival, later]);
         assert!(!after.protected().any(|root| *root == prior));
@@ -2393,8 +2401,8 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let db = Uuid::from_u128(1);
         let records = CollectionRecords::new(&store);
-        records.stage_boundary(db, AppendAuthority::fixture(2), a).await.unwrap();
-        assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(2), test_seal(a), true).await.unwrap(), Some(a));
+        records.stage_boundary(db, WriterEpoch(2), a).await.unwrap();
+        assert_eq!(records.observe_boundary(db, WriterEpoch(2), test_seal(a), true).await.unwrap(), Some(a));
         let installed = records.read_root_register(db).await.unwrap().unwrap();
         let mut hot = RootHistory::default();
         hot.publish(10, b).unwrap();
@@ -2413,9 +2421,9 @@ mod tests {
 
         let other = Uuid::from_u128(2);
         let required = BTreeSet::from([7]);
-        records.stage_boundary(other, AppendAuthority::fixture(2), a).await.unwrap();
-        assert_eq!(records.register_writer_roots(other, AppendAuthority::fixture(2), &WriterRoots::fixture(&hot, Some(b), None, &required)).await.unwrap().0, Some(b));
-        assert_eq!(records.observe_boundary(other, AppendAuthority::fixture(2), test_seal(a), true).await.unwrap(), Some(b));
+        records.stage_boundary(other, WriterEpoch(2), a).await.unwrap();
+        assert_eq!(records.register_writer_roots(other, WriterEpoch(2), &WriterRoots::fixture(&hot, Some(b), None, &required)).await.unwrap().0, Some(b));
+        assert_eq!(records.observe_boundary(other, WriterEpoch(2), test_seal(a), true).await.unwrap(), Some(b));
         let late = records.read_root_register(other).await.unwrap().unwrap();
         late.resume_seals(&mut hot);
         assert!(hot.covers(b));
@@ -2471,7 +2479,7 @@ mod tests {
         assert!(entry(u64::MAX - 1, catalog).encode(write).is_err());
         assert!(entry(u64::MAX - 1, seal).encode(write).is_ok());
         assert!(entry(u64::MAX, seal).encode(write).is_err());
-        assert!(entry(2, ImageConstraint::Seal { object: logkeeper_contract::NO_ROOT }).encode(write).is_err());
+        assert!(entry(2, ImageConstraint::Seal { object: crate::root_history::coverage::NO_ROOT }).encode(write).is_err());
         let refusal = |bytes: &[u8]| RootRegister::decode(bytes).unwrap_err().code;
         // The evidence tag follows the format, write, epoch, count and root.
         let mut unknown = last.to_vec();
@@ -2623,13 +2631,13 @@ mod tests {
         let db = Uuid::from_u128(1);
         let records = CollectionRecords::new(&store);
         let (root, parked) = ((3, [1; 32]), (11, [2; 32]));
-        assert!(records.stage_boundary(db, AppendAuthority::fixture(2), root).await.unwrap().is_some());
-        records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&RootHistory::default(), None, None, &BTreeSet::new())).await.unwrap();
-        assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(2), test_seal(root), true).await.unwrap(), None);
-        assert!(records.stage_boundary(db, AppendAuthority::fixture(2), root).await.unwrap().is_some());
+        assert!(records.stage_boundary(db, WriterEpoch(2), root).await.unwrap().is_some());
+        records.register_writer_roots(db, WriterEpoch(2), &WriterRoots::fixture(&RootHistory::default(), None, None, &BTreeSet::new())).await.unwrap();
+        assert_eq!(records.observe_boundary(db, WriterEpoch(2), test_seal(root), true).await.unwrap(), None);
+        assert!(records.stage_boundary(db, WriterEpoch(2), root).await.unwrap().is_some());
         records.write_root_register(db, 2, [parked], None).await.unwrap();
-        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(2), root).await.unwrap(), None);
-        assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(2), test_seal(root), true).await.unwrap(), None);
+        assert_eq!(records.stage_boundary(db, WriterEpoch(2), root).await.unwrap(), None);
+        assert_eq!(records.observe_boundary(db, WriterEpoch(2), test_seal(root), true).await.unwrap(), None);
         let current = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(current.root_published().collect::<Vec<_>>(), [parked]);
         assert!(current.pending.is_empty());
@@ -2645,7 +2653,7 @@ mod tests {
         let required = BTreeSet::new();
         let history = logged(published);
         let edit = async |epoch, history: &RootHistory, newest, staging| records.register_writer_roots(
-            db, AppendAuthority::fixture(epoch), &WriterRoots::fixture(history, Some(newest), staging, &required),
+            db, WriterEpoch(epoch), &WriterRoots::fixture(history, Some(newest), staging, &required),
         ).await;
         edit(1, &history, published, Some(staged)).await.unwrap();
         let held = records.read_root_register(db).await.unwrap().unwrap();
@@ -2674,14 +2682,14 @@ mod tests {
         let db = Uuid::from_u128(1);
         let (old, pending, replacement) = ((7, [1; 32]), (8, [2; 32]), (10, [3; 32]));
         let required = BTreeSet::new();
-        assert!(records.observe_boundary(db, AppendAuthority::fixture(1), test_seal(old), false).await.unwrap().is_some());
-        assert!(records.stage_boundary(db, AppendAuthority::fixture(1), pending).await.unwrap().is_some());
+        assert!(records.observe_boundary(db, WriterEpoch(1), test_seal(old), false).await.unwrap().is_some());
+        assert!(records.stage_boundary(db, WriterEpoch(1), pending).await.unwrap().is_some());
         let opened = Some(pending);
-        assert_eq!(records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&RootHistory::default(), opened, Some(replacement), &required)).await.unwrap().0, None);
+        assert_eq!(records.register_writer_roots(db, WriterEpoch(2), &WriterRoots::fixture(&RootHistory::default(), opened, Some(replacement), &required)).await.unwrap().0, None);
         let current = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(current.root_published().collect::<Vec<_>>(), [old]);
         assert_eq!(current.pending, [pending, replacement]);
-        records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&logged(replacement), Some(replacement), None, &required)).await.unwrap();
+        records.register_writer_roots(db, WriterEpoch(2), &WriterRoots::fixture(&logged(replacement), Some(replacement), None, &required)).await.unwrap();
         assert_eq!(records.read_root_register(db).await.unwrap().unwrap().root_published().collect::<Vec<_>>(), [replacement]);
     }
 
@@ -2699,7 +2707,7 @@ mod tests {
         history.publish(8, newest).unwrap();
         history.cover(9, 8, newest).unwrap();
         let open = async |epoch, history: &RootHistory| records.register_writer_roots(
-            db, AppendAuthority::fixture(epoch), &WriterRoots::fixture(history, None, None, &required),
+            db, WriterEpoch(epoch), &WriterRoots::fixture(history, None, None, &required),
         ).await;
         open(2, &history).await.unwrap();
         let stored = store.get_tagged(&key).await.unwrap().unwrap();
@@ -2713,7 +2721,7 @@ mod tests {
         assert_eq!(store.get_tagged(&key).await.unwrap().unwrap(), stored, "the same epoch keeps its own entries");
         let parked = records.edit_roots(db, 3, RootEdit::Park(test_seal(older))).await.unwrap_err();
         assert_eq!(parked.code, crate::errors::ROOT_REGRESSED);
-        let admit = async |db, epoch, at| records.admit_park(db, AppendAuthority::fixture(epoch), at).await;
+        let admit = async |db, epoch, at| records.admit_park(db, WriterEpoch(epoch), at).await;
         assert_eq!(admit(db, 3, older.0).await.unwrap_err().code, crate::errors::ROOT_REGRESSED);
         assert_eq!(admit(db, 1, newest.0).await.unwrap_err().code, crate::errors::WRITER_FENCED);
         assert!(admit(db, 3, newest.0).await.unwrap().belongs_to(3));
@@ -2781,7 +2789,7 @@ mod tests {
             let bytes = Bytes::from(register.to_bytes(WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap().as_uuid().as_bytes()));
             let CreateOutcome::Created(tag) = store.create(&key, bytes.clone()).await.unwrap() else { panic!("fresh store") };
             assert_eq!(records.read_root_register(db).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
-            assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(3), test_seal(b), true).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
+            assert_eq!(records.observe_boundary(db, WriterEpoch(3), test_seal(b), true).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
             assert_eq!(store.get_tagged(&key).await.unwrap(), Some((bytes, tag)));
         }
     }
@@ -2891,16 +2899,16 @@ mod tests {
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
         let (older, boundary, later) = ((6, [1; 32]), (8, [2; 32]), (10, [3; 32]));
-        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(1), boundary).await.unwrap().map(|staged| staged.root()), Some(boundary));
-        assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(2), test_seal(boundary), true).await.unwrap(), None);
+        assert_eq!(records.stage_boundary(db, WriterEpoch(1), boundary).await.unwrap().map(|staged| staged.root()), Some(boundary));
+        assert_eq!(records.observe_boundary(db, WriterEpoch(2), test_seal(boundary), true).await.unwrap(), None);
         assert_eq!(records.registered_epoch(db).await.unwrap(), 1);
         assert!(records.registered_root(db, boundary.0, boundary.1).await.unwrap());
         assert!(!records.has_published_root(db).await.unwrap());
-        assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(1), test_seal(boundary), true).await.unwrap(), Some(boundary));
-        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(2), older).await.unwrap(), None);
+        assert_eq!(records.observe_boundary(db, WriterEpoch(1), test_seal(boundary), true).await.unwrap(), Some(boundary));
+        assert_eq!(records.stage_boundary(db, WriterEpoch(2), older).await.unwrap(), None);
         assert_eq!(records.registered_epoch(db).await.unwrap(), 1);
-        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(2), later).await.unwrap().map(|staged| staged.root()), Some(later));
-        assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(3), test_seal(later), false).await.unwrap(), Some(later));
+        assert_eq!(records.stage_boundary(db, WriterEpoch(2), later).await.unwrap().map(|staged| staged.root()), Some(later));
+        assert_eq!(records.observe_boundary(db, WriterEpoch(3), test_seal(later), false).await.unwrap(), Some(later));
         let current = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(current.epoch, 3);
         assert_eq!(current.root_published().collect::<Vec<_>>(), [boundary, later]);

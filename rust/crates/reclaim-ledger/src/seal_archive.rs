@@ -1,20 +1,18 @@
-//! Immutable evidence packs and their per-database manifest.
+//! Immutable packs of committed packets and their per-database manifest.
 
 use rtdb_unit_store::{passthrough::unframed, scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use logkeeper_contract::Replication;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
-use rtdb_store::ObjectRead;
 use {
     rtdb_storage_encoding::coord::{Lsn, Version},
-    rtdb_value::{codec::{image, read_image}, error::Result, timestamp::Timestamp}, rtdb_domain::{lapse, retry_identity::RECEIPT_RETENTION},
-    rtdb_log::{seal_pack, sealed_frame::{FrameProof, SealedFrame, SealedFrames, find_home_frame}, writer_seal::WriterSeal},
+    rtdb_value::{codec::{image, read_image}, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{lapse, retry_identity::RECEIPT_RETENTION},
+    rtdb_log::{CommittedPacket, Frame, RtdbLog, StorageRefusal},
     rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,
 };
-use rtdb_frame_evidence::frame_header::FrameHeader;
+use rtdb_frame_evidence::{frame_header::FrameHeader, stored_frame::StoredFrame};
 use uuid::Uuid;
 
 use super::receipt_seals;
@@ -27,12 +25,13 @@ use seal_archive_step as step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kept;
-pub use kept::{KeptRecords, SegmentRange};
+pub use kept::{KeptRecords, PackRange};
 use kept::{Entry, first_missing, whole_prefix, whole_through};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_step;
 use index_step::Place;
+mod pack;
 mod stored;
 
 /// Issued only after the archive covers every required position.
@@ -57,21 +56,19 @@ pub struct Archive<'a> {
     store: &'a UnitStore,
     domain: &'a str,
     database: Uuid,
-    replication: Replication,
+    log: &'a dyn RtdbLog,
 }
 
-impl SegmentRange {
+impl PackRange {
     fn name(self) -> String {
-        format!("{:016x}-{:016x}-{:032x}", self.last.0, self.first.0, self.segment)
+        format!("{:016x}-{:016x}", self.last.0, self.first.0)
     }
 
     fn parse(name: &str) -> Option<Self> {
-        let (last, rest) = name.split_once('-')?;
-        let (first, segment) = rest.split_once('-')?;
+        let (last, first) = name.split_once('-')?;
         let range = Self {
             last: Lsn(u64::from_str_radix(last, 16).ok()?),
             first: Lsn(u64::from_str_radix(first, 16).ok()?),
-            segment: u128::from_str_radix(segment, 16).ok()?,
         };
         step::valid_pack_name(step::canonical_spelling(name.as_bytes(), range.name().as_bytes()), range.first.0, range.last.0).then_some(range)
     }
@@ -92,7 +89,7 @@ pub struct Pack {
 }
 
 const MANIFEST_NAME: &[u8] = b"RTDB-SEAL-INDEX";
-const MANIFEST_FORMAT: u8 = 3;
+const MANIFEST_FORMAT: u8 = 4;
 
 struct Manifest {
     retired_through: Lsn,
@@ -108,15 +105,15 @@ impl Default for Manifest {
 impl Manifest {
     fn decode(bytes: &[u8]) -> Result<Self> {
         let offset = step::manifest_start(bytes.starts_with(MANIFEST_NAME), MANIFEST_NAME.len(), bytes.len())
-            .ok_or_else(seal_pack::malformed)?;
-        let framed = bytes.get(offset..).ok_or_else(seal_pack::malformed)?;
+            .ok_or_else(malformed)?;
+        let framed = bytes.get(offset..).ok_or_else(malformed)?;
         let bytes = unframed(framed, MANIFEST_FORMAT, crate::errors::SEAL_INDEX_FORMAT, "An index of archived log")?;
-        let index: stored::Index = read_image(bytes).map_err(|_| seal_pack::malformed())?;
+        let index: stored::Index = read_image(bytes).map_err(|_| malformed())?;
         let retired_through = Lsn(index.retired_through);
-        let packs: Vec<Entry> = index.packs.into_iter().map(|stored::Pack { first, last, segment, birth, bytes }| Entry {
-            range: SegmentRange { first: Lsn(first), last: Lsn(last), segment }, birth, bytes,
+        let packs: Vec<Entry> = index.packs.into_iter().map(|stored::Pack { first, last, birth, bytes }| Entry {
+            range: PackRange { first: Lsn(first), last: Lsn(last) }, birth, bytes,
         }).collect();
-        if !index_step::sound(&packs, retired_through) { return Err(seal_pack::malformed()); }
+        if !index_step::sound(&packs, retired_through) { return Err(malformed()); }
         Ok(Self { retired_through, packs })
     }
 
@@ -124,7 +121,7 @@ impl Manifest {
         let index = stored::Index {
             retired_through: self.retired_through.0,
             packs: self.packs.iter().map(|&Entry { range, birth, bytes }| stored::Pack {
-                first: range.first.0, last: range.last.0, segment: range.segment, birth, bytes,
+                first: range.first.0, last: range.last.0, birth, bytes,
             }).collect(),
         };
         [MANIFEST_NAME, &[MANIFEST_FORMAT], &image(&index)].concat().into()
@@ -156,13 +153,13 @@ pub async fn seed_retired_prefix(store: &UnitStore, domain: &str, database: Uuid
 }
 
 impl<'a> Archive<'a> {
-    pub fn new(store: &'a UnitStore, domain: &'a str, database: Uuid, replication: Replication) -> Self {
-        Self { store, domain, database, replication }
+    pub fn new(store: &'a UnitStore, domain: &'a str, database: Uuid, log: &'a dyn RtdbLog) -> Self {
+        Self { store, domain, database, log }
     }
 
     fn directory(&self) -> Result<ScopedObjectPath> { receipt_seals::prefix(self.domain, self.database) }
 
-    fn key(&self, range: SegmentRange) -> Result<ObjectKey> {
+    fn key(&self, range: PackRange) -> Result<ObjectKey> {
         Ok(self.directory()?.object(format!("packs/{}", range.name()))?)
     }
 
@@ -197,57 +194,62 @@ impl<'a> Archive<'a> {
         Ok(manifest.packs[..manifest.seek(floor)].iter().fold(0, |sum, pack| step::accumulate_bytes(sum, pack.bytes)))
     }
 
-    pub async fn contains(&self, range: SegmentRange) -> Result<bool> {
+    pub async fn contains(&self, range: PackRange) -> Result<bool> {
         let (manifest, _) = self.manifest().await?;
         Ok(manifest.packs.get(manifest.seek(range.first)).is_some_and(|pack| {
             let held = pack.range;
-            step::same_pack(held.first.0, held.last.0, held.segment, range.first.0, range.last.0, range.segment)
+            step::same_pack(held.first.0, held.last.0, range.first.0, range.last.0)
         }))
     }
 
-    pub async fn first_unarchived(&self, range: SegmentRange) -> Result<Option<Lsn>> {
+    pub async fn first_unarchived(&self, range: PackRange) -> Result<Option<Lsn>> {
         let (manifest, _) = self.manifest().await?;
         Ok(first_missing(&manifest.packs, manifest.retired_through, range))
     }
 
     /// The account that lets the log records of `range` go, or `None` while the index misses one of them. It reads the
     /// index and opens no pack: a pack is indexed only after its object is stored.
-    pub async fn kept(&self, range: SegmentRange) -> Result<Option<KeptRecords>> {
+    pub async fn kept(&self, range: PackRange) -> Result<Option<KeptRecords>> {
         let (manifest, _) = self.manifest().await?;
         Ok(KeptRecords::of(&manifest.packs, manifest.retired_through, range))
     }
 
-    /// Keeps `bytes` as the pack of `range`, or answers the pack an interrupted attempt already kept for it. A batch signed
-    /// again at a later commit gives other valid bytes for the same frames.
-    pub async fn keep(&self, sealing: &UnitStore, range: SegmentRange, bytes: Bytes) -> Result<Pack> {
-        let prefix = bytes.get(..seal_pack::HEADER_BYTES as usize).ok_or_else(seal_pack::malformed)?;
-        let header = seal_pack::Header::decode(prefix, bytes.len() as u64, range.first, range.last)?;
+    /// Keeps `packets` as one pack, or answers the pack an interrupted attempt already kept for their positions. The log can
+    /// prove the same commit in more than one way, so the kept pack may hold other proofs over the same frames.
+    pub async fn keep(&self, sealing: &UnitStore, packets: &[CommittedPacket]) -> Result<Pack> {
+        for packet in packets { self.verified(packet)?; }
+        let (range, bytes) = pack::encode(packets)?;
+        let birth = packets.first().and_then(|packet| packet.frames().first()).map(header).transpose()?
+            .is_some_and(|header| header.is_genesis());
         let name = rtdb_unit_store::unit_name::UnitName::new(self.key(range)?)?;
         let mut length = bytes.len() as u64;
-        let stored = match sealing.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes.clone()).await {
+        let stored = match sealing.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes).await {
             Err(rtdb_blob::error::Error::ConflictingObject(_)) => {
-                let kept = self.kept_pack(sealing, range, &bytes).await?;
+                let kept = self.kept_pack(sealing, range, packets).await?;
                 length = kept.len() as u64;
                 sealing.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, kept).await?
             }
             stored => stored?,
         };
-        Ok(Pack { entry: Entry { range, birth: header.birth(), bytes: length }, seal: stored.sealed.map(|stored| stored.seal) })
+        Ok(Pack { entry: Entry { range, birth, bytes: length }, seal: stored.sealed.map(|stored| stored.seal) })
     }
 
-    /// The pack already stored for `range`, once every seal in it verifies over the frames `offered` holds.
-    async fn kept_pack(&self, sealing: &UnitStore, range: SegmentRange, offered: &Bytes) -> Result<Bytes> {
+    /// The pack already stored for `range`, once the log proves it and it holds the frames of `offered`.
+    async fn kept_pack(&self, sealing: &UnitStore, range: PackRange, offered: &[CommittedPacket]) -> Result<Bytes> {
         let key = self.key(range)?;
         let reader = sealing.unit_reader(&key).await?;
-        let kept = reader.read(0..reader.plaintext_length()).await?;
-        if !seal_pack::same_batches(&kept, offered, range.first, range.last)? { return Err(seal_pack::malformed()); }
-        let archive = Archive::new(sealing, self.domain, self.database, self.replication);
-        let batches = (range.last.0 - range.first.0).saturating_add(1) as usize;
-        let verified = archive.read_page(range, &key, range.first, range.last, batches, SealedFrames::open).await?;
-        if verified.last().and_then(|page| page.witness().seal.as_ref()).is_none_or(|seal| seal.last != range.last) {
-            return Err(seal_pack::malformed());
+        let bytes = reader.read(0..reader.plaintext_length()).await?;
+        let kept = pack::decode(&bytes, range)?;
+        for packet in &kept { self.verified(packet)?; }
+        if !kept.iter().flat_map(CommittedPacket::frames).eq(offered.iter().flat_map(CommittedPacket::frames)) {
+            return Err(malformed());
         }
-        Ok(kept)
+        Ok(bytes)
+    }
+
+    fn verified(&self, packet: &CommittedPacket) -> Result<()> {
+        if packet.database().uuid() != self.database { return Err(malformed()); }
+        packet.verify(self.log).map(drop).map_err(StorageRefusal::anomaly)
     }
 
     pub async fn publish(&self, pack: Pack) -> Result<()> {
@@ -262,7 +264,7 @@ impl<'a> Archive<'a> {
             match index_step::place(&manifest.packs, manifest.retired_through, pack) {
                 Place::Stands => return Ok(()),
                 Place::At(at) => manifest.packs.insert(at, pack),
-                Place::Refused => return Err(seal_pack::malformed()),
+                Place::Refused => return Err(malformed()),
             }
             if self.replace_manifest(&manifest, tag).await? { return Ok(()); }
         }
@@ -273,7 +275,7 @@ impl<'a> Archive<'a> {
     /// A floor raise ends the reads of the cuts it passes. It does not end the retries of the submits decided there: each
     /// answers from its receipt until its horizon, and its evidence is a frame of a pack. A pack therefore stays until
     /// [`RECEIPT_RETENTION`] after its last frame, past every horizon in it. Without a witness it stays.
-    /// A pack holds salted commitments and no plaintext, so what a purge erases is not in it.
+    /// A pack holds the ciphertext of a record and never its key, so what a purge erases can no longer be read from it.
     #[allow(clippy::indexing_slicing, reason = "`whole_prefix` returns at most the cut that `seek` made.")]
     pub async fn evidence_bound(&self, floor: Lsn, lower: Option<lapse::WitnessedLower>) -> Result<EvidenceBound> {
         let (manifest, _) = self.manifest().await?;
@@ -294,15 +296,16 @@ impl<'a> Archive<'a> {
     /// The commit time of the last timed frame in the pack of `range`. A decision is always timed, and times never fall
     /// along the log, so none in the pack is later. `None` when it holds no timed frame or is already deleted. A frame of a
     /// kind this version does not know refuses: it can hold a later time than the frames below it.
-    async fn last_time(&self, range: SegmentRange) -> Result<Option<Timestamp>> {
+    async fn last_time(&self, range: PackRange) -> Result<Option<Timestamp>> {
         let key = self.key(range)?;
         let mut at = range.last;
         while step::search_in_pack(at.0, range.first.0) {
-            let Some(mut page) = self.page(range, &key, at, at, 1, SealedFrames::open).await? else { return Ok(None); };
-            let batch = page.pop().ok_or_else(seal_pack::malformed)?;
-            if let Some(time) = last_committed(batch.frames().iter().map(|frame| &frame.opening.header))? { return Ok(Some(time)); }
-            let before = batch.witness().seal.as_ref().ok_or_else(seal_pack::malformed)?.previous_last;
-            at = Lsn(step::previous_position(at.0, before.0).ok_or_else(seal_pack::malformed)?);
+            let Some(mut page) = self.page(range, &key, at, at, 1).await? else { return Ok(None); };
+            let packet = page.pop().ok_or_else(malformed)?;
+            let headers = packet.frames().iter().map(header).collect::<Result<Vec<_>>>()?;
+            if let Some(time) = last_committed(headers.iter())? { return Ok(Some(time)); }
+            let before = packet.first().previous().ok_or_else(malformed)?;
+            at = Lsn(step::previous_position(at.0, before.0).ok_or_else(malformed)?);
         }
         Ok(None)
     }
@@ -316,7 +319,7 @@ impl<'a> Archive<'a> {
 
     pub fn expired_upload(&self, key: &ObjectKey, floor: Lsn) -> bool {
         floor > Lsn(0) && self.directory().is_ok_and(|owned| {
-            owned.name(key.as_str()).and_then(|name| name.strip_prefix("packs/")).and_then(SegmentRange::parse)
+            owned.name(key.as_str()).and_then(|name| name.strip_prefix("packs/")).and_then(PackRange::parse)
                 .is_some_and(|range| range.last < floor)
         })
     }
@@ -343,20 +346,17 @@ impl<'a> Archive<'a> {
         Ok(packs.len())
     }
 
-    /// The first child frame's keyless opening and original singleton batch seal.
-    pub async fn birth(&self) -> Result<Option<(FrameProof, WriterSeal)>> {
+    /// The packet that holds the birth of this database, which is the first record of its log.
+    pub async fn birth(&self) -> Result<Option<CommittedPacket>> {
         let (manifest, _) = self.manifest().await?;
         let Some(pack) = manifest.packs.first().filter(|pack| pack.birth) else { return Ok(None); };
-        let range = pack.range;
-        let Some(mut page) = self.page(range, &self.key(range)?, range.first, range.first, 1, SealedFrames::open).await? else { return Ok(None); };
-        let (witness, mut frames) = page.pop().ok_or_else(seal_pack::malformed)?.into_parts();
-        let frame = frames.pop().filter(|frame| frames.is_empty() && frame.opening.header.is_genesis())
-            .ok_or_else(seal_pack::malformed)?;
-        Ok(Some((frame, witness)))
+        let Some(packet) = self.cut_in(pack.range, &self.key(pack.range)?, pack.range.first).await? else { return Ok(None); };
+        if !packet.frames().first().map(header).transpose()?.is_some_and(|header| header.is_genesis()) { return Err(malformed()); }
+        Ok(Some(packet))
     }
 
-    /// The archived frame at log position `position` under its batch's original seal.
-    pub async fn cut(&self, at: Lsn) -> Result<Option<SealedFrame>> {
+    /// The archived packet that holds the record at `at`.
+    pub async fn cut(&self, at: Lsn) -> Result<Option<CommittedPacket>> {
         let (manifest, _) = self.manifest().await?;
         let Some(pack) = manifest.packs.get(manifest.seek(at)).filter(|pack| pack.range.first <= at) else {
             return Ok(None);
@@ -365,102 +365,109 @@ impl<'a> Archive<'a> {
     }
 
     /// Archive packs starting at or below `through`, in ascending log order.
-    pub async fn packs_through(&self, through: Lsn) -> Result<Vec<SegmentRange>> {
+    pub async fn packs_through(&self, through: Lsn) -> Result<Vec<PackRange>> {
         let (manifest, _) = self.manifest().await?;
         Ok(manifest.packs.into_iter().map(|pack| pack.range).take_while(|range| step::include_pack(range.first.0, through.0)).collect())
     }
 
-    /// Looks up a logical home version within the physical bound of the observed head.
-    pub async fn signed_floor(
-        &self, version: Version, through: Lsn, facts: &dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-    ) -> Result<Option<rtdb_log::sealed_frame::SignedHomeBoundary>> {
+    /// The first record of `version` at or below `through`, with its packet. A control keeps the version of the record before
+    /// it, so the first record of a version is the one that made it.
+    pub async fn home(&self, version: Version, through: Lsn) -> Result<Option<(Lsn, CommittedPacket)>> {
+        let mut found = None;
         for range in self.packs_through(through).await?.into_iter().rev() {
-            let key = self.key(range)?;
-            if let Some(frame) = find_home_frame(self.database.into(), version, range.first, Lsn(step::search_end(range.last.0, through.0)), facts, |at| {
-                self.cut_in(range, &key, at)
-            }).await? {
-                return Ok(Some(frame));
+            let end = Lsn(step::search_end(range.last.0, through.0));
+            let Some((at, packet)) = self.first_at_or_past(version, PackRange { last: end, ..range }, range).await? else { break; };
+            let made = packet.frame(at).ok_or_else(malformed)?.cut.version();
+            if made == version { found = Some((at, packet)); }
+            if at != range.first { break; }
+        }
+        Ok(found)
+    }
+
+    /// The first record of `within` whose version is at least `version`. Versions never fall along a log.
+    async fn first_at_or_past(
+        &self, version: Version, within: PackRange, range: PackRange,
+    ) -> Result<Option<(Lsn, CommittedPacket)>> {
+        let key = self.key(range)?;
+        let (mut low, mut high, mut found) = (within.first.0, within.last.0, None);
+        while low <= high {
+            let middle = Lsn(low + (high - low) / 2);
+            let Some(packet) = self.cut_in(range, &key, middle).await? else { return Ok(None); };
+            if packet.frame(middle).ok_or_else(malformed)?.cut.version() < version {
+                low = rtdb_storage_encoding::counter::next_or_last(middle.0);
+                if low == middle.0 { break; }
+            } else {
+                found = Some((middle, packet));
+                if middle.0 == low { break; }
+                high = middle.0 - 1;
             }
         }
-        Ok(None)
+        Ok(found)
     }
 
-    async fn cut_in(&self, range: SegmentRange, key: &ObjectKey, at: Lsn) -> Result<Option<SealedFrame>> {
-        let Some(mut page) = self.page(range, key, at, at, 1, |seal, frames, replication| {
-            SealedFrame::from_pack(seal, frames, at, replication)
-        }).await? else { return Ok(None); };
-        page.pop().ok_or_else(seal_pack::malformed).map(Some)
+    async fn cut_in(&self, range: PackRange, key: &ObjectKey, at: Lsn) -> Result<Option<CommittedPacket>> {
+        let Some(mut page) = self.page(range, key, at, at, 1).await? else { return Ok(None); };
+        page.pop().ok_or_else(malformed).map(Some)
     }
 
-    /// The contiguous archive prefix above `after`. A missing pack leaves the caller at the last signed batch.
-    pub async fn seals_after(&self, mut after: Lsn, through: Lsn, max: usize) -> Result<Vec<SealedFrames>> {
+    /// The contiguous archive prefix above `after`. A missing pack leaves the caller at the last packet.
+    pub async fn packets_after(&self, mut after: Lsn, through: Lsn, max: usize) -> Result<Vec<CommittedPacket>> {
         if !step::needs_page(after.0, through.0, max) { return Ok(Vec::new()); }
         let (manifest, _) = self.manifest().await?;
         let mut result = Vec::new();
-        for pack in manifest.packs.iter().skip(manifest.seek(after.next().ok_or_else(seal_pack::malformed)?)) {
+        for pack in manifest.packs.iter().skip(manifest.seek(after.next().ok_or_else(malformed)?)) {
             let range = pack.range;
-            let next = after.next().ok_or_else(seal_pack::malformed)?;
+            let next = after.next().ok_or_else(malformed)?;
             let Some(left) = step::pack_budget(range.first.0, next.0, result.len(), max) else { break; };
-            let Some(seals) = self.page(range, &self.key(range)?, next, through, left, SealedFrames::open).await? else { break; };
-            for seal in seals {
-                let batch = seal.witness().seal.as_ref().ok_or_else(seal_pack::malformed)?;
-                after = batch.last;
-                result.push(seal);
+            let Some(packets) = self.page(range, &self.key(range)?, next, through, left).await? else { break; };
+            for packet in packets {
+                after = packet.last();
+                result.push(packet);
                 if after >= through { return Ok(result); }
             }
         }
         Ok(result)
     }
 
-    async fn page<T>(
-        &self, range: SegmentRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize,
-        open: impl Fn(WriterSeal, Vec<rtdb_frame_evidence::frame_header::FrameOpening>, Replication) -> Result<T>,
-    ) -> Result<Option<Vec<T>>> {
-        match self.read_page(range, key, at, through, max, open).await {
+    async fn page(&self, range: PackRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize) -> Result<Option<Vec<CommittedPacket>>> {
+        match self.read_page(range, key, at, through, max).await {
             Err(error) if error.is(&rtdb_blob::error::MISSING_OBJECT.kind) => Ok(None),
             result => result.map(Some),
         }
     }
 
-    async fn read_page<T>(
-        &self, range: SegmentRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize,
-        open: impl Fn(WriterSeal, Vec<rtdb_frame_evidence::frame_header::FrameOpening>, Replication) -> Result<T>,
-    ) -> Result<Vec<T>> {
+    /// At most `max` packets of one pack, from the one that holds `at` up to the one that holds `through`. The log proves each.
+    async fn read_page(&self, range: PackRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize) -> Result<Vec<CommittedPacket>> {
         let reader = self.store.unit_reader(key).await?;
-        let prefix = reader.read(0..seal_pack::HEADER_BYTES).await?;
-        let header = seal_pack::Header::decode(&prefix, reader.plaintext_length(), range.first, range.last)?;
-        let (table, genesis_len) = header.prefix();
-        let base = reader.read(table).await?;
-        let (genesis, index) = base.split_at_checked(genesis_len).ok_or_else(seal_pack::malformed)?;
-        let mut extent = header.seals_at(index, at, max)?;
-        if through < range.last && max > 1 {
-            // The sparse index bounds the last possible packet. Its signed end selects the exact one below.
-            extent.end = extent.end.min(header.seals_at(index, through, 1)?.end);
-        }
-        let bytes = reader.read(extent).await?;
-        let seals = seal_pack::evidence(&header, genesis, &bytes, self.database, range.segment, at, through, max, self.replication)?;
-        let bounds = |seal: &WriterSeal| seal.seal.as_ref()
-            .and_then(|batch| Some((batch.previous_last.next()?, batch.last))).ok_or_else(seal_pack::malformed);
-        let Some(first) = seals.first().map(bounds).transpose()?.map(|(first, _)| first) else { return Ok(Vec::new()); };
-        let (_, last) = bounds(seals.last().ok_or_else(seal_pack::malformed)?)?;
-        let offsets = reader.read(header.opening_offsets(first, last)?).await?;
-        let ranges = header.opening_ranges(first, last, &offsets)?;
-        let start = ranges.first().ok_or_else(seal_pack::malformed)?.range().start;
-        let end = ranges.last().ok_or_else(seal_pack::malformed)?.range().end;
-        let openings = reader.read(start..end).await?;
-        let mut ranges = ranges.into_iter();
-        seals.into_iter().map(|seal| {
-            let (first, last) = bounds(&seal)?;
-            let frames = ranges.by_ref().take(rtdb_storage_encoding::stretch::Stretch::new(first.0, last.0).ok_or_else(seal_pack::malformed)?.len() as usize).map(|slot| {
-                let range = slot.range();
-                let bytes = openings.get((range.start - start) as usize..(range.end - start) as usize)
-                    .ok_or_else(seal_pack::malformed)?;
-                slot.decode(bytes)
-            }).collect::<Result<_>>()?;
-            open(seal, frames, self.replication)
+        let prefix = reader.read(0..pack::HEADER_BYTES as u64).await?;
+        let header = pack::Header::decode(&prefix, reader.plaintext_length(), range)?;
+        let slots = header.slots(&reader.read(header.index()).await?, range)?;
+        let from = slots.partition_point(|slot| slot.first <= at).saturating_sub(1);
+        let wanted: Vec<_> = slots.iter().skip(from).take_while(|slot| slot.first <= through).take(max).collect();
+        let (Some(first), Some(last)) = (wanted.first(), wanted.last()) else { return Ok(Vec::new()); };
+        let start = first.bytes.start;
+        let bytes = reader.read(start..last.bytes.end).await?;
+        let mut next = None;
+        wanted.iter().map(|slot| {
+            let (from, to) = ((slot.bytes.start - start) as usize, (slot.bytes.end - start) as usize);
+            if to > bytes.len() { return Err(malformed()); }
+            let packet = CommittedPacket::decode(bytes.slice(from..to)).map_err(|_| malformed())?;
+            if packet.first() != slot.first || next.is_some_and(|next| next != Some(packet.first())) || packet.last() > range.last {
+                return Err(malformed());
+            }
+            next = Some(packet.last().next());
+            self.verified(&packet)?;
+            Ok(packet)
         }).collect()
     }
+}
 
+/// The public header of an archived frame.
+fn header(frame: &Frame) -> Result<FrameHeader> { Ok(StoredFrame::decode(&frame.body)?.opening.header) }
+
+/// What a damaged pack, index or restore opening is refused with.
+pub(crate) fn malformed() -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "The kept evidence of the log does not read back")
 }
 
 /// The time of the last timed frame of `headers`, which stand in log order.
@@ -473,7 +480,18 @@ fn last_committed<'h>(headers: impl DoubleEndedIterator<Item = &'h FrameHeader>)
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+
+    /// No test here opens a pack, so the log is never asked.
+    fn unasked_log() -> impl RtdbLog {
+        let medium = rtdb_local_log::Medium::Memory(Arc::new(rtdb_local_log::LogDisk::new(0, rtdb_local_log::DiskFaults::NONE)), None);
+        rtdb_local_log::Client::open(
+            &medium, bijection_effects::Key32::new([7; 32]), rtdb_local_log::own_installation(&[1; 16]).unwrap(),
+            rtdb_effects::system::effects(), rtdb_local_log::Opening::Create,
+        ).unwrap().backend()
+    }
 
     #[test]
     fn seal_pages_share_one_limit_and_stop_at_the_first_gap() {
@@ -513,14 +531,14 @@ mod tests {
     #[test]
     fn an_index_of_another_format_is_not_reported_as_damaged() {
         // The earlier form: the retired prefix, then the packs up to the end of the object.
-        let mut earlier = b"RTDB-SEAL-INDEX\x02".to_vec();
+        let mut earlier = b"RTDB-SEAL-INDEX\x03".to_vec();
         earlier.extend_from_slice(&0_u64.to_be_bytes());
         let mut later = Manifest::default().encode().to_vec();
-        later[MANIFEST_NAME.len()] = 4;
+        later[MANIFEST_NAME.len()] = 5;
         for other in [earlier, later] {
             assert_eq!(Manifest::decode(&other).err().unwrap().code, crate::errors::SEAL_INDEX_FORMAT);
         }
-        for damaged in [b"".as_slice(), MANIFEST_NAME, b"RTDB-SEALS\x05", b"RTDB-SEAL-INDEX\x03"] {
+        for damaged in [b"".as_slice(), MANIFEST_NAME, b"RTDB-SEALS\x05", b"RTDB-SEAL-INDEX\x04"] {
             assert_eq!(Manifest::decode(damaged).err().unwrap().code, rtdb_log::errors::CUT_EVIDENCE);
         }
     }
@@ -528,21 +546,23 @@ mod tests {
     #[test]
     fn retiring_an_unindexed_pack_upload_uses_the_canonical_name_and_inclusive_floor() {
         let store = rtdb_unit_store::memory::units();
-        let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
-        let pack = archive.key(SegmentRange { first: Lsn(3), last: Lsn(5), segment: 1 }).unwrap();
+        let log = unasked_log();
+        let archive = Archive::new(&store, "domain", Uuid::nil(), &log);
+        let pack = archive.key(PackRange { first: Lsn(3), last: Lsn(5) }).unwrap();
         assert!(!archive.expired_upload(&pack, Lsn(5)));
         assert!(archive.expired_upload(&pack, Lsn(6)));
         assert!(!archive.expired_upload(&archive.manifest_key().unwrap(), Lsn(6)));
-        assert!(!Archive::new(&store, "domain", Uuid::from_u128(1), Replication::Standard).expired_upload(&pack, Lsn(6)));
+        assert!(!Archive::new(&store, "domain", Uuid::from_u128(1), &log).expired_upload(&pack, Lsn(6)));
     }
 
     #[tokio::test]
     async fn concurrent_pack_publications_survive_retirement_and_retry() {
         let store = rtdb_unit_store::memory::units();
-        let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
-        let first = Entry { range: SegmentRange { first: Lsn(4), last: Lsn(7), segment: 1 }, birth: true, bytes: 1 };
-        let second = Entry { range: SegmentRange { first: Lsn(8), last: Lsn(9), segment: 2 }, birth: false, bytes: 1 };
-        let third = Entry { range: SegmentRange { first: Lsn(12), last: Lsn(13), segment: 3 }, birth: false, bytes: 1 };
+        let log = unasked_log();
+        let archive = Archive::new(&store, "domain", Uuid::nil(), &log);
+        let first = Entry { range: PackRange { first: Lsn(4), last: Lsn(7) }, birth: true, bytes: 1 };
+        let second = Entry { range: PackRange { first: Lsn(8), last: Lsn(9) }, birth: false, bytes: 1 };
+        let third = Entry { range: PackRange { first: Lsn(12), last: Lsn(13) }, birth: false, bytes: 1 };
         archive.index(first).await.unwrap();
         let (second_write, third_write) = bijection_effects::join2(archive.index(second), archive.index(third)).await;
         second_write.unwrap();
@@ -568,17 +588,18 @@ mod tests {
     #[tokio::test]
     async fn an_upload_below_the_floor_that_no_manifest_names_is_kept() {
         let store = rtdb_unit_store::memory::units();
-        let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
+        let log = unasked_log();
+        let archive = Archive::new(&store, "domain", Uuid::nil(), &log);
         assert_eq!(archive.evidence_bound(Lsn(0), None).await.unwrap(), EvidenceBound { before: Lsn(0), until: None });
         // The indexed pack's object is gone already, so it holds nothing back. The upload after it may be in flight.
-        let indexed = Entry { range: SegmentRange { first: Lsn(1), last: Lsn(4), segment: 1 }, birth: false, bytes: 90 };
+        let indexed = Entry { range: PackRange { first: Lsn(1), last: Lsn(4) }, birth: false, bytes: 90 };
         archive.index(indexed).await.unwrap();
         assert_eq!(archive.bytes_below(Lsn(4)).await.unwrap(), 0, "a pack that reaches the floor still serves reads");
         assert_eq!(archive.bytes_below(Lsn(5)).await.unwrap(), 90);
         let bound = archive.evidence_bound(Lsn(20), None).await.unwrap();
         assert_eq!(bound, EvidenceBound { before: Lsn(5), until: None });
         assert_eq!(archive.retired(bound.before).await.unwrap(), vec![archive.key(indexed.range).unwrap()]);
-        let upload = archive.key(SegmentRange { first: Lsn(5), last: Lsn(9), segment: 1 }).unwrap();
+        let upload = archive.key(PackRange { first: Lsn(5), last: Lsn(9) }).unwrap();
         assert!(!archive.expired_upload(&upload, bound.before));
         assert_eq!(archive.evidence_bound(Lsn(3), None).await.unwrap().before, Lsn(1));
     }
@@ -586,8 +607,9 @@ mod tests {
     #[tokio::test]
     async fn collection_stops_at_a_gap_until_its_pack_arrives() {
         let store = rtdb_unit_store::memory::units();
-        let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
-        let pack = |first, last| Entry { range: SegmentRange { first: Lsn(first), last: Lsn(last), segment: 1 }, birth: false, bytes: 1 };
+        let log = unasked_log();
+        let archive = Archive::new(&store, "domain", Uuid::nil(), &log);
+        let pack = |first, last| Entry { range: PackRange { first: Lsn(first), last: Lsn(last) }, birth: false, bytes: 1 };
         archive.index(pack(1, 4)).await.unwrap();
         archive.index(pack(8, 9)).await.unwrap();
         assert_eq!(archive.evidence_bound(Lsn(20), None).await.unwrap().before, Lsn(5));
@@ -608,22 +630,21 @@ mod tests {
 
     #[test]
     fn archived_lsn_ranges_keep_their_manifest_bytes_and_object_name() {
-        let mut bytes = b"RTDB-SEAL-INDEX\x03".to_vec();
+        let mut bytes = b"RTDB-SEAL-INDEX\x04".to_vec();
         bytes.extend_from_slice(&6u64.to_be_bytes());
         bytes.extend_from_slice(&1u64.to_be_bytes());
         bytes.extend_from_slice(&7u64.to_be_bytes());
         bytes.extend_from_slice(&9u64.to_be_bytes());
-        bytes.extend_from_slice(&1u128.to_be_bytes());
         bytes.push(0);
         bytes.extend_from_slice(&512u64.to_be_bytes());
 
         let manifest = Manifest::decode(&bytes).unwrap();
         assert_eq!(manifest.retired_through, Lsn(6));
-        assert_eq!(manifest.packs[0].range, SegmentRange { first: Lsn(7), last: Lsn(9), segment: 1 });
+        assert_eq!(manifest.packs[0].range, PackRange { first: Lsn(7), last: Lsn(9) });
         assert_eq!(manifest.packs[0].bytes, 512);
         assert_eq!(manifest.seek(Lsn(9)), 0);
         assert_eq!(manifest.seek(Lsn(10)), 1);
-        let singleton = Entry { range: SegmentRange { first: Lsn(7), last: Lsn(7), segment: 1 }, birth: false, bytes: 512 };
+        let singleton = Entry { range: PackRange { first: Lsn(7), last: Lsn(7) }, birth: false, bytes: 512 };
         assert!(index_step::sound(&[singleton], Lsn(6)));
         assert!(!index_step::sound(&[singleton], Lsn(7)));
         assert!(!index_step::sound(&[singleton, singleton], Lsn(6)));
@@ -637,8 +658,8 @@ mod tests {
             other[birth] = flag;
             assert!(Manifest::decode(&other).is_err(), "{flag}");
         }
-        let name = "0000000000000009-0000000000000007-00000000000000000000000000000001";
+        let name = "0000000000000009-0000000000000007";
         assert_eq!(manifest.packs[0].range.name(), name);
-        assert_eq!(SegmentRange::parse(name), Some(manifest.packs[0].range));
+        assert_eq!(PackRange::parse(name), Some(manifest.packs[0].range));
     }
 }
