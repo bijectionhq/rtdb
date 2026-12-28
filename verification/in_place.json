@@ -84783,6 +84783,21 @@
       }
     },
     "rust/crates/query": {
+      "features": [
+        "persisted"
+      ],
+      "areas_only": [
+        "rust/crates/query/src/judge/row_history.rs",
+        "rust/crates/query/src/sections/filter/kernels.rs",
+        "rust/crates/query/src/sections/filter/mask.rs",
+        "rust/crates/query/src/sections/index_seek/window.rs",
+        "rust/crates/query/src/sections/index_seek/written_value.rs",
+        "rust/crates/query/src/sections/page_note.rs",
+        "rust/crates/query/src/sections/query_witness/early_page.rs",
+        "rust/crates/query/src/sections/read/walk_ranges.rs",
+        "rust/crates/query/src/sections/read/window_rows.rs",
+        "rust/crates/query/src/submit/erase_only.rs"
+      ],
       "required": {
         "rtdb_query::analysis::analysis_step::counter_peak": "rust/crates/query/src/analysis/analysis_step.rs",
         "rtdb_query::analysis::analysis_step::counter_sum": "rust/crates/query/src/analysis/analysis_step.rs",
@@ -85224,12 +85239,6 @@
         "rtdb_query::sections::index_seek::seek_w35_step::course": "rust/crates/query/src/sections/index_seek/seek_w35_step.rs",
         "rtdb_query::sections::index_seek::seek_w35_step::leading_fields": "rust/crates/query/src/sections/index_seek/seek_w35_step.rs",
         "rtdb_query::sections::index_seek::seek_w35_step::range_rank": "rust/crates/query/src/sections/index_seek/seek_w35_step.rs",
-        "rtdb_query::sections::index_seek::written_value::WrittenValue::as_value": "rust/crates/query/src/sections/index_seek/written_value.rs",
-        "rtdb_query::sections::index_seek::written_value::WrittenValue::cmp": "rust/crates/query/src/sections/index_seek/written_value.rs",
-        "rtdb_query::sections::index_seek::written_value::WrittenValue::distinct": "rust/crates/query/src/sections/index_seek/written_value.rs",
-        "rtdb_query::sections::index_seek::written_value::WrittenValue::eq": "rust/crates/query/src/sections/index_seek/written_value.rs",
-        "rtdb_query::sections::index_seek::written_value::WrittenValue::of": "rust/crates/query/src/sections/index_seek/written_value.rs",
-        "rtdb_query::sections::index_seek::written_value::WrittenValue::partial_cmp": "rust/crates/query/src/sections/index_seek/written_value.rs",
         "rtdb_query::sections::key_walk::after": "rust/crates/query/src/sections/key_walk.rs",
         "rtdb_query::sections::key_walk::begun": "rust/crates/query/src/sections/key_walk.rs",
         "rtdb_query::sections::key_walk::compared": "rust/crates/query/src/sections/key_walk.rs",
@@ -89612,18 +89621,7 @@
           "replace": "let mut by_group = BTreeMap::new(); by_group.insert(0, (1, 0)); Self { by_group }",
           "defect": "Starts with a change of a group that no write reached."
         }
-      },
-      "areas_only": [
-        "rust/crates/query/src/sections/filter/kernels.rs",
-        "rust/crates/query/src/sections/filter/mask.rs",
-        "rust/crates/query/src/sections/page_note.rs",
-        "rust/crates/query/src/sections/read/walk_ranges.rs",
-        "rust/crates/query/src/sections/read/window_rows.rs",
-        "rust/crates/query/src/sections/query_witness/early_page.rs",
-        "rust/crates/query/src/sections/index_seek/window.rs",
-        "rust/crates/query/src/judge/row_history.rs",
-        "rust/crates/query/src/submit/erase_only.rs"
-      ]
+      }
     },
     "rust/crates/query-operators": {
       "required": {
