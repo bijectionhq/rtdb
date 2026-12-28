@@ -87,6 +87,32 @@ pub(super) enum JoinFault {
     Cursor,
 }
 
+/// A nearest continuation always names its left position.
+/// A spatial continuation can still be inside the first page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match cursor {
+        None => out == Ok(None),
+        Some(Some(left)) => out == Ok(Some(left)),
+        Some(None) => out == if nearest { Err(NearestFault::Cursor) } else { Ok(None) },
+    },
+))]
+pub(super) fn left_position_step<T>(nearest: bool, cursor: Option<Option<T>>) -> Result<Option<T>, NearestFault> {
+    match cursor {
+        Some(None) if nearest => Err(NearestFault::Cursor),
+        Some(left) => Ok(left),
+        None => Ok(None),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_nearest_requires_a_position_in_every_continuation() {
+    assert!(matches!(left_position_step::<u32>(true, None), Ok(None)));
+    assert!(matches!(left_position_step::<u32>(false, Some(None)), Ok(None)));
+    assert!(matches!(left_position_step::<u32>(true, Some(None)), Err(NearestFault::Cursor)));
+    assert!(matches!(left_position_step(true, Some(Some(3))), Ok(Some(3))));
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn skipped(start: Option<Start>) -> u32 {

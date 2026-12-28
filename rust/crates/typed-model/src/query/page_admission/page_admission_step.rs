@@ -100,6 +100,28 @@ pub(super) fn probes_fit(probes: usize, most: u32) -> bool {
     probes <= most as usize
 }
 
+/// Only an outer page boundary can advance the left admission cursor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match cursor {
+        Some((skip, pending, left)) => out == if skip == 0 && !pending { left } else { None },
+        None => out is None,
+    },
+))]
+pub(super) fn boundary_step<T>(cursor: Option<(u32, bool, Option<T>)>) -> Option<T> {
+    match cursor {
+        Some((0, false, left)) => left,
+        _ => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn skips_and_pending_probes_repeat_the_start_position() {
+    assert_eq!(boundary_step(Some((0, false, Some(7)))), Some(7));
+    assert_eq!(boundary_step(Some((1, false, Some(7)))), None);
+    assert_eq!(boundary_step(Some((0, true, Some(7)))), None);
+}
+
 /// The pairs of a page with those of its next probe, if the page can still take them.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {

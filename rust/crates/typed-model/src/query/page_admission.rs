@@ -133,8 +133,8 @@ impl<'a, R> JoinPage<'a, R> {
     ) -> bool {
         // Only a page boundary supplies an end position for ordinary left
         // admission. Within a page the cursor repeats its starting position.
-        let boundary = self.resume.filter(|c| c.skip == 0 && c.right.is_none());
-        let Some(rows) = admit_left(boundary.and_then(|c| c.left.as_ref())) else { return false };
+        let boundary = step::boundary_step(self.resume.map(|c| (c.skip, c.right.is_some(), c.left.as_ref())));
+        let Some(rows) = admit_left(boundary) else { return false };
         if !bounds::join_limit(rows, JOIN_LEFT_ROWS) || !step::probes_fit(self.right.len(), rows) { return false; }
         let mut pairs = 0usize;
         let mut pending = None;

@@ -22,6 +22,7 @@
     "proof::page_admission_step::rank_admitted": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
     "proof::page_admission_step::leg_answered": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
     "proof::page_admission_step::leg_settled": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::boundary_step": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
     "proof::page_admission_step::probes_fit": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
     "proof::page_admission_step::joined_pairs": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
     "proof::page_admission_step::radius_admitted": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
@@ -177,6 +178,40 @@
         {
           "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "leg_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_boundary_pending": {
+      "defect": "Advances the left page with a pending right read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+          "find": "Some((0, false, left)) => left",
+          "replace": "Some((0, _, left)) => left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+          "function": "boundary_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_boundary_skip": {
+      "defect": "Advances the left position inside the same page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+          "find": "Some((0, false, left)) => left",
+          "replace": "Some((_, false, left)) => left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+          "function": "boundary_step",
           "category": "postcondition not satisfied"
         }
       ]

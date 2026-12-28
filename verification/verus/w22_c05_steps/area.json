@@ -25,6 +25,7 @@
     "proof::spatial_join_step::names_places": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::cursor_is_on_page": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::is_inside": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::left_position_step": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::left_page_fault": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::nearest_fault": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::join_fault": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
@@ -114,6 +115,40 @@
         "replace": "return Some(JoinFault::Limit);"
       }],
       "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "join_fault", "category": "postcondition not satisfied"}]
+    },
+    "nearest_allows_missing_left": {
+      "defect": "Accepts a nearest continuation without a left position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+          "find": "Some(None) if nearest => Err(NearestFault::Cursor)",
+          "replace": "Some(None) if nearest => Ok(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+          "function": "left_position_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_drops_left_position": {
+      "defect": "Restarts instead of resuming the selected left page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+          "find": "Some(left) => Ok(left),",
+          "replace": "Some(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+          "function": "left_position_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c05_join_left_page_fault": {
       "defect": "An unsupported ranking is reported as an embedded continuation.",

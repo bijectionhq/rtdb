@@ -132801,6 +132801,7 @@
         "rtdb_typed_model::query::page_admission::page_admission_step::nearest_continues": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
         "rtdb_typed_model::query::page_admission::page_admission_step::page_fits": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
         "rtdb_typed_model::query::page_admission::page_admission_step::population": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+        "rtdb_typed_model::query::page_admission::page_admission_step::boundary_step": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
         "rtdb_typed_model::query::page_admission::page_admission_step::probes_fit": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
         "rtdb_typed_model::query::page_admission::page_admission_step::radius_admitted": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
         "rtdb_typed_model::query::page_admission::page_admission_step::rank_admitted": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
@@ -132910,6 +132911,7 @@
         "rtdb_typed_model::query::spatial_join::spatial_join_step::is_confirmed": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed_model::query::spatial_join::spatial_join_step::is_inside": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed_model::query::spatial_join::spatial_join_step::join_fault": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+        "rtdb_typed_model::query::spatial_join::spatial_join_step::left_position_step": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed_model::query::spatial_join::spatial_join_step::left_page_fault": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed_model::query::spatial_join::spatial_join_step::names_places": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed_model::query::spatial_join::spatial_join_step::nearest_fault": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
@@ -136336,6 +136338,20 @@
           "find": "!admission::nearest_cursor_clean(skip, right)",
           "replace": "!admission::nearest_cursor_clean(skip, false)"
         },
+        "nearest_allows_missing_left": {
+          "function": "rtdb_typed_model::query::spatial_join::spatial_join_step::left_position_step",
+          "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+          "find": "Some(None) if nearest => Err(NearestFault::Cursor)",
+          "replace": "Some(None) if nearest => Ok(None)",
+          "defect": "Accepts a nearest continuation without a left position."
+        },
+        "join_drops_left_position": {
+          "function": "rtdb_typed_model::query::spatial_join::spatial_join_step::left_position_step",
+          "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+          "find": "Some(left) => Ok(left),",
+          "replace": "Some(_) => Ok(None),",
+          "defect": "Restarts instead of resuming the selected left page."
+        },
         "w22_c05_join_left_page_fault": {
           "function": "rtdb_typed_model::query::spatial_join::spatial_join_step::left_page_fault",
           "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
@@ -136680,6 +136696,20 @@
           "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "        None => (0, 0),",
           "replace": "        None => (1, 0),"
+        },
+        "join_boundary_pending": {
+          "function": "rtdb_typed_model::query::page_admission::page_admission_step::boundary_step",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+          "find": "Some((0, false, left)) => left",
+          "replace": "Some((0, _, left)) => left",
+          "defect": "Advances the left page with a pending right read."
+        },
+        "join_boundary_skip": {
+          "function": "rtdb_typed_model::query::page_admission::page_admission_step::boundary_step",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+          "find": "Some((0, false, left)) => left",
+          "replace": "Some((_, false, left)) => left",
+          "defect": "Advances the left position inside the same page."
         },
         "w24_c07_page_probes_fit": {
           "function": "rtdb_typed_model::query::page_admission::page_admission_step::probes_fit",

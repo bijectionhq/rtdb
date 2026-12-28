@@ -38542,7 +38542,7 @@ rust/crates/typed-model/src/query/page_admission.rs	nearest	shell	hands the boun
 rust/crates/typed-model/src/query/page_admission.rs	operation	shell	projects Count, Sum and the two extrema to their measure domains
 rust/crates/typed-model/src/query/page_admission.rs	order	shell	names the page order and the score ceiling of each selection
 rust/crates/typed-model/src/query/page_admission.rs	scalar	shell	projects scalar types through integer_term and the tuple ordering check
-rust/crates/typed-model/src/query/page_admission.rs	spatial	shell	visits the probes in order and adds their pairs by page_admission_step::joined_pairs
+rust/crates/typed-model/src/query/page_admission.rs	spatial	shell	Passes the boundary_step position to left admission, then visits probes in order and totals their pairs with joined_pairs.
 rust/crates/typed-model/src/query/ranked.rs	admits_key	shell	Projects the score, order, table presence and address widths into ranked_score_valid and ranked_identity.
 rust/crates/typed-model/src/query/ranked.rs	admits_page	shell	walks hit keys under projected_bounds, admits_key, projected_hit and projected_end
 rust/crates/typed-model/src/query/ranked.rs	admits_position	shell	Passes the admitted key, order and leaf cell to ranked_position.
@@ -38666,7 +38666,7 @@ rust/crates/typed-model/src/query/spatial_join.rs	join_projection	shell	Borrows 
 rust/crates/typed-model/src/query/spatial_join.rs	join_refusal	shell	words each fault of a spatial join
 rust/crates/typed-model/src/query/spatial_join.rs	join_right	shell	Checks distance_is_sound and routes the left geometry through stored_region or check_stored_point before building the Intersects probe.
 rust/crates/typed-model/src/query/spatial_join.rs	join_scope	shell	Projects section cursor presence and both predicates' has_membership results into Scope.
-rust/crates/typed-model/src/query/spatial_join.rs	join_selection	shell	Restores the outer continuation while retaining the caller’s projection for admission.
+rust/crates/typed-model/src/query/spatial_join.rs	join_selection	shell	Applies the position admitted by left_position_step only to an empty cursor slot of the same kind.
 rust/crates/typed-model/src/query/spatial_join.rs	left_ranking	shell	Projects selection bounds for both join checks and borrows any ranked index.
 rust/crates/typed-model/src/query/spatial_join.rs	left_refusal	shell	Words the shared left selection faults.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_point	shell	Maps the presence of a point radius to Near or Knn.

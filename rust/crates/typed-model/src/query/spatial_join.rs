@@ -286,22 +286,21 @@ impl Query {
 
     /// The caller's left selection, resumed at the join's position, for reply admission.
     pub fn join_selection(&self) -> Result<Query, String> {
-        let (mut shape, position) = match &self.shape {
+        let (mut shape, after, nearest) = match &self.shape {
             Shape::SpatialJoin { index, area, project, after, .. } => (
                 Shape::Spatial { index: index.clone(), area: area.clone(), project: project.clone(), limit: JOIN_LEFT_ROWS, after: None },
-                after.as_ref().and_then(|c| c.left.as_ref()),
+                after, false,
             ),
-            Shape::CorrelatedSpatialJoin { left, after, .. } => (left.as_ref().clone(), after.as_ref().and_then(|c| c.left.as_ref())),
-            Shape::NearestJoin { left, after, .. } => {
-                let position = after.as_ref().map(|c| c.left.as_ref().ok_or_else(|| nearest_refusal(NearestFault::Cursor))).transpose()?;
-                (left.as_ref().clone(), position)
-            }
+            Shape::CorrelatedSpatialJoin { left, after, .. } => (left.as_ref().clone(), after, false),
+            Shape::NearestJoin { left, after, .. } => (left.as_ref().clone(), after, true),
             _ => return Err(super::OTHER_SHAPE.into()),
         };
+        let position = spatial_join_step::left_position_step(nearest, after.as_ref().map(|c| c.left.as_ref()))
+            .map_err(nearest_refusal)?;
         match (&mut shape, position) {
-            (Shape::Rows { after, .. }, Some(JoinLeft::Rows(key))) if after.is_none() => *after = Some(key.clone()),
-            (Shape::Text { after, .. } | Shape::Vector { after, .. } | Shape::Spatial { after, .. },
-                Some(JoinLeft::Ranked(rank))) if after.is_none() => *after = Some(rank.clone()),
+            (Shape::Rows { after: after @ None, .. }, Some(JoinLeft::Rows(key))) => *after = Some(key.clone()),
+            (Shape::Text { after: after @ None, .. } | Shape::Vector { after: after @ None, .. } | Shape::Spatial { after: after @ None, .. },
+                Some(JoinLeft::Ranked(rank))) => *after = Some(rank.clone()),
             (Shape::Rows { after: None, .. } | Shape::Text { after: None, .. }
                 | Shape::Vector { after: None, .. } | Shape::Spatial { after: None, .. }, None) => {}
             _ => return Err("A join resumes its left selection through a matching outer position".into()),
