@@ -338,10 +338,12 @@ impl<D: ClaimDomain> Revocations<D> {
     /// fence and replay before even an implied claim can be served.
     async fn log(&self) -> Result<MutexGuard<'_, Option<ServedLog>>> {
         let mut turn = self.log.lock().await;
-        if turn.is_none() {
+        if served_step::needs_replay(&*turn) {
             let opening = self.attempt();
-            let (log, replayed) = self.opener.open_after_silence().await
-                .map_err(|error| opening.failed(D::failure(Failure::Journal(error))))?;
+            let (log, replayed) = match self.opener.open_after_silence().await {
+                Ok(opened) => opened,
+                Err(error) => return Err(opening.failed(D::failure(Failure::Journal(error)))),
+            };
             opening.succeeded();
             // The record of an incident can be in the log while its answer was lost, or the process ended before the line. So a
             // replay tells what this process has not told: an operator can read one incident twice, and never not at all.
@@ -991,10 +993,14 @@ mod tests {
 
         // Nothing is owed, and the pass still opens the log. A pass that fails leaves the same break.
         faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_proto::Cause::Busy.into());
-        revocations.settle_owed(segments.as_ref()).await.unwrap_err();
-        assert_eq!(revocations.broken().map(|standing| standing.number), Some(first.number));
+        let refused = revocations.settle_owed(segments.as_ref()).await.unwrap_err();
+        let still_broken = revocations.broken().unwrap();
+        assert_eq!(still_broken.number, first.number);
+        assert_eq!(still_broken.code, Some(refused.code.name));
+        assert!(revocations.log.lock().await.is_none());
         revocations.settle_owed(segments.as_ref()).await.unwrap();
         assert_eq!(revocations.broken(), None);
+        assert!(revocations.log.lock().await.is_some());
 
         // A later break is another one.
         faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_proto::Cause::Busy.into());

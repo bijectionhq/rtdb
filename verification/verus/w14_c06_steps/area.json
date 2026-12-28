@@ -6,6 +6,7 @@
     "rust/crates/typed-model/src/series_buckets.rs",
     "rust/crates/typed-model/src/series_frames.rs",
     "rust/crates/typed-model/src/series_resample.rs",
+    "rust/crates/served/src/served.rs",
     "rust/crates/log/src/served.rs",
     "rust/crates/log/src/ended_node.rs",
     "rust/crates/telemetry/src/metrics/mod.rs",
@@ -53,6 +54,7 @@
     "proof::bucket_step::answer_charge": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
     "proof::bucket_step::answer_release": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
     "proof::served_step::needs_claim": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::needs_replay": "rust/crates/served/src/served/served_step.rs",
     "proof::served_step::standing_lapsed": "rust/crates/served/src/served/served_step.rs",
     "proof::served_step::same_segment": "rust/crates/served/src/served/served_step.rs",
     "proof::served_step::left_to_settler": "rust/crates/served/src/served/served_step.rs",
@@ -721,6 +723,23 @@
         {
           "file": "rust/crates/served/src/served/served_step.rs",
           "function": "cancelled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_served_needs_replay": {
+      "defect": "Skips fenced replay after a failed or cancelled append leaves the turn without a writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ writer.is_none() }",
+          "replace": "{ writer.is_some() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "function": "needs_replay",
           "category": "postcondition not satisfied"
         }
       ]

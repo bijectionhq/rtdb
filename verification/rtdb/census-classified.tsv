@@ -30122,9 +30122,10 @@ rust/crates/served/src/served.rs	failed	shell	marks the attempt judged and store
 rust/crates/served/src/served.rs	fence_wait	shell	Charges the keeper interval to spent only when fits_wait_budget admits the full wait.
 rust/crates/served/src/served.rs	interval	shell	asks Logkeeper for its retry interval at the rate of the cell
 rust/crates/served/src/served.rs	leave_to_settler	shell	Wakes the settler when served_step::left_to_settler selects a failed answer with a break.
+rust/crates/served/src/served.rs	log	shell	Holds the turn while needs_replay selects a fenced open, records its outcome and on success replaces the ledger, reports untold incidents and installs the writer.
 rust/crates/served/src/served.rs	node_served_log	shell	passes the call on with its own domain
 rust/crates/served/src/served.rs	only_unended	shell	asks TailEnd::of about each open tail
-rust/crates/served/src/served.rs	open	shell	waits for the turn of the log and names the open databases of the ledger; open callees: log (this file)
+rust/crates/served/src/served.rs	open	shell	Holds the log turn while copying the ledger's open database IDs and leaves a failed opening to the settler.
 rust/crates/served/src/served.rs	open_after_silence	shell	Retries only the keeper silence response within waits_again and fence_wait, sleeping on the injected clock.
 rust/crates/served/src/served.rs	open_count	shell	counts the open tails of the ledger
 rust/crates/served/src/served.rs	open_databases	shell	copies the open databases of the ledger

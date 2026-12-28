@@ -26,6 +26,10 @@ pub open spec fn unended(position: u64, base: u64) -> bool { base <= position }
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == unended(position, base)))]
 pub fn needs_claim(position: u64, base: u64) -> bool { position >= base }
 
+/// Only an installed writer lets a turn use the ledger without a fresh fenced replay.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> *writer is None))]
+pub(super) fn needs_replay<T>(writer: &Option<T>) -> bool { writer.is_none() }
+
 /// Whether a reader stops serving a position: `own` says that this process keeps the claim, and `leased` that the lease of
 /// another node's answer still runs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(own || leased)))]
