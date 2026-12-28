@@ -16,7 +16,7 @@ use prost::Message;
 use rtdb_history::proof;
 
 use rtdb_adapter_api::{
-    v1::tables::{self as proto, submit_reply::Outcome},
+    v1::tables::{self as proto, rtdb_adapter_api::v1::receipt::Outcome},
     evidence::{reply::{Commitment, ReplyVerifier}, request::DecisionRequest},
 };
 use rtdb_client_api::{CommitReceipt, VerifiedCut};
@@ -163,13 +163,13 @@ impl HandleEvidence {
 
     /// Verifies the record of a decision. `None` for an answer that claims no record, and for one whose record is erased.
     pub(crate) fn decision(
-        &self, id: DatabaseId, request: &DecisionRequest, reply: &proto::SubmitReply,
+        &self, id: DatabaseId, request: &DecisionRequest, reply: &rtdb_adapter_api::v1::Receipt,
     ) -> Result<Option<CommitReceipt>, Anomaly> {
         Ok(self.commitment(id, request, reply)?.map(|commitment| receipt(id, &commitment, reply)))
     }
 
     fn commitment(
-        &self, id: DatabaseId, request: &DecisionRequest, reply: &proto::SubmitReply,
+        &self, id: DatabaseId, request: &DecisionRequest, reply: &rtdb_adapter_api::v1::Receipt,
     ) -> Result<Option<Commitment>, Anomaly> {
         let (verifier, owner) = (self.anchors.replies(id), self.owner.into_bytes());
         let verified = match &reply.outcome {
@@ -179,13 +179,15 @@ impl HandleEvidence {
                 verifier.refused(reply, &owner, request).map(|(_, commitment)| commitment)
             }
             Some(Outcome::AnswerErased(_)) => return verifier.erased(reply).map(|_| None).map_err(unproven),
+            Some(Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::Refused(_) | Outcome::HistoryPin(_)) =>
+                return Err(unproven(crate::answers::malformed())),
             Some(Outcome::Refusal(_) | Outcome::Validated(_)) | None => return Ok(None),
         };
         verified.map(Some).map_err(unproven)
     }
 }
 
-fn receipt(id: DatabaseId, commitment: &Commitment, reply: &proto::SubmitReply) -> CommitReceipt {
+fn receipt(id: DatabaseId, commitment: &Commitment, reply: &rtdb_adapter_api::v1::Receipt) -> CommitReceipt {
     let opening = commitment.opening();
     let cut = TimedCut { basis: Cut::new(id.0, opening.version), system_time: Timestamp(opening.time) };
     let proof = rtdb_client_api::CommitProof::from_bytes(proof::wrap(proof::DECISION_V1, reply.encode_to_vec()));

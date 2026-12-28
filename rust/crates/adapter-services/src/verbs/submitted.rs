@@ -4,7 +4,8 @@ use bytes::Bytes;
 use tonic::Status;
 
 use super::{data, submitted_step::{Answer, Refusal, Told, refusal_answer, refusal_parts, told}};
-use crate::protocol::{SubmitResult, fields, proto::{self, submit_reply::Outcome}, status::{internal_status, open_effect, unrecorded_refusal}};
+use rtdb_adapter_api::v1::receipt::Outcome;
+use crate::protocol::{SubmitResult, fields, proto, status::{internal_status, open_effect, unrecorded_refusal}};
 
 fn answer(result: &SubmitResult) -> Answer {
     match result {
@@ -17,7 +18,7 @@ fn answer(result: &SubmitResult) -> Answer {
 }
 
 /// The reply to a Submit of the database whose id is `database`. The caller marks an error as one of an unsettled write.
-pub(crate) fn submit_reply(database: Bytes, result: SubmitResult) -> Result<proto::SubmitReply, Status> {
+pub(crate) fn submit_reply(database: Bytes, result: SubmitResult) -> Result<rtdb_adapter_api::v1::Receipt, Status> {
     let mut refusal_evidence = None;
     let inconsistent = || internal_status("The writer gave an answer that contradicts itself", open_effect());
     let outcome = match (told(answer(&result)), result) {
@@ -52,7 +53,7 @@ pub(crate) fn submit_reply(database: Bytes, result: SubmitResult) -> Result<prot
         }
         _ => return Err(inconsistent()),
     };
-    Ok(proto::SubmitReply { database_id: database, outcome: Some(outcome), refusal_evidence })
+    Ok(rtdb_adapter_api::v1::Receipt { database_id: database, outcome: Some(outcome), refusal_evidence, ..Default::default() })
 }
 
 #[cfg(test)]

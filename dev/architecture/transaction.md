@@ -2,6 +2,15 @@
 
 Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed-model`, `rtdb-typed-engine`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
+## Transaction transport
+
+The adapter owns the single v1 transaction request, status request and receipt.
+The database, retry identity, time window and count of conditions cross the boundary once.
+The dispatcher rejects mixed programs before routing and each decoder checks its input before lowering it.
+The session executor still plans statement operations and the structured executor still lowers row mutations.
+A history pin occupies a transaction by itself.
+Publication progress travels on the receipt, and the client checks its position against the decision before exposing it.
+
 ## Durable retry evidence
 
 `System.Multi.DurableOutcome.recover_record` follows the direct Submit projection of `tx-contract/proto/outcome.proto` through `transact/outcome.rs` and `transact/receipts.rs`.
@@ -77,7 +86,7 @@ Retry the same key to ask again, optionally with a different proof requirement.
 A removed answer still returns `AnswerErased` and unrecorded outcomes still carry no proof.
 A malformed proof fails verification regardless of the other evidence.
 An erased answer keeps the same evidence on its optional signed frame, without tying it to a key.
-A recorded refusal carries the same proof in `SubmitReply.refusal_evidence`, and `ReplyVerifier::refused` returns its signed class.
+A recorded refusal carries the same proof in `Receipt.refusal_evidence`, and `ReplyVerifier::refused` returns its signed class.
 It settles only the send with that request digest as not applied.
 The commitment does not cover the details of a recorded refusal beyond its class, so a caller trusts RTDB for those and for the refusal site.
 A refusal whose evidence has retired with its cut is answered as one that may have applied, as an applied retry is.
@@ -597,7 +606,7 @@ An ordering owner with reservations disabled returns a definite `ReservationDisa
 Hosted Submit, Stage and Publish carry `standing`, one opaque token set per writer clause.
 Stage binds its admitted standing into the durable part digest, and Publish orders under the publication's own standing.
 An empty standing denotes a public writer and still reaches the deciding book.
-It carries the ordering owner's ticket in `SubmitRequest.reservation_ticket`, identifying the database, sequence and lapse of this attempt.
+It carries the ordering owner's ticket in `TransactRequest.reservation_ticket`, identifying the database, sequence and lapse of this attempt.
 The ordered writer keeps both controls outside the canonical submit bytes and uses the authenticated principal when admitting the turn.
 An unrecorded hosted `AssertFailed` can include the deciding guard's footprint in `AssertFailed.reservation_conflict` once its predecessor is visible in the same incarnation.
 The adapter seals the footprint to the original principal, effective read scope, database and attempt, and reuses an authenticated signed dependency for a witness or an answer guard.
@@ -616,9 +625,9 @@ The admission caps bound comparison work per book slot, with residual processing
 The canonical requirement is stored in each grant and checkpoint, and its domain-separated SHA-256 digest supplies the holder stock class after replay.
 The hard cutover requires a checkpoint beyond legacy grant records with no live legacy turns.
 A legacy grant encountered in a retained replay tail is refused because its class digest cannot recover a requirement.
-A hosted `SubmitRequest.reserve_on_conflict` supplies the explicit Public or Clauses requirement and deadline the writer uses if a common guard conflicts.
+A hosted `TransactRequest.reserve_on_conflict` supplies the explicit Public or Clauses requirement and deadline the writer uses if a common guard conflicts.
 The returned `AssertFailed` carries both the opaque deciding evidence and the issued `ReservationGrant`.
-The next attempt supplies its ticket in `SubmitRequest.reservation_ticket`.
+The next attempt supplies its ticket in `TransactRequest.reservation_ticket`.
 The grant reports count and lease microseconds under that ticket so repeated delivery can be charged once.
 A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.
 It compares projected row values and continuation keys, counts or finished groups, independently of physical row origin and transport seals.

@@ -207,8 +207,8 @@ pub(crate) fn page(
 }
 
 /// Reads the last reply to a submission. Everything that cannot be read leaves its outcome unknown.
-pub(crate) fn decision(id: DatabaseId, reply: &proto::SubmitReply) -> Result<Decision, SubmitError> {
-    use proto::submit_reply::Outcome;
+pub(crate) fn decision(id: DatabaseId, reply: &rtdb_adapter_api::v1::Receipt) -> Result<Decision, SubmitError> {
+    use rtdb_adapter_api::v1::receipt::Outcome;
     let unknown = SubmitError::Unknown;
     from_database(id, &reply.database_id).map_err(unknown)?;
     match reply.outcome.as_ref().ok_or_else(|| unknown(malformed()))? {
@@ -216,6 +216,7 @@ pub(crate) fn decision(id: DatabaseId, reply: &proto::SubmitReply) -> Result<Dec
         Outcome::ErasedLate(late) => applied_at(id, late.applied.as_ref().ok_or_else(|| unknown(malformed()))?, true),
         Outcome::Validated(validated) => validated_at(id, validated).map_err(unknown),
         Outcome::Refusal(refusal) => refused(refusal),
+        Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::Refused(_) | Outcome::HistoryPin(_) => Err(unknown(malformed())),
         Outcome::AnswerErased(_) => Err(SubmitError::Forgotten(Anomaly::from_code(
             Kind::Conflict(ConflictKind::RetryHistoryLost).code(), "The submission was applied, and its answer was erased",
         ))),
@@ -299,7 +300,8 @@ pub(crate) fn restore(restored: &proto::ChangesRestored) -> Result<LastRestore, 
 
 #[cfg(test)]
 mod tests {
-    use proto::{RefusalEffect, refusal, submit_reply::Outcome};
+    use rtdb_adapter_api::v1::receipt::Outcome;
+    use proto::{RefusalEffect, refusal};
     use rtdb_typed_model::submit::WindowSide;
     use rtdb_value::error::{BusyKind, ForbiddenKind, UnsupportedKind};
 
@@ -321,12 +323,12 @@ mod tests {
         proto::Cut { database_id: ID.0.to_vec().into(), position: Some(position), time_micros: Some(9) }
     }
 
-    fn receive(reply: proto::SubmitReply) -> Result<Decision, SubmitError> {
-        let request = proto::SubmitRequest {
+    fn receive(reply: rtdb_adapter_api::v1::Receipt) -> Result<Decision, SubmitError> {
+        let request = rtdb_adapter_api::v1::TransactRequest {
             database_id: ID.0.to_vec().into(), within: Some(proto::HistoryWindow::between(None, Some(0))), ..Default::default()
         };
         let exchange = typed::submit_stream::Exchange::new(&request, None).unwrap();
-        let terminal = exchange.receipt(rtdb_adapter_api::v1::BatchReceipt { publication: None, terminal: Some(reply) }, |_, _| {})
+        let terminal = exchange.receipt(reply, |_, _| {})
             .map_err(|_| SubmitError::Unknown(malformed()))?;
         decision(ID, &terminal.into_reply())
     }
@@ -337,7 +339,7 @@ mod tests {
             sealed: Some(Default::default()), frame: Some(Default::default()),
             decision: Some(proto::DecisionEvidence { salt: vec![6; 32].into() }), ..Default::default()
         });
-        receive(proto::SubmitReply {
+        receive(rtdb_adapter_api::v1::Receipt {
             database_id: ID.0.to_vec().into(), outcome: Some(outcome), refusal_evidence, ..Default::default()
         })
     }
@@ -384,7 +386,7 @@ mod tests {
 
     #[test]
     fn a_reply_that_cannot_be_read_settles_nothing() {
-        let foreign = proto::SubmitReply {
+        let foreign = rtdb_adapter_api::v1::Receipt {
             database_id: vec![8; 16].into(), outcome: Some(Outcome::Refusal(proto::Refusal::recorded(at(4), late()))), ..Default::default()
         };
         assert!(matches!(receive(foreign), Err(SubmitError::Unknown(_))));

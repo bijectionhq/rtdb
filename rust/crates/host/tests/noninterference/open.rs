@@ -324,10 +324,10 @@ async fn hidden_commit_does_not_change_observable_global_progress() {
     let before = World::start(Difference::HiddenLabels, false).await;
     let after = World::start(Difference::HiddenLabels, false).await;
     let before_cut = applied_position(&before).await;
-    let hidden = NativeClient::new(after.grpc.clone()).transact(authenticated(OWNER, native::TransactRequest {
-        window: flight_support::any_time(),
+    let hidden = NativeClient::new(after.grpc.clone()).transact(authenticated(OWNER, rtdb_adapter_api::v1::TransactRequest {
+        within: flight_support::any_time(),
         database: MAIN.into(),
-        retry_key: flight_support::native_retry_key(35),
+        retry_identity: flight_support::native_retry_key(35),
         ops: vec![native::Op { op: Some(native::op::Op::Put(native::Put {
             table: format!("public.{GOVERNED}"),
             rows: vec![protected_row(19, b"private-b", "invisible", 0, None)],
@@ -335,7 +335,7 @@ async fn hidden_commit_does_not_change_observable_global_progress() {
         })) }],
         ..Default::default()
     })).await.unwrap().into_inner();
-    assert!(matches!(hidden.outcome, Some(native::receipt::Outcome::Then(_))) && !hidden.replayed, "{hidden:?}");
+    assert!(matches!(hidden.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(_))) && !hidden.replayed, "{hidden:?}");
     after.running.flush(MAIN).await;
     assert!(applied_position(&after).await > before_cut, "the hidden commit must advance the raw cut");
 

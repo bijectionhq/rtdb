@@ -31,10 +31,10 @@ async fn put<M: ProstMessageExt>(client: &mut Client, command: M, batches: Vec<R
     client.client.do_put(request).await?.into_inner().try_collect::<Vec<_>>().await.map(drop)
 }
 
-fn write(n: i64) -> v1::TransactRequest {
-    v1::TransactRequest {
-        window: support::any_time(),
-        retry_key: v1_retry_key(1),
+fn write(n: i64) -> rtdb_adapter_api::v1::TransactRequest {
+    rtdb_adapter_api::v1::TransactRequest {
+        within: support::any_time(),
+        retry_identity: v1_retry_key(1),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
             table: "public.docs".into(),
             rows: vec![v1::Row { cells: [("_id".into(), integer_cell(1)), ("n".into(), integer_cell(n))].into(), ..Default::default() }],
@@ -61,9 +61,9 @@ fn operations(table: &str, id: &v1::Cell) -> Vec<v1::op::Op> {
 }
 
 /// The retry key decides once: after every attempt on the receipt that holds its answer, its retry still replays it.
-async fn still_decided(client: &mut V1, first: &v1::Receipt) {
+async fn still_decided(client: &mut V1, first: &rtdb_adapter_api::v1::Receipt) {
     let again = client.transact(write(10)).await.unwrap();
-    assert_eq!(again, v1::Receipt { replayed: true, ..first.clone() });
+    assert_eq!(again, rtdb_adapter_api::v1::Receipt { replayed: true, ..first.clone() });
     assert_eq!(integer(&client.query("SELECT n FROM docs").await[0], 0, 0), 10);
 }
 
@@ -81,7 +81,7 @@ async fn a_native_transact_writes_no_owned_table_in_either_arm() {
         for op in operations(table, &id) {
             for alternative in [false, true] {
                 let op = vec![v1::Op { op: Some(op.clone()) }];
-                let mut request = v1::TransactRequest { window: support::any_time(), retry_key: v1_retry_key(key), ..Default::default() };
+                let mut request = rtdb_adapter_api::v1::TransactRequest { within: support::any_time(), retry_identity: v1_retry_key(key), ..Default::default() };
                 key += 1;
                 if alternative {
                     // The guard fails, so the second arm is the one that would run.
@@ -96,7 +96,7 @@ async fn a_native_transact_writes_no_owned_table_in_either_arm() {
                 let name = format!("{table} alternative={alternative}");
                 match client.transact(request).await {
                     Err(status) => status_refused(&name, status),
-                    Ok(v1::Receipt { outcome: Some(v1::receipt::Outcome::Refused(error)), .. }) =>
+                    Ok(rtdb_adapter_api::v1::Receipt { outcome: Some(rtdb_adapter_api::v1::receipt::Outcome::Refused(error)), .. }) =>
                         refused(&name, &rtdb_wire::error_codec::decode_anomaly(&error)),
                     Ok(receipt) => panic!("{name}: {receipt:?}"),
                 }

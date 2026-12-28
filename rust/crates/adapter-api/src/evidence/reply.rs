@@ -183,9 +183,9 @@ impl<'a> ReplyVerifier<'a> {
     /// site and the work report are RTDB's word. As for [`Self::applied`], one that is not a replay must be shown committed.
     /// A refusal without a recorded cut has no record to prove and is refused here.
     pub fn refused(
-        &self, reply: &proto::SubmitReply, principal: &[u8; 32], request: &DecisionRequest,
+        &self, reply: &crate::v1::Receipt, principal: &[u8; 32], request: &DecisionRequest,
     ) -> Result<(RefusalClass, Commitment)> {
-        let Some(proto::submit_reply::Outcome::Refusal(refusal)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
+        let Some(crate::v1::receipt::Outcome::Refusal(refusal)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
         if !step::same_database(&reply.database_id, &self.database) { return Err(Invalid::Identity.anomaly()); }
         let class = crate::typed::recorded_refusal_class(required(&refusal.reason())?).ok_or_else(|| Invalid::Malformed.anomaly())?;
         let evidence = required(&reply.refusal_evidence)?;
@@ -203,9 +203,9 @@ impl<'a> ReplyVerifier<'a> {
     /// again. It must not settle it as not applied. That this key was decided is RTDB's word, and the signed part of the
     /// answer cannot change that, because erasing the answer destroyed the salt that tied the decision to the key. A frame
     /// that is not a certified writer's, not at the stated cut or commits to no decision is refused.
-    pub fn erased(&self, reply: &proto::SubmitReply) -> Result<ErasedAnswer> {
+    pub fn erased(&self, reply: &crate::v1::Receipt) -> Result<ErasedAnswer> {
         let malformed = || Invalid::Malformed.anomaly();
-        let Some(proto::submit_reply::Outcome::AnswerErased(answer)) = &reply.outcome else { return Err(malformed()) };
+        let Some(crate::v1::receipt::Outcome::AnswerErased(answer)) = &reply.outcome else { return Err(malformed()) };
         let cut = required(&answer.cut)?;
         let decided = told_cut(cut)?;
         if !step::same_database(&reply.database_id, &self.database) || !step::same_database(&decided.database, &self.database) {
@@ -233,8 +233,8 @@ impl<'a> ReplyVerifier<'a> {
     ///
     /// A reply that names or carries part of a record is refused, so an answer that lost its evidence on the way does not
     /// pass for one that never had any: [`Self::applied`], [`Self::refused`] and [`Self::erased`] judge those.
-    pub fn unrecorded(&self, reply: &proto::SubmitReply) -> Result<UnrecordedAnswer> {
-        use proto::submit_reply::Outcome as Wire;
+    pub fn unrecorded(&self, reply: &crate::v1::Receipt) -> Result<UnrecordedAnswer> {
+        use crate::v1::receipt::Outcome as Wire;
         let malformed = || Invalid::Malformed.anomaly();
         match step::unsigned_header(&reply.database_id, &self.database, reply.refusal_evidence.is_some()) {
             UnsignedHeader::Foreign => return Err(Invalid::Identity.anomaly()),
@@ -252,7 +252,8 @@ impl<'a> ReplyVerifier<'a> {
                 position: position(&validated.cut)?,
             }),
             // An applied batch always carries its digest and its proof.
-            Wire::Applied(_) | Wire::AnswerErased(_) | Wire::ErasedLate(_) => Err(malformed()),
+            Wire::Applied(_) | Wire::AnswerErased(_) | Wire::ErasedLate(_)
+            | Wire::Then(_) | Wire::Otherwise(_) | Wire::Refused(_) | Wire::HistoryPin(_) => Err(malformed()),
         }
     }
 

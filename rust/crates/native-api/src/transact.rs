@@ -32,10 +32,13 @@ pub type IndexSpecValidator<'a> = &'a dyn Fn(
 ) -> rtdb_value::error::Result<Vec<u8>>;
 
 pub fn request(
-    request: proto::TransactRequest,
+    request: rtdb_adapter_api::v1::TransactRequest,
     memory: &Arc<MemoryBudget>,
     validate_spec: IndexSpecValidator<'_>,
 ) -> Result<ClientWrite, Status> {
+    if request.program() != Some(rtdb_adapter_api::v1::TransactionProgram::Statement) {
+        return Err(status::incorrect("Expected a statement transaction"));
+    }
     let WriteForm { retry_key, mut require, window: WindowForm { not_before, before }, requires, guards, then, otherwise, anchor, conditions } =
         native_fields::write(request);
     rtdb_value::needed::agrees("conditions", conditions, (require.len() + requires.len() + guards.len()) as u64).map_err(lost)?;
@@ -65,7 +68,7 @@ pub fn request(
 }
 
 /// The anchor a `TxStatus` names (SHARD-v1 §7), decoded as a `Transact`'s is: `None` reads the receipt at `Home`.
-pub fn status_anchor(request: &mut proto::TxStatusRequest, memory: &Arc<MemoryBudget>) -> Result<Option<Anchor>, Status> {
+pub fn status_anchor(request: &mut rtdb_adapter_api::v1::TxStatusRequest, memory: &Arc<MemoryBudget>) -> Result<Option<Anchor>, Status> {
     request.anchor.take().map(|anchor| decode_anchor(anchor, memory)).transpose()
 }
 
@@ -488,9 +491,9 @@ fn basis(basis: proto::Basis) -> Result<Basis, Status> {
 /// The reply names the key as the client sent it, since the ledger holds only its digest.
 /// The receipt is decided, so an error that keeps it from the client leaves the key unsettled.
 /// The write is decided, so whatever stops its receipt leaves the key open.
-pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Receipt, WriteEnd> {
-    use proto::receipt::Outcome;
-    Ok(proto::Receipt {
+pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<rtdb_adapter_api::v1::Receipt, WriteEnd> {
+    use rtdb_adapter_api::v1::receipt::Outcome;
+    Ok(rtdb_adapter_api::v1::Receipt {
         key: issued.as_bytes().to_vec(),
         basis: Some(receipt.basis.into()),
         system_time_micros: receipt.system_time.0,
@@ -509,6 +512,7 @@ pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Rece
         }),
         replayed: receipt.replayed,
         erasure: receipt.unreadable_by.map(|time| proto::Erasure { unreadable_by_micros: Some(time.0) }),
+        ..Default::default()
     })
 }
 
@@ -518,11 +522,12 @@ pub const MAX_KEY_BYTES: usize = rtdb_domain::retry_identity::MAX_LEDGER_BYTES;
 
 /// The client's own key. Only its [`ClientKey::native_ledger_key`] goes past the call. A key without a horizon is
 /// refused as in SQL, so every binding and receipt that a client's key leaves ends by itself.
-pub fn decode_retry_key(wire: Option<&proto::RetryKey>) -> Result<ClientKey, Status> {
-    use proto::retry_key::Kind;
+pub fn decode_retry_key(wire: Option<&rtdb_adapter_api::v1::tables::RetryKey>) -> Result<ClientKey, Status> {
+    use rtdb_adapter_api::v1::tables::retry_key::Kind;
     match wire.and_then(|key| key.kind.as_ref()) {
         Some(Kind::Bounded(bounded)) => ClientKey::until(Timestamp(bounded.horizon_micros), &bounded.nonce)
             .map_err(|_| status::incorrect("Bounded retry key requires a nonnegative horizon and 16 to 56 non-zero nonce bytes")),
+        Some(Kind::Perpetual(_)) => Err(status::incorrect("A statement requires a bounded retry key")),
         None => Err(status::incorrect("Missing retry key")),
     }
 }
@@ -545,9 +550,9 @@ mod tests {
 
     use super::*;
 
-    fn encode_retry_key(key: &ClientKey) -> proto::RetryKey {
-        proto::RetryKey { kind: Some(proto::retry_key::Kind::Bounded(proto::BoundedRetryKey {
-            horizon_micros: key.not_after().0, nonce: key.nonce().to_vec(),
+    fn encode_retry_key(key: &ClientKey) -> rtdb_adapter_api::v1::tables::RetryKey {
+        rtdb_adapter_api::v1::tables::RetryKey { kind: Some(rtdb_adapter_api::v1::tables::retry_key::Kind::Bounded(rtdb_adapter_api::v1::tables::BoundedRetryKey {
+            horizon_micros: key.not_after().0, nonce: key.nonce().to_vec().into(),
         })) }
     }
 
@@ -631,36 +636,36 @@ mod tests {
         declared("units").unwrap();
     }
 
-    fn any_time() -> proto::Window {
-        proto::Window { start: Some(proto::window::Start::FromAny(())), end: Some(proto::window::End::ToAny(())) }
+    fn any_time() -> rtdb_adapter_api::v1::tables::HistoryWindow {
+        rtdb_adapter_api::v1::tables::HistoryWindow { start: Some(rtdb_adapter_api::v1::tables::history_window::Start::FromAny(Default::default())), end: Some(rtdb_adapter_api::v1::tables::history_window::End::ToAny(Default::default())) }
     }
 
     #[test]
     fn a_native_keys_horizon_reaches_the_writer_with_or_without_a_time_window() {
-        use proto::window::{End, Start};
+        use rtdb_adapter_api::v1::tables::history_window::{End, Start};
 
         let memory = MemoryBudget::new(1 << 20);
         let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
         let key = ClientKey::until(Timestamp(40), &[7; 16]).unwrap();
         for (window, expected_window) in [
             (any_time(), (None, None)),
-            (proto::Window { start: Some(Start::NotBefore(10)), end: Some(End::Before(25)) }, (Some(Timestamp(10)), Some(Timestamp(25)))),
+            (rtdb_adapter_api::v1::tables::HistoryWindow { start: Some(Start::NotBefore(10)), end: Some(End::Before(25)) }, (Some(Timestamp(10)), Some(Timestamp(25)))),
         ] {
-            let wire = proto::TransactRequest { retry_key: Some(encode_retry_key(&key)), window: Some(window), ..Default::default() };
+            let wire = rtdb_adapter_api::v1::TransactRequest { retry_identity: Some(encode_retry_key(&key)), within: Some(window), ..Default::default() };
             let client = request(wire, None, &memory, no_specs).unwrap();
             assert_eq!((client.window.not_before, client.window.before), expected_window);
             assert_eq!(client.key, key.native_ledger_key());
             assert_eq!(client.key.horizon(), Some(Timestamp(40)));
         }
-        for lost in [None, Some(proto::Window { start: Some(Start::FromAny(())), end: None }), Some(proto::Window { start: None, end: Some(End::ToAny(())) })] {
-            let wire = proto::TransactRequest { retry_key: Some(encode_retry_key(&key)), window: lost, ..Default::default() };
+        for lost in [None, Some(rtdb_adapter_api::v1::tables::HistoryWindow { start: Some(Start::FromAny(Default::default())), end: None }), Some(rtdb_adapter_api::v1::tables::HistoryWindow { start: None, end: Some(End::ToAny(Default::default())) })] {
+            let wire = rtdb_adapter_api::v1::TransactRequest { retry_identity: Some(encode_retry_key(&key)), within: lost, ..Default::default() };
             assert_eq!(request(wire, None, &memory, no_specs).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
         }
         assert_eq!(decode_retry_key(None).unwrap_err().code(), tonic::Code::InvalidArgument);
-        assert_eq!(decode_retry_key(Some(&proto::RetryKey { kind: None })).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(decode_retry_key(Some(&rtdb_adapter_api::v1::tables::RetryKey { kind: None })).unwrap_err().code(), tonic::Code::InvalidArgument);
         assert_eq!(
-            decode_retry_key(Some(&proto::RetryKey {
-                kind: Some(proto::retry_key::Kind::Bounded(proto::BoundedRetryKey { horizon_micros: -1, nonce: vec![7; 16] })),
+            decode_retry_key(Some(&rtdb_adapter_api::v1::tables::RetryKey {
+                kind: Some(rtdb_adapter_api::v1::tables::retry_key::Kind::Bounded(rtdb_adapter_api::v1::tables::BoundedRetryKey { horizon_micros: -1, nonce: vec![7; 16].into() })),
             })).unwrap_err().code(),
             tonic::Code::InvalidArgument,
         );
@@ -672,30 +677,30 @@ mod tests {
 
         let memory = MemoryBudget::new(1 << 20);
         let key = ClientKey::until(Timestamp(40), &[7; 16]).unwrap();
-        let unanchored = proto::TransactRequest { retry_key: Some(encode_retry_key(&key)), window: Some(any_time()), ..Default::default() };
+        let unanchored = rtdb_adapter_api::v1::TransactRequest { retry_identity: Some(encode_retry_key(&key)), within: Some(any_time()), ..Default::default() };
         let bytes = unanchored.encode_to_vec();
         let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
-        let decoded = proto::TransactRequest::decode(bytes.as_slice()).unwrap();
+        let decoded = rtdb_adapter_api::v1::TransactRequest::decode(bytes.as_slice()).unwrap();
         assert_eq!(decoded.anchor, None);
         assert_eq!(request(decoded, None, &memory, no_specs).unwrap().anchor, None);
 
-        let anchored = proto::TransactRequest {
+        let anchored = rtdb_adapter_api::v1::TransactRequest {
             anchor: Some(proto::Anchor { group: "accounts".into(), locality: Some(wire(Arc::new(Int64Array::from(vec![42])))) }),
             ..unanchored.clone()
         };
-        let decoded = proto::TransactRequest::decode(anchored.encode_to_vec().as_slice()).unwrap();
+        let decoded = rtdb_adapter_api::v1::TransactRequest::decode(anchored.encode_to_vec().as_slice()).unwrap();
         assert_eq!(decoded, anchored);
         assert_eq!(request(decoded, None, &memory, no_specs).unwrap().anchor,
             Some(Anchor { group: "accounts".into(), locality: EntityId::Integer(42) }));
 
-        let ungrouped = proto::TransactRequest {
+        let ungrouped = rtdb_adapter_api::v1::TransactRequest {
             anchor: Some(proto::Anchor { group: String::new(), locality: Some(wire(Arc::new(Int64Array::from(vec![5])))) }),
             ..unanchored.clone()
         };
         assert_eq!(request(ungrouped, None, &memory, no_specs).unwrap().anchor,
             Some(Anchor { group: String::new(), locality: EntityId::Integer(5) }));
 
-        let missing = proto::TransactRequest { anchor: Some(proto::Anchor { group: "accounts".into(), locality: None }), ..unanchored };
+        let missing = rtdb_adapter_api::v1::TransactRequest { anchor: Some(proto::Anchor { group: "accounts".into(), locality: None }), ..unanchored };
         assert_eq!(request(missing, None, &memory, no_specs).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
     }
 
@@ -705,22 +710,22 @@ mod tests {
 
         let memory = MemoryBudget::new(1 << 20);
         let key = ClientKey::until(Timestamp(40), &[7; 16]).unwrap();
-        let unanchored = proto::TxStatusRequest { retry_key: Some(encode_retry_key(&key)), anchor: None, database: String::new() };
+        let unanchored = rtdb_adapter_api::v1::TxStatusRequest { retry_identity: Some(encode_retry_key(&key)), anchor: None, database: String::new() };
         let bytes = unanchored.encode_to_vec();
-        let mut decoded = proto::TxStatusRequest::decode(bytes.as_slice()).unwrap();
+        let mut decoded = rtdb_adapter_api::v1::TxStatusRequest::decode(bytes.as_slice()).unwrap();
         assert_eq!(status_anchor(&mut decoded, &memory).unwrap(), None);
 
-        let anchored = proto::TxStatusRequest {
+        let anchored = rtdb_adapter_api::v1::TxStatusRequest {
             anchor: Some(proto::Anchor { group: "accounts".into(), locality: Some(wire(Arc::new(Int64Array::from(vec![42])))) }),
             ..unanchored.clone()
         };
-        let mut decoded = proto::TxStatusRequest::decode(anchored.encode_to_vec().as_slice()).unwrap();
+        let mut decoded = rtdb_adapter_api::v1::TxStatusRequest::decode(anchored.encode_to_vec().as_slice()).unwrap();
         assert_eq!(decoded, anchored);
         assert_eq!(status_anchor(&mut decoded, &memory).unwrap(),
             Some(Anchor { group: "accounts".into(), locality: EntityId::Integer(42) }));
         assert_eq!(decode_retry_key(decoded.retry_key.as_ref()).unwrap(), key);
 
-        let mut missing = proto::TxStatusRequest { anchor: Some(proto::Anchor { group: "accounts".into(), locality: None }), ..unanchored };
+        let mut missing = rtdb_adapter_api::v1::TxStatusRequest { anchor: Some(proto::Anchor { group: "accounts".into(), locality: None }), ..unanchored };
         assert_eq!(status_anchor(&mut missing, &memory).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
     }
 

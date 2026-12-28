@@ -78,6 +78,57 @@ pub mod v1 {
         assert_eq!(query.program(), None);
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum TransactionProgram {
+        Statement,
+        Structured,
+        HistoryPin,
+    }
+
+    impl TransactRequest {
+        /// Check every field before routing, including options that would otherwise be ignored.
+        pub fn program(&self) -> Option<TransactionProgram> {
+            let Self {
+                database, database_id, guards, mutations, within, rows, bound, basis_generation, report_work,
+                incarnation, retry_identity, blinding, conditions, require_keeper_quorum,
+                expect_versions, require, checks, ops, otherwise, requires, anchor, history_pin,
+            } = self;
+            let structured = !database_id.is_empty() || !guards.is_empty() || !mutations.is_empty()
+                || !rows.is_empty() || bound.is_some() || basis_generation.is_some() || *report_work
+                || incarnation.is_some() || blinding.is_some()
+                || *require_keeper_quorum || expect_versions.is_some();
+            let statement = !require.is_empty() || !checks.is_empty() || !ops.is_empty()
+                || !otherwise.is_empty() || !requires.is_empty() || anchor.is_some();
+            let common = !database.is_empty() || within.is_some() || retry_identity.is_some() || *conditions != 0;
+            match (structured, statement, history_pin.is_some()) {
+                (false, false, true) if !common => Some(TransactionProgram::HistoryPin),
+                (true, false, false) => Some(TransactionProgram::Structured),
+                (false, true, false) => Some(TransactionProgram::Statement),
+                (false, false, false) if common => Some(TransactionProgram::Statement),
+                _ => None,
+            }
+        }
+    }
+
+    #[test]
+    fn transaction_never_discards_a_guard_or_mutation() {
+        let mut request = TransactRequest::default();
+        assert_eq!(request.program(), None);
+        request.history_pin = Some(Default::default());
+        assert_eq!(request.program(), Some(TransactionProgram::HistoryPin));
+        request.within = Some(tables::HistoryWindow::open());
+        assert_eq!(request.program(), None);
+        request.history_pin = None;
+        request.ops.push(Default::default());
+        assert_eq!(request.program(), Some(TransactionProgram::Statement));
+        request.guards.push(Default::default());
+        assert_eq!(request.program(), None);
+        request.ops.clear();
+        assert_eq!(request.program(), Some(TransactionProgram::Structured));
+        request.checks.push(Default::default());
+        assert_eq!(request.program(), None);
+    }
+
     pub mod tables {
         #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
         pub(crate) mod causes_w50_step;
@@ -92,7 +143,7 @@ pub mod v1 {
             EraseUnits { units }, "erase.listed";
         }
 
-        impl SubmitRequest {
+        impl super::TransactRequest {
             /// The sender states this count after adding the last guard.
             pub fn held_conditions(&self) -> u64 { crate::message_step::guard_count(&self.guards) }
         }
@@ -131,7 +182,7 @@ pub mod v1 {
                 }
             )*};
         }
-        use super::query_request;
+        use super::{query_request, transact_request};
         identities! {
             query_request, "read.identity";
             indexed_query, "indexed.identity";
@@ -157,8 +208,8 @@ pub mod v1 {
             )*};
         }
         conditions! {
-            submit_request::Bound, WriterEpoch, AnyEpoch, u64, "submit.bound";
-            submit_request::Incarnation, ExpectedIncarnation, AnyIncarnation, prost::bytes::Bytes, "submit.incarnation";
+            transact_request::Bound, WriterEpoch, AnyEpoch, u64, "submit.bound";
+            transact_request::Incarnation, ExpectedIncarnation, AnyIncarnation, prost::bytes::Bytes, "submit.incarnation";
         }
 
         impl super::QueryRequest {

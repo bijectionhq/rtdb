@@ -12313,3 +12313,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `cargo check --locked --all-targets -p rtdb-adapter-api -p rtdb-adapter-feeds -p rtdb-typed-engine -p rtdb-embedded -p rtdb-ffi-core -p rtdb-client -p rtdb-sim -p rtdb-host`.
     Inspect `cargo tree --locked -p rtdb-typed-model -e normal,build` and `cargo tree --locked -p rtdb-client-api -e normal,build` separately for Arrow or columnar dependencies beyond the local manifest graph.
     Check Bijection's store client in isolation and qualify the Verus coverage of gated modules with the Arrow feature enabled.
+
+
+- [ ] refactor(api): share transaction inputs and return the decision directly (unverified)
+  - [ ] Regenerate v1 bindings and descriptor budgets, reconcile persisted names and review protocol diffs. Compile and lint adapter-api, adapter-services, native-api, client, conformance and host consumers.
+  - [ ] Run targeted admission, unknown field, receipt, history pin, publication, relay, retry, erasure and native transaction tests, including malformed mixed requests. Recheck transaction shells and Verus told and service proofs. Review direct callers and the remaining separation between execution plans.

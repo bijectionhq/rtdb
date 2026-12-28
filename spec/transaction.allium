@@ -2274,7 +2274,12 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A perpetual identity encodes `[0x00, ..payload]` with 16 to 63 non-zero payload bytes (17 to 64 canonical ledger bytes) and has no horizon.
 -- A bounded identity encodes `[(horizon_be | 0x80), ..nonce]` with a nonnegative microsecond horizon and 16 to 56 non-zero nonce bytes (24 to 64 canonical ledger bytes).
 -- Untagged raw bytes with a leading byte in `0x01..=0x7F`, empty keys, all-zero payloads or nonces, negative horizons, and out-of-range lengths are refused at every constructor, protobuf boundary, serde decoder, and ledger decoder (`INVALID_RETRY_IDENTITY`).
--- Wire contracts carry typed `oneof RetryKey` (`perpetual` | `bounded`) on `rtdb.v1.tables.SubmitRequest.retry_identity`, `bounded` alone on `rtdb.v1.sql.TransactRequest.retry_key` and `rtdb.v1.sql.TxStatusRequest.retry_key`, and explicit `(horizon_micros, key_nonce)` on `rtdb.session.v1.ClientKey`.
+-- Transact and TxStatus use one retry_identity, scoped by the caller, and return rtdb.v1.Receipt.
+-- Statement transactions and status require a bounded key.
+-- A structured transaction may also name a perpetual key.
+-- Both transaction forms use within for their time window and conditions for the number of submitted conditions.
+-- Admission refuses a request mixing structured fields and statement fields, or combining a history pin with transaction fields.
+-- A publication is part of the decision receipt and can advance progress only after the outcome has been checked.
 -- Native Transact and TxStatus and SQL accept no key without a horizon, so each receipt and birth binding of a client's key ends by itself.
 -- A native receipt names the key as the client sent it. The ledger holds only its digest under the same horizon, which does not protect against guessing.
 -- Control lifecycle retry keys (`rtdb.admin.v1` create, retire, suspend, fork, and restore operations) remain distinct from transaction retry identities and never enter `rtdb$receipts`.

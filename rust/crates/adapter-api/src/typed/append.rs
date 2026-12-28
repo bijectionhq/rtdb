@@ -181,14 +181,14 @@ pub fn limits(expects_versions: bool) -> SubmitEnvelope {
 }
 
 /// Whether the submitted erases fit the one piece that they share, as [`rtdb_typed_model::submit::Submit::local_plan`] has it.
-fn erases_fit(request: &proto::SubmitRequest) -> bool {
+fn erases_fit(request: &crate::v1::TransactRequest) -> bool {
     let (mutations, bytes) = arm_erases(request)
         .fold((0, 0), |held, erase| append_w38_step::with_erase(held, erase.encoded_len()));
     let records = SubmitRecords { guards: 0, mutations }.within(SUBMIT_ENVELOPE);
     append_w38_step::piece_fits(records, bytes, SUBMIT_ENVELOPE.max_bytes as usize)
 }
 
-fn arm_erases(request: &proto::SubmitRequest) -> impl Iterator<Item = &proto::Mutation> {
+fn arm_erases(request: &crate::v1::TransactRequest) -> impl Iterator<Item = &proto::Mutation> {
     request.mutations.iter()
         .filter(|mutation| matches!(mutation.op, Some(proto::mutation::Op::Erase(_))))
 }
@@ -203,7 +203,7 @@ fn answer_recipe_bytes(guard: &proto::Guard) -> usize {
 
 /// Submit funds answer recipe bytes under the read envelope and all framing under the append envelope.
 fn submit_append_bytes(
-    request: &proto::SubmitRequest,
+    request: &crate::v1::TransactRequest,
     wire_bytes: usize,
 ) -> Result<usize, AppendEnvelopeError> {
     let recipe_bytes = request
@@ -220,14 +220,14 @@ fn submit_append_bytes(
 
 /// Admit the wire framing and operation count before decoding Arrow IPC rows.
 pub fn framing(
-    request: &proto::SubmitRequest,
+    request: &crate::v1::TransactRequest,
     wire_bytes: usize,
 ) -> Result<AppendUsage, AppendEnvelopeError> {
     let (guards, writes) = admitted_records(request)?;
     let bytes = admitted_bytes(request, wire_bytes)?;
     rtdb_value::needed::agrees("conditions", request.conditions, request.held_conditions()).map_err(field_refused)?;
     named_rows(&request.rows)?;
-    if let Some(expected) = proto::submit_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)? {
+    if let Some(expected) = crate::v1::transact_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)? {
         super::incarnation(expected)?;
     }
     for predicate in &request.guards {
@@ -237,7 +237,7 @@ pub fn framing(
     Ok(AppendUsage { guards, mutations: writes, bytes })
 }
 
-fn admitted_records(request: &proto::SubmitRequest) -> Result<(usize, usize), AppendEnvelopeError> {
+fn admitted_records(request: &crate::v1::TransactRequest) -> Result<(usize, usize), AppendEnvelopeError> {
     let (guard_count, mutation_count) = (request.guards.len(), request.mutations.len());
     let records = SubmitRecords { guards: guard_count, mutations: mutation_count };
     let envelope = limits(request.expect_versions.is_some());
@@ -248,7 +248,7 @@ fn admitted_records(request: &proto::SubmitRequest) -> Result<(usize, usize), Ap
 }
 
 /// The bytes that the request draws from the append envelope, where its erases fit their one piece.
-fn admitted_bytes(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<usize, AppendEnvelopeError> {
+fn admitted_bytes(request: &crate::v1::TransactRequest, wire_bytes: usize) -> Result<usize, AppendEnvelopeError> {
     if !erases_fit(request) {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
@@ -289,14 +289,14 @@ impl AppendMeter {
         Self(MemoryBudget::new(backed_bytes))
     }
 
-    pub fn submission(&self, request: &proto::SubmitRequest) -> Result<AppendUsage, AppendEnvelopeError> {
+    pub fn submission(&self, request: &crate::v1::TransactRequest) -> Result<AppendUsage, AppendEnvelopeError> {
         measure(request, request.encoded_len(), &self.0)
     }
 
     /// Keep a retry on the same route even when its epoch, basis
     /// and blinding change. Restore all fields on every return path.
     pub fn inline(
-        &self, request: &mut proto::SubmitRequest,
+        &self, request: &mut crate::v1::TransactRequest,
     ) -> Result<AppendUsage, AppendEnvelopeError> {
         let epoch = request.bound.take();
         let basis = request.basis_generation.take();
@@ -312,7 +312,7 @@ impl AppendMeter {
 
 /// Measures a whole request in the same envelope as server admission, including referenced rows.
 pub fn measure(
-    request: &proto::SubmitRequest,
+    request: &crate::v1::TransactRequest,
     wire_bytes: usize,
     memory: &Arc<MemoryBudget>,
 ) -> Result<AppendUsage, AppendEnvelopeError> {
@@ -323,7 +323,7 @@ pub fn measure(
 
 /// Decode Arrow rows and include their use in an admitted request's append budget.
 pub fn decode_rows(
-    request: &proto::SubmitRequest,
+    request: &crate::v1::TransactRequest,
     append_bytes: usize,
 ) -> Result<(BTreeMap<TableName, Vec<SubmitRow>>, usize), AppendEnvelopeError> {
     let rows = submit_rows(&request.rows)?;
@@ -333,7 +333,7 @@ pub fn decode_rows(
 
 /// Decode Arrow rows directly into zero-`BTreeMap` [`SubmitBatch`]es and charge them against the append envelope.
 pub fn decode_rows_columnar(
-    request: &proto::SubmitRequest,
+    request: &crate::v1::TransactRequest,
     append_bytes: usize,
     memory: &Arc<MemoryBudget>,
 ) -> Result<(BTreeMap<TableName, SubmitBatch>, usize), AppendEnvelopeError> {
@@ -362,7 +362,7 @@ fn table(table: Option<&proto::Table>) -> Result<(), Status> {
 /// Over either bound it refuses `AppendEnvelopeExceeded`, before anything is lowered; [`framing`] bounds the wire size before row decoding.
 /// The transaction decoder checks whether each put references a row.
 fn charge_named_rows(
-    request: &proto::SubmitRequest,
+    request: &crate::v1::TransactRequest,
     rows: &BTreeMap<TableName, Vec<SubmitRow>>,
     append_bytes: usize,
     envelope: SubmitEnvelope,
@@ -375,7 +375,7 @@ fn charge_named_rows(
 }
 
 fn charge_named_rows_columnar(
-    request: &proto::SubmitRequest,
+    request: &crate::v1::TransactRequest,
     rows: &BTreeMap<TableName, SubmitBatch>,
     append_bytes: usize,
     envelope: SubmitEnvelope,
@@ -386,7 +386,7 @@ fn charge_named_rows_columnar(
 }
 
 fn charge_named_rows_with(
-    request: &proto::SubmitRequest,
+    request: &crate::v1::TransactRequest,
     append_bytes: usize,
     envelope: SubmitEnvelope,
     row_bytes_for: impl Fn(&TableName, usize) -> Option<usize>,
@@ -421,24 +421,24 @@ mod tests {
 
     #[test]
     fn a_batch_is_whole_unless_it_expects_versions() {
-        let request = proto::SubmitRequest {
-            incarnation: Some(proto::submit_request::Incarnation::of(None)),
+        let request = crate::v1::TransactRequest {
+            incarnation: Some(crate::v1::transact_request::Incarnation::of(None)),
             ..Default::default()
         };
         let piece = SUBMIT_ENVELOPE.max_bytes as usize;
         let batch = rtdb_typed_model::submit::SUBMIT_BATCH.max_bytes as usize;
-        let exceeded = |request: &proto::SubmitRequest, bytes|
+        let exceeded = |request: &crate::v1::TransactRequest, bytes|
             matches!(framing(request, bytes), Err(AppendEnvelopeError::EnvelopeExceeded));
         assert_eq!(framing(&request, batch).unwrap().bytes, batch);
         assert!(exceeded(&request, batch + 1));
-        let bound = proto::SubmitRequest { expect_versions: Some(Default::default()), ..request };
+        let bound = crate::v1::TransactRequest { expect_versions: Some(Default::default()), ..request };
         assert!(!exceeded(&bound, piece));
         assert!(exceeded(&bound, piece + 1));
     }
 
     #[test]
     fn held_conditions_counts_every_guard_independently_of_the_declared_count() {
-        let mut request = proto::SubmitRequest { conditions: 1, ..Default::default() };
+        let mut request = crate::v1::TransactRequest { conditions: 1, ..Default::default() };
         assert_eq!(request.held_conditions(), 0);
         request.guards = vec![proto::Guard::default(); 2];
         assert_eq!(request.held_conditions(), 2);
@@ -446,7 +446,7 @@ mod tests {
 
     #[test]
     fn a_submit_recipe_leaves_its_framing_on_the_larger_envelope() {
-        let request = proto::SubmitRequest {
+        let request = crate::v1::TransactRequest {
             guards: vec![proto::Guard {
                 guard: Some(proto::guard::Guard::Answer(Bytes::from_static(&[1]))),
                 answer_recipe: Bytes::from_static(&[2; 7]),

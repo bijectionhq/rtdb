@@ -53,7 +53,7 @@ pub fn retry_key_from_wire(wire: Option<&proto::RetryKey>) -> Result<RetryIdenti
 pub fn submit_to_wire(
     submit: &Submit, database: DatabaseId, name: &str, writer_epoch: Option<u64>,
     basis_generation: Option<SpeculativeGeneration>,
-) -> Result<proto::SubmitRequest, Status> {
+) -> Result<crate::v1::TransactRequest, Status> {
     match binding(submit_step::same_log(&submit.database_id, &LogId::of(database).bytes()), submit.fence_lineage.is_some()) {
         Binding::Carried => {}
         Binding::Foreign => return Err(invalid("a typed submission must bind the routed database log")),
@@ -67,11 +67,11 @@ pub fn submit_to_wire(
     }).collect::<Result<_, Status>>()?;
     let within = submit.within.map_or_else(proto::HistoryWindow::open, window_to_wire);
 
-    Ok(proto::SubmitRequest {
+    Ok(crate::v1::TransactRequest {
         blinding: submit.blinding.map(|blinding| Bytes::copy_from_slice(blinding.expose())),
         database: name.to_owned(),
         database_id: Bytes::copy_from_slice(&database.0),
-        bound: Some(proto::submit_request::Bound::of(writer_epoch)),
+        bound: Some(crate::v1::transact_request::Bound::of(writer_epoch)),
         basis_generation: basis_generation.map(speculative_generation_to_wire),
         retry_identity: Some(retry_key_to_wire(&submit.retry_key)),
         conditions: crate::message_step::guard_count(&guards),
@@ -81,8 +81,9 @@ pub fn submit_to_wire(
         rows,
         report_work: false,
         require_keeper_quorum: false,
-        incarnation: Some(proto::submit_request::Incarnation::of(None)),
+        incarnation: Some(crate::v1::transact_request::Incarnation::of(None)),
         expect_versions: None,
+        ..Default::default()
     })
 }
 
@@ -92,8 +93,8 @@ pub fn incarnation(encoded: &[u8]) -> Result<FenceIncarnation, Status> {
 }
 
 /// `request` for the incarnation that the caller observed. A restore since then refuses it.
-pub fn submit_for_incarnation(mut request: proto::SubmitRequest, expected: FenceIncarnation) -> proto::SubmitRequest {
-    request.incarnation = Some(proto::submit_request::Incarnation::of(Some(Bytes::copy_from_slice(&expected.bytes()))));
+pub fn submit_for_incarnation(mut request: crate::v1::TransactRequest, expected: FenceIncarnation) -> crate::v1::TransactRequest {
+    request.incarnation = Some(crate::v1::transact_request::Incarnation::of(Some(Bytes::copy_from_slice(&expected.bytes()))));
     request
 }
 

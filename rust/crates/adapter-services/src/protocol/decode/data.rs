@@ -802,14 +802,14 @@ mod tests {
     #[test]
     fn retired_scope_fields_refuse_a_submit() {
         for tags in [&[5, 3, 4][..], &[5, 3, 5], &[5, 22], &[5, 6, 4], &[5, 6, 6], &[33]] {
-            assert_retired_field_is_refused::<proto::SubmitRequest>(tags);
+            assert_retired_field_is_refused::<rtdb_adapter_api::v1::TransactRequest>(tags);
         }
     }
 
     #[test]
     fn retired_custody_fields_refuse_a_submit() {
         for tags in [&[24][..], &[25], &[26], &[5, 23], &[6, 3, 23], &[5, 1, 7, 2], &[6, 3, 1, 7, 3]] {
-            assert_retired_field_is_refused::<proto::SubmitRequest>(tags);
+            assert_retired_field_is_refused::<rtdb_adapter_api::v1::TransactRequest>(tags);
         }
     }
 
@@ -819,7 +819,7 @@ mod tests {
             &[15][..], &[16], &[17], &[19], &[23], &[5, 19, 4], &[5, 19, 7], &[6, 5],
             &[5, 1, 3, 20, 6, 4], &[6, 3, 10, 2, 3, 20, 6, 5],
         ] {
-            assert_retired_field_is_refused::<proto::SubmitRequest>(tags);
+            assert_retired_field_is_refused::<rtdb_adapter_api::v1::TransactRequest>(tags);
         }
     }
 
@@ -833,8 +833,8 @@ mod tests {
     fn retired_escrow_fields_are_refused_before_prost() {
         use rtdb_adapter_api::peer::observation::v1 as cell;
 
-        assert_retired_field_is_refused::<proto::SubmitRequest>(&[6, 3, 19]);
-        assert_retired_field_is_refused::<proto::SubmitRequest>(&[6, 3, 27]);
+        assert_retired_field_is_refused::<rtdb_adapter_api::v1::TransactRequest>(&[6, 3, 19]);
+        assert_retired_field_is_refused::<rtdb_adapter_api::v1::TransactRequest>(&[6, 3, 27]);
     }
 
     #[test]
@@ -853,7 +853,7 @@ mod tests {
         let mut frame = nested_fields(&[5, 3], &put.encode_to_vec()).to_vec();
         let old_field = nested_fields(&[4], &put.scope_keys[0]);
         frame.extend_from_slice(&nested_fields(&[10, 2], &old_field));
-        let decoded = decode_checked_request::<proto::SubmitRequest>(frame.into(), &DecodeMemory::alone()).unwrap();
+        let decoded = decode_checked_request::<rtdb_adapter_api::v1::TransactRequest>(frame.into(), &DecodeMemory::alone()).unwrap();
         assert_eq!(decoded.mutations[0].op.as_ref(), Some(&proto::mutation::Op::Put(put)));
         assert_eq!(decoded.rows[0].arrow_ipc, old_field);
     }
@@ -1187,8 +1187,8 @@ mod tests {
         let expected = refusal(status_from_anomaly(memory.charge(usize::MAX).err().unwrap(), RefusalEffect::NotApplied));
         // An empty mutation takes two bytes on the wire and some hundred in memory.
         let mutations: Bytes = [5 << 3 | 2, 0].repeat(4 << 20).into();
-        assert_eq!(proto::SubmitRequest::decode(mutations.slice(..8)).unwrap().mutations.len(), 4);
-        assert_eq!(refusal(decode_checked_request::<proto::SubmitRequest>(mutations, &memory).unwrap_err()), expected);
+        assert_eq!(rtdb_adapter_api::v1::TransactRequest::decode(mutations.slice(..8)).unwrap().mutations.len(), 4);
+        assert_eq!(refusal(decode_checked_request::<rtdb_adapter_api::v1::TransactRequest>(mutations, &memory).unwrap_err()), expected);
 
         let queries = |count| rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})), queries: vec![proto::Query::default(); count], ..Default::default() }.encode_to_vec();
         assert!(decode_read_frame::<rtdb_adapter_api::v1::QueryRequest>(queries(64).as_slice(), &memory).is_ok());

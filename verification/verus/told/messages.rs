@@ -8,7 +8,16 @@
 //! of bytes is a `Vec<u8>` here, and `Bytes` in some of the generated ones.
 
 pub mod v1 {
+    pub struct TransactRequest {
+        pub require: Vec<String>, pub within: Option<tables::HistoryWindow>, pub checks: Vec<sql::Guard>,
+        pub ops: Vec<sql::Op>, pub otherwise: Vec<sql::Op>, pub requires: Vec<sql::Guard>,
+        pub anchor: Option<sql::Anchor>, pub database: u8, pub retry_identity: Option<tables::RetryKey>,
+        pub conditions: u64, pub guards: u8, pub mutations: u8, pub rows: u8, pub bound: u8,
+        pub basis_generation: u8, pub report_work: u8, pub incarnation: u8,
+        pub blinding: u8, pub require_keeper_quorum: u8, pub expect_versions: u8, pub database_id: u8, pub history_pin: u8,
+    }
     pub mod tables {
+        pub struct RetryKey { pub kind: u8 }
         #[derive(Clone, Copy)]
         pub struct Empty {}
         pub struct NamedCut { pub database_id: Vec<u8>, pub position: Option<u64>, pub time_micros: Option<i64> }
@@ -97,15 +106,9 @@ pub mod v1 {
 
     /// The generated code represents `google.protobuf.Empty` as `()`.
     pub mod sql {
-        pub struct Window { pub start: Option<window::Start>, pub end: Option<window::End> }
-        pub mod window {
-            pub enum Start { NotBefore(i64), FromAny(()) }
-            pub enum End { Before(i64), ToAny(()) }
-        }
         /// These four are carried whole.
         pub struct Guard { pub guard: u8 }
         pub struct Op { pub op: u8 }
-        pub struct RetryKey { pub kind: u8 }
         pub struct Anchor { pub group: u8, pub locality: u8 }
         pub struct Schema { pub arrow_schema_ipc: Vec<u8> }
         pub struct Ttl { pub duration_micros: Option<u64> }
@@ -118,11 +121,6 @@ pub mod v1 {
                 Schema(super::Schema), Index(super::Index), Ttl(super::Ttl), Constraint(super::Constraint),
                 Drop(()), Visibility(super::Visibility), SingleScopePerTx(()), Erasable(()), History(i32),
             }
-        }
-        pub struct TransactRequest {
-            pub require: Vec<String>, pub window: Option<Window>, pub guards: Vec<Guard>, pub ops: Vec<Op>, pub otherwise: Vec<Op>,
-            pub requires: Vec<Guard>, pub anchor: Option<Anchor>, pub database: u8, pub retry_key: Option<RetryKey>,
-            pub conditions: u64,
         }
         /// These two are carried whole.
         pub struct Cell { pub value: u8 }

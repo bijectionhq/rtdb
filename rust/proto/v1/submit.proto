@@ -171,97 +171,6 @@ message HistoryWindow {
   }
 }
 
-// One whole batch, up to Capabilities.append_envelope. A large batch is one request too, never several.
-message SubmitRequest {
-  bytes database_id = 1;
-  reserved 2;
-  reserved "retry_key";
-  repeated Guard guards = 4;
-  repeated Mutation mutations = 5;
-  reserved 6;
-  reserved "alternative";
-  reserved 7;
-  reserved "seal_evidence";
-  // Required. The witnessed history-time window judged against the RTDB-assigned time.
-  // A write that may land at any time says so with an open window.
-  // A window that ended before every recorded time closes a retry key whose first send had no answer (Refusal.Effect).
-  HistoryWindow within = 9;
-  // The rows puts name, one entry per table.
-  repeated TableRows rows = 10;
-  // A submit session binds its database and writer epoch from its first request; a later request naming others is
-  // refused InvalidRequest.
-  // The database's current name, which routes the call; the id in the body must be its id.
-  string database = 11;
-  // Required.
-  oneof bound {
-    // The writer epoch the call is bound to. It must match the current writer epoch: a retired epoch is refused Gone and
-    // any other mismatch WriterEpochStale.
-    uint64 writer_epoch = 12;
-    // Whichever writer serves the database when the call arrives.
-    Empty any_epoch = 38;
-  }
-  reserved 13;
-  reserved "yields_to";
-  // When present, a fresh decision requires the live speculative head to be in this generation.
-  // A retry can recover a retained receipt after the generation ends.
-  SpeculativeGeneration basis_generation = 14;
-  reserved 15;
-  reserved "reservation_ticket";
-  reserved 16;
-  reserved "reader_scope_token";
-  reserved 17;
-  reserved "reserve_on_conflict";
-  // Requests the work performed by this attempt if it refuses.
-  bool report_work = 18;
-  reserved 19;
-  reserved "standing";
-  reserved 20;
-  reserved "fence_claims";
-  // Required.
-  oneof incarnation {
-    // The database and restore marker that the caller observed. A write to another incarnation is refused.
-    bytes expected_incarnation = 21;
-    // The write may land in whichever incarnation decides it, so also after a restore that the caller does not know of.
-    Empty any_incarnation = 39;
-  }
-  reserved 22;
-  reserved "expect_global";
-  reserved 23;
-  reserved "external_tenure";
-  reserved 24;
-  reserved "tenancy_claims";
-  reserved 30, 31;
-  reserved "dedicated_turn", "reserve_dedicated_turn_before_micros";
-  reserved 33;
-  reserved 34, 35;
-  reserved "fence_lineage", "expect_epochs";
-  // Typed retry identity. Stable across sessions. The authenticated principal scopes this key.
-  // Only a recorded decision uses the key up, applied or refused. After a reply of Validated the key is free, and the next
-  // request under it is decided afresh, whether it is the same request or another.
-  RetryKey retry_identity = 36;
-  // Exactly 32 bytes, one value for each retry key, that nobody can compute from what the log and the receipts hold: a random
-  // value, or a keyed hash of the retry key under a secret that is never sent to RTDB. With it, what RTDB keeps of the request
-  // after its answer confirms no guess of a part the answer left out. That holds only if the retry key itself cannot be
-  // computed from the content, because RTDB keeps the key. RTDB never returns, stores or logs this value.
-  // A retry sends the same value. Another value, or its absence where the original had one, is another request under the
-  // same key. Absent, the request keeps commitments that a guess of a whole part can be tested against.
-  optional bytes blinding = 37;
-  // How many conditions the request has: the entries of guards. A request that lost one of them would write without it, so
-  // one that holds another number is refused. Zero, or absent, says that there is none.
-  uint64 conditions = 40;
-  // Require independently verifiable keeper votes for a recorded decision, including on retry.
-  // This affects the reply only. Missing evidence leaves the attempt unsettled, even if it applied.
-  // Verify the votes independently before accepting. A removed answer remains AnswerErased.
-  bool require_keeper_quorum = 41;
-  // Checked at the deciding head after retained receipt lookup. Equal versions prove that no record changed the named tables.
-  // They prove nothing about time: a row that expired since the versions were observed changes none until it is swept. Keep
-  // the guard `unchanged` where the predicate can select a row that expires or is a present selection, in a database with
-  // ancestors, which refuses an erasure version. They prove nothing
-  // about the rows that a closed unit took and no record named: expect the erasure version too where that matters. A mismatch
-  // refuses the whole submit.
-  VersionExpectation expect_versions = 42;
-}
-
 message Applied {
   // The stored batch's witnessed history cut assigned by RTDB. Its position
   // is the commit version.
@@ -405,22 +314,6 @@ message ErasedLate {
   optional sint64 acknowledge_by_micros = 2;
 }
 
-message SubmitReply {
-  bytes database_id = 100;
-  oneof outcome {
-    Applied applied = 1;
-    Validated validated = 2;
-    Refusal refusal = 3;
-    AnswerErased answer_erased = 7;
-    // Only a Submit that erases.
-    ErasedLate erased_late = 8;
-  }
-  reserved 4;
-  reserved "refusal_site";
-  // Present with every recorded refusal of a Submit.
-  // rtdb_adapter_api::evidence::reply::ReplyVerifier::refused checks the refusal against it.
-  RecordedRefusalEvidence refusal_evidence = 6;
-}
 
 // Proof that a certified writer recorded this refusal of exactly this request, so
 // the request was not applied and never will be under its retry key. The signed

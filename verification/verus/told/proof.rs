@@ -6,6 +6,7 @@ extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
 extern crate self as rtdb_wire;
+extern crate self as rtdb_adapter_api;
 
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 pub mod coord;

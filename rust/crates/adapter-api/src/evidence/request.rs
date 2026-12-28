@@ -29,7 +29,7 @@ pub struct DecisionRequest {
 }
 
 impl DecisionRequest {
-    pub fn submit(request: &proto::SubmitRequest) -> Result<Self> {
+    pub fn submit(request: &crate::v1::TransactRequest) -> Result<Self> {
         let key = signed_key(request.retry_identity.as_ref())?;
         Ok(Self::detached(submit_digest(request), key, request.require_keeper_quorum))
     }
@@ -48,8 +48,8 @@ fn signed_key(wire: Option<&proto::RetryKey>) -> Result<RetryIdentity> {
 }
 
 /// The digest of a Submit request, without its attempt fields.
-pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
-    let signed = proto::SubmitRequest {
+pub fn submit_digest(request: &crate::v1::TransactRequest) -> Digest {
+    let signed = crate::v1::TransactRequest {
         database_id: request.database_id.clone(),
         guards: request.guards.clone(),
         mutations: request.mutations.clone(),
@@ -65,6 +65,7 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         report_work: request_step::unsigned_flag(),
         require_keeper_quorum: request_step::unsigned_flag(),
         expect_versions: Default::default(),
+        ..Default::default()
     };
     rtdb_storage_encoding::domain_hash::of(SUBMIT, &signed.encode_to_vec())
 }
@@ -77,14 +78,14 @@ mod tests {
 
     #[test]
     fn a_submit_digest_changes_with_the_write_and_not_with_the_attempt() {
-        let request = proto::SubmitRequest {
+        let request = crate::v1::TransactRequest {
             database_id: Bytes::from_static(&[1; 16]), mutations: vec![proto::Mutation::default()],
-            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+            within: Some(proto::HistoryWindow::open()), bound: Some(crate::v1::transact_request::Bound::of(None)), incarnation: Some(crate::v1::transact_request::Incarnation::of(None)), ..Default::default()
         };
         let digest = submit_digest(&request);
-        let attempts: [fn(&mut proto::SubmitRequest); 6] = [
+        let attempts: [fn(&mut crate::v1::TransactRequest); 6] = [
             |request| request.database = "renamed".into(),
-            |request| request.bound = Some(proto::submit_request::Bound::of(Some(9))),
+            |request| request.bound = Some(crate::v1::transact_request::Bound::of(Some(9))),
             |request| request.basis_generation = Some(Default::default()),
             |request| request.report_work = true,
             |request| request.require_keeper_quorum = true,
@@ -95,13 +96,13 @@ mod tests {
             attempt(&mut retried);
             assert_eq!(submit_digest(&retried), digest);
         }
-        let writes: [fn(&mut proto::SubmitRequest); 10] = [
+        let writes: [fn(&mut crate::v1::TransactRequest); 8] = [
             |request| request.database_id = Bytes::from_static(&[2; 16]),
             |request| request.guards.push(Default::default()),
             |request| request.mutations.push(Default::default()),
             |request| request.within = Some(Default::default()),
             |request| request.rows.push(Default::default()),
-            |request| request.incarnation = Some(proto::submit_request::Incarnation::of(Some(Bytes::from_static(&[5; 16])))),
+            |request| request.incarnation = Some(crate::v1::transact_request::Incarnation::of(Some(Bytes::from_static(&[5; 16])))),
             |request| request.blinding = Some(Bytes::from_static(&[6; 32])),
             |request| request.retry_identity = Some(Default::default()),
         ];

@@ -131,7 +131,7 @@ mod tests {
             }), Effect::NotApplied.into());
         let mut unread = refused(Cause::Unspecified.into(), Repeat::WithOtherValues);
         let Some(data_wire::refusal::Evidence::InvalidRequest(request)) = &mut unread.evidence else { unreachable!() };
-        request.unread = Some(data_wire::refusal::UnreadField { message: "rtdb.v1.tables.SubmitRequest".into(), number: 2047 });
+        request.unread = Some(data_wire::refusal::UnreadField { message: "rtdb.v1.TransactRequest".into(), number: 2047 });
         request.remedy = None;
         assert!(!judged_by_writer(&unread));
         assert!(!judged_by_writer(&refused(Cause::CutPastHead.into(), Repeat::AsItIs)));

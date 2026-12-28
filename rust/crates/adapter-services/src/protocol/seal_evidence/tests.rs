@@ -352,7 +352,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     let segment = genesis(&signer, 1, empty());
     let database = DatabaseId(segment.log_ref.log.0.to_be_bytes());
     let retry = RetryIdentity::perpetual([5; 16]).unwrap();
-    let mut sent = proto::SubmitRequest {
+    let mut sent = rtdb_adapter_api::v1::TransactRequest {
         retry_identity: Some(rtdb_adapter_api::typed::retry_key_to_wire(&retry)), ..Default::default()
     };
     let request = DecisionRequest::submit(&sent).unwrap();
@@ -509,7 +509,7 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     let segment = genesis(&signer, 1, empty());
     let database = DatabaseId(segment.log_ref.log.0.to_be_bytes());
     let retry = RetryIdentity::perpetual([5; 16]).unwrap();
-    let mut sent = proto::SubmitRequest {
+    let mut sent = rtdb_adapter_api::v1::TransactRequest {
         retry_identity: Some(rtdb_adapter_api::typed::retry_key_to_wire(&retry)), ..Default::default()
     };
     let request = DecisionRequest::submit(&sent).unwrap();
@@ -522,15 +522,15 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     let (sealed, frame) = decided_frame(&signer, &segment, 0, 3, 2, 0, Some(signed));
     let window = |side: Side| Reason::OutsideWindow(refusal::OutsideWindow { side: side.into() });
     let cut = proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: Some(2), time_micros: Some(2) };
-    let honest = proto::SubmitReply {
+    let honest = rtdb_adapter_api::v1::Receipt {
         database_id: Bytes::copy_from_slice(&database.0),
-        outcome: Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::recorded(cut.clone(), window(Side::Late)))),
+        outcome: Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(proto::Refusal::recorded(cut.clone(), window(Side::Late)))),
         refusal_evidence: Some(proto::RecordedRefusalEvidence { sealed: Some(sealed), frame: Some(frame), decision: Some(opening()), ..Default::default() }),
         ..Default::default()
     };
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database.0, &trust);
-    let check = |reply: &proto::SubmitReply| verifier.refused(reply, &principal, &request);
+    let check = |reply: &rtdb_adapter_api::v1::Receipt| verifier.refused(reply, &principal, &request);
     let (class, opened) = check(&honest).unwrap();
     assert_eq!(opened.evidence(), CommitEvidence::CertifiedWriter);
     let mut held = honest.clone();
@@ -542,16 +542,16 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     assert!(verifier.refused(&honest, &principal, &DecisionRequest::detached([8; 32], retry.clone(), false)).is_err(), "another request under the same key");
     assert!(verifier.refused(&honest, &[2; 32], &request).is_err(), "another principal");
     assert!(verifier.refused(&honest, &principal, &DecisionRequest::detached(binding.request, RetryIdentity::perpetual([8; 16]).unwrap(), false)).is_err());
-    let restated = |cut: proto::Cut, side| proto::SubmitReply {
-        outcome: Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::recorded(cut, window(side)))), ..honest.clone()
+    let restated = |cut: proto::Cut, side| rtdb_adapter_api::v1::Receipt {
+        outcome: Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(proto::Refusal::recorded(cut, window(side)))), ..honest.clone()
     };
     assert!(check(&restated(cut.clone(), Side::Early)).is_err(), "another class");
     assert!(check(&restated(proto::Cut { position: Some(3), ..cut.clone() }, Side::Late)).is_err(), "another cut");
     let unrecorded = proto::Refusal { recorded_cut: None, ..proto::Refusal::recorded(cut, window(Side::Late)) };
-    assert!(check(&proto::SubmitReply {
-        outcome: Some(proto::submit_reply::Outcome::Refusal(unrecorded)), ..honest.clone()
+    assert!(check(&rtdb_adapter_api::v1::Receipt {
+        outcome: Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(unrecorded)), ..honest.clone()
     }).is_err());
-    assert!(check(&proto::SubmitReply { refusal_evidence: None, ..honest }).is_err());
+    assert!(check(&rtdb_adapter_api::v1::Receipt { refusal_evidence: None, ..honest }).is_err());
 }
 
 #[test]
@@ -564,8 +564,8 @@ fn an_erased_answer_proves_some_decision_and_never_whose_or_which() {
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database, &trust);
     let cut = |time_micros| proto::Cut { database_id: Bytes::copy_from_slice(&database), position: Some(2), time_micros };
-    let reply = |answer: proto::AnswerErased| proto::SubmitReply {
-        database_id: Bytes::copy_from_slice(&database), outcome: Some(proto::submit_reply::Outcome::AnswerErased(answer)), ..Default::default()
+    let reply = |answer: proto::AnswerErased| rtdb_adapter_api::v1::Receipt {
+        database_id: Bytes::copy_from_slice(&database), outcome: Some(rtdb_adapter_api::v1::receipt::Outcome::AnswerErased(answer)), ..Default::default()
     };
     let (sealed, frame) = decided_frame(&signer, &segment, 0, 3, 2, 0, Some([8; 32]));
     let proved = proto::AnswerErased { cut: Some(cut(Some(2))), sealed: Some(sealed), frame: Some(frame), commit: None };
@@ -594,19 +594,20 @@ fn an_erased_answer_proves_some_decision_and_never_whose_or_which() {
         assert!(verifier.erased(&reply(answer)).is_err(), "{part}");
     }
     assert!(ReplyVerifier::new("other", database, &trust).erased(&reply(proved)).is_err());
-    assert!(verifier.erased(&proto::SubmitReply { database_id: Bytes::copy_from_slice(&database), ..Default::default() }).is_err());
+    assert!(verifier.erased(&rtdb_adapter_api::v1::Receipt { database_id: Bytes::copy_from_slice(&database), ..Default::default() }).is_err());
 }
 
 #[test]
 fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_not() {
-    use proto::{Reason, refusal::{Effect}, submit_reply::Outcome};
+    use rtdb_adapter_api::v1::receipt::Outcome;
+    use proto::{Reason, refusal::{Effect}};
     use rtdb_adapter_api::evidence::reply::{ReplyVerifier, UnrecordedAnswer};
 
     let database = [7; 16];
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database, &trust);
     let cut = proto::Cut { database_id: Bytes::copy_from_slice(&database), position: Some(5), time_micros: Some(5) };
-    let reply = |outcome| proto::SubmitReply {
+    let reply = |outcome| rtdb_adapter_api::v1::Receipt {
         database_id: Bytes::copy_from_slice(&database), outcome: Some(outcome), ..Default::default()
     };
     let refusal = |effect: Effect, appended_nothing| proto::Refusal {

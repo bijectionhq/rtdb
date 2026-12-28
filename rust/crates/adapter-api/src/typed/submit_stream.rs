@@ -9,7 +9,8 @@ use rtdb_wire::status::Status;
 
 use crate::evidence::same_database;
 use super::{proto, recorded_refusal_class, speculative_generation, submit_stream_step as step};
-use proto::{Reason, submit_reply::Outcome};
+use crate::v1::receipt::Outcome;
+use proto::Reason;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submit_stream_w40_step;
@@ -24,10 +25,10 @@ pub enum Failure {
 
 /// Only a complete, admitted receipt can produce a terminal reply.
 #[derive(Debug)]
-pub struct Terminal(proto::SubmitReply);
+pub struct Terminal(crate::v1::Receipt);
 
 impl Terminal {
-    pub fn into_reply(self) -> proto::SubmitReply { self.0 }
+    pub fn into_reply(self) -> crate::v1::Receipt { self.0 }
 }
 
 /// Capture the request's decision constraints before dispatch. The caller can
@@ -41,7 +42,7 @@ pub struct Exchange {
 }
 
 impl Exchange {
-    pub fn new(request: &proto::SubmitRequest, floor: Option<u64>) -> Result<Self, Status> {
+    pub fn new(request: &crate::v1::TransactRequest, floor: Option<u64>) -> Result<Self, Status> {
         let database = DatabaseId(request.database_id.as_ref().try_into().map_err(|_| super::invalid("invalid submit database"))?);
         if same_database(&database.0, &[0; 16]) { return Err(super::invalid("missing submit database")); }
         let generation = request.basis_generation.as_ref().map(speculative_generation).transpose()?;
@@ -63,9 +64,13 @@ impl Exchange {
     }
 
     /// Admit a unary transaction receipt. Publish progress only after the terminal answer agrees.
-    pub fn receipt(self, receipt: crate::v1::BatchReceipt, mut progress: impl FnMut(u64, SpeculativeGeneration)) -> Result<Terminal, Failure> {
-        let publication = receipt.publication.as_ref().map(|notice| self.notice(None, false, notice)).transpose()?;
-        let reply = receipt.terminal.ok_or(Failure::Malformed)?;
+    pub fn receipt(self, mut receipt: crate::v1::Receipt, mut progress: impl FnMut(u64, SpeculativeGeneration)) -> Result<Terminal, Failure> {
+        let publication = receipt.publication.take().as_ref().map(|notice| self.notice(None, false, notice)).transpose()?;
+        if !receipt.key.is_empty() || receipt.basis.is_some() || receipt.system_time_micros != 0
+            || receipt.replayed || receipt.erasure.is_some() {
+            return Err(Failure::Malformed);
+        }
+        let reply = receipt;
         if !same_database(&reply.database_id, &self.database.0) { return Err(Failure::Malformed); }
         let outcome = reply.outcome.as_ref().ok_or(Failure::Malformed)?;
         if !fits::fields_fit(reply.refusal_evidence.is_some(), matches!(outcome, Outcome::Refusal(_))) {
@@ -129,7 +134,7 @@ impl Exchange {
 /// The cut that a reply other than a refusal settles at, if its parts agree.
 fn settled_cut(outcome: &Outcome, announced: Option<u64>) -> Option<&proto::Cut> {
     match outcome {
-        Outcome::Refusal(_) => None,
+        Outcome::Refusal(_) | Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::Refused(_) | Outcome::HistoryPin(_) => None,
         Outcome::Validated(validated) => {
             validated.cut.as_ref().filter(|_| step::can_validate(announced))
         }
@@ -152,7 +157,8 @@ fn is_decision(outcome: &Outcome) -> bool {
     match outcome {
         Outcome::Applied(applied) => !applied.batch_digest.is_empty(),
         Outcome::ErasedLate(_) => true,
-        Outcome::Refusal(_) | Outcome::Validated(_) | Outcome::AnswerErased(_) => false,
+        Outcome::Refusal(_) | Outcome::Validated(_) | Outcome::AnswerErased(_)
+        | Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::Refused(_) | Outcome::HistoryPin(_) => false,
     }
 }
 
@@ -164,7 +170,7 @@ fn is_complete(proof: &proto::RecordedRefusalEvidence) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use proto::{Cut, SubmitReply, refusal::outside_window::Side};
+    use proto::{Cut, refusal::outside_window::Side};
 
     const DATABASE: [u8; 16] = [3; 16];
 
@@ -172,15 +178,15 @@ mod tests {
         proto::SpeculativeGeneration { incarnation: vec![4; 16].into(), generation: 9 }
     }
 
-    fn reply(outcome: Outcome) -> SubmitReply {
-        SubmitReply { database_id: DATABASE.to_vec().into(), outcome: Some(outcome), ..Default::default() }
+    fn reply(outcome: Outcome) -> crate::v1::Receipt {
+        crate::v1::Receipt { database_id: DATABASE.to_vec().into(), outcome: Some(outcome), ..Default::default() }
     }
 
     fn progress(at: u64) -> proto::Decided {
         proto::Decided { position: at, generation: Some(generation()) }
     }
 
-    fn late(at: u64) -> SubmitReply {
+    fn late(at: u64) -> crate::v1::Receipt {
         let cut = Cut { database_id: DATABASE.to_vec().into(), position: Some(at), time_micros: Some(5) };
         let reason = Reason::OutsideWindow(proto::refusal::OutsideWindow { side: Side::Late.into() });
         let mut answer = reply(Outcome::Refusal(proto::Refusal::recorded(cut, reason)));
@@ -191,14 +197,14 @@ mod tests {
         answer
     }
 
-    fn read(publication: Option<proto::Decided>, terminal: Option<SubmitReply>) -> (Vec<u64>, Result<Terminal, Failure>) {
-        let request = proto::SubmitRequest {
+    fn read(publication: Option<proto::Decided>, terminal: Option<crate::v1::Receipt>) -> (Vec<u64>, Result<Terminal, Failure>) {
+        let request = crate::v1::TransactRequest {
             database_id: DATABASE.to_vec().into(), within: Some(proto::HistoryWindow::between(None, Some(5))),
             basis_generation: Some(generation()), ..Default::default()
         };
         let exchange = Exchange::new(&request, Some(7)).unwrap();
         let mut noticed = Vec::new();
-        let answer = exchange.receipt(crate::v1::BatchReceipt { publication, terminal }, |position, _| noticed.push(position));
+        let answer = exchange.receipt(crate::v1::Receipt { publication, ..terminal.unwrap_or_default() }, |position, _| noticed.push(position));
         (noticed, answer)
     }
 
@@ -211,8 +217,8 @@ mod tests {
         let validation = reply(Outcome::Validated(proto::Validated {
             cut: Some(Cut { database_id: DATABASE.to_vec().into(), position: Some(8), time_micros: Some(5) }),
         }));
-        let missing = SubmitReply { refusal_evidence: None, ..late(8) };
-        let other = SubmitReply { database_id: vec![9; 16].into(), ..late(8) };
+        let missing = crate::v1::Receipt { refusal_evidence: None, ..late(8) };
+        let other = crate::v1::Receipt { database_id: vec![9; 16].into(), ..late(8) };
         let mut short_cut = late(8);
         let Some(Outcome::Refusal(detail)) = &mut short_cut.outcome else { panic!("expected a refusal") };
         detail.recorded_cut.as_mut().unwrap().database_id = vec![3; 15].into();

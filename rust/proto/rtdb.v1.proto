@@ -2,6 +2,8 @@ syntax = "proto3";
 package rtdb.v1;
 
 import "rtdb.session.v1.proto";
+import "google/protobuf/empty.proto";
+import "rtdb.error.v1.proto";
 import "v1/sql.proto";
 import "v1/types.proto";
 import "v1/evidence.proto";
@@ -19,7 +21,7 @@ service Rtdb {
   rpc Capabilities(CapabilitiesRequest) returns (.rtdb.v1.Capabilities);
   rpc Query(QueryRequest) returns (stream QueryFrame);
   rpc Transact(TransactRequest) returns (Receipt);
-  rpc TxStatus(sql.TxStatusRequest) returns (Receipt);
+  rpc TxStatus(TxStatusRequest) returns (Receipt);
   rpc Changes(stream ChangesRequest) returns (stream ChangesFrame);
 }
 
@@ -157,24 +159,145 @@ message QueryFrame {
 // A table transaction binds every Guard, AtomicAdd and valid-time Retract to the same decision.
 // The writer judges the complete batch under its witnessed HistoryWindow.
 message TransactRequest {
-  oneof transaction {
-    sql.TransactRequest statement = 1;
-    tables.SubmitRequest batch = 2;
-    tables.HistoryPinOrder history_pin = 3;
+  reserved 1, 3, 8;
+  bytes database_id = 43;
+  reserved 2;
+  reserved "retry_key";
+  repeated .rtdb.v1.tables.Guard guards = 4;
+  repeated .rtdb.v1.tables.Mutation mutations = 5;
+  reserved 6;
+  reserved "alternative";
+  reserved 7;
+  reserved "seal_evidence";
+  // Required. The witnessed history-time window judged against the RTDB-assigned time.
+  // A write that may land at any time says so with an open window.
+  // A window that ended before every recorded time closes a retry key whose first send had no answer (Refusal.Effect).
+  .rtdb.v1.tables.HistoryWindow within = 9;
+  // The rows puts name, one entry per table.
+  repeated .rtdb.v1.tables.TableRows rows = 10;
+  // A submit session binds its database and writer epoch from its first request; a later request naming others is
+  // refused InvalidRequest.
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 11;
+  // Required.
+  oneof bound {
+    // The writer epoch the call is bound to. It must match the current writer epoch: a retired epoch is refused Gone and
+    // any other mismatch WriterEpochStale.
+    uint64 writer_epoch = 12;
+    // Whichever writer serves the database when the call arrives.
+    .rtdb.v1.tables.Empty any_epoch = 38;
   }
-}
-message Receipt {
-  oneof decision {
-    sql.Receipt statement = 1;
-    // The CommitProof in a recorded decision is opaque to the transport.
-    BatchReceipt batch = 2;
-    tables.HistoryPinReceipt history_pin = 3;
+  reserved 13;
+  reserved "yields_to";
+  // When present, a fresh decision requires the live speculative head to be in this generation.
+  // A retry can recover a retained receipt after the generation ends.
+  .rtdb.v1.tables.SpeculativeGeneration basis_generation = 14;
+  reserved 15;
+  reserved "reservation_ticket";
+  reserved 16;
+  reserved "reader_scope_token";
+  reserved 17;
+  reserved "reserve_on_conflict";
+  // Requests the work performed by this attempt if it refuses.
+  bool report_work = 18;
+  reserved 19;
+  reserved "standing";
+  reserved 20;
+  reserved "fence_claims";
+  // Required.
+  oneof incarnation {
+    // The database and restore marker that the caller observed. A write to another incarnation is refused.
+    bytes expected_incarnation = 21;
+    // The write may land in whichever incarnation decides it, so also after a restore that the caller does not know of.
+    .rtdb.v1.tables.Empty any_incarnation = 39;
   }
+  reserved 22;
+  reserved "expect_global";
+  reserved 23;
+  reserved "external_tenure";
+  reserved 24;
+  reserved "tenancy_claims";
+  reserved 30, 31;
+  reserved "dedicated_turn", "reserve_dedicated_turn_before_micros";
+  reserved 33;
+  reserved 34, 35;
+  reserved "fence_lineage", "expect_epochs";
+  // Typed retry identity. Stable across sessions. The authenticated principal scopes this key.
+  // Only a recorded decision uses the key up, applied or refused. After a reply of Validated the key is free, and the next
+  // request under it is decided afresh, whether it is the same request or another.
+  .rtdb.v1.tables.RetryKey retry_identity = 36;
+  // Exactly 32 bytes, one value for each retry key, that nobody can compute from what the log and the receipts hold: a random
+  // value, or a keyed hash of the retry key under a secret that is never sent to RTDB. With it, what RTDB keeps of the request
+  // after its answer confirms no guess of a part the answer left out. That holds only if the retry key itself cannot be
+  // computed from the content, because RTDB keeps the key. RTDB never returns, stores or logs this value.
+  // A retry sends the same value. Another value, or its absence where the original had one, is another request under the
+  // same key. Absent, the request keeps commitments that a guess of a whole part can be tested against.
+  optional bytes blinding = 37;
+  // How many conditions the request has: the entries of guards, require, checks and requires together. A request that lost one of them would write without it, so
+  // one that holds another number is refused. Zero, or absent, says that there is none.
+  uint64 conditions = 40;
+  // Require independently verifiable keeper votes for a recorded decision, including on retry.
+  // This affects the reply only. Missing evidence leaves the attempt unsettled, even if it applied.
+  // Verify the votes independently before accepting. A removed answer remains AnswerErased.
+  bool require_keeper_quorum = 41;
+  // Checked at the deciding head after retained receipt lookup. Equal versions prove that no record changed the named tables.
+  // They prove nothing about time: a row that expired since the versions were observed changes none until it is swept. Keep
+  // the guard `unchanged` where the predicate can select a row that expires or is a present selection, in a database with
+  // ancestors, which refuses an erasure version. They prove nothing
+  // about the rows that a closed unit took and no record named: expect the erasure version too where that matters. A mismatch
+  // refuses the whole submit.
+  .rtdb.v1.tables.VersionExpectation expect_versions = 42;
+  repeated string require = 52;
+  repeated sql.Guard checks = 54;
+  repeated sql.Op ops = 55;
+  repeated sql.Op otherwise = 56;
+  repeated sql.Guard requires = 57;
+  sql.Anchor anchor = 60;
+  // A pin order is exclusive of every other field.
+  tables.HistoryPinOrder history_pin = 61;
 }
 
-message BatchReceipt {
-  tables.Decided publication = 1;
-  tables.SubmitReply terminal = 2;
+message TxStatusRequest {
+  reserved 1;
+  reserved "key";
+  // The anchor the request under retry_key named, whose place's shard holds its
+  // receipt (SHARD-v1 §7). Absent reads the receipt at Home, as before; a
+  // cross-shard transaction's receipt is at its anchor. Another anchor than the
+  // key's is refused CONFLICT_RETRY_ANOTHER_PLACE, never answered as a miss.
+  sql.Anchor anchor = 2;
+  // The database whose receipt is read.
+  string database = 3;
+  // Typed retry identity whose receipt is read. An answer without a receipt says MAY_HAVE_APPLIED: the write can still
+  // be on its way. Send it again under the same key, and never under a new one.
+  tables.RetryKey retry_identity = 4;
+}
+
+message Receipt {
+  bytes database_id = 100;
+  reserved 1, 2, 3;
+  tables.Decided publication = 20;
+  bytes key = 21;
+  sql.Basis basis = 22;
+  sint64 system_time_micros = 23;
+  bool replayed = 27;
+  sql.Erasure erasure = 28;
+  oneof outcome {
+    google.protobuf.Empty then = 24;
+    sql.Otherwise otherwise = 25;
+    .rtdb.error.v1.Error refused = 26;
+    tables.HistoryPinReceipt history_pin = 29;
+    .rtdb.v1.tables.Applied applied = 31;
+    .rtdb.v1.tables.Validated validated = 32;
+    .rtdb.v1.tables.Refusal refusal = 33;
+    .rtdb.v1.tables.AnswerErased answer_erased = 7;
+    // Only a Submit that erases.
+    .rtdb.v1.tables.ErasedLate erased_late = 8;
+  }
+  reserved 4;
+  reserved "refusal_site";
+  // Present with every recorded refusal of a Submit.
+  // rtdb_adapter_api::evidence::reply::ReplyVerifier::refused checks the refusal against it.
+  .rtdb.v1.tables.RecordedRefusalEvidence refusal_evidence = 6;
 }
 
 message ChangesScan {

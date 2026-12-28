@@ -24,7 +24,7 @@ use crate::restore_fields;
 use crate::root_fields;
 use crate::row_times;
 use crate::table::{adapter_extensions, excluded_fields, field_at, Outside};
-use crate::v1::sql::{CountAtMost, CountRangeConstraint, TransactRequest};
+use crate::v1::{TransactRequest, sql::{CountAtMost, CountRangeConstraint}};
 use crate::v1::tables::{index_def::Total, read_footprint::Dependency, ChangesOpen, Filter, Retract, SealedRange, Table, ValidSelect};
 use vstd::prelude::*;
 
@@ -391,7 +391,7 @@ fn a_root_covers_what_it_said(row: root_fields::RootRow) {
 
 /// A write whose deadline was lost is refused, also where its whole window was, and never lands at a later time.
 fn a_write_without_its_deadline_is_refused(wire: TransactRequest)
-    requires wire.window matches Some(window) ==> window.end is None,
+    requires wire.within matches Some(window) ==> window.end is None,
 {
     let told = native_fields::write(wire);
     let read = limit_of("window.before", told.window.before);

@@ -11,7 +11,7 @@
 //! database name and the writer epoch are typed request fields.
 //! An answer that ends without its gRPC status is an error here (`whole_stream`), never the end of a whole one.
 
-use crate::{rpc::{self, Projection}, v1};
+use crate::{rpc::Projection, v1};
 use tonic::{
     IntoRequest, IntoStreamingRequest, Response, Status,
     client::{Grpc, GrpcService},
@@ -187,12 +187,10 @@ where
     }
 
     /// One atomic batch. Losing the receipt leaves its original retry identity open.
-    pub async fn transact(&mut self, request: impl IntoRequest<data::SubmitRequest>) -> Result<Response<v1::BatchReceipt>, Status> {
+    pub async fn transact(&mut self, request: impl IntoRequest<crate::v1::TransactRequest>) -> Result<Response<v1::Receipt>, Status> {
         self.ready().await?;
-        let request = request.into_request().map(|batch| v1::TransactRequest {
-            transaction: Some(v1::transact_request::Transaction::Batch(batch)),
-        });
-        self.inner.unary(request, PathAndQuery::from_static(rtdb_paths::TRANSACT), Projection::new(rpc::batch)).await
+        let request = request.into_request();
+        self.inner.unary(request, PathAndQuery::from_static(rtdb_paths::TRANSACT), CheckedReplyCodec::new()).await
     }
 
     pub async fn history_pin(
@@ -200,10 +198,10 @@ where
     ) -> Result<Response<data::HistoryPinReceipt>, Status> {
         self.ready().await?;
         let request = request.into_request().map(|order| v1::TransactRequest {
-            transaction: Some(v1::transact_request::Transaction::HistoryPin(order)),
+            history_pin: Some(order), ..Default::default()
         });
         let projection = Projection::new(|receipt: v1::Receipt| {
-            let v1::receipt::Decision::HistoryPin(pin) = receipt.decision? else { return None };
+            let v1::receipt::Outcome::HistoryPin(pin) = receipt.outcome? else { return None };
             Some(pin)
         });
         self.inner.unary(request, PathAndQuery::from_static(rtdb_paths::TRANSACT), projection).await
@@ -373,7 +371,7 @@ mod tests {
             tonic::Code::Unimplemented,
         );
         client.read(crate::v1::QueryRequest::default()).await.unwrap_err();
-        client.transact(data::SubmitRequest::default()).await.unwrap_err();
+        client.transact(crate::v1::TransactRequest::default()).await.unwrap_err();
         client.capabilities(v1::CapabilitiesRequest {}).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             rtdb_paths::CHANGES, rtdb_paths::QUERY, rtdb_paths::TRANSACT,

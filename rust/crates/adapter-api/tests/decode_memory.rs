@@ -71,10 +71,10 @@ fn covers<M: Name + Default>(shape: &str, wire: Vec<u8>) {
 #[test]
 fn a_walk_covers_what_prost_allocates() {
     for count in (0..70).chain([127, 128, 129, 1023, 1024, 1025, 4097, 20_000]) {
-        covers::<data::SubmitRequest>("empty mutations", fields(5, &[], count));
-        covers::<data::SubmitRequest>("empty guards", fields(4, &[], count));
-        covers::<data::SubmitRequest>("mutations with debits", fields(5, &fields(26, &[], count % 9), count));
-        covers::<data::SubmitRequest>("rows", fields(10, &fields(2, &[7; 40], 1), count));
+        covers::<rtdb_adapter_api::v1::TransactRequest>("empty mutations", fields(5, &[], count));
+        covers::<rtdb_adapter_api::v1::TransactRequest>("empty guards", fields(4, &[], count));
+        covers::<rtdb_adapter_api::v1::TransactRequest>("mutations with debits", fields(5, &fields(26, &[], count % 9), count));
+        covers::<rtdb_adapter_api::v1::TransactRequest>("rows", fields(10, &fields(2, &[7; 40], 1), count));
         covers::<rtdb_adapter_api::v1::QueryRequest>("empty queries", fields(3, &[], count));
         covers::<native::Otherwise>("packed numbers", fields(1, &vec![1; count], 1));
         covers::<native::Otherwise>("packed numbers of one", fields(1, &[1], count));
@@ -90,7 +90,7 @@ fn a_walk_covers_what_prost_allocates() {
 fn a_real_request_is_charged_a_few_times_its_size() {
     let put = data::Mutation { op: Some(data::mutation::Op::Put(data::Put::default())), ..Default::default() };
     let rows = data::TableRows { arrow_ipc: vec![1; 1 << 20].into(), ..Default::default() };
-    let request = data::SubmitRequest { mutations: vec![put; 100], rows: vec![rows], within: Some(data::HistoryWindow::open()), bound: Some(data::submit_request::Bound::of(None)), incarnation: Some(data::submit_request::Incarnation::of(None)), ..Default::default() }.encode_to_vec();
-    let walked = check_request_fields::<data::SubmitRequest>(&request).unwrap();
+    let request = rtdb_adapter_api::v1::TransactRequest { mutations: vec![put; 100], rows: vec![rows], within: Some(data::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default() }.encode_to_vec();
+    let walked = check_request_fields::<rtdb_adapter_api::v1::TransactRequest>(&request).unwrap();
     assert!(walked.memory < 4 * request.len(), "{} for {}", walked.memory, request.len());
 }

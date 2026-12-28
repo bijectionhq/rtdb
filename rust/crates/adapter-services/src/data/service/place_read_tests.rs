@@ -184,7 +184,7 @@ async fn a_reader_of_one_place_reads_its_rows_and_no_other_part_of_the_database(
     };
     let body = rtdb_adapter_api::typed::submit_to_wire(&submit, database, "orders", None, None).unwrap();
     let receipt = owner.transact(Request::new(body)).await.unwrap().into_inner();
-    assert!(matches!(receipt.terminal.unwrap().outcome, Some(proto::submit_reply::Outcome::Applied(_))));
+    assert!(matches!(receipt.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Applied(_))));
     let row = |place: &[u8], id: &[u8]| (place.to_vec(), id.to_vec());
     let at_home = BTreeSet::from([row(HOME, b"h1"), row(HOME, b"h2")]);
     let everywhere = at_home.iter().cloned().chain([row(AWAY, b"a1")]).collect::<BTreeSet<_>>();

@@ -73,7 +73,7 @@ impl EvidenceVerifier {
         proof: &CommitProof, require_keeper_quorum: bool,
     ) -> Result<CommitReceipt, Anomaly> {
         let bytes = proof::open(proof::DECISION_V1, proof.as_bytes()).ok_or_else(malformed)?;
-        let reply: proto::SubmitReply = read(&bytes)?;
+        let reply: rtdb_adapter_api::v1::Receipt = read(&bytes)?;
         if !verifier_w45_step::canonical(&reply.encode_to_vec(), &bytes) { return Err(malformed()); }
         crate::answers::from_database(database, &reply.database_id)?;
         let mut message = rtdb_adapter_api::typed::submit_to_wire(submit, database, "", None, None).map_err(|_| malformed())?;

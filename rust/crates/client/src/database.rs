@@ -248,7 +248,7 @@ impl HostedDatabase {
         use typed::submit_stream::{Exchange, Failure};
         let Sent { message, floor, verified_by } = sent;
         let exchange = Exchange::new(message, *floor).map_err(|_| SubmitError::NotApplied(malformed()))?;
-        let request = self.admitted(proto::SubmitRequest::clone(message)).await.map_err(SubmitError::NotApplied)?;
+        let request = self.admitted(rtdb_adapter_api::v1::TransactRequest::clone(message)).await.map_err(SubmitError::NotApplied)?;
         let decided = self.in_time(async {
             let mut client = self.connections.call(lane);
             let receipt = client.transact(request).await.map_err(answers::failed)?.into_inner();
@@ -263,7 +263,7 @@ impl HostedDatabase {
 
     /// The decision in `reply`, with its receipt if the caller verifies it. A receipt that is not valid leaves no decision.
     fn told_decision(
-        &self, reply: &proto::SubmitReply, verified_by: Option<&(&HandleEvidence, DecisionRequest)>,
+        &self, reply: &rtdb_adapter_api::v1::Receipt, verified_by: Option<&(&HandleEvidence, DecisionRequest)>,
     ) -> Result<Result<Decision, SubmitError>, Anomaly> {
         let receipt = match verified_by {
             Some((evidence, request)) => evidence.decision(self.config.id, request, reply)?,
@@ -404,7 +404,7 @@ impl HostedDatabase {
 
 /// One submission, as each of its sends carries it and judges its answer.
 struct Sent<'a> {
-    message: &'a proto::SubmitRequest,
+    message: &'a rtdb_adapter_api::v1::TransactRequest,
     /// The position that the decision has to lie after.
     floor: Option<u64>,
     verified_by: Option<(&'a HandleEvidence, DecisionRequest)>,

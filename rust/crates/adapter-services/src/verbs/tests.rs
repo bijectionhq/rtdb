@@ -29,9 +29,9 @@ const BOUND: DatabaseId = DatabaseId(DATABASE);
 /// `dispatch` answers each submit the session hands to its writer.
 fn submit_session<F>(
     writer: WriterBinding,
-    mut dispatch: impl FnMut(WriterBinding, proto::SubmitRequest, usize) -> F + Send + 'static,
-    requests: impl IntoIterator<Item = proto::SubmitRequest>,
-) -> BoxStream<'static, Result<proto::SubmitReply, Status>>
+    mut dispatch: impl FnMut(WriterBinding, rtdb_adapter_api::v1::TransactRequest, usize) -> F + Send + 'static,
+    requests: impl IntoIterator<Item = rtdb_adapter_api::v1::TransactRequest>,
+) -> BoxStream<'static, Result<rtdb_adapter_api::v1::Receipt, Status>>
 where
     F: Future<Output = Outcome<SubmitResult>> + Send + 'static,
 {
@@ -81,20 +81,20 @@ where
     .boxed()
 }
 
-fn submit(tag: i64) -> proto::SubmitRequest {
+fn submit(tag: i64) -> rtdb_adapter_api::v1::TransactRequest {
     let mut key = [0u8; 16];
     key[..8].copy_from_slice(&tag.to_le_bytes());
     key[15] = 1;
-    proto::SubmitRequest {
+    rtdb_adapter_api::v1::TransactRequest {
         database_id: Bytes::from_static(&DATABASE),
         retry_identity: Some(proto::RetryKey {
             kind: Some(proto::retry_key::Kind::Perpetual(Bytes::copy_from_slice(&key))),
         }),
-        within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+        within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
     }
 }
 
-fn submit_tag(request: &proto::SubmitRequest) -> i64 {
+fn submit_tag(request: &rtdb_adapter_api::v1::TransactRequest) -> i64 {
     let Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(bytes)) }) = request.retry_identity.as_ref() else {
         panic!("expected perpetual retry identity");
     };
@@ -111,7 +111,7 @@ fn cut(position: u64) -> proto::Cut {
 
 #[derive(Clone)]
 struct TestBackend {
-    started: Arc<Mutex<Vec<proto::SubmitRequest>>>,
+    started: Arc<Mutex<Vec<rtdb_adapter_api::v1::TransactRequest>>>,
     release_first: Arc<Semaphore>,
     first_refusal: Option<proto::Reason>,
     recorded_refusal: Option<(proto::Cut, proto::Reason)>,
@@ -155,7 +155,7 @@ impl TestBackend {
     async fn submit(
         &self,
         writer: WriterBinding,
-        request: proto::SubmitRequest,
+        request: rtdb_adapter_api::v1::TransactRequest,
         _: usize,
     ) -> Outcome<SubmitResult> {
         let epoch = self.writer_epoch.load(Ordering::Acquire);
@@ -213,7 +213,7 @@ impl TestBackend {
 
 /// The data verbs over this backend's answers, as the data service drives them over a bound call.
 impl TestBackend {
-    fn submit_session(&self, requests: impl IntoIterator<Item = proto::SubmitRequest>) -> BoxStream<'static, Result<proto::SubmitReply, Status>> {
+    fn submit_session(&self, requests: impl IntoIterator<Item = rtdb_adapter_api::v1::TransactRequest>) -> BoxStream<'static, Result<rtdb_adapter_api::v1::Receipt, Status>> {
         let backend = self.clone();
         submit_session(self.bind_writer(), move |writer, request, wire_bytes| {
             let backend = backend.clone();
@@ -224,7 +224,7 @@ impl TestBackend {
 
 #[tokio::test]
 async fn adapter_contract_pipelined_submissions_wait_for_previous_outcome() {
-    use proto::submit_reply::Outcome;
+    use rtdb_adapter_api::v1::receipt::Outcome;
 
     let backend = TestBackend::new();
     let mut output = backend.clone().submit_session([submit(51), submit(52)]);
@@ -257,7 +257,7 @@ impl SubmitOnly {
     }
 
     /// A session binds its writer once, at admission.
-    fn submit_session(self, requests: impl IntoIterator<Item = proto::SubmitRequest>) -> BoxStream<'static, Result<proto::SubmitReply, Status>> {
+    fn submit_session(self, requests: impl IntoIterator<Item = rtdb_adapter_api::v1::TransactRequest>) -> BoxStream<'static, Result<rtdb_adapter_api::v1::Receipt, Status>> {
         let writer = self.bind_writer();
         self.backend.submit_session_bound(writer, requests)
     }
@@ -265,8 +265,8 @@ impl SubmitOnly {
 
 impl TestBackend {
     fn submit_session_bound(
-        &self, writer: WriterBinding, requests: impl IntoIterator<Item = proto::SubmitRequest>,
-    ) -> BoxStream<'static, Result<proto::SubmitReply, Status>> {
+        &self, writer: WriterBinding, requests: impl IntoIterator<Item = rtdb_adapter_api::v1::TransactRequest>,
+    ) -> BoxStream<'static, Result<rtdb_adapter_api::v1::Receipt, Status>> {
         let backend = self.clone();
         submit_session(writer, move |writer, request, wire_bytes| {
             let backend = backend.clone();
@@ -296,7 +296,7 @@ impl SealedSubmits {
 }
 
 impl SealedSubmits {
-    fn submit_session(self, requests: impl IntoIterator<Item = proto::SubmitRequest>) -> BoxStream<'static, Result<proto::SubmitReply, Status>> {
+    fn submit_session(self, requests: impl IntoIterator<Item = rtdb_adapter_api::v1::TransactRequest>) -> BoxStream<'static, Result<rtdb_adapter_api::v1::Receipt, Status>> {
         let sealed = Arc::new(self);
         submit_session(TestBackend::new().bind_writer(), move |_, request, _| {
             let sealed = Arc::clone(&sealed);
@@ -304,7 +304,7 @@ impl SealedSubmits {
         }, requests)
     }
 
-    fn submit(&self, request: proto::SubmitRequest) -> Outcome<SubmitResult> {
+    fn submit(&self, request: rtdb_adapter_api::v1::TransactRequest) -> Outcome<SubmitResult> {
         let time = submit_tag(&request);
         let (signer, genesis) = &self.segments[usize::try_from(time / 10).unwrap()];
         let chain = logkeeper_contract::chain_base(genesis.id());
@@ -336,7 +336,7 @@ impl SealedSubmits {
 }
 
 async fn applied_seals(backend: SealedSubmits) -> Vec<Result<proto::SealEvidence, tonic::Code>> {
-    use proto::submit_reply::Outcome;
+    use rtdb_adapter_api::v1::receipt::Outcome;
 
     let mut output = backend.submit_session([1, 2].map(submit));
     let mut seals = Vec::new();
@@ -432,7 +432,7 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
 
 #[tokio::test]
 async fn adapter_submit_entry_has_one_binding_and_orders_pipelined_frames() {
-    use proto::submit_reply::Outcome;
+    use rtdb_adapter_api::v1::receipt::Outcome;
 
     let backend = TestBackend::new();
     let admissions = Arc::new(AtomicU64::new(0));
@@ -484,7 +484,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         let reply = output.next().await.unwrap().unwrap();
         assert_eq!(
             reply.outcome,
-            Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::for_write(
+            Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(proto::Refusal::for_write(
                 Verb::Transact,
                 WriteRefused::settled(reason),
             )))
@@ -504,7 +504,7 @@ async fn no_request_of_a_submit_session_follows_one_that_a_retry_can_still_apply
         backend.release_first.add_permits(1);
         let mut output = backend.clone().submit_session([submit(51), submit(52)]);
         let first = output.next().await.unwrap().unwrap();
-        let Some(proto::submit_reply::Outcome::Refusal(refusal)) = first.outcome else { panic!("a refusal") };
+        let Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(refusal)) = first.outcome else { panic!("a refusal") };
         while output.next().await.is_some() {}
         (refusal.effect(), backend.started_times())
     };
@@ -539,7 +539,7 @@ async fn adapter_writer_binding_does_not_follow_a_later_epoch() {
     let reply = active.next().await.unwrap().unwrap();
     assert!(matches!(
         reply.outcome,
-        Some(proto::submit_reply::Outcome::Validated(_))
+        Some(rtdb_adapter_api::v1::receipt::Outcome::Validated(_))
     ));
 
     backend.writer_epoch.store(8, Ordering::Release);
@@ -548,7 +548,7 @@ async fn adapter_writer_binding_does_not_follow_a_later_epoch() {
         let reply = stream.next().await.unwrap().unwrap();
         assert_eq!(
             reply.outcome,
-            Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::new(
+            Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(proto::Refusal::new(
                 proto::Reason::Fenced(proto::Fenced { epoch: Some(8) }),
                 RefusalEffect::NotApplied,
             )))
@@ -561,7 +561,7 @@ async fn adapter_writer_binding_does_not_follow_a_later_epoch() {
     let reply = successor.next().await.unwrap().unwrap();
     assert!(matches!(
         reply.outcome,
-        Some(proto::submit_reply::Outcome::Validated(_))
+        Some(rtdb_adapter_api::v1::receipt::Outcome::Validated(_))
     ));
     assert_eq!(backend.started_times(), vec![52, 57]);
 }
@@ -575,7 +575,7 @@ async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_res
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(
         reply.outcome,
-        Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::new(
+        Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(proto::Refusal::new(
             proto::Reason::Gone(proto::refusal::Gone {
                 current_scope: None,
                 cause: proto::refusal::GoneCause::Rebound.into(),
@@ -786,7 +786,7 @@ async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(
         reply.outcome,
-        Some(proto::submit_reply::Outcome::Refusal(
+        Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(
             proto::Refusal::recorded(cut(7), reason)
         ))
     );
@@ -1909,7 +1909,7 @@ fn append_envelope_caps_flight_bytes() {
 }
 
 /// A submission whose typed rows carry `body` bytes each, one row per entry of `bodies`, in table `app.items`.
-fn submit_with_rows(bodies: &[usize]) -> proto::SubmitRequest {
+fn submit_with_rows(bodies: &[usize]) -> rtdb_adapter_api::v1::TransactRequest {
     use rtdb_typed_model::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
 
     let def = TableDef {
@@ -1929,7 +1929,7 @@ fn submit_with_rows(bodies: &[usize]) -> proto::SubmitRequest {
         columns: [("body".to_owned(), Value::Binary(vec![7; *bytes]))].into(),
     }).collect();
     let table = proto::Table { schema: "app".into(), name: "items".into() };
-    proto::SubmitRequest {
+    rtdb_adapter_api::v1::TransactRequest {
         rows: vec![proto::TableRows {
             table: Some(table),
             arrow_ipc: rtdb_adapter_api::typed::rows::encode(&def, &rows, None).unwrap(),
@@ -1990,7 +1990,7 @@ fn append_envelope_charges_a_put_with_its_row_against_the_per_operation_limit() 
 
 #[tokio::test]
 async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open() {
-    use proto::submit_reply::Outcome;
+    use rtdb_adapter_api::v1::receipt::Outcome;
 
     let backend = TestBackend::new();
     let mut oversized = submit(52);
@@ -3014,7 +3014,7 @@ fn a_submit_erases_only_when_nonempty_and_every_mutation_erases() {
         }), scope_keys: Vec::new() })),
     };
     let asks = |mutations: Vec<proto::Mutation>| {
-        let request = proto::SubmitRequest { mutations, ..submit(1) };
+        let request = rtdb_adapter_api::v1::TransactRequest { mutations, ..submit(1) };
         crate::protocol::lower_submit_ops(&request, &rtdb_budget::memory::MemoryBudget::new(1 << 26))
             .is_ok_and(|ops| rtdb_typed_engine::submit::erases_only(&ops))
     };
@@ -3191,10 +3191,10 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
 
     let database = DatabaseId([4; 16]);
     let writer = WriterBinding { database, db_log: LogId::of(database), epoch: WriterEpoch(1) };
-    let request = proto::SubmitRequest {
+    let request = rtdb_adapter_api::v1::TransactRequest {
         database_id: Bytes::copy_from_slice(&database.0),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[9; 16]))) }),
-        within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+        within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
     };
     let receipt = |evidence| AdapterReceipt {
         basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),
@@ -3220,15 +3220,15 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
         let decoded = DecodedSubmit::decode(&request, 128, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         let answer = SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
         assert_eq!(answer.next.is_none(), effect == Effect::MayHaveApplied, "a later request never overtakes an open one");
-        let Some(proto::submit_reply::Outcome::Refusal(refusal)) = answer.reply.outcome else { panic!("expected a refusal") };
+        let Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(refusal)) = answer.reply.outcome else { panic!("expected a refusal") };
         assert_eq!(refusal.effect(), effect);
         assert_eq!(refusal.recorded_cut.as_ref().map(|cut| (cut.database_id.clone(), cut.position, cut.time_micros)),
             (effect == Effect::NotApplied).then(|| (request.database_id.clone(), Some(8), Some(40))));
         assert_eq!(refusal.reason(), Some(reason));
     }
 
-    let erased = |answer: proto::AnswerErased| proto::SubmitReply {
-        database_id: request.database_id.clone(), outcome: Some(proto::submit_reply::Outcome::AnswerErased(answer)), ..Default::default()
+    let erased = |answer: proto::AnswerErased| rtdb_adapter_api::v1::Receipt {
+        database_id: request.database_id.clone(), outcome: Some(rtdb_adapter_api::v1::receipt::Outcome::AnswerErased(answer)), ..Default::default()
     };
     let bare = proto::AnswerErased {
         cut: Some(proto::Cut { database_id: request.database_id.clone(), position: Some(6), time_micros: None }), ..Default::default()

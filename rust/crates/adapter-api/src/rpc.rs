@@ -1,7 +1,7 @@
 //! Operations shared by the Rtdb dispatcher and clients.
 use futures::{future::BoxFuture, stream::BoxStream};
 use prost::{Message, Name};
-use rtdb_wire::{session::v1::Capabilities, v1::sql};
+use rtdb_wire::session::v1::Capabilities;
 use tonic::{Request, Response, Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::ProstEncoder;
 
@@ -14,8 +14,8 @@ pub type Frames<T> = BoxStream<'static, Result<T, Status>>;
 pub trait Statements: Send + Sync {
     fn query(&self, request: Request<v1::QueryRequest>) -> Answer<'_, Frames<v1::QueryFrame>>;
     fn changes(&self, request: Request<v1::ChangesScan>) -> Answer<'_, Frames<v1::ChangesFrame>>;
-    fn transact(&self, request: Request<sql::TransactRequest>) -> Answer<'_, sql::Receipt>;
-    fn tx_status(&self, request: Request<sql::TxStatusRequest>) -> Answer<'_, sql::Receipt>;
+    fn transact(&self, request: Request<v1::TransactRequest>) -> Answer<'_, v1::Receipt>;
+    fn tx_status(&self, request: Request<v1::TxStatusRequest>) -> Answer<'_, v1::Receipt>;
     fn capabilities(&self, caller: rtdb_wire::session::v1::EffectiveCapabilities) -> Capabilities;
 }
 
@@ -59,9 +59,4 @@ impl<Frame: Message + Default, T> Decoder for Projected<Frame, T> {
             (self.1)(frame).ok_or_else(|| Status::data_loss("Rtdb reply does not match the request"))
         }).transpose()
     }
-}
-
-pub fn batch(receipt: v1::Receipt) -> Option<v1::BatchReceipt> {
-    let v1::receipt::Decision::Batch(batch) = receipt.decision? else { return None };
-    Some(batch)
 }

@@ -217,8 +217,8 @@ impl NativeService {
         self
     }
 
-    pub async fn v1_transact(&self, call: &NativeCall, mut request: proto::TransactRequest) -> Result<proto::Receipt, WriteEnd> {
-        let issued = decode_retry_key(request.retry_key.as_ref()).map_err(|status| status::refused_write(status, Key::Absent))?;
+    pub async fn v1_transact(&self, call: &NativeCall, mut request: rtdb_adapter_api::v1::TransactRequest) -> Result<rtdb_adapter_api::v1::Receipt, WriteEnd> {
+        let issued = decode_retry_key(request.retry_identity.as_ref()).map_err(|status| status::refused_write(status, Key::Absent))?;
         let key = issued.native_ledger_key();
         let (uses_erasure, right) = asked_right(&request);
         if uses_erasure {
@@ -257,9 +257,9 @@ impl NativeService {
     pub async fn v1_tx_status(
         &self,
         call: &NativeCall,
-        mut request: proto::TxStatusRequest,
-    ) -> Result<proto::Receipt, WriteEnd> {
-        let issued = decode_retry_key(request.retry_key.as_ref()).map_err(|status| status::refused_write(status, Key::Absent))?;
+        mut request: rtdb_adapter_api::v1::TxStatusRequest,
+    ) -> Result<rtdb_adapter_api::v1::Receipt, WriteEnd> {
+        let issued = decode_retry_key(request.retry_identity.as_ref()).map_err(|status| status::refused_write(status, Key::Absent))?;
         let key = issued.native_ledger_key();
         let anchor = transact::status_anchor(&mut request, call.memory()).map_err(unasked_status)?;
         let database = self.wire_attachment(call, Right::Write).map_err(unasked_status)?;
@@ -364,7 +364,7 @@ impl NativeService {
         self.v1_changes(call, body).await
     }
 
-    async fn transact(&self, request: Request<proto::TransactRequest>) -> Result<Response<proto::Receipt>, Status> {
+    async fn transact(&self, request: Request<rtdb_adapter_api::v1::TransactRequest>) -> Result<Response<rtdb_adapter_api::v1::Receipt>, Status> {
         let body = request.get_ref();
         let call = self.call(&request, body.database.clone(), body.encoded_len())
             .map_err(|refused| status::write_end(unasked_status(refused)))?;
@@ -376,7 +376,7 @@ impl NativeService {
             .map(Response::new).map_err(status::write_end)
     }
 
-    async fn tx_status(&self, request: Request<proto::TxStatusRequest>) -> Result<Response<proto::Receipt>, Status> {
+    async fn tx_status(&self, request: Request<rtdb_adapter_api::v1::TxStatusRequest>) -> Result<Response<rtdb_adapter_api::v1::Receipt>, Status> {
         let body = request.get_ref();
         let call = self.call(&request, body.database.clone(), body.encoded_len())
             .map_err(|refused| status::write_end(unasked_status(refused)))?;
@@ -412,11 +412,11 @@ impl rtdb_adapter_api::rpc::Statements for NativeService {
         Box::pin(self.changes(request))
     }
 
-    fn transact(&self, request: Request<proto::TransactRequest>) -> Answer<'_, proto::Receipt> {
+    fn transact(&self, request: Request<rtdb_adapter_api::v1::TransactRequest>) -> Answer<'_, rtdb_adapter_api::v1::Receipt> {
         Box::pin(self.transact(request))
     }
 
-    fn tx_status(&self, request: Request<proto::TxStatusRequest>) -> Answer<'_, proto::Receipt> {
+    fn tx_status(&self, request: Request<rtdb_adapter_api::v1::TxStatusRequest>) -> Answer<'_, rtdb_adapter_api::v1::Receipt> {
         Box::pin(self.tx_status(request))
     }
 
@@ -426,7 +426,7 @@ impl rtdb_adapter_api::rpc::Statements for NativeService {
 }
 
 /// Whether `request` erases anything, and the right that all of it asks for.
-fn asked_right(request: &proto::TransactRequest) -> (bool, Right) {
+fn asked_right(request: &rtdb_adapter_api::v1::TransactRequest) -> (bool, Right) {
     let operations = || request.ops.iter().chain(&request.otherwise);
     let erases = |op: &proto::Op| matches!(&op.op, Some(proto::op::Op::Erase(_)));
     let uses_erasure = operations().any(erases);

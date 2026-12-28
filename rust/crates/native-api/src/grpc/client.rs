@@ -6,7 +6,7 @@
 //! typed `database` field of each request. An answer that ends without its gRPC status is an error, never a whole one.
 
 use rtdb_wire::whole_stream::WholeAnswers;
-use rtdb_adapter_api::{rpc::Projection, v1};
+use rtdb_adapter_api::{evidence::retired_wire::CheckedReplyCodec, rpc::Projection, v1};
 use rtdb_wire::session::v1::Capabilities;
 use tonic::{
     IntoRequest, Response, Status,
@@ -15,14 +15,7 @@ use tonic::{
     codegen::{Body, Bytes, StdError, http::uri::PathAndQuery},
 };
 
-use rtdb_wire::v1::sql as proto;
-
 use rtdb_wire::rtdb_paths;
-
-fn statement(receipt: v1::Receipt) -> Option<proto::Receipt> {
-    let v1::receipt::Decision::Statement(reply) = receipt.decision? else { return None };
-    Some(reply)
-}
 
 /// The client of `rtdb.v1.Rtdb`: native SQL reads, transactions, receipt reads and the change feed.
 #[derive(Clone, Debug)]
@@ -73,18 +66,16 @@ where
     }
 
     /// One transaction under its retry key, answered with its receipt.
-    pub async fn transact(&mut self, request: impl IntoRequest<proto::TransactRequest>) -> Result<Response<proto::Receipt>, Status> {
+    pub async fn transact(&mut self, request: impl IntoRequest<rtdb_adapter_api::v1::TransactRequest>) -> Result<Response<rtdb_adapter_api::v1::Receipt>, Status> {
         self.ready().await?;
-        let request = request.into_request().map(|statement| v1::TransactRequest {
-            transaction: Some(v1::transact_request::Transaction::Statement(statement)),
-        });
-        self.inner.unary(request, PathAndQuery::from_static(rtdb_paths::TRANSACT), Projection::new(statement)).await
+        let request = request.into_request();
+        self.inner.unary(request, PathAndQuery::from_static(rtdb_paths::TRANSACT), CheckedReplyCodec::new()).await
     }
 
     /// The receipt of the transaction a retry key names.
-    pub async fn tx_status(&mut self, request: impl IntoRequest<proto::TxStatusRequest>) -> Result<Response<proto::Receipt>, Status> {
+    pub async fn tx_status(&mut self, request: impl IntoRequest<rtdb_adapter_api::v1::TxStatusRequest>) -> Result<Response<rtdb_adapter_api::v1::Receipt>, Status> {
         self.ready().await?;
-        self.inner.unary(request.into_request(), PathAndQuery::from_static(rtdb_paths::TX_STATUS), Projection::new(statement)).await
+        self.inner.unary(request.into_request(), PathAndQuery::from_static(rtdb_paths::TX_STATUS), CheckedReplyCodec::new()).await
     }
 
     /// One page of the change feed: its Arrow IPC messages, a restore marker when one falls in it, then one trailer.

@@ -32,7 +32,7 @@ message AppendEnvelope {
   // condition group. An asserting condition is a guard; an add is a mutation.
   uint32 max_guards = 1;
   uint32 max_mutations = 2;
-  // Caps the encoded SubmitRequest plus the key and value bytes charged each time a guard
+  // Caps the encoded TransactRequest plus the key and value bytes charged each time a guard
   // or mutation references a row. Submit accounts for answer recipe contents in
   // max_answer_recipe_bytes and for their protobuf framing here.
   uint32 max_bytes = 3;

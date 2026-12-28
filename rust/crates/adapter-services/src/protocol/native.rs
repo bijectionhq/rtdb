@@ -35,7 +35,10 @@ pub struct SubmitFrame {
 }
 
 /// Admit the frame and distinguish wire errors from the typed envelope refusal.
-pub fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<SubmitFrame, Status> {
+pub fn submit(request: &rtdb_adapter_api::v1::TransactRequest, wire_bytes: usize) -> Result<SubmitFrame, Status> {
+    if request.program() != Some(rtdb_adapter_api::v1::TransactionProgram::Structured) {
+        return Err(invalid_request_status("Expected a structured transaction"));
+    }
     let database = decode::database(&request.database_id)?;
     let _ = retry_identity(request.retry_identity.as_ref())?;
     let basis = request.basis_generation.as_ref().map(rtdb_adapter_api::typed::speculative_generation).transpose()?;
@@ -175,7 +178,7 @@ fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal
 /// A floor or a requirement for keeper votes needs the ordered control port.
 pub fn lower_data_submit(
     writer: &WriterBinding,
-    request: &proto::SubmitRequest,
+    request: &rtdb_adapter_api::v1::TransactRequest,
     wire_bytes: usize,
     memory: &Arc<MemoryBudget>,
 ) -> Result<tx::Submit, DataSubmitError> {
@@ -214,7 +217,7 @@ pub struct SubmitOrder {
 }
 
 impl DecodedSubmit {
-    pub fn decode(request: &proto::SubmitRequest, wire_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<Self, Status> {
+    pub fn decode(request: &rtdb_adapter_api::v1::TransactRequest, wire_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<Self, Status> {
         let frame = submit(request, wire_bytes)?;
         let versions = crate::protocol::table_versions::expectation(request.expect_versions.as_ref())?;
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
@@ -270,12 +273,12 @@ impl SubmitTransaction {
     }
 }
 
-fn lower_common_guards(request: &proto::SubmitRequest) -> Result<Vec<tx::Guard>, Status> {
+fn lower_common_guards(request: &rtdb_adapter_api::v1::TransactRequest) -> Result<Vec<tx::Guard>, Status> {
     request.guards.iter().map(typed_wire::guard).collect()
 }
 
 fn decode_transaction(
-    request: &proto::SubmitRequest, within: Option<tx::HistoryWindow>, append_bytes: usize,
+    request: &rtdb_adapter_api::v1::TransactRequest, within: Option<tx::HistoryWindow>, append_bytes: usize,
     memory: &Arc<MemoryBudget>,
 ) -> Result<SubmitTransaction, DataSubmitError> {
     let rows = bounded_rows(request, append_bytes, memory)?;
@@ -294,20 +297,20 @@ fn decode_transaction(
 }
 
 /// The incarnation that the write is for, or none if the request says that any is right. Silence is refused.
-fn expected_incarnation(request: &proto::SubmitRequest) -> Result<Option<rtdb_typed_model::fence::FenceIncarnation>, Status> {
-    proto::submit_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)?
+fn expected_incarnation(request: &rtdb_adapter_api::v1::TransactRequest) -> Result<Option<rtdb_typed_model::fence::FenceIncarnation>, Status> {
+    rtdb_adapter_api::v1::transact_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)?
         .map(|bytes| typed_wire::incarnation(bytes)).transpose()
 }
 
 /// The requester's blinding value. Absence and a value are the two forms, so an empty value is refused.
-fn blinding(request: &proto::SubmitRequest) -> Result<Option<tx::Blinding>, Status> {
+fn blinding(request: &rtdb_adapter_api::v1::TransactRequest) -> Result<Option<tx::Blinding>, Status> {
     request.blinding.as_deref().map(|value| value.try_into().map(tx::Blinding::new)
         .map_err(|_| invalid_request_status("A blinding value has 32 bytes"))).transpose()
 }
 
 #[cfg(test)]
 pub fn lower_submit_ops(
-    request: &proto::SubmitRequest, memory: &Arc<MemoryBudget>,
+    request: &rtdb_adapter_api::v1::TransactRequest, memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<tx::Mutation>, DataSubmitError> {
     let append_bytes = append::framing(request, request.encoded_len())?.bytes;
     let rows = bounded_rows(request, append_bytes, memory)?;
@@ -315,14 +318,14 @@ pub fn lower_submit_ops(
 }
 
 fn bounded_rows(
-    request: &proto::SubmitRequest, append_bytes: usize, memory: &Arc<MemoryBudget>,
+    request: &rtdb_adapter_api::v1::TransactRequest, append_bytes: usize, memory: &Arc<MemoryBudget>,
 ) -> Result<BTreeMap<TableName, SubmitBatch>, DataSubmitError> {
     let (rows, _) = append::decode_rows_columnar(request, append_bytes, memory)?;
     Ok(rows)
 }
 
 fn decode_ops(
-    request: &proto::SubmitRequest,
+    request: &rtdb_adapter_api::v1::TransactRequest,
     rows: &BTreeMap<TableName, SubmitBatch>,
 ) -> Result<Vec<tx::Mutation>, DataSubmitError> {
     let ops = lower_mutations(&request.mutations, rows)?;
@@ -570,12 +573,12 @@ mod tests {
 
     #[test]
     fn a_submit_says_which_incarnation_it_is_for() {
-        let silent = proto::SubmitRequest { within: Some(proto::HistoryWindow::open()), ..Default::default() };
+        let silent = rtdb_adapter_api::v1::TransactRequest { within: Some(proto::HistoryWindow::open()), ..Default::default() };
         assert!(expected_incarnation(&silent).is_err());
-        let any = proto::SubmitRequest { incarnation: Some(proto::submit_request::Incarnation::of(None)), ..silent.clone() };
+        let any = rtdb_adapter_api::v1::TransactRequest { incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..silent.clone() };
         assert_eq!(expected_incarnation(&any).unwrap(), None);
-        let cut = proto::SubmitRequest {
-            incarnation: Some(proto::submit_request::Incarnation::of(Some(Bytes::from_static(&[5; 3])))), ..silent
+        let cut = rtdb_adapter_api::v1::TransactRequest {
+            incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(Some(Bytes::from_static(&[5; 3])))), ..silent
         };
         assert!(expected_incarnation(&cut).is_err());
     }
@@ -586,7 +589,7 @@ mod tests {
 
         let database = DatabaseId([6; 16]);
         let basis = SpeculativeGeneration { incarnation: [7; 16], generation: 4 };
-        let mut request = proto::SubmitRequest {
+        let mut request = rtdb_adapter_api::v1::TransactRequest {
             database_id: to_wire(database),
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
             basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
@@ -594,7 +597,7 @@ mod tests {
                 units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]),
                 requested_micros: None, listed: Some(1),
             })) }],
-            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+            within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
         };
         let decoded = DecodedSubmit::decode(&request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         assert_eq!(decoded.database, database);
@@ -611,7 +614,7 @@ mod tests {
         assert_eq!(oversized.required_rights(), RightSet::only(Right::Write));
         let mut retired = request.encode_to_vec();
         prost::encoding::bytes::encode(16, &vec![11; 31], &mut retired);
-        assert!(rtdb_adapter_api::evidence::retired_wire::check_request_fields::<proto::SubmitRequest>(&retired).is_err());
+        assert!(rtdb_adapter_api::evidence::retired_wire::check_request_fields::<rtdb_adapter_api::v1::TransactRequest>(&retired).is_err());
         request.basis_generation.as_mut().unwrap().incarnation = Bytes::from_static(&[7; 15]);
         assert!(DecodedSubmit::decode(&request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
     }
@@ -706,7 +709,7 @@ mod tests {
             assert_eq!(wire.rows.len(), 2);
             let binding = WriterBinding { database, db_log, epoch: WriterEpoch(4) };
             assert_eq!(lower_data_submit(&binding, &wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap(), submit);
-            let strict = proto::SubmitRequest { require_keeper_quorum: true, ..wire.clone() };
+            let strict = rtdb_adapter_api::v1::TransactRequest { require_keeper_quorum: true, ..wire.clone() };
             let memory = rtdb_budget::memory::MemoryBudget::new(1 << 26);
             let other = DatabaseId([0x55; 16]);
             let foreign = WriterBinding { database: other, db_log: LogId::of(other), epoch: WriterEpoch(4) };
@@ -717,7 +720,7 @@ mod tests {
             let order = DecodedSubmit::decode(&strict, strict.encoded_len(), &memory).unwrap().order.unwrap();
             assert_eq!(order.commit_requirement, rtdb_frame_evidence::commit_proof::CommitRequirement::KeeperQuorum);
             assert!(matches!(lower_data_submit(&binding, &strict, strict.encoded_len(), &memory), Err(DataSubmitError::RequiresOrderedControl)));
-            let guarded = proto::SubmitRequest {
+            let guarded = rtdb_adapter_api::v1::TransactRequest {
                 expect_versions: Some(proto::VersionExpectation { catalog: Some(7), ..Default::default() }),
                 ..wire
             };

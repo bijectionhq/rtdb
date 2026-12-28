@@ -12,30 +12,30 @@ use rtdb_conformance::{Batch, Decision, Receipt, Result};
 
 pub(super) enum SubmitTerminal {
     RefusalStatus(Status),
-    Reply(wire::SubmitReply, Option<u64>),
+    Reply(rtdb_adapter_api::v1::Receipt, Option<u64>),
 }
 
 impl Adapter {
     pub(super) async fn submit_terminal(
         &mut self,
-        body: wire::SubmitRequest,
+        body: rtdb_adapter_api::v1::TransactRequest,
     ) -> Result<SubmitTerminal> {
         let request = self.request(body);
         let receipt = match self.data.transact(request).await {
             Ok(reply) => reply.into_inner(),
             Err(status) => return Ok(SubmitTerminal::RefusalStatus(status)),
         };
-        let decided = receipt.publication.map(|progress| -> Result<u64> {
+        let decided = receipt.publication.as_ref().map(|progress| -> Result<u64> {
             typed::speculative_generation(progress.generation.as_ref().ok_or("publication lacks its generation")?)?;
             rules::publication(progress.position).ok_or_else(|| "invalid publication position".into())
         }).transpose()?;
-        let reply = receipt.terminal.ok_or("missing terminal decision")?;
+        let reply = receipt;
         if !super::same_bytes(&reply.database_id, &self.target.id) { return Err("receipt for another database".into()); }
         Ok(SubmitTerminal::Reply(reply, decided))
     }
 
     pub(super) async fn submit_batch(&mut self, batch: &Batch) -> Result<Decision> {
-        use wire::submit_reply::Outcome;
+        use rtdb_adapter_api::v1::receipt::Outcome;
 
         let retry = rules::retry_key(self.scope.as_bytes(), batch.retry);
         let retry = rtdb_client_api::RetryIdentity::perpetual(retry)?;
@@ -54,6 +54,8 @@ impl Adapter {
                 position: Version(answer.cut.and_then(|cut| cut.position).ok_or("an erased answer lacks its position")?),
             })),
             Outcome::ErasedLate(_) => Err("the erase was not acknowledged by its in-flight deadline".into()),
+            Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::Refused(_) | Outcome::HistoryPin(_) =>
+                Err("unexpected receipt for a structured transaction".into()),
             Outcome::Validated(_) => Ok(Decision::Validated),
             Outcome::Refusal(refusal) => refused(refusal.reason().ok_or("submit refusal lacks its reason")?),
         }

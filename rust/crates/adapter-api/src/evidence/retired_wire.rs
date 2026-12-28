@@ -234,21 +234,21 @@ mod tests {
     #[test]
     fn a_native_write_is_checked_as_a_typed_one_is() {
         use rtdb_wire::v1::sql as native;
-        let checked = check_request_fields::<native::TransactRequest>;
+        let checked = check_request_fields::<crate::v1::TransactRequest>;
         let put = native::Op { op: Some(native::op::Op::Put(native::Put { table: "docs".into(), ..Default::default() })) };
-        let request = native::TransactRequest { ops: vec![put], ..Default::default() }.encode_to_vec();
+        let request = crate::v1::TransactRequest { ops: vec![put], ..Default::default() }.encode_to_vec();
         checked(&request).unwrap();
         let mut retired = request.clone();
-        encode(11, &Vec::new(), &mut retired);
-        assert_unread(checked(&retired).unwrap_err(), "rtdb.v1.sql.TransactRequest", 11, data::RefusalEffect::NotApplied);
+        encode(8, &Vec::new(), &mut retired);
+        assert_unread(checked(&retired).unwrap_err(), "rtdb.v1.TransactRequest", 8, data::RefusalEffect::NotApplied);
         let nested = |tags: &[u32], leaf: Vec<u8>| tags.iter().rev().fold(leaf, |body, tag| {
             let mut outer = Vec::new();
             encode(*tag, &body, &mut outer);
             outer
         });
-        assert!(checked(&nested(&[5, 1, 1], b"side".to_vec())).is_err(), "a put that names a branch");
-        assert!(checked(&nested(&[5, 4, 3], native::Index { name: "by_day".into(), ..Default::default() }.encode_to_vec())).is_ok());
-        assert!(checked(&nested(&[5, 4, 3, 5000], Vec::new())).is_err(), "an index with options of an unknown kind");
+        assert!(checked(&nested(&[55, 1, 1], b"side".to_vec())).is_err(), "a put that names a branch");
+        assert!(checked(&nested(&[55, 4, 3], native::Index { name: "by_day".into(), ..Default::default() }.encode_to_vec())).is_ok());
+        assert!(checked(&nested(&[55, 4, 3, 5000], Vec::new())).is_err(), "an index with options of an unknown kind");
     }
 
     #[test]

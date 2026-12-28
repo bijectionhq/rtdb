@@ -186,7 +186,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let tenant = after.tenant.as_ref().unwrap();
     let retained_after = tenant.handle().applied_head().await.unwrap().cut().basis.position();
     let definition = typed_definition(TYPED_PUBLIC, TypedVisibility::Public);
-    after.commit_data(TENANT_B, data::SubmitRequest {
+    after.commit_data(TENANT_B, rtdb_adapter_api::v1::TransactRequest {
         database: TENANT.into(),
         database_id: db.0.as_bytes().to_vec().into(),
         retry_identity: Some(data::RetryKey { kind: Some(data::retry_key::Kind::Perpetual(vec![26; 16].into())) }),
@@ -200,7 +200,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
             table: Some(table(TYPED_PUBLIC)),
             arrow_ipc: typed::rows::encode(&definition, &[typed_text_row(3, b"one", None, "retained report")], None).unwrap(),
         }],
-        within: Some(data::HistoryWindow::open()), bound: Some(data::submit_request::Bound::of(None)), incarnation: Some(data::submit_request::Incarnation::of(None)), ..Default::default()
+        within: Some(data::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
     }).await;
     let row_cut = tenant.handle().applied_head().await.unwrap().cut().basis.position();
     assert!(row_cut > retained_after);

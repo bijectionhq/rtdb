@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use crate::protocol::decode::data::{DecodedEraseStatus, DecodedRead};
 #[cfg(test)]
-use crate::protocol::{lower_data_submit, proto::SubmitRequest};
+use crate::protocol::lower_data_submit;
 #[cfg(test)]
 use rtdb_adapter_api::v1::{QueryRequest, query_request};
 
@@ -1946,7 +1946,7 @@ mod tests {
             let cancellation = CancellationToken::new();
             let bound = writer.adapter_writer(&cancellation).await.unwrap();
             let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(bound.epoch) };
-            let request = SubmitRequest {
+            let request = rtdb_adapter_api::v1::TransactRequest {
                 database_id: to_wire(TENANT),
                 retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![3; 16].into())) }),
                 mutations: vec![proto::Mutation {
@@ -1957,7 +1957,7 @@ mod tests {
                         primary_key: vec!["_id".into()], placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
                     })),
                 }],
-                within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+                within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
             };
             let submit = lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
             writer.adapter_submit(bound.epoch, [0; 32], submit, None, rtdb_domain::scope::DecisionScope::unrestricted(), &cancellation)
@@ -2976,7 +2976,7 @@ mod tests {
             };
             let bound = writer.adapter_writer(&cancellation).await.unwrap();
             let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(epoch) };
-            let request = proto::SubmitRequest {
+            let request = rtdb_adapter_api::v1::TransactRequest {
                 database_id: to_wire(TENANT),
                 retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![21; 16].into())) }),
                 mutations: vec![proto::Mutation {
@@ -2990,7 +2990,7 @@ mod tests {
                         ..Default::default()
                     })),
                 }],
-                within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+                within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
             };
             let define = lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
             let declaration = writer.adapter_submit(epoch, [7; 32], define, None,

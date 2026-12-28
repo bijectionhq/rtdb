@@ -87,7 +87,7 @@ pub struct SubmitSession {
 
 /// One submit's reply, whether it was handed to the writer, and the session for the next request, if there may be one.
 pub struct Submitted {
-    pub reply: proto::SubmitReply,
+    pub reply: rtdb_adapter_api::v1::Receipt,
     pub handed_off: bool,
     pub next: Option<SubmitSession>,
 }
@@ -95,12 +95,12 @@ pub struct Submitted {
 fn build_submit_reply(
     database: Bytes,
     resolved: Result<SubmitResult, proto::Refusal>,
-) -> Result<proto::SubmitReply, Status> {
-    use proto::submit_reply::Outcome;
+) -> Result<rtdb_adapter_api::v1::Receipt, Status> {
+    use rtdb_adapter_api::v1::receipt::Outcome;
     match resolved {
         Ok(result) => submit_reply(database, result).map_err(|error| status_after_handoff(Verb::Transact, error)),
-        Err(refusal) => Ok(proto::SubmitReply {
-            database_id: database, outcome: Some(Outcome::Refusal(refusal)), refusal_evidence: None,
+        Err(refusal) => Ok(rtdb_adapter_api::v1::Receipt {
+            database_id: database, outcome: Some(Outcome::Refusal(refusal)), ..Default::default()
         }),
     }
 }
@@ -120,7 +120,8 @@ impl SubmitSession {
     where
         F: Future<Output = SubmitAnswer>,
     {
-        use proto::{Reason, submit_reply::Outcome};
+        use rtdb_adapter_api::v1::receipt::Outcome;
+        use proto::Reason;
         let database = to_wire(request.database);
         let admitted = admit(self.writer.database, &request.database.0)
             .and_then(|()| request.order.ok_or(Reason::AppendEnvelopeExceeded(proto::Empty {})));

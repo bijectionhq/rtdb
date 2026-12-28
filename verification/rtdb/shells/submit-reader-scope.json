@@ -35,10 +35,10 @@
     },
     {
       "paths": [
-        "rust/proto/data/submit.proto"
+        "rust/proto/rtdb.v1.proto"
       ],
       "require": {
-        "Submit reserves the retired assertion number and name (P11)": "message SubmitRequest \\{(?:[^}]|(?<=  )\\})*?reserved 16;\\s*reserved \"reader_scope_token\";"
+        "Submit reserves the retired assertion number and name (P11)": "message TransactRequest \\{(?:[^}]|(?<=  )\\})*?reserved 16;\\s*reserved \"reader_scope_token\";"
       }
     },
     {

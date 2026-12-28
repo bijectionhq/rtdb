@@ -65,12 +65,12 @@ impl Data {
         reply.outcome.clone().unwrap()
     }
 
-    async fn submit(&mut self, requests: Vec<proto::SubmitRequest>) -> Result<Vec<proto::SubmitReply>, Status> {
+    async fn submit(&mut self, requests: Vec<rtdb_adapter_api::v1::TransactRequest>) -> Result<Vec<rtdb_adapter_api::v1::Receipt>, Status> {
         let mut replies = Vec::new();
         for batch in requests {
             let request = self.request(batch);
             let receipt = self.client.transact(request).await?.into_inner();
-            replies.push(receipt.terminal.ok_or_else(|| Status::data_loss("missing decision"))?);
+            replies.push(receipt);
         }
         Ok(replies)
     }
@@ -266,12 +266,12 @@ async fn adapter_read_answers_its_authenticated_placement_and_refuses_an_unroute
 }
 
 /// A submit of no mutation to `database`, keyed by `time`.
-fn ordered_submit(database: &str, time: i64) -> proto::SubmitRequest {
-    proto::SubmitRequest {
+fn ordered_submit(database: &str, time: i64) -> rtdb_adapter_api::v1::TransactRequest {
+    rtdb_adapter_api::v1::TransactRequest {
         database: database.into(),
         database_id: Bytes::copy_from_slice(&super::support::database_id(database)),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from(vec![time as u8; 16]))) }),
-        within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+        within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
     }
 }
 
@@ -286,8 +286,8 @@ fn define_plain(name: &str) -> proto::Mutation {
 }
 
 /// Whether a Submit reply carries an outcome its writer answered, not a session-ending refusal.
-fn answered(reply: &proto::SubmitReply) -> bool {
-    matches!(reply.outcome, Some(proto::submit_reply::Outcome::Applied(_) | proto::submit_reply::Outcome::Validated(_)))
+fn answered(reply: &rtdb_adapter_api::v1::Receipt) -> bool {
+    matches!(reply.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Applied(_) | rtdb_adapter_api::v1::receipt::Outcome::Validated(_)))
 }
 
 #[tokio::test]
@@ -296,7 +296,7 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
         Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
     ).await;
     let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-    let bad_guard = |tag, report_work| proto::SubmitRequest {
+    let bad_guard = |tag, report_work| rtdb_adapter_api::v1::TransactRequest {
         guards: vec![proto::Guard {
             guard: Some(proto::guard::Guard::Witnessed(Bytes::from_static(b"invalid"))),
             answer_recipe: Bytes::new(),
@@ -305,15 +305,15 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
         report_work,
         ..ordered_submit("tenant", tag)
     };
-    let closed_window = proto::SubmitRequest {
+    let closed_window = rtdb_adapter_api::v1::TransactRequest {
         within: Some(proto::HistoryWindow::between(None, Some(1))),
         report_work: true,
         ..ordered_submit("tenant", 53)
     };
     let replies = client.submit(vec![bad_guard(51, true), bad_guard(52, false), closed_window]).await.unwrap();
     let [profiled, plain, recorded] = replies.as_slice() else { panic!("expected three refusals"); };
-    let refusal = |reply: &proto::SubmitReply| match &reply.outcome {
-        Some(proto::submit_reply::Outcome::Refusal(refusal)) => refusal.clone(),
+    let refusal = |reply: &rtdb_adapter_api::v1::Receipt| match &reply.outcome {
+        Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(refusal)) => refusal.clone(),
         other => panic!("expected refusal, got {other:?}"),
     };
     let profiled = refusal(profiled);
@@ -340,7 +340,8 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
 
 #[tokio::test]
 async fn bound_submit_replays_the_receipt_on_the_successor() {
-    use proto::{Reason, refusal::{Effect}, submit_reply::Outcome};
+    use rtdb_adapter_api::v1::receipt::Outcome;
+    use proto::{Reason, refusal::{Effect}};
 
     use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 
@@ -358,14 +359,14 @@ async fn bound_submit_replays_the_receipt_on_the_successor() {
     let seat = running.seat("tenant");
     let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
     let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-    let applied = proto::SubmitRequest {
-        bound: Some(proto::submit_request::Bound::of(Some(epoch))),
+    let applied = rtdb_adapter_api::v1::TransactRequest {
+        bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(Some(epoch))),
         mutations: vec![define_plain("submit_once")],
         ..ordered_submit("tenant", 51)
     };
     let original = client.submit(vec![applied.clone()]).await.unwrap().pop().unwrap();
     let Some(Outcome::Applied(original)) = original.outcome else { panic!("expected an applied Submit, got {:?}", original.outcome) };
-    let strict = proto::SubmitRequest { require_keeper_quorum: true, ..applied.clone() };
+    let strict = rtdb_adapter_api::v1::TransactRequest { require_keeper_quorum: true, ..applied.clone() };
     let retried = client.submit(vec![strict]).await.unwrap().pop().unwrap();
     let Some(Outcome::Applied(checked)) = retried.outcome else { panic!("expected a proved replay") };
     assert!(checked.replayed);
@@ -382,7 +383,7 @@ async fn bound_submit_replays_the_receipt_on_the_successor() {
     let Some(Outcome::Applied(replay)) = replay.outcome else { panic!("expected the original applied Submit") };
     assert_eq!(replay.cut, original.cut);
 
-    let vacant = proto::SubmitRequest { retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![52; 16].into())) }), ..applied };
+    let vacant = rtdb_adapter_api::v1::TransactRequest { retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![52; 16].into())) }), ..applied };
     let refused = client.submit(vec![vacant]).await.unwrap().pop().unwrap();
     let Some(Outcome::Refusal(refused)) = refused.outcome else { panic!("expected a fenced Submit") };
     assert_eq!(refused.effect(), Effect::MayHaveApplied);
@@ -1429,7 +1430,7 @@ mod writer_scope {
         let cancellation = tokio_util::sync::CancellationToken::new();
         let bound = writer.placed().adapter_writer(&cancellation).await.unwrap();
         let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(bound.epoch) };
-        let request = proto::SubmitRequest {
+        let request = rtdb_adapter_api::v1::TransactRequest {
             database_id: Bytes::from_static(&TENANT.0),
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![3; 16].into())) }),
             mutations: vec![proto::Mutation {
@@ -1440,7 +1441,7 @@ mod writer_scope {
                     primary_key: vec!["_id".into()], placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
                 })),
             }],
-            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+            within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
         };
         let submit = rtdb_adapter_services::protocol::lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         writer.placed().adapter_submit(bound.epoch, [0; 32], submit, None, DecisionScope::unrestricted(), &cancellation)
@@ -1592,7 +1593,7 @@ mod erase {
     use bytes::Bytes;
     use prost::Message;
     use rtdb_adapter_services::protocol::decode_status_refusal;
-    use rtdb_adapter_services::protocol::proto::{self, erase_status_reply, Reason, submit_reply};
+    use rtdb_adapter_services::protocol::proto::{self, erase_status_reply, Reason};
     use rtdb_adapter_api::typed::rows as typed_rows;
     use rtdb_adapter_services::data::adapter::{AdapterIngress, FollowerFanout, ReadIndexRouting, ReaderTarget, WriterPurpose, WriterTarget};
 use rtdb_grpc::origin::RequestOrigin;
@@ -1644,17 +1645,17 @@ use rtdb_adapter_services::data::service::DataRoutes;
         }
     }
 
-    fn submit(retry: u8, mutations: Vec<proto::mutation::Op>, rows: Vec<proto::TableRows>) -> proto::SubmitRequest {
-        proto::SubmitRequest {
+    fn submit(retry: u8, mutations: Vec<proto::mutation::Op>, rows: Vec<proto::TableRows>) -> rtdb_adapter_api::v1::TransactRequest {
+        rtdb_adapter_api::v1::TransactRequest {
             database_id: DATABASE.as_bytes().to_vec().into(),
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![retry; 16].into())) }),
             mutations: mutations.into_iter().map(|op| proto::Mutation { op: Some(op) }).collect(),
             rows,
-            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+            within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
         }
     }
 
-    fn puts(retry: u8, rows: &[Row]) -> proto::SubmitRequest {
+    fn puts(retry: u8, rows: &[Row]) -> rtdb_adapter_api::v1::TransactRequest {
         let mut images = rows.to_vec();
         let mutations = images.iter_mut().enumerate().map(|(row, image)| proto::mutation::Op::Put(proto::Put {
             table: Some(table()), row: Some(u32::try_from(row).unwrap()), terms: vec![], scope_keys: std::mem::take(&mut image.units).into_iter().map(Bytes::from).collect(),
@@ -1664,7 +1665,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
     }
 
     /// Defines `app.notes` and puts `rows` at one place.
-    fn define_and_put(retry: u8, rows: &[Row]) -> proto::SubmitRequest {
+    fn define_and_put(retry: u8, rows: &[Row]) -> rtdb_adapter_api::v1::TransactRequest {
         let definition = definition();
         let mut mutations = vec![proto::mutation::Op::Define(rtdb_adapter_api::typed::definition_to_wire(&definition, None))];
         let mut images = rows.to_vec();
@@ -1675,7 +1676,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         submit(retry, mutations, vec![proto::TableRows { table: Some(table()), arrow_ipc: encoded }])
     }
 
-    fn erase(retry: u8, units: &[&[u8]]) -> proto::SubmitRequest {
+    fn erase(retry: u8, units: &[&[u8]]) -> rtdb_adapter_api::v1::TransactRequest {
         submit(retry, vec![proto::mutation::Op::Erase(proto::EraseUnits {
             units: units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
             permit_digest: vec![7; 32].into(),
@@ -1684,14 +1685,14 @@ use rtdb_adapter_services::data::service::DataRoutes;
     }
 
     /// One submit session of `request` on `tenant`, bound to the writer epoch `epoch` when given.
-    async fn submit_at(client: &mut Data, request: proto::SubmitRequest, epoch: Option<u64>) -> submit_reply::Outcome {
-        let request = proto::SubmitRequest { database: "tenant".into(), bound: Some(proto::submit_request::Bound::of(epoch)), ..request };
+    async fn submit_at(client: &mut Data, request: rtdb_adapter_api::v1::TransactRequest, epoch: Option<u64>) -> rtdb_adapter_api::v1::receipt::Outcome {
+        let request = rtdb_adapter_api::v1::TransactRequest { database: "tenant".into(), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(epoch)), ..request };
         let replies = client.submit(vec![request]).await.unwrap();
         let [reply] = replies.as_slice() else { panic!("expected one Submit reply: {replies:?}") };
         reply.outcome.clone().unwrap()
     }
 
-    async fn send(client: &mut Data, request: proto::SubmitRequest) -> submit_reply::Outcome {
+    async fn send(client: &mut Data, request: rtdb_adapter_api::v1::TransactRequest) -> rtdb_adapter_api::v1::receipt::Outcome {
         submit_at(client, request, None).await
     }
 
@@ -1778,7 +1779,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let basis = page.speculative.unwrap();
         assert_eq!(basis.position, page.cut.unwrap().position.unwrap());
         assert!(page.evidence.is_none());
-        let write = proto::SubmitRequest {
+        let write = rtdb_adapter_api::v1::TransactRequest {
             database: "tenant".into(), basis_generation: basis.generation.clone(),
             ..define_and_put(1, &[row(b"a", ERASED_UNIT)])
         };
@@ -1792,12 +1793,12 @@ use rtdb_adapter_services::data::service::DataRoutes;
         assert_eq!(speculative.generation, decided.generation);
         assert_eq!(decided.generation, basis.generation);
         assert!(speculative.position >= decided.position);
-        let Some(submit_reply::Outcome::Applied(applied)) = receipt.terminal.unwrap().outcome else {
+        let Some(rtdb_adapter_api::v1::receipt::Outcome::Applied(applied)) = receipt.outcome else {
             panic!("the terminal frame reports durability")
         };
         assert!(decided.position > basis.position);
         assert_eq!(decided.position, applied.cut.unwrap().position.unwrap());
-        let write = proto::SubmitRequest { database: "tenant".into(), ..erase(2, &[ERASED_UNIT]) };
+        let write = rtdb_adapter_api::v1::TransactRequest { database: "tenant".into(), ..erase(2, &[ERASED_UNIT]) };
         cell.pass_writes();
         let request = client.request(write);
         let receipt = client.client.transact(request).await.unwrap().into_inner();
@@ -1809,10 +1810,10 @@ use rtdb_adapter_services::data::service::DataRoutes;
         assert_eq!(speculative.generation, decided.generation);
         assert_ne!(speculative.generation, basis.generation);
         assert!(speculative.position >= decided.position);
-        let Some(submit_reply::Outcome::Applied(erased)) = receipt.terminal.unwrap().outcome else { panic!("the erase applied") };
+        let Some(rtdb_adapter_api::v1::receipt::Outcome::Applied(erased)) = receipt.outcome else { panic!("the erase applied") };
         assert_eq!(decided.position, erased.cut.as_ref().unwrap().position.unwrap());
-        let stale = proto::SubmitRequest { basis_generation: basis.generation, ..define_and_put(3, &[]) };
-        assert!(matches!(send(&mut client, stale).await, submit_reply::Outcome::Refusal(refused)
+        let stale = rtdb_adapter_api::v1::TransactRequest { basis_generation: basis.generation, ..define_and_put(3, &[]) };
+        assert!(matches!(send(&mut client, stale).await, rtdb_adapter_api::v1::receipt::Outcome::Refusal(refused)
             if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason(), Some(Reason::GenerationEnded(_)))));
         let rtdb_adapter_api::v1::query_frame::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the refused submit leaves the head available") };
         assert_eq!(page.cut.unwrap().position.unwrap(), erased.cut.unwrap().position.unwrap());
@@ -1835,16 +1836,16 @@ use rtdb_adapter_services::data::service::DataRoutes;
             selector: rtdb_adapter_api::typed::ReadAt::Speculative.to_wire(), ..Default::default()
         };
         let rtdb_adapter_api::v1::query_frame::Outcome::Page(page) = client.read_outcome(read).await else { panic!("expected a live speculative page") };
-        let write = proto::SubmitRequest { basis_generation: page.speculative.unwrap().generation, ..define_and_put(1, &[]) };
-        let submit_reply::Outcome::Applied(applied) = send(&mut client, write.clone()).await else { panic!("expected the original applied receipt") };
+        let write = rtdb_adapter_api::v1::TransactRequest { basis_generation: page.speculative.unwrap().generation, ..define_and_put(1, &[]) };
+        let rtdb_adapter_api::v1::receipt::Outcome::Applied(applied) = send(&mut client, write.clone()).await else { panic!("expected the original applied receipt") };
 
         seat.handle().adapter_handoff(Some(epoch)).await.unwrap();
         assert!(!seat.handle().is_writer().await);
         let before = seat.maintenance().applied_head().await.unwrap().cut();
-        let submit_reply::Outcome::Applied(replayed) = send(&mut client, write.clone()).await else { panic!("expected the retained applied receipt") };
+        let rtdb_adapter_api::v1::receipt::Outcome::Applied(replayed) = send(&mut client, write.clone()).await else { panic!("expected the retained applied receipt") };
         assert_eq!(replayed.cut, applied.cut);
-        let vacant = proto::SubmitRequest { retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![2; 16].into())) }), ..write };
-        assert!(matches!(send(&mut client, vacant).await, submit_reply::Outcome::Refusal(refused)
+        let vacant = rtdb_adapter_api::v1::TransactRequest { retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![2; 16].into())) }), ..write };
+        assert!(matches!(send(&mut client, vacant).await, rtdb_adapter_api::v1::receipt::Outcome::Refusal(refused)
             if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason(), Some(Reason::GenerationEnded(_)))));
         assert_eq!(seat.maintenance().applied_head().await.unwrap().cut(), before);
         running.stop().await;
@@ -1871,20 +1872,20 @@ use rtdb_adapter_services::data::service::DataRoutes;
         };
         let rtdb_adapter_api::v1::query_frame::Outcome::Page(page) = client.read_outcome(read).await else { panic!("expected a speculative page") };
         let basis = page.speculative.unwrap().generation;
-        let on_session = |request| proto::SubmitRequest {
-            database: "tenant".into(), bound: Some(proto::submit_request::Bound::of(Some(epoch))), basis_generation: basis.clone(), ..request
+        let on_session = |request| rtdb_adapter_api::v1::TransactRequest {
+            database: "tenant".into(), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(Some(epoch))), basis_generation: basis.clone(), ..request
         };
         let original = on_session(define_and_put(1, &[row(b"a", ERASED_UNIT)]));
-        let submit_reply::Outcome::Applied(applied) = send(&mut client, original.clone()).await else {
+        let rtdb_adapter_api::v1::receipt::Outcome::Applied(applied) = send(&mut client, original.clone()).await else {
             panic!("expected the applied receipt")
         };
         crate::fixtures::suspension::restrict_to_erasure(seat.maintenance()).await;
-        let submit_reply::Outcome::Applied(replayed) = send(&mut client, original).await else {
+        let rtdb_adapter_api::v1::receipt::Outcome::Applied(replayed) = send(&mut client, original).await else {
             panic!("expected the applied receipt under the narrowed scope")
         };
         assert_eq!(replayed.cut, applied.cut);
         let refused = send(&mut client, on_session(erase(2, &[ERASED_UNIT]))).await;
-        assert!(matches!(refused, submit_reply::Outcome::Refusal(refused)
+        assert!(matches!(refused, rtdb_adapter_api::v1::receipt::Outcome::Refusal(refused)
             if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason(), Some(Reason::Unavailable(_)))));
         running.stop().await;
     }
@@ -1901,7 +1902,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE.into(), writer_epoch: 1 }, permit).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let first = define_and_put(1, &[row(b"a", ERASED_UNIT)]);
-        let submit_reply::Outcome::Applied(applied) = send(&mut client, first.clone()).await else { panic!("the put is recorded") };
+        let rtdb_adapter_api::v1::receipt::Outcome::Applied(applied) = send(&mut client, first.clone()).await else { panic!("the put is recorded") };
 
         // The row is present, so the guard fails and the second arm is the one that would run.
         let entries = (0u8..4).map(|kind| [rtdb_storage_encoding::key_id::RECEIPT_DEPENDENCY, &[kind]].concat())
@@ -1911,13 +1912,13 @@ use rtdb_adapter_services::data::service::DataRoutes;
             let request = erase(retry, &[KEPT_UNIT, &entry]);
             {
                 let outcome = send(&mut client, request).await;
-                assert!(matches!(&outcome, submit_reply::Outcome::Refusal(proto::Refusal {
+                assert!(matches!(&outcome, rtdb_adapter_api::v1::receipt::Outcome::Refusal(proto::Refusal {
                     evidence: Some(proto::refusal::Evidence::InvalidMutation(invalid)), ..
                 }) if invalid.mutation_index == 0), "{entry:?}: {outcome:?}");
             }
         }
 
-        let submit_reply::Outcome::Applied(replayed) = send(&mut client, first).await else { panic!("the receipt still answers its retry") };
+        let rtdb_adapter_api::v1::receipt::Outcome::Applied(replayed) = send(&mut client, first).await else { panic!("the receipt still answers its retry") };
         assert_eq!(replayed.cut, applied.cut);
         assert_eq!(count(&mut client, None).await, 1, "no refused erase reached a row");
         running.stop().await;
@@ -1948,17 +1949,17 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let submit_row = |key| define_and_put(1, &[Row { units: Default::default(), ..row(key, b"") }]);
         let request = submit_row(b"a");
-        let submit_reply::Outcome::Applied(applied) = send(&mut client, request.clone()).await else { panic!("Submit must apply") };
+        let rtdb_adapter_api::v1::receipt::Outcome::Applied(applied) = send(&mut client, request.clone()).await else { panic!("Submit must apply") };
         let changed = send(&mut client, submit_row(b"b")).await;
-        assert!(matches!(changed, submit_reply::Outcome::Refusal(refusal) if matches!(refusal.reason(), Some(Reason::KeyConflict(_)))));
+        assert!(matches!(changed, rtdb_adapter_api::v1::receipt::Outcome::Refusal(refusal) if matches!(refusal.reason(), Some(Reason::KeyConflict(_)))));
 
         let undone = puts(2, &[Row { units: Default::default(), ..row(b"undone", b"") }]);
-        assert!(matches!(send(&mut client, undone).await, submit_reply::Outcome::Applied(_)));
+        assert!(matches!(send(&mut client, undone).await, rtdb_adapter_api::v1::receipt::Outcome::Applied(_)));
         let cap = applied.cut.as_ref().unwrap().time_micros.unwrap();
         time.store(cap + 2_000, Ordering::SeqCst);
         logs.set_time(cap + 2_000);
         seat.maintenance().restore_to(Timestamp(cap)).await.unwrap();
-        let submit_reply::Outcome::Applied(replayed) = send(&mut client, request).await else { panic!("a retained key replays after the restore") };
+        let rtdb_adapter_api::v1::receipt::Outcome::Applied(replayed) = send(&mut client, request).await else { panic!("a retained key replays after the restore") };
         assert_eq!((replayed.cut, replayed.frame), (applied.cut, applied.frame));
         assert_eq!(count(&mut client, None).await, 1);
         running.stop().await;
@@ -1981,14 +1982,14 @@ use rtdb_adapter_services::data::service::DataRoutes;
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let written = match send(&mut client, define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"b", ERASED_UNIT), row(b"c", KEPT_UNIT)])).await {
-            submit_reply::Outcome::Applied(applied) => applied.cut.unwrap().position.unwrap(),
+            rtdb_adapter_api::v1::receipt::Outcome::Applied(applied) => applied.cut.unwrap().position.unwrap(),
             other => panic!("the definition and puts apply: {other:?}"),
         };
         assert_eq!(count(&mut client, None).await, 3);
 
         cell.pass_writes();
         let (erased_at, erasure) = match send(&mut client, erase(2, &[ERASED_UNIT])).await {
-            submit_reply::Outcome::Applied(applied) => {
+            rtdb_adapter_api::v1::receipt::Outcome::Applied(applied) => {
                 let [erasure] = applied.erasures.as_slice() else { panic!("one erasure id per erase: {applied:?}") };
                 (applied.cut.unwrap().position.unwrap(), erasure.clone())
             }
@@ -2110,10 +2111,10 @@ use rtdb_adapter_services::data::service::DataRoutes;
         ).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         assert!(matches!(send(&mut client, define_and_put(1, &[row(b"old", PRIVATE_UNIT), row(b"keep", OTHER_UNIT)])).await,
-            submit_reply::Outcome::Applied(_)));
+            rtdb_adapter_api::v1::receipt::Outcome::Applied(_)));
         seat.maintenance().retained_root(None).await.unwrap();
         cell.pass_writes();
-        let submit_reply::Outcome::Applied(applied) = send(&mut client, erase(2, &[PRIVATE_UNIT])).await
+        let rtdb_adapter_api::v1::receipt::Outcome::Applied(applied) = send(&mut client, erase(2, &[PRIVATE_UNIT])).await
             else { panic!("the erase is recorded") };
         let position = applied.cut.unwrap().position.unwrap();
         let erased = Cut::new(*DATABASE.as_bytes(), position);
@@ -2170,11 +2171,11 @@ use rtdb_adapter_services::data::service::DataRoutes;
         cell.create(DATABASE).await;
         let seat = attach(&running, &cell).await;
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        let submit_reply::Outcome::Applied(written) = send(&mut client, define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"c", KEPT_UNIT)])).await
+        let rtdb_adapter_api::v1::receipt::Outcome::Applied(written) = send(&mut client, define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"c", KEPT_UNIT)])).await
             else { panic!("the definition and puts apply") };
         let written = written.cut.unwrap().position.unwrap();
         cell.pass_writes();
-        let submit_reply::Outcome::Applied(erased) = send(&mut client, erase(2, &[ERASED_UNIT])).await else { panic!("the erase is recorded") };
+        let rtdb_adapter_api::v1::receipt::Outcome::Applied(erased) = send(&mut client, erase(2, &[ERASED_UNIT])).await else { panic!("the erase is recorded") };
         let (erased_at, erasure) = (erased.cut.unwrap().position.unwrap(), erased.erasures[0].clone());
         running.node.detach_local("tenant".into()).await.unwrap();
         seat.shutdown().await.unwrap();
@@ -2243,7 +2244,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         match submit_at(&mut client, erase(9, &[ERASED_UNIT]), Some(epoch)).await {
-            submit_reply::Outcome::Refusal(refusal) => {
+            rtdb_adapter_api::v1::receipt::Outcome::Refusal(refusal) => {
                 assert!(matches!(refusal.reason(), Some(Reason::Unavailable(_))));
             }
             other => panic!("an erase the suspended serving epoch sends is its output, and is refused: {other:?}"),
@@ -2256,7 +2257,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
             table: Some(table()), primary_key: rtdb_storage_encoding::row_key::row_key(KEY_PREFIX, b"b").into(),
         }), scope_keys: Vec::new() })) });
         match send(&mut client, mixed).await {
-            submit_reply::Outcome::Refusal(refusal) => {
+            rtdb_adapter_api::v1::receipt::Outcome::Refusal(refusal) => {
                 assert!(matches!(refusal.reason(), Some(Reason::Unavailable(_))));
             }
             other => panic!("an erase beside a delete is a write, refused while suspended: {other:?}"),
@@ -2266,7 +2267,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         // Erasure stays recordable on a suspended database: an erase-only submit naming no writer epoch is recorded.
         cell.pass_writes();
         let erased_at = match send(&mut client, erase(11, &[ERASED_UNIT])).await {
-            submit_reply::Outcome::Applied(applied) => {
+            rtdb_adapter_api::v1::receipt::Outcome::Applied(applied) => {
                 assert_eq!(applied.erasures.len(), 1, "one erasure id per erase: {applied:?}");
                 applied.cut.unwrap().position.unwrap()
             }
@@ -2278,7 +2279,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         }
 
         let last = send(&mut client, erase(12, &[KEPT_UNIT])).await;
-        assert!(matches!(last, submit_reply::Outcome::Applied(_)));
+        assert!(matches!(last, rtdb_adapter_api::v1::receipt::Outcome::Applied(_)));
         assert_eq!(count(&mut client, None).await, 0, "the kept row reads as erased");
         running.stop().await;
     }
@@ -2289,17 +2290,18 @@ mod strict_scan;
 
 #[tokio::test]
 async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an_authorized_retry() {
-    use proto::{Reason, refusal::{Effect}, submit_reply::Outcome};
+    use rtdb_adapter_api::v1::receipt::Outcome;
+    use proto::{Reason, refusal::{Effect}};
 
     let running = Running::start_with_data(
         Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
     ).await;
-    let submit = proto::SubmitRequest {
+    let submit = rtdb_adapter_api::v1::TransactRequest {
         database: "tenant".into(),
         database_id: running.database_id("tenant").to_vec().into(),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![81; 16].into())) }),
         mutations: vec![define_plain("submit_once")],
-        within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+        within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
     };
     let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
     // The caller lost this reply.
@@ -2309,7 +2311,7 @@ async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an
 
     let mut stranger = Data::connect(&running.server, Some("rtdb:wrong")).await;
     let denied = stranger.submit(vec![submit.clone()]).await.unwrap_err();
-    let vacant = proto::SubmitRequest {
+    let vacant = rtdb_adapter_api::v1::TransactRequest {
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![82; 16].into())) }), ..submit.clone()
     };
     let denied_vacant = stranger.submit(vec![vacant]).await.unwrap_err();
@@ -2319,7 +2321,7 @@ async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an
     let mut skewed = client.request(submit.clone());
     skewed.metadata_mut().insert("x-rtdb-require", "typed.future".parse().unwrap());
     let skewed = client.client.transact(skewed).await.unwrap_err();
-    let unrouted = client.submit(vec![proto::SubmitRequest { database: "missing".into(), ..submit.clone() }]).await.unwrap_err();
+    let unrouted = client.submit(vec![rtdb_adapter_api::v1::TransactRequest { database: "missing".into(), ..submit.clone() }]).await.unwrap_err();
     for (error, expected) in [(denied, 0), (skewed, 1), (unrouted, 2)] {
         let refusal = decode_status_refusal(&error).unwrap();
         assert_eq!(refusal.effect(), Effect::MayHaveApplied, "{refusal:?}");
@@ -2342,25 +2344,26 @@ async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an
 
 #[tokio::test]
 async fn a_refusal_that_appended_nothing_settles_a_first_send_and_not_a_key_two_processes_share() {
-    use proto::{refusal::Effect, submit_reply::Outcome};
+    use rtdb_adapter_api::v1::receipt::Outcome;
+    use proto::{refusal::Effect};
 
     let running = Running::start_with_data(
         Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
     ).await;
-    let submit = |key: u8| proto::SubmitRequest {
+    let submit = |key: u8| rtdb_adapter_api::v1::TransactRequest {
         database: "tenant".into(),
         database_id: running.database_id("tenant").to_vec().into(),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }),
         mutations: vec![define_plain(&format!("submit_{key}"))],
-        within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+        within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
     };
     let mut first = Data::connect(&running.server, Some("rtdb:secret")).await;
     let mut second = Data::connect(&running.server, Some("rtdb:secret")).await;
-    let position = |mut replies: Vec<proto::SubmitReply>| match replies.pop().unwrap().outcome {
+    let position = |mut replies: Vec<rtdb_adapter_api::v1::Receipt>| match replies.pop().unwrap().outcome {
         Some(Outcome::Applied(applied)) => applied.cut.unwrap().position.unwrap(),
         other => panic!("expected an applied Submit, not {other:?}"),
     };
-    let refused = |reply: Result<Vec<proto::SubmitReply>, tonic::Status>| match reply {
+    let refused = |reply: Result<Vec<rtdb_adapter_api::v1::Receipt>, tonic::Status>| match reply {
         Ok(mut replies) => match replies.pop().unwrap().outcome {
             Some(Outcome::Refusal(refusal)) => refusal,
             other => panic!("expected a refusal, not {other:?}"),
@@ -2369,14 +2372,14 @@ async fn a_refusal_that_appended_nothing_settles_a_first_send_and_not_a_key_two_
     };
 
     // The first send of a key names an epoch no writer holds. A later write is ordered before the key's first append.
-    let refusal = refused(first.submit(vec![proto::SubmitRequest { bound: Some(proto::submit_request::Bound::of(Some(u64::MAX))), ..submit(91) }]).await);
+    let refusal = refused(first.submit(vec![rtdb_adapter_api::v1::TransactRequest { bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(Some(u64::MAX))), ..submit(91) }]).await);
     assert_eq!((refusal.effect(), refusal.appended_nothing), (Effect::MayHaveApplied, true));
     let later = position(first.submit(vec![submit(92)]).await.unwrap());
     assert!(position(first.submit(vec![submit(91)]).await.unwrap()) > later);
 
     // Two processes share a key: the refused one appended nothing, and the other applied the write.
     let applied = position(second.submit(vec![submit(93)]).await.unwrap());
-    let refusal = refused(first.submit(vec![proto::SubmitRequest { database: "missing".into(), ..submit(93) }]).await);
+    let refusal = refused(first.submit(vec![rtdb_adapter_api::v1::TransactRequest { database: "missing".into(), ..submit(93) }]).await);
     assert_eq!((refusal.effect(), refusal.appended_nothing), (Effect::MayHaveApplied, true));
     assert_eq!(position(first.submit(vec![submit(93)]).await.unwrap()), applied);
     running.stop().await;
@@ -2384,32 +2387,33 @@ async fn a_refusal_that_appended_nothing_settles_a_first_send_and_not_a_key_two_
 
 #[tokio::test]
 async fn a_submit_replays_at_the_writers_grant_boundary_and_orders_nothing_new() {
-    use proto::{Reason, submit_reply::Outcome};
+    use rtdb_adapter_api::v1::receipt::Outcome;
+    use proto::Reason;
     use rtdb_trust::rights::{Right, RightSet};
 
     let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
     let mut fixture = strict_scan::ScanFixture::with_rights(1, rights).await;
-    let submit = |key: u8| proto::SubmitRequest {
+    let submit = |key: u8| rtdb_adapter_api::v1::TransactRequest {
         database: "tenant".into(), database_id: Bytes::from_static(&TENANT.0),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }),
         mutations: vec![define_plain("submit_once")],
-        within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)),
-        incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+        within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)),
+        incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
     };
     let request = fixture.request(submit(1));
-    let original = fixture.data.transact(request).await.unwrap().into_inner().terminal.unwrap();
+    let original = fixture.data.transact(request).await.unwrap().into_inner();
     let Some(Outcome::Applied(applied)) = original.outcome else { panic!("expected an applied Submit") };
     let head = fixture.seat.maintenance().applied_head().await.unwrap();
 
     fixture.advance_writer_to_grant_expiry();
     let request = fixture.request(submit(1));
-    let replayed = fixture.data.transact(request).await.unwrap().into_inner().terminal.unwrap();
+    let replayed = fixture.data.transact(request).await.unwrap().into_inner();
     assert!(matches!(replayed.outcome, Some(Outcome::Applied(replayed)) if replayed.cut == applied.cut));
 
     let request = fixture.request(submit(2));
-    let vacant = fixture.data.transact(request).await.map(|response| response.into_inner().terminal);
+    let vacant = fixture.data.transact(request).await.map(|response| response.into_inner().outcome);
     let refusal = match vacant {
-        Ok(reply) => match reply.unwrap().outcome {
+        Ok(reply) => match reply {
             Some(Outcome::Refusal(refusal)) => refusal,
             other => panic!("expected a refusal, not {other:?}"),
         },

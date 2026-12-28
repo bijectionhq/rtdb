@@ -10,9 +10,10 @@
 use vstd::prelude::*;
 
 use rtdb_storage_encoding::reach::Reach;
-use rtdb_wire::{
-    v1::sql::{self as proto, declare::Change, count_bound, group_width, valid_at, window::{End, Start}, Anchor, Basis, Cell, ChangesRestored, CountAtMost, CountBound, CountRangeConstraint, Guard, GroupWidth, Op, RetryKey, TransactRequest, ValidAt,
-        Window},
+use rtdb_adapter_api::v1::{TransactRequest, tables::{RetryKey, HistoryWindow, history_window::{End, Start}}};
+use rtdb_wire::v1::sql::{
+    self as proto, declare::Change, count_bound, group_width, valid_at, Anchor, Basis, Cell, ChangesRestored,
+    CountAtMost, CountBound, CountRangeConstraint, Guard, GroupWidth, Op, ValidAt,
 };
 
 /// The range that a guard or a constraint counts. A limit that was left out is `None`, and one that is not there says so.
@@ -68,16 +69,16 @@ pub(crate) struct WriteForm {
 verus! {
 
 /// What a window says. A window that was left out says nothing of either end.
-pub(crate) open spec fn window_says(wire: Option<Window>) -> WindowForm {
+pub(crate) open spec fn window_says(wire: Option<HistoryWindow>) -> WindowForm {
     WindowForm {
         not_before: match wire {
-            Some(Window { start: Some(Start::FromAny(_)), .. }) => Some(Reach::Everything),
-            Some(Window { start: Some(Start::NotBefore(at)), .. }) => Some(Reach::To(at)),
+            Some(HistoryWindow { start: Some(Start::FromAny(_)), .. }) => Some(Reach::Everything),
+            Some(HistoryWindow { start: Some(Start::NotBefore(at)), .. }) => Some(Reach::To(at)),
             _ => None,
         },
         before: match wire {
-            Some(Window { end: Some(End::ToAny(_)), .. }) => Some(Reach::Everything),
-            Some(Window { end: Some(End::Before(at)), .. }) => Some(Reach::To(at)),
+            Some(HistoryWindow { end: Some(End::ToAny(_)), .. }) => Some(Reach::Everything),
+            Some(HistoryWindow { end: Some(End::Before(at)), .. }) => Some(Reach::To(at)),
             _ => None,
         },
     }
@@ -170,8 +171,8 @@ pub(crate) fn restored_message(mark: RestoredForm) -> ChangesRestored {
 }
 
 #[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures out == window_says(wire)))]
-fn window(wire: Option<Window>) -> WindowForm {
-    let Some(Window { start, end }) = wire else { return WindowForm { not_before: None, before: None } };
+fn window(wire: Option<HistoryWindow>) -> WindowForm {
+    let Some(HistoryWindow { start, end }) = wire else { return WindowForm { not_before: None, before: None } };
     WindowForm {
         not_before: match start {
             Some(Start::FromAny(_)) => Some(Reach::Everything),
@@ -187,13 +188,15 @@ fn window(wire: Option<Window>) -> WindowForm {
 }
 
 #[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
-    out.retry_key == wire.retry_key, out.require == wire.require, out.window == window_says(wire.window),
-    out.requires == wire.requires, out.guards == wire.guards, out.then == wire.ops, out.otherwise == wire.otherwise,
+    out.retry_key == wire.retry_identity, out.require == wire.require, out.window == window_says(wire.within),
+    out.requires == wire.requires, out.guards == wire.checks, out.then == wire.ops, out.otherwise == wire.otherwise,
     out.anchor == wire.anchor, out.conditions == wire.conditions,
 ))]
 pub(crate) fn write(wire: TransactRequest) -> WriteForm {
     let TransactRequest {
-        require, window: times, guards, ops, otherwise, requires, anchor, database: _, retry_key, conditions,
+        require, within: times, checks: guards, ops, otherwise, requires, anchor, database: _, retry_identity: retry_key, conditions,
+        guards: _, mutations: _, rows: _, bound: _, basis_generation: _, report_work: _, incarnation: _,
+        blinding: _, require_keeper_quorum: _, expect_versions: _, database_id: _, history_pin: _,
     } = wire;
     WriteForm { retry_key, require, window: window(times), requires, guards, then: ops, otherwise, anchor, conditions }
 }

@@ -557,18 +557,18 @@ pub async fn run_flight(server: FlightServer, driver: FlightDriver, listener: rt
 
 /// A window without a limit at either end, which every request states.
 #[allow(dead_code)]
-pub fn any_time() -> Option<rtdb_wire::v1::sql::Window> {
-    use rtdb_wire::v1::sql::window::{End, Start};
-    Some(rtdb_wire::v1::sql::Window { start: Some(Start::FromAny(())), end: Some(End::ToAny(())) })
+pub fn any_time() -> Option<rtdb_adapter_api::v1::tables::HistoryWindow> {
+    use rtdb_adapter_api::v1::tables::history_window::{End, Start};
+    Some(rtdb_adapter_api::v1::tables::HistoryWindow { start: Some(Start::FromAny(Default::default())), end: Some(End::ToAny(Default::default())) })
 }
 
 /// A native retry key that names the same request for the whole run of this test process. Its horizon lies half an hour ahead.
 #[allow(dead_code)]
-pub fn native_retry_key(byte: u8) -> Option<rtdb_wire::v1::sql::RetryKey> {
+pub fn native_retry_key(byte: u8) -> Option<rtdb_adapter_api::v1::tables::RetryKey> {
     use bijection_effects::WallClock as _;
     static HORIZON: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
     let horizon_micros = *HORIZON.get_or_init(|| rtdb_effects::system::wall().now().as_micros() + 1_800_000_000);
-    Some(rtdb_wire::v1::sql::RetryKey { kind: Some(rtdb_wire::v1::sql::retry_key::Kind::Bounded(rtdb_wire::v1::sql::BoundedRetryKey {
-        horizon_micros, nonce: vec![byte; 16],
+    Some(rtdb_adapter_api::v1::tables::RetryKey { kind: Some(rtdb_adapter_api::v1::tables::retry_key::Kind::Bounded(rtdb_adapter_api::v1::tables::BoundedRetryKey {
+        horizon_micros, nonce: vec![byte; 16].into(),
     })) })
 }

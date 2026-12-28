@@ -207,10 +207,10 @@ impl World {
         let reply = native
             .transact(authenticated(
                 OWNER,
-                native::TransactRequest {
-                    window: flight_support::any_time(),
+                rtdb_adapter_api::v1::TransactRequest {
+                    within: flight_support::any_time(),
                     database: MAIN.into(),
-                    retry_key: flight_support::native_retry_key(3),
+                    retry_identity: flight_support::native_retry_key(3),
                     ops: vec![
                         native::Op {
                             op: Some(native::op::Op::Declare(native::Declare {
@@ -240,7 +240,7 @@ impl World {
             .await
             .unwrap()
             .into_inner();
-        assert!(matches!(reply.outcome, Some(native::receipt::Outcome::Then(_))), "{reply:?}");
+        assert!(matches!(reply.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(_))), "{reply:?}");
 
         self.seed_data(MAIN, OWNER, TYPED_PUBLIC, TypedVisibility::Public, false).await;
         self.seed_data(MAIN, OWNER, TYPED_GOVERNED, TypedVisibility::Label, hidden).await;
@@ -283,7 +283,7 @@ impl World {
                     scope_keys: vec![],
                 })
             }));
-        let body = data::SubmitRequest {
+        let body = rtdb_adapter_api::v1::TransactRequest {
             database: database.into(),
             database_id: database_id(database).to_vec().into(),
             retry_identity: Some(data::RetryKey { kind: Some(data::retry_key::Kind::Perpetual(vec![retry_key; 16].into())) }),
@@ -292,16 +292,16 @@ impl World {
                 table: Some(table(name)),
                 arrow_ipc: typed::rows::encode(&definition, &rows, None).unwrap(),
             }],
-            within: Some(data::HistoryWindow::open()), bound: Some(data::submit_request::Bound::of(None)), incarnation: Some(data::submit_request::Incarnation::of(None)), ..Default::default()
+            within: Some(data::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
         };
         self.commit_data(user, body).await;
     }
 
     async fn append_ranked_row(&self, id: u8, label: &'static [u8], place: &[u8], body: &str) {
-        let reply = NativeClient::new(self.grpc.clone()).transact(authenticated(OWNER, native::TransactRequest {
-            window: flight_support::any_time(),
+        let reply = NativeClient::new(self.grpc.clone()).transact(authenticated(OWNER, rtdb_adapter_api::v1::TransactRequest {
+            within: flight_support::any_time(),
             database: MAIN.into(),
-            retry_key: flight_support::native_retry_key(id + 16),
+            retry_identity: flight_support::native_retry_key(id + 16),
             ops: vec![native::Op { op: Some(native::op::Op::Put(native::Put {
                 table: format!("public.{GOVERNED}"),
                 rows: vec![protected_row(i64::from(id), label, body, 1, None)],
@@ -309,10 +309,10 @@ impl World {
             })) }],
             ..Default::default()
         })).await.unwrap().into_inner();
-        assert!(matches!(reply.outcome, Some(native::receipt::Outcome::Then(_))), "{reply:?}");
+        assert!(matches!(reply.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(_))), "{reply:?}");
 
         let definition = typed_definition(TYPED_GOVERNED, TypedVisibility::Label);
-        self.commit_data(OWNER, data::SubmitRequest {
+        self.commit_data(OWNER, rtdb_adapter_api::v1::TransactRequest {
             database: MAIN.into(),
             database_id: database_id(MAIN).to_vec().into(),
             retry_identity: Some(data::RetryKey { kind: Some(data::retry_key::Kind::Perpetual(vec![id + 32; 16].into())) }),
@@ -326,15 +326,15 @@ impl World {
                 table: Some(table(TYPED_GOVERNED)),
                 arrow_ipc: typed::rows::encode(&definition, &[typed_text_row(id, place, Some(label), body)], None).unwrap(),
             }],
-            within: Some(data::HistoryWindow::open()), bound: Some(data::submit_request::Bound::of(None)), incarnation: Some(data::submit_request::Incarnation::of(None)), ..Default::default()
+            within: Some(data::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
         }).await;
     }
 
-    async fn commit_data(&self, user: &str, body: data::SubmitRequest) {
+    async fn commit_data(&self, user: &str, body: rtdb_adapter_api::v1::TransactRequest) {
         let mut client = RtdbClient::new(self.grpc.clone());
         let request = authenticated(user, body);
         let receipt = client.transact(request).await.unwrap().into_inner();
-        assert!(matches!(receipt.terminal.unwrap().outcome, Some(data::submit_reply::Outcome::Applied(_))));
+        assert!(matches!(receipt.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Applied(_))));
     }
 
     async fn sealed_ranked_page(&self, queries: Vec<data::Query>) -> data::ReadPage {

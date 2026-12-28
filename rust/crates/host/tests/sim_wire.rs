@@ -1593,7 +1593,7 @@ fn adapter_db_id() -> rtdb_storage_encoding::coord::DatabaseId {
 fn adapter_submit_body(
     retry_key_num: u64,
     ops: Vec<rtdb_typed_model::submit::Mutation>,
-) -> rtdb_adapter_api::v1::tables::SubmitRequest {
+) -> rtdb_adapter_api::v1::TransactRequest {
     let mut key = [0u8; 16];
     key[..8].copy_from_slice(&retry_key_num.max(1).to_be_bytes());
     key[8..].copy_from_slice(&0xAD4F_5749_5245_0001u64.to_be_bytes());
@@ -1641,13 +1641,13 @@ fn adapter_put_op(
 
 async fn adapter_submit_ok(
     client: &mut rtdb_adapter_api::RtdbClient<tonic::transport::Channel>,
-    body: rtdb_adapter_api::v1::tables::SubmitRequest,
+    body: rtdb_adapter_api::v1::TransactRequest,
 ) {
     let mut req = tonic::Request::new(body);
     req.metadata_mut()
         .insert("authorization", "Basic cnRkYjo=".parse().unwrap());
     let receipt = client.transact(req).await.unwrap().into_inner();
-    assert!(matches!(receipt.terminal.unwrap().outcome, Some(rtdb_adapter_api::v1::tables::submit_reply::Outcome::Applied(_))));
+    assert!(matches!(receipt.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Applied(_))));
 
 }
 

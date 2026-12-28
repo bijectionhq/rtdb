@@ -2,7 +2,6 @@ syntax = "proto3";
 package rtdb.v1.sql;
 
 import "google/protobuf/empty.proto";
-import "rtdb.error.v1.proto";
 import "rtdb.session.v1.proto";
 
 // Opaque cut ordered within the database id that issued it.
@@ -83,94 +82,11 @@ message QueryTrailer {
   RankedIvfResult ranked_ivf = 10;
   reserved 11;
 }
-// The times between which a transaction may commit. Both ends are required, and an end without a limit says so: a write that
-// lost its deadline would land after its sender gave it up.
-message Window {
-  reserved 1, 2;
-  reserved "not_before_micros", "before_micros";
-  oneof start {
-    // Inclusive, in microseconds since the Unix epoch.
-    sint64 not_before = 3;
-    google.protobuf.Empty from_any = 4;
-  }
-  oneof end {
-    // Exclusive.
-    sint64 before = 5;
-    google.protobuf.Empty to_any = 6;
-  }
-}
-// A bounded retry identity whose receipt expires once keeper-witnessed time reaches horizon_micros.
-message BoundedRetryKey {
-  // Nonnegative count of microseconds since the Unix epoch.
-  sint64 horizon_micros = 1;
-  // Caller-chosen non-zero nonce, 16 to 56 bytes.
-  bytes nonce = 2;
-}
-
-// Typed retry identity. Every key has a horizon, at most one hour after the transaction is admitted.
-message RetryKey {
-  reserved 1;
-  reserved "perpetual";
-  oneof kind {
-    BoundedRetryKey bounded = 2;
-  }
-}
-
-// A request that carries a field which the server does not read, unknown or reserved, in any of its messages is refused
-// rtdb/invalid-request, and the text names the field.
-message TransactRequest {
-  reserved 1;
-  reserved "key";
-  repeated string require = 2;
-  // Required.
-  Window window = 3;
-  repeated Guard guards = 4;
-  repeated Op ops = 5;
-  repeated Op otherwise = 6;
-  // Preconditions on the original state. CountAtMost uses WHEN_BEFORE here.
-  repeated Guard requires = 7;
-  reserved 8, 9, 11;
-  reserved "decision_clock_offer", "funded_appointment", "not_after_micros";
-  // Absent anchors the receipt at Home. Every retry names the same anchor: another one is refused
-  // CONFLICT_RETRY_ANOTHER_PLACE. A node outside a cell keeps every receipt at Home and takes no anchor.
-  Anchor anchor = 10;
-  // The database the transaction writes.
-  string database = 12;
-  // Typed retry identity. Every retry sends the same RetryKey.
-  // A refusal with NOT_APPLIED speaks of the send that it answers and of every send that the log held at that moment. An
-  // earlier send under the key that was never answered can still apply. Example: call 1 times out and call 2 under the same
-  // key is refused NOT_APPLIED. Call 1 can still be applied after that, so a caller that now sends the same intent under a
-  // new key can have it applied twice.
-  // Until each send under the key is answered, send the same request again. A caller that wants to give the intent up closes
-  // the key instead: it sends another request with the same retry_key, database and anchor, with one of the original ops, no
-  // guards, and a window with before = 0. A Receipt whose outcome is refused with rtdb/window-expired says that the
-  // original was not applied and never will be, however late it arrives. The refusal rtdb/idempotency-key says that the
-  // original was decided first, and the original sent again returns that decision. Any other answer, rtdb/key-expired too,
-  // settles nothing, so close the key before its horizon.
-  RetryKey retry_key = 14;
-  // How many conditions the request has: the entries of require, guards and requires together. A request that lost one of them
-  // would write without it, so one that holds another number is refused. Zero, or absent, says that there is none.
-  uint64 conditions = 15;
-}
 // The locality value a request's receipt is anchored at, under the locality
 // group that places it; the empty group names an ungrouped KEY_PREFIX BY.
 message Anchor {
   string group = 1;
   Cell locality = 2;
-}
-message TxStatusRequest {
-  reserved 1;
-  reserved "key";
-  // The anchor the request under retry_key named, whose place's shard holds its
-  // receipt (SHARD-v1 §7). Absent reads the receipt at Home, as before; a
-  // cross-shard transaction's receipt is at its anchor. Another anchor than the
-  // key's is refused CONFLICT_RETRY_ANOTHER_PLACE, never answered as a miss.
-  Anchor anchor = 2;
-  // The database whose receipt is read.
-  string database = 3;
-  // Typed retry identity whose receipt is read. An answer without a receipt says MAY_HAVE_APPLIED: the write can still
-  // be on its way. Send it again under the same key, and never under a new one.
-  RetryKey retry_key = 4;
 }
 
 message Guard {
@@ -364,21 +280,6 @@ message Op {
 }
 message Otherwise { repeated uint32 failed = 1; }
 message Erasure { optional sint64 unreadable_by_micros = 1; }
-message Receipt {
-  // The canonical bytes of the retry_key that this call sent.
-  bytes key = 1;
-  Basis basis = 2;
-  sint64 system_time_micros = 3;
-  oneof outcome {
-    google.protobuf.Empty then = 4;
-    Otherwise otherwise = 5;
-    rtdb.error.v1.Error refused = 6;
-  }
-  bool replayed = 7;
-  Erasure erasure = 8;
-  reserved 9, 10;
-  reserved "decision_clock", "funded_appointment";
-}
 enum Order { ORDER_ASCENDING = 0; ORDER_DESCENDING = 1; }
 enum Images {
   IMAGES_NONE = 0;

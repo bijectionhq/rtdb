@@ -208,7 +208,7 @@ impl Adapter {
             let SubmitTerminal::Reply(reply, _) = self.submit_terminal(body).await? else {
                 return Err("expected a typed submit refusal".into());
             };
-            let Some(wire::submit_reply::Outcome::Refusal(refusal)) = reply.outcome else {
+            let Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(refusal)) = reply.outcome else {
                 return Err(format!("expected the guard's refusal, received {reply:?}").into());
             };
             Self::submit_reports(report_work, &refusal)?;
@@ -276,15 +276,15 @@ impl Adapter {
             (self.target.name.clone(), Bytes::copy_from_slice(&self.target.id), self.target.writer_epoch, self.scope);
         let body = |retry: u8, guards: Vec<wire::Guard>| {
             let retry_key = rules::retry_key(scope.as_bytes(), retry);
-            wire::SubmitRequest {
+            rtdb_adapter_api::v1::TransactRequest {
                 database: name.clone(), database_id: id.clone(),
-                bound: Some(wire::submit_request::Bound::of(writer_epoch)),
+                bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(writer_epoch)),
                 retry_identity: Some(wire::RetryKey {
                     kind: Some(wire::retry_key::Kind::Perpetual(retry_key.into())),
                 }),
                 conditions: guards.len() as u64,
                 guards,
-                within: Some(wire::HistoryWindow::open()), incarnation: Some(wire::submit_request::Incarnation::of(None)), ..Default::default()
+                within: Some(wire::HistoryWindow::open()), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
             }
         };
         let single = rules::single_recipe(per_operation, READ_ENVELOPE_BYTES)
@@ -301,9 +301,9 @@ impl Adapter {
         Ok(())
     }
 
-    async fn submit_refusal(&mut self, body: wire::SubmitRequest) -> Result<wire::Refusal> {
+    async fn submit_refusal(&mut self, body: rtdb_adapter_api::v1::TransactRequest) -> Result<wire::Refusal> {
         match self.submit_terminal(body).await? {
-            SubmitTerminal::Reply(wire::SubmitReply { outcome: Some(wire::submit_reply::Outcome::Refusal(refusal)), .. }, _) => Ok(refusal),
+            SubmitTerminal::Reply(rtdb_adapter_api::v1::Receipt { outcome: Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(refusal)), .. }, _) => Ok(refusal),
             SubmitTerminal::Reply(reply, _) => Err(format!("expected a submit refusal, received {reply:?}").into()),
             SubmitTerminal::RefusalStatus(status) => rtdb_adapter_api::status::decode_refusal(&status)?.ok_or_else(|| status.into()),
         }
