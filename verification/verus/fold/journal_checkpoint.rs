@@ -307,8 +307,8 @@ fn link_resident_suffix<C: Copy, F: Fn(C, [u8; 32]) -> C>(
         assert(resident.is_some() == (through < target && (target - through) * 32 <= isize::MAX
             && forall |p: u64| through < p <= target ==> #[trigger] index.get(p).is_some()));
         if let Some(bytes) = resident {
-            let chain = #[verus_spec(with Ghost(step))]
-                crate::chain::fold(seed, bytes.as_slice(), link);
+            assert(crate::chain::links_as(link, step));
+            let chain = crate::chain::fold(seed, bytes.as_slice(), link);
             let ghost n = (target - through) as nat;
             let ghost expected = Seq::new(n, |i: int| index.get((through + i + 1) as u64).unwrap());
             assert forall |i: int| 0 <= i < n implies
@@ -385,7 +385,8 @@ fn resident_root_chain<C: Copy, F: Fn(C, [u8; 32]) -> C>(
         out matches Some(chain) ==> chain == linked(seed, step, log, base, target as int),
 {
     let ghost mid = before.position() as int;
-    let next = #[verus_spec(with Ghost(step))] before.extended(target, bytes, link);
+    assert(crate::chain::links_as(link, step));
+    let next = before.extended(target, bytes, link);
     match next {
         Some(next) => {
             proof { linked_frames(seed, step, log, base, mid, bytes@, (target - mid) as nat); }
@@ -409,7 +410,7 @@ fn scanned_root_chain<C: Copy, F: Fn(C, [u8; 32]) -> C>(
         out.is_some() == (at == before.position() + 1),
         out matches Some(next) ==> next.position() == at && next.of(seed, step, log, base),
 {
-    let next = #[verus_spec(with Ghost(step))] before.link(at, frame, link);
+    let next = before.link(at, frame, link);
     next
 }
 
@@ -430,7 +431,7 @@ fn replayed_root_chain<C: Copy, F: Fn(C, [u8; 32]) -> C>(
 {
     match held {
         Some(before) => {
-            let next = #[verus_spec(with Ghost(step))] before.read(at, frame, link);
+            let next = before.read(at, frame, link);
             next
         }
         None => None,

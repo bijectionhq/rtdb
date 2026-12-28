@@ -3699,6 +3699,16 @@ mod schema_admission_tests {
         let checked = state.check_entry(Lsn(10), &exact_repeat, history.map.as_ref(), Some("cell"))?;
         history.advance(&checked, &exact_repeat.sections, &inventory, [6; 32])?;
         let chain = rtdb_fold_core::digest::chain_link(rtdb_fold_core::digest::chain_link([4; 32], [5; 32]), [6; 32]);
+        let base = FrameChain::anchored([4; 32], 8);
+        let frames = [[5; 32], [6; 32]].concat();
+        let link = rtdb_fold_core::digest::chain_link;
+        let suffix = base.extended(10, &frames, link).unwrap();
+        assert_eq!(suffix.covering(10), Some(chain));
+        assert!(base.extended(9, &frames, link).is_none());
+        let next = base.link(9, [5; 32], link).unwrap();
+        assert_eq!(next.read(10, [6; 32], link).unwrap().covering(10), Some(chain));
+        assert_eq!(suffix.read(9, [5; 32], link).unwrap().covering(10), Some(chain));
+        assert!(base.read(10, [6; 32], link).is_none());
         history.confirm(&enrolled, &chain)?;
         assert!(history.confirm(&enrolled, &[0; 32]).is_err());
 

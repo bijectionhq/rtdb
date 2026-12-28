@@ -13,6 +13,11 @@ verus! {
 
 pub type Step<C> = spec_fn(C, Seq<u8>) -> C;
 
+pub open spec fn links_as<C, F: Fn(C, [u8; 32]) -> C>(link: F, step: Step<C>) -> bool {
+    forall |c: C, d: [u8; 32], next: C| #[trigger] link.ensures((c, d), next)
+        ==> next == step(c, d@)
+}
+
 /// `seed`, the chain at `base`, linked over the frames of `log` through `through`.
 pub open spec fn linked<C>(seed: C, step: Step<C>, log: spec_fn(int) -> Seq<u8>, base: int, through: int) -> C
     decreases through - base
@@ -27,12 +32,10 @@ pub open spec fn frames(bytes: Seq<u8>, count: nat) -> Seq<Seq<u8>> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(step): Ghost<Step<C>>
     requires
         forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
-        forall |c: C, d: [u8; 32], next: C| #[trigger] link.ensures((c, d), next)
-            ==> next == step(c, d@),
-    ensures
+        exists |step: Step<C>| #[trigger] links_as(link, step),
+    ensures forall |step: Step<C>| #[trigger] links_as(link, step) ==>
         out == if bytes@.len() % 32 == 0 {
             Some(frames(bytes@, bytes@.len() / 32).fold_left(seed, step))
         } else { None },
@@ -46,10 +49,9 @@ pub(crate) fn fold<C: Copy, F: Fn(C, [u8; 32]) -> C>(seed: C, bytes: &[u8], link
             at <= bytes@.len(),
             at % 32 == 0,
             bytes@.len() % 32 == 0,
-            chain == frames(bytes@, (at / 32) as nat).fold_left(seed, step),
             forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
-            forall |c: C, d: [u8; 32], next: C| #[trigger] link.ensures((c, d), next)
-                ==> next == step(c, d@),
+            forall |step: Step<C>| #[trigger] links_as(link, step) ==>
+                chain == frames(bytes@, (at / 32) as nat).fold_left(seed, step),
         decreases bytes@.len() - at,
     ))]
     while at < bytes.len() {
@@ -64,7 +66,11 @@ pub(crate) fn fold<C: Copy, F: Fn(C, [u8; 32]) -> C>(seed: C, bytes: &[u8], link
             assert(seen.drop_last() =~= frames(bytes@, n));
             assert(seen.last() == digest@);
             reveal_with_fuel(Seq::fold_left, 2);
-            assert(next == seen.fold_left(seed, step));
+            assert forall |step: Step<C>| #[trigger] links_as(link, step) implies
+                next == seen.fold_left(seed, step) by {
+                assert(next == step(chain, digest@));
+                assert(chain == seen.drop_last().fold_left(seed, step));
+            }
         }
         chain = next;
         at += 32;
@@ -106,14 +112,10 @@ impl<C: Copy> FrameChain<C> {
 
     /// The chain one frame on. Only the frame after this position extends it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(step): Ghost<Step<C>>
-        requires
-            forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
-            forall |c: C, d: [u8; 32], next: C| #[trigger] link.ensures((c, d), next)
-                ==> next == step(c, d@),
+        requires forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
         ensures
             out.is_some() == (at == self.position() + 1),
-            out matches Some(next) ==> next.position() == at && next.at() == step(self.at(), frame@),
+            out matches Some(next) ==> next.position() == at && link.ensures((self.at(), frame), next.at()),
     ))]
     pub fn link<F: Fn(C, [u8; 32]) -> C>(self, at: u64, frame: [u8; 32], link: F) -> Option<Self> {
         if at == 0 || at - 1 != self.through { return None; }
@@ -123,22 +125,27 @@ impl<C: Copy> FrameChain<C> {
 
     /// The chain at `target`, where `bytes` holds the digest of every frame between, in order, and nothing else.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(step): Ghost<Step<C>>
         requires
             forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
-            forall |c: C, d: [u8; 32], next: C| #[trigger] link.ensures((c, d), next)
-                ==> next == step(c, d@),
+            exists |step: Step<C>| #[trigger] links_as(link, step),
         ensures
             out.is_some() == (bytes@.len() == (target - self.position()) * 32),
-            out matches Some(next) ==> next.position() == target
-                && next.at() == frames(bytes@, (target - self.position()) as nat).fold_left(self.at(), step),
+            out matches Some(next) ==> next.position() == target,
+            forall |step: Step<C>| #[trigger] links_as(link, step) ==>
+                (out matches Some(next) ==> next.at() ==
+                    frames(bytes@, (target - self.position()) as nat).fold_left(self.at(), step)),
     ))]
     pub fn extended<F: Fn(C, [u8; 32]) -> C>(self, target: u64, bytes: &[u8], link: F) -> Option<Self> {
         if target < self.through || bytes.len() % 32 != 0 || (bytes.len() / 32) as u64 != target - self.through {
             return None;
         }
-        #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(step)))]
         let linked = fold(self.digest, bytes, link);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let step = choose |step: Step<C>| #[trigger] links_as(link, step);
+            assert(links_as(link, step));
+            assert(linked is Some);
+        }
         match linked {
             Some(digest) => Some(Self { digest, through: target }),
             None => None,
@@ -148,20 +155,15 @@ impl<C: Copy> FrameChain<C> {
     /// The chain once the frame at `at` was read. A frame at or below this position is already in the chain, and a
     /// frame past the next one leaves a gap, after which no position is known.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(step): Ghost<Step<C>>
-        requires
-            forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
-            forall |c: C, d: [u8; 32], next: C| #[trigger] link.ensures((c, d), next)
-                ==> next == step(c, d@),
+        requires forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
         ensures
             out.is_some() == (at <= self.position() + 1),
             at <= self.position() ==> out == Some(self),
             out matches Some(next) ==> at == self.position() + 1 ==>
-                next.position() == at && next.at() == step(self.at(), frame@),
+                next.position() == at && link.ensures((self.at(), frame), next.at()),
     ))]
     pub(crate) fn read<F: Fn(C, [u8; 32]) -> C>(self, at: u64, frame: [u8; 32], link: F) -> Option<Self> {
         if at <= self.through { return Some(self); }
-        #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(step)))]
         let next = self.link(at, frame, link);
         next
     }

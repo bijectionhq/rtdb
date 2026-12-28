@@ -102582,6 +102582,27 @@
           "replace": "_ => Ok(()),",
           "defect": "Accepts an import at the first position without its image."
         },
+        "replay_chain_extended_misplaces_cut": {
+          "function": "rtdb_tx::replay::chain::FrameChain::extended",
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "Some(Self { digest, through: target })",
+          "replace": "Some(Self { digest, through: self.through })",
+          "defect": "Leaves the extended chain at the old cut."
+        },
+        "replay_chain_link_reuses_digest": {
+          "function": "rtdb_tx::replay::chain::FrameChain::link",
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "Some(Self { digest, through: at })",
+          "replace": "Some(Self { digest: self.digest, through: at })",
+          "defect": "Advances the frame position without linking the new digest."
+        },
+        "replay_chain_read_forgets_prefix": {
+          "function": "rtdb_tx::replay::chain::FrameChain::read",
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "if at <= self.through { return Some(self); }",
+          "replace": "if at <= self.through { return None; }",
+          "defect": "Drops the existing chain when replay revisits an earlier frame."
+        },
         "replay_chain_fold_accepts_unaligned_bytes": {
           "function": "rtdb_tx::replay::chain::fold",
           "file": "rust/crates/tx/src/replay/chain.rs",
