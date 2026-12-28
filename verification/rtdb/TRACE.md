@@ -838,7 +838,7 @@ The table says what is registered. A run record says what passed.
 | [`attempt_run`](../verus/attempt_run/area.json) | 5 | 12 | `rust/crates/restore-plan/src/attempt_run.rs` |
 | [`audience_renaming`](../verus/audience_renaming/area.json) | 2 | 3 | `rust/crates/domain/src/tenant/renaming.rs` |
 | [`audience_step`](../verus/audience_step/area.json) | 1 | 4 | `rust/crates/domain/src/audience_step.rs` |
-| [`audit_bound`](../verus/audit_bound/area.json) | 13 | 9 | `rust/crates/frame-evidence/src/audit/bound_step.rs` |
+| [`audit_bound`](../verus/audit_bound/area.json) | 17 | 14 | `rust/crates/frame-evidence/src/audit/bound_step.rs`, `rust/crates/frame-evidence/src/audit/row.rs` |
 | [`audit_verdict`](../verus/audit_verdict/area.json) | 11 | 9 | `rust/crates/erasure/src/passes/erasure/audit/verdict.rs` |
 | [`auth_db_engine_steps`](../verus/auth_db_engine_steps/area.json) | 104 | 71 | `rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs`, `rust/crates/auth/src/auth_step.rs`, `rust/crates/auth/src/policy_cache/cache_step.rs`, `rust/crates/auth/src/token/token_step.rs`, `rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs`, `rust/crates/keys/src/keyrings/keyrings_step.rs`, `rust/crates/trust/src/principal/principal_step.rs` |
 | [`authority_cut`](../verus/authority_cut/area.json) | 5 | 4 | `rust/crates/cell-registers/src/records/cut_step.rs` |
@@ -2166,7 +2166,7 @@ The table says what is registered. A run record says what passed.
 | [`w31_c09_steps`](../verus/w31_c09_steps/area.json) | 12 | 12 | `rust/crates/log/src/database_scope/database_scope_w31_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs` |
 | [`w31_c10_steps`](../verus/w31_c10_steps/area.json) | 2 | 2 | `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs` |
 | [`w32_c01_steps`](../verus/w32_c01_steps/area.json) | 7 | 7 | `rust/crates/embedded/src/capability/capability_step.rs`, `rust/crates/embedded/src/limits_step.rs` |
-| [`w32_c03_steps`](../verus/w32_c03_steps/area.json) | 7 | 3 | `rust/crates/frame-evidence/src/decision_log_step.rs` |
+| [`w32_c03_steps`](../verus/w32_c03_steps/area.json) | 8 | 6 | `rust/crates/frame-evidence/src/decision_log_step.rs` |
 | [`w32_c04_steps`](../verus/w32_c04_steps/area.json) | 12 | 10 | `rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs`, `rust/crates/local-log/src/site/site_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs`, `rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs` |
 | [`w32_c05_steps`](../verus/w32_c05_steps/area.json) | 24 | 21 | `rust/crates/embedded/src/journal/journal_step.rs`, `rust/crates/query/src/sections/read/read_w32_step.rs` |
 | [`w32_c06_steps`](../verus/w32_c06_steps/area.json) | 26 | 28 | `rust/crates/log/src/scoped_head/scoped_head_w32_step.rs`, `rust/crates/log/src/seat/seat_w32_step.rs`, `rust/crates/query/src/judge/judge_w32_step.rs` |

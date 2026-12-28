@@ -18193,7 +18193,6 @@ rust/crates/frame-evidence/src/audit.rs	audit_row_leaf	shell	SHA-256 hashing, ca
 rust/crates/frame-evidence/src/audit.rs	begin_list	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	begin_struct	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	catalog_page_digest	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
-rust/crates/frame-evidence/src/audit.rs	new	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	open_frame	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	record_holds	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	verify_catalog_path	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment

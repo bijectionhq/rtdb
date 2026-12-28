@@ -1,12 +1,33 @@
 //! Where the tip of a decision log stands behind one more decision.
 //!
-//! `verification/verus/w32_c03_steps` mounts this file and `rust/crates/history` verifies it in place.
+//! `verification/verus/w32_c03_steps` mounts this file and `rust/crates/frame-evidence` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use rtdb_storage_encoding::coord::Version;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// The last decision of a log. `sequence` counts every decision, and `ordinal` those that left `version` as it was.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct Tip {
+    pub sequence: u64,
+    pub version: Version,
+    pub ordinal: u32,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Tip {
+    /// The tip of a new log over an image at `version`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.version == version, out.sequence == 0, out.ordinal == 0,
+    ))]
+    pub fn birth(version: Version) -> Self { Self { sequence: 0, version, ordinal: 0 } }
+}
 
 /// What a decision does to the version of its database.
 #[derive(Clone, Copy)]

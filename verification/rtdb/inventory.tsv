@@ -4488,6 +4488,7 @@ rust/crates/frame-evidence/src/audit.rs	w28_c13_steps	verus	keep	r-w1-core	W28-C
 rust/crates/frame-evidence/src/audit/bound_step.rs	audit_bound	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active
 rust/crates/frame-evidence/src/audit/placed.rs	w28_c13_steps	verus	keep	r-w1-core	W28-C13: Pure decisions for feed pages, unnamed labels, floor evidence, dense union legs, audited byte ranges and worker defaults. (w28_c13_steps)	design	active
 rust/crates/frame-evidence/src/audit/placed_step.rs	w28_c13_steps	verus	keep	r-w1-core	W28-C13: Pure decisions for feed pages, unnamed labels, floor evidence, dense union legs, audited byte ranges and worker defaults. (w28_c13_steps)	design	active
+rust/crates/frame-evidence/src/audit/row.rs	audit_bound	verus	keep	r-w1-core	Canonical audit rows start with the row version and append distinct null and Boolean images.	design	active
 rust/crates/frame-evidence/src/certificate.rs	codec	verus	keep	r-w2-fold	Caller input for codec Verus contract	design	active
 rust/crates/frame-evidence/src/certificate.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment certificate input	design	active
 rust/crates/frame-evidence/src/certificate.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.CommitEvidence.shown_in_journal: the verdict on a reply that states a decision (at_cut, certifies, admit_segment, check)	design	active
@@ -8555,6 +8556,7 @@ rust/crates/value/src/database/identity.rs	w23_c02_steps	verus	keep	r-w1-core	Da
 rust/crates/value/src/database/identity.rs	w24_c01_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	w26_c07_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	w29_c16_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
+rust/crates/value/src/database/identity.rs	w32_c03_steps	verus	keep	r-w1-core	Decision log birth preserves the image version.	design	active
 rust/crates/value/src/database/identity.rs	w35_c04_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	w42_a13_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	witness_line	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
@@ -8637,6 +8639,7 @@ rust/crates/value/src/record_field.rs	w23_c02_steps	verus	keep	r-w1-core	Databas
 rust/crates/value/src/record_field.rs	w24_c01_steps	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	w26_c07_steps	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	w29_c16_steps	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
+rust/crates/value/src/record_field.rs	w32_c03_steps	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	w35_c04_steps	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	w42_a13_steps	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active
 rust/crates/value/src/record_field.rs	witness_line	verus	keep	r-w1-core	Database identifiers require an exact sixteen-byte field.	design	active

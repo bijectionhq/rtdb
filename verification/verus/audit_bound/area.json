@@ -7,6 +7,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::row::CanonicalRowEncoder::new": "rust/crates/frame-evidence/src/audit/row.rs",
+    "proof::row::CanonicalRowEncoder::write_null": "rust/crates/frame-evidence/src/audit/row.rs",
+    "proof::row::CanonicalRowEncoder::write_bool": "rust/crates/frame-evidence/src/audit/row.rs",
+    "proof::row::CanonicalRowEncoder::finish": "rust/crates/frame-evidence/src/audit/row.rs",
     "proof::bound_step::frame_shows": "rust/crates/frame-evidence/src/audit/bound_step.rs",
     "proof::bound_step::proves_every_row": "rust/crates/frame-evidence/src/audit/bound_step.rs",
     "proof::bound_step::anchor_holds": "rust/crates/frame-evidence/src/audit/bound_step.rs",
@@ -22,6 +26,91 @@
     "proof::laws::a_foreign_anchor_holds_nothing": "verification/verus/audit_bound/laws.rs"
   },
   "controls": {
+    "row_starts_at_wrong_version": {
+      "defect": "The encoder emits an unknown row version.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "find": "bytes.push(CANONICAL_ROW_VERSION);",
+          "replace": "bytes.push(2);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_null_uses_boolean_tag": {
+      "defect": "A null cell starts a Boolean value.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "find": "self.bytes.push(VALUE_TAG_NULL);",
+          "replace": "self.bytes.push(VALUE_TAG_BOOL);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "function": "write_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_boolean_inverted": {
+      "defect": "The row commits to the opposite Boolean.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "find": "self.bytes.push(if value { 1 } else { 0 });",
+          "replace": "self.bytes.push(if value { 0 } else { 1 });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "function": "write_bool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_boolean_missing_tag": {
+      "defect": "A Boolean payload loses its tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "find": "self.bytes.push(VALUE_TAG_BOOL);",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "function": "write_bool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_drops_encoded_cells": {
+      "defect": "Finalization loses the encoded row.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "find": "        self.bytes\n",
+          "replace": "        Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_without_rows_verifies": {
       "defect": "An answer that returned no row counts as verified.",
       "mutate": [

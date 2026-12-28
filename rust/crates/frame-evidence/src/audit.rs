@@ -16,6 +16,10 @@ mod bound_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod placed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row;
+
+pub use row::{CANONICAL_ROW_VERSION, CanonicalRowEncoder};
 
 use bound_step::{
     Shows, anchor_for_database, anchor_holds, canonical_f32_bits, canonical_f64_bits, catalog_path_links_ok,
@@ -38,9 +42,6 @@ pub const AUDIT_DIR_DOMAIN: &[u8] = b"rtdb/audit-dir/v1\0";
 /// Protobuf field tag for `optional bytes dir_commitment = 13` in `rtdb.fold.catalog.Publication.File`:
 /// `(13 << 3) | 2 = 0x6a`, followed by length `32 = 0x20`.
 pub const PUBLICATION_DIR_COMMITMENT_PREFIX: [u8; 2] = [(13 << 3) | 2, 32];
-
-/// Canonical row byte format version.
-pub const CANONICAL_ROW_VERSION: u8 = 1;
 
 /// Computes the salted RFC 6962 leaf hash of one canonical row at `row_index`.
 pub fn audit_row_leaf(salt: &[u8; 32], row_index: u32, canonical_row_bytes: &[u8]) -> Hash {
@@ -68,20 +69,6 @@ pub fn catalog_page_digest(bytes: &[u8]) -> Hash {
     Sha256::digest(bytes).into()
 }
 
-/// Canonical deterministic encoder for a row's logical contents. A stored row, which carries no table definition, and a row
-/// of an answer give the same bytes:
-/// - `Binary` and `Id` both use tag `6`.
-/// - `Point { lon, lat }` encodes identically to `Struct` with sorted fields `"lat"` (F64) and `"lon"` (F64).
-/// - Null declared columns and null struct fields are omitted.
-/// - `ValidTime::ALWAYS` / `Interval::ALL` encode as `(valid_from = i64::MIN, valid_to = None)`.
-/// - `_units` are deduplicated and sorted lexicographically.
-#[derive(Clone, Debug, Default)]
-pub struct CanonicalRowEncoder {
-    bytes: Vec<u8>,
-}
-
-const VALUE_TAG_NULL: u8 = 0;
-const VALUE_TAG_BOOL: u8 = 1;
 const VALUE_TAG_INT64: u8 = 2;
 const VALUE_TAG_FLOAT64: u8 = 3;
 const VALUE_TAG_DECIMAL: u8 = 4;
@@ -93,10 +80,6 @@ const VALUE_TAG_LIST: u8 = 9;
 const VALUE_TAG_STRUCT: u8 = 10;
 
 impl CanonicalRowEncoder {
-    pub fn new() -> Self {
-        Self { bytes: vec![CANONICAL_ROW_VERSION] }
-    }
-
     pub fn write_header(
         &mut self,
         id: &[u8],
@@ -128,15 +111,6 @@ impl CanonicalRowEncoder {
 
     pub fn write_column_name(&mut self, name: &str) {
         self.write_bytes(name.as_bytes());
-    }
-
-    pub fn write_null(&mut self) {
-        self.bytes.push(VALUE_TAG_NULL);
-    }
-
-    pub fn write_bool(&mut self, value: bool) {
-        self.bytes.push(VALUE_TAG_BOOL);
-        self.bytes.push(u8::from(value));
     }
 
     pub fn write_i64(&mut self, value: i64) {
@@ -193,10 +167,6 @@ impl CanonicalRowEncoder {
     pub fn begin_struct(&mut self, len: usize) {
         self.bytes.push(VALUE_TAG_STRUCT);
         self.write_u32(len);
-    }
-
-    pub fn finish(self) -> Vec<u8> {
-        self.bytes
     }
 
     #[allow(clippy::expect_used, reason = "No value RTDB stores holds 4 GiB or 2^32 members, and a wrapped length would let two rows share one digest.")]
@@ -611,6 +581,15 @@ mod tests {
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(version - 1), chain, chain, root, at);
         let path = PlainBatch::new(seal, vec![commit]).unwrap().path(at).unwrap();
         SealedFrame { genesis, seal, opening, path }
+    }
+
+    #[test]
+    fn null_and_boolean_cells_have_distinct_canonical_bytes() {
+        let mut row = CanonicalRowEncoder::new();
+        row.write_null();
+        row.write_bool(false);
+        row.write_bool(true);
+        assert_eq!(row.finish(), [1, 0, 1, 0, 1, 1]);
     }
 
     fn canonical_sample_row(id: &[u8], value: i64, origin: u64) -> Vec<u8> {

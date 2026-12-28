@@ -17,18 +17,9 @@ mod decision_log_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decision_log_w35_step;
 
-/// The last decision of a log. `sequence` counts every decision, and `ordinal` those that left `version` as it was.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Tip {
-    pub sequence: u64,
-    pub version: Version,
-    pub ordinal: u32,
-}
+pub use decision_log_step::Tip;
 
 impl Tip {
-    /// The tip of a new log over an image at `version`.
-    pub fn birth(version: Version) -> Self { Self { sequence: 0, version, ordinal: 0 } }
-
     /// The tip behind one more decision, which leaves the database at `version`. `None` where a decision of this kind cannot
     /// do that, or where a counter is used up.
     pub fn after(self, kind: DecisionKind, version: Version) -> Option<Self> {
@@ -252,6 +243,12 @@ mod tests {
     use super::*;
 
     const AT: Tip = Tip { sequence: 9, version: Version(4), ordinal: 2 };
+
+    #[test]
+    fn a_new_log_keeps_the_image_version_and_begins_both_counts_at_zero() {
+        let version = Version(u64::MAX);
+        assert_eq!(Tip::birth(version), Tip { sequence: 0, version, ordinal: 0 });
+    }
 
     #[test]
     fn a_stationary_decision_adds_to_the_ordinal_and_a_new_version_starts_it_again() {

@@ -49776,6 +49776,10 @@
         "rtdb_frame_evidence::audit::bound_step::proof_starts_at": "rust/crates/frame-evidence/src/audit/bound_step.rs",
         "rtdb_frame_evidence::audit::bound_step::proves_every_row": "rust/crates/frame-evidence/src/audit/bound_step.rs",
         "rtdb_frame_evidence::audit::bound_step::row_matches_slot": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+        "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::new": "rust/crates/frame-evidence/src/audit/row.rs",
+        "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::write_null": "rust/crates/frame-evidence/src/audit/row.rs",
+        "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::write_bool": "rust/crates/frame-evidence/src/audit/row.rs",
+        "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::finish": "rust/crates/frame-evidence/src/audit/row.rs",
         "rtdb_frame_evidence::audit::placed::contains_at": "rust/crates/frame-evidence/src/audit/placed.rs",
         "rtdb_frame_evidence::audit::placed::placed_step::has_room": "rust/crates/frame-evidence/src/audit/placed_step.rs",
         "rtdb_frame_evidence::certificate::certificate_step::anomaly_kind": "rust/crates/frame-evidence/src/certificate_step.rs",
@@ -49811,6 +49815,7 @@
         "rtdb_frame_evidence::commit_proof::commit_proof_step::CommitRequirement::for_reply": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::successor_form": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::writer_refusal": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::decision_log::decision_log_step::Tip::birth": "rust/crates/frame-evidence/src/decision_log_step.rs",
         "rtdb_frame_evidence::decision_log::decision_log_step::counters_after": "rust/crates/frame-evidence/src/decision_log_step.rs",
         "rtdb_frame_evidence::decision_log::decision_log_step::movement": "rust/crates/frame-evidence/src/decision_log_step.rs",
         "rtdb_frame_evidence::decision_log::decision_log_step::next_ordinal": "rust/crates/frame-evidence/src/decision_log_step.rs",
@@ -50041,6 +50046,62 @@
         "rust/crates/frame-evidence/src/writer_evidence/path.rs"
       ],
       "controls": {
+        "row_starts_at_wrong_version": {
+          "function": "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::new",
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "find": "bytes.push(CANONICAL_ROW_VERSION);",
+          "replace": "bytes.push(2);",
+          "defect": "The encoder emits an unknown row version."
+        },
+        "row_null_uses_boolean_tag": {
+          "function": "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::write_null",
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "find": "self.bytes.push(VALUE_TAG_NULL);",
+          "replace": "self.bytes.push(VALUE_TAG_BOOL);",
+          "defect": "A null cell starts a Boolean value."
+        },
+        "row_boolean_inverted": {
+          "function": "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::write_bool",
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "find": "self.bytes.push(if value { 1 } else { 0 });",
+          "replace": "self.bytes.push(if value { 0 } else { 1 });",
+          "defect": "The row commits to the opposite Boolean."
+        },
+        "row_boolean_missing_tag": {
+          "function": "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::write_bool",
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "find": "self.bytes.push(VALUE_TAG_BOOL);",
+          "replace": "",
+          "defect": "A Boolean payload loses its tag."
+        },
+        "row_drops_encoded_cells": {
+          "function": "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::finish",
+          "file": "rust/crates/frame-evidence/src/audit/row.rs",
+          "find": "        self.bytes\n",
+          "replace": "        Vec::new()\n",
+          "defect": "Finalization loses the encoded row."
+        },
+        "birth_counts_image_as_decision": {
+          "function": "rtdb_frame_evidence::decision_log::decision_log_step::Tip::birth",
+          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "find": "Self { sequence: 0, version, ordinal: 0 }",
+          "replace": "Self { sequence: 1, version, ordinal: 0 }",
+          "defect": "The starting image counts as a decision."
+        },
+        "birth_discards_image_version": {
+          "function": "rtdb_frame_evidence::decision_log::decision_log_step::Tip::birth",
+          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "find": "Self { sequence: 0, version, ordinal: 0 }",
+          "replace": "Self { sequence: 0, version: Version(0), ordinal: 0 }",
+          "defect": "A log over an existing image forgets its version."
+        },
+        "birth_starts_behind_version": {
+          "function": "rtdb_frame_evidence::decision_log::decision_log_step::Tip::birth",
+          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "find": "Self { sequence: 0, version, ordinal: 0 }",
+          "replace": "Self { sequence: 0, version, ordinal: 1 }",
+          "defect": "A new log claims a stationary decision at birth."
+        },
         "batch_ends_at_predecessor": {
           "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::end",
           "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
