@@ -48,6 +48,40 @@
       "defect": "The last byte of the draw is discarded.",
       "mutate": [{"file": "rust/crates/effects/src/entropy/layout.rs", "find": "    bytes\n}", "replace": "    bytes[15] = 0;\n    bytes\n}"}],
       "expect": [{"file": "rust/crates/effects/src/entropy/layout.rs", "function": "uuid_v4", "category": "postcondition not satisfied"}]
+    },
+    "clear_the_namespace_prefix": {
+      "defect": "Clears the first namespace byte while constructing the object space.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
+          "find": "Self { Self(bytes) }",
+          "replace": "Self { let mut id = bytes; id[0] = 0; Self(id) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
+          "function": "from_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clear_the_namespace_suffix": {
+      "defect": "Clears the last namespace byte on export.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
+          "find": "[u8; 32] { self.0 }",
+          "replace": "[u8; 32] { let mut id = self.0; id[31] = 0; id }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -182,6 +182,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "reverse_log_order": {
+      "defect": "Compares positions in reverse order within a log.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
+          "find": "same_log(self.log.0, other.log.0), self.through.0, other.through.0)",
+          "replace": "same_log(self.log.0, other.log.0), other.through.0, self.through.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
+          "function": "order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_database_order": {
+      "defect": "Compares versions in reverse order within a database.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
+          "find": "self.database.same(other.database), self.version.0, other.version.0)",
+          "replace": "self.database.same(other.database), other.version.0, self.version.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
+          "function": "order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_log_identity_on_input": {
+      "defect": "Constructs every log identity from zero bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
+          "find": "Self { Self(bytes) }",
+          "replace": "Self { Self([0; 32]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
+          "function": "from_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_log_identity_on_output": {
+      "defect": "Returns the zero identity for a nonzero log.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
+          "find": "[u8; 32] { self.0 }",
+          "replace": "[u8; 32] { [0; 32] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "encode_a_cut_without_its_database": {
+      "defect": "Encodes the version under the zero database identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
+          "find": "cut_line::encode(self.database.0, self.version.0)",
+          "replace": "cut_line::encode([0; 16], self.version.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
+          "function": "to_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

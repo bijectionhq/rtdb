@@ -162,6 +162,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "frame_length_counts_bytes": {
+      "defect": "Reports the byte length instead of the number of frame entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "find": "        self.count\n    }",
+          "replace": "        self.bytes.len()\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_emptiness_uses_backing_bytes": {
+      "defect": "Judges emptiness by the backing slice instead of the entry count.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "find": "        self.count == 0",
+          "replace": "        self.bytes.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_frame_bytes": {
+      "defect": "Exposes an empty slice even for a populated frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "find": "        self.bytes\n    }",
+          "replace": "        &[]\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+          "function": "as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
