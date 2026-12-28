@@ -260,6 +260,7 @@ impl ForkedBirth {
     /// Whether the birth of an ordinary child stands first in the child's own log, on a line above every version that the
     /// child inherits. The root that it is born on can cover more than the selected cut, and then the line starts higher.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out ==> self.import() is None && position == 1 && place.one_line(),
         forall|origin: ForkOrigin| #[trigger] self.comes_from(origin) ==> out == (self.import() is None && position == 1
             && place.one_line() && match origin.cut_at() {
                 Some(point) => place.offset as int >= point.cut.basis.version.0 as int,

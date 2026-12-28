@@ -22,19 +22,7 @@ impl TryFrom<String> for BirthStatement {
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
         const REFUSED: &str = "A birth statement is 64 lowercase hexadecimal digits, not all zero";
-        let digit = |byte: u8| match byte {
-            b'0'..=b'9' => Some(byte - b'0'),
-            b'a'..=b'f' => Some(byte - b'a' + 10),
-            _ => None,
-        };
-        let digits = text.as_bytes();
-        if digits.len() != 64 { return Err(REFUSED); }
-        let mut bytes = [0; 32];
-        for (byte, pair) in bytes.iter_mut().zip(digits.chunks_exact(2)) {
-            let &[high, low] = pair else { return Err(REFUSED) };
-            let (Some(high), Some(low)) = (digit(high), digit(low)) else { return Err(REFUSED) };
-            *byte = high << 4 | low;
-        }
+        let bytes = rtdb_scalar::ordered_hex::fixed::decode_bytes::<32>(text.as_bytes()).ok_or(REFUSED)?;
         Self::new(bytes).ok_or(REFUSED)
     }
 }

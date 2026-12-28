@@ -19836,13 +19836,13 @@ rust/crates/history/src/history_pin.rs	settling_key	shell	Anomaly formatting, SH
 rust/crates/history/src/history_pin.rs	starting	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	starting_for	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	window_refusal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
-rust/crates/history/src/identity/mod.rs	encode	shell	Birth and materialization schema adapter or typed refusal
-rust/crates/history/src/identity/mod.rs	invalid	shell	Birth and materialization schema adapter or typed refusal
-rust/crates/history/src/identity/mod.rs	own_history	shell	Birth and materialization schema adapter or typed refusal
-rust/crates/history/src/identity/mod.rs	try_decode	shell	Birth and materialization schema adapter or typed refusal
-rust/crates/history/src/identity/mod.rs	unfit_import	shell	Birth and materialization schema adapter or typed refusal
-rust/crates/history/src/identity/mod.rs	unread_birth	shell	Birth and materialization schema adapter or typed refusal
-rust/crates/history/src/identity/mod.rs	unset_statement	shell	Birth and materialization schema adapter or typed refusal
+rust/crates/history/src/identity/mod.rs	encode	shell	Writes the materialized version with put_number or forwards the canonical birth bytes.
+rust/crates/history/src/identity/mod.rs	invalid	shell	Attaches INVALID_BIRTH to the supplied wording.
+rust/crates/history/src/identity/mod.rs	own_history	shell	Supplies the self-fork wording to invalid.
+rust/crates/history/src/identity/mod.rs	try_decode	shell	Reads one materialized version and checks the end of input or delegates to Birth::from_canonical_bytes.
+rust/crates/history/src/identity/mod.rs	unfit_import	shell	Supplies the missing import root or predecessor wording to invalid.
+rust/crates/history/src/identity/mod.rs	unread_birth	shell	Formats the field decoder error for invalid.
+rust/crates/history/src/identity/mod.rs	unset_statement	shell	Supplies the missing or zero statement wording to invalid.
 rust/crates/history/src/identity/audience.rs	admits	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
 rust/crates/history/src/identity/audience.rs	admitting	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
 rust/crates/history/src/identity/audience.rs	digest	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
@@ -19862,8 +19862,8 @@ rust/crates/history/src/identity/restore.rs	invalid	shell	Attaches INVALID_RESTO
 rust/crates/history/src/identity/restore.rs	malformed_scope	shell	Supplies the fixed wording for a malformed scope to invalid.
 rust/crates/history/src/identity/restore.rs	try_decode	shell	Reads the restore record with proto::Restored and maps framing failures to invalid before converting the fields.
 rust/crates/history/src/identity/restore.rs	try_from	shell	Takes the stored fields in order, each pair through both_stated, and refuses an absent one by name.
-rust/crates/history/src/identity/statement_text.rs	from_slice	shell	hex and byte-slice parsing wrapper ending in verified BirthStatement::new
-rust/crates/history/src/identity/statement_text.rs	try_from	shell	hex and byte-slice parsing wrapper ending in verified BirthStatement::new
+rust/crates/history/src/identity/statement_text.rs	from_slice	shell	Converts the slice to a 32-byte array and passes it to BirthStatement::new for the nonzero check.
+rust/crates/history/src/identity/statement_text.rs	try_from	shell	Maps failures from fixed::decode_bytes and BirthStatement::new to the same statement wording.
 rust/crates/history/src/merkle.rs	collect	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
 rust/crates/history/src/merkle.rs	default	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
 rust/crates/history/src/merkle.rs	empty	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal

@@ -66,6 +66,7 @@
     "proof::birth::ForkedBirth::imported": "rust/crates/history/src/identity/birth.rs",
     "proof::birth::ForkedBirth::terms": "rust/crates/history/src/identity/birth.rs",
     "proof::birth::ForkedBirth::import_cut": "rust/crates/history/src/identity/birth.rs",
+    "proof::birth::ForkedBirth::opens_line": "rust/crates/history/src/identity/birth.rs",
     "proof::birth::ForkedBirth::open_import": "rust/crates/history/src/identity/birth.rs",
     "proof::birth::ForkedBirth::imported_root": "rust/crates/history/src/identity/birth.rs",
     "proof::birth::ForkedBirth::child": "rust/crates/history/src/identity/birth.rs",

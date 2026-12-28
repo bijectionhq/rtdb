@@ -210,7 +210,9 @@ mod tests {
         let text = String::from(statement);
         assert_eq!(text, "ab".repeat(32));
         assert_eq!(BirthStatement::try_from(text), Ok(statement));
-        for refused in ["0".repeat(64), "AB".repeat(32), "ab".repeat(31), "zz".repeat(32)] {
+        let mixed = "09af".repeat(16);
+        assert_eq!(String::from(BirthStatement::try_from(mixed.clone()).unwrap()), mixed);
+        for refused in ["0".repeat(64), "AB".repeat(32), "ab".repeat(31), "zz".repeat(32), "a".repeat(65)] {
             assert!(BirthStatement::try_from(refused).is_err());
         }
     }

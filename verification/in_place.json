@@ -57509,6 +57509,13 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "history_import_opens_an_ordinary_line": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::opens_line",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "self.import_cut().is_some() || position != 1",
+          "replace": "position != 1",
+          "defect": "Admits an imported root as an ordinary fork when its inherited offset fits."
+        },
         "history_names_an_older_restore": {
           "function": "rtdb_history::basis::selection::classify_version",
           "file": "rust/crates/history/src/basis/selection.rs",
