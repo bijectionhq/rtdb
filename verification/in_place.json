@@ -138024,6 +138024,426 @@
           "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    same_issuer && is_restore_party\n}",
           "replace": "    same_issuer\n}"
+        },
+        "an_unlisted_digest_counts_as_other_content": {
+          "function": "rtdb_unit_store::answer_step::compared",
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "find": "        None => Content::Unread,",
+          "replace": "        None => Content::Other,",
+          "defect": "Reports different content where the listing merely lacks a digest."
+        },
+        "a_locator_is_all_zero": {
+          "function": "rtdb_unit_store::unit::locator::encode",
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "find": "at.object)); };\n    bytes\n}",
+          "replace": "at.object)); };\n    [0u8; LOCATOR_BYTES]\n}",
+          "defect": "Returns an empty locator in the place of the one that was encoded."
+        },
+        "an_erase_ends_with_the_writers": {
+          "function": "rtdb_unit_store::publication::writer_kind::WriterKind::ended_by",
+          "file": "rust/crates/unit-store/src/publication/writer_kind.rs",
+          "find": "Self::EraseProgress => EndMark::Erases,",
+          "replace": "Self::EraseProgress => EndMark::Writers,",
+          "defect": "Ends the claims of erases at the mark of the writers."
+        },
+        "a_number_gains_a_digit": {
+          "function": "rtdb_unit_store::passthrough::root_name::push_number",
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "proof! { assert(text@.take(20) =~= text@); }\n",
+          "replace": "proof! { assert(text@.take(20) =~= text@); }\n    out.push('0');\n",
+          "defect": "Writes one more digit behind the twenty of a number."
+        },
+        "a_place_is_written_as_nothing": {
+          "function": "rtdb_unit_store::passthrough::root_name::write_place",
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "    push_number(&mut out, second);\n    out\n",
+          "replace": "    push_number(&mut out, second);\n    String::new()\n",
+          "defect": "Returns an empty text in the place of the two numbers."
+        },
+        "a_birth_root_names_a_publisher": {
+          "function": "rtdb_unit_store::passthrough::root_name::write",
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "RootName::Birth => write_place(0, 0),",
+          "replace": "RootName::Birth => write_place(0, 1),",
+          "defect": "Names the birth root after the publisher 1."
+        },
+        "a_framed_record_is_empty": {
+          "function": "rtdb_unit_store::passthrough::record_frame::write",
+          "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+          "find": "proof! { assert(bytes@ =~= record(format, body@)); }\n    bytes\n",
+          "replace": "proof! { assert(bytes@ =~= record(format, body@)); }\n    Vec::new()\n",
+          "defect": "Returns no bytes in the place of the framed record."
+        },
+        "an_empty_bucket_name_is_a_destination": {
+          "function": "rtdb_unit_store::retirement::admission::destination",
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "    !name.is_empty() && n <= ",
+          "replace": "    n <= ",
+          "defect": "Accepts a bucket without a name."
+        },
+        "a_first_record_starts_at_revision_one": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::initial",
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "        Self::Open { revision: 0, sends: 0, target: RecoveryTarget::Local }\n    }",
+          "replace": "        Self::Open { revision: 1, sends: 0, target: RecoveryTarget::Local }\n    }",
+          "defect": "Starts a register one revision late."
+        },
+        "a_closed_record_takes_any_bucket": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::well_formed",
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Self::Closed { target: RecoveryTarget::Bucket(name) } => destination(name),",
+          "replace": "Self::Closed { target: RecoveryTarget::Bucket(_) } => true,",
+          "defect": "Accepts a closed record whose bucket name is no destination."
+        },
+        "a_register_without_sends_is_pending": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::pending",
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "if *sends != 0)",
+          "replace": "if *sends == 0)",
+          "defect": "Reports a pending send exactly where there is none."
+        },
+        "a_closed_name_is_not_retired": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::retired",
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Some((Self::Closed { .. } | Self::Settled, _))",
+          "replace": "Some((Self::Settled, _))",
+          "defect": "Does not count a closed name as retired."
+        },
+        "a_settled_name_is_held_from_retirement": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::payment",
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Request::Retire => Payment::Verify,",
+          "replace": "Request::Retire => Payment::Held,",
+          "defect": "Holds back the check of a name that is settled."
+        },
+        "a_closed_name_waits_for_sends": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::closing",
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Self::Closed { .. } | Self::Settled => Closing::AlreadyClosed,",
+          "replace": "Self::Closed { .. } | Self::Settled => Closing::Pending,",
+          "defect": "Waits for the sends of a name that is closed already."
+        },
+        "an_edit_drops_the_comparison_tag": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::edit",
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Some((state, tag)) => (state, Some(tag)),",
+          "replace": "Some((state, _)) => (state, None),",
+          "defect": "Edits a stored record as if it were missing."
+        },
+        "a_local_target_has_a_byte": {
+          "function": "rtdb_unit_store::retirement::admission::RecoveryTarget::bytes",
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "Self::Local => &[],",
+          "replace": "Self::Local => &[0],",
+          "defect": "Encodes the local target as a bucket name of one byte."
+        },
+        "an_empty_bucket_is_unreadable": {
+          "function": "rtdb_unit_store::retirement::admission::RecoveryTarget::read",
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "return Some(Self::Local);",
+          "replace": "return None;",
+          "defect": "Refuses the encoding of the local target."
+        },
+        "a_settled_record_is_written_as_closed": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::payload",
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "return Some(vec![SETTLED])",
+          "replace": "return Some(vec![CLOSED])",
+          "defect": "Writes the tag of a closed record for a settled one."
+        },
+        "a_settled_length_is_inverted": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::settled_length",
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "        length == 1\n",
+          "replace": "        length != 1\n",
+          "defect": "Takes every record but the settled one for settled."
+        },
+        "a_retirement_admits_an_ungated_family": {
+          "function": "rtdb_unit_store::retirement::gate::admits",
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "Job::Retire => family.requires_close(),",
+          "replace": "Job::Retire => true,",
+          "defect": "Retires names of a family that has no gate."
+        },
+        "a_late_root_is_readable": {
+          "function": "rtdb_unit_store::retirement::gate::late_send",
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "| KeyFamily::RootOfPositions => LateSend::Unreadable,",
+          "replace": "| KeyFamily::RootOfPositions => LateSend::Readable,",
+          "defect": "Reports late sends to sealed families as readable."
+        },
+        "a_listed_register_is_judged_in_reverse": {
+          "function": "rtdb_unit_store::retirement::gate::listed_settled",
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "Some(record) => Admission::settled_length(record),",
+          "replace": "Some(record) => !Admission::settled_length(record),",
+          "defect": "Reports an unsettled register as settled."
+        },
+        "a_settled_name_is_still_owed": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::state",
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "Self::Settled => RetirementState::Settled,",
+          "replace": "Self::Settled => RetirementState::Owed,",
+          "defect": "Owes a deletion that has been paid."
+        },
+        "a_name_without_transfer_ships": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::ships_to",
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "            _ => false,",
+          "replace": "            _ => true,",
+          "defect": "Reports a transfer for a name that registered none."
+        },
+        "a_missing_register_is_not_local": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::is_local",
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "matches!(sample, None | Some((Self::Open {",
+          "replace": "matches!(sample, Some((Self::Open {",
+          "defect": "Does not count a name without a register as local."
+        },
+        "an_ended_database_reads_late_sends": {
+          "function": "rtdb_unit_store::retirement::close_run::judged",
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "find": "Some(true) => Evidence::Enough(LateSend::Unreadable),",
+          "replace": "Some(true) => Evidence::Enough(LateSend::Readable),",
+          "defect": "Waits for late sends in a database that has ended."
+        },
+        "only_shipped_families_are_gated": {
+          "function": "rtdb_unit_store::retirement::permanent::gated",
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "find": "?.requires_close())",
+          "replace": "?.ships_to_recovery())",
+          "defect": "Leaves sealed families without a recovery copy ungated."
+        },
+        "a_row_of_the_subtree_is_passed_over": {
+          "function": "rtdb_unit_store::retirement::permanent::object",
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "find": "if key.is_under(directory) { Some(key) } else { None }",
+          "replace": "if key.is_under(directory) { None } else { Some(key) }",
+          "defect": "Returns the rows outside the requested subtree."
+        },
+        "an_ancestor_alone_bears_no_database": {
+          "function": "rtdb_unit_store::lineage::chain::is_born_here",
+          "file": "rust/crates/unit-store/src/lineage/chain.rs",
+          "find": "abroad: bool) -> bool { ancestors || (succeeds && !abroad) }\n\n/// [`is_born_here`]",
+          "replace": "abroad: bool) -> bool { ancestors && succeeds && !abroad }\n\n/// [`is_born_here`]",
+          "defect": "Takes a database with ancestors for a founder."
+        },
+        "a_founder_above_is_born": {
+          "function": "rtdb_unit_store::lineage::chain::is_born_above",
+          "file": "rust/crates/unit-store/src/lineage/chain.rs",
+          "find": "{ is_born_here(ancestors, !founded, abroad) }",
+          "replace": "{ is_born_here(ancestors, founded, abroad) }",
+          "defect": "Asks a birth of a founder and none of a successor."
+        },
+        "a_recorded_loss_joins_nothing": {
+          "function": "rtdb_unit_store::lineage::chain::loss",
+          "file": "rust/crates/unit-store/src/lineage/chain.rs",
+          "find": "        Loss::Joins\n",
+          "replace": "        Loss::None\n",
+          "defect": "Ignores a loss that the successor records."
+        },
+        "a_chained_id_is_unknown": {
+          "function": "rtdb_unit_store::lineage::chain::known",
+          "file": "rust/crates/unit-store/src/lineage/chain.rs",
+          "find": "if chain[i] == id { return true; }",
+          "replace": "if chain[i] == id { return false; }",
+          "defect": "Does not recognise an id that the chain holds."
+        },
+        "the_database_is_chained_for_the_id": {
+          "function": "rtdb_unit_store::lineage::chain::add",
+          "file": "rust/crates/unit-store/src/lineage/chain.rs",
+          "find": "        chain.push(id);",
+          "replace": "        chain.push(database);",
+          "defect": "Adds the database itself in the place of the new id."
+        },
+        "a_touching_link_is_out_of_bounds": {
+          "function": "rtdb_unit_store::lineage::chain::touching",
+          "file": "rust/crates/unit-store/src/lineage/chain.rs",
+          "find": "known(database, chain, successor) { return Some(i); }",
+          "replace": "known(database, chain, successor) { return Some(rest.len()); }",
+          "defect": "Returns a position behind the last link."
+        },
+        "a_taken_link_stays": {
+          "function": "rtdb_unit_store::lineage::chain::take",
+          "file": "rust/crates/unit-store/src/lineage/chain.rs",
+          "find": "    rest.remove(at)\n}",
+          "replace": "    rest[at]\n}",
+          "defect": "Returns a link and leaves it in the list."
+        },
+        "a_grown_chain_leaves_a_touching_link": {
+          "function": "rtdb_unit_store::lineage::chain::grow",
+          "file": "rust/crates/unit-store/src/lineage/chain.rs",
+          "find": "            None => return,",
+          "replace": "            None => { rest.push((database, database)); return }",
+          "defect": "Ends with a link that the chain touches still waiting."
+        },
+        "an_unlinked_child_is_heard_of": {
+          "function": "rtdb_unit_store::lineage::birth_edge::below",
+          "file": "rust/crates/unit-store/src/lineage/birth_edge.rs",
+          "find": "        if !linked { return Below::Nothing; }\n",
+          "replace": "        let _ = linked;\n",
+          "defect": "Walks into a child whose birth leads to another owner."
+        },
+        "a_kept_child_leaves": {
+          "function": "rtdb_unit_store::lineage::membership::Finish::leaves",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "Finish::Link | Finish::Keep => false,",
+          "replace": "Finish::Link | Finish::Keep => true,",
+          "defect": "Stops counting a child that stays linked."
+        },
+        "a_child_does_not_hold_its_parent": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::held",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "{ self.children != 0 || self.edit.is_some() || self.edges }",
+          "replace": "{ self.edit.is_some() || self.edges }",
+          "defect": "Lets a database with children end."
+        },
+        "a_spent_id_may_still_be_borne": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::refused_for_good",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "{ self.spent || matches!(self.birth, Fate::Never) }",
+          "replace": "{ matches!(self.birth, Fate::Never) }",
+          "defect": "Does not count a spent id as refused."
+        },
+        "an_abandoned_birth_counts_as_borne": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::settle_birth",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "Some(Membership { birth: Fate::Never, ..self })",
+          "replace": "Some(Membership { birth: Fate::Borne, ..self })",
+          "defect": "Records a birth although no root was found."
+        },
+        "a_birth_closes_the_database": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::bear",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "Bearing::Record(Membership { born: Some(parent), ..self })",
+          "replace": "Bearing::Record(Membership { born: Some(parent), closed: true, ..self })",
+          "defect": "Closes a database at its birth."
+        },
+        "an_unlinked_foreign_edge_stays": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::settles_edge",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "(self.born.is_some() && !here)\n",
+          "replace": "(self.born.is_some() && here)\n",
+          "defect": "Settles the edge of the parent that bore the child and keeps the others."
+        },
+        "a_founder_keeps_its_reference": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::settles_reference",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "{ !owned } else { founded }",
+          "replace": "{ !owned } else { !founded }",
+          "defect": "Settles the reference of an unborn child unless it is a founder."
+        },
+        "a_close_leaves_the_database_open": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::close",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "if self.opens() { Some(Membership { closed: true, ..self }) }",
+          "replace": "if self.opens() { Some(Membership { closed: false, ..self }) }",
+          "defect": "Reports a close and writes the database as open."
+        },
+        "an_edit_of_a_counted_child_opens_edges": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::begin",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "Beginning::Begin(Membership { edit: Some(edit), ..self })",
+          "replace": "Beginning::Begin(Membership { edit: Some(edit), edges: true, ..self })",
+          "defect": "Records a fork edge that nobody opened."
+        },
+        "a_finished_edit_stays_open": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::finish",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "Some(Membership { children, edit: None, ..self })",
+          "replace": "Some(Membership { children, ..self })",
+          "defect": "Ends an edit and leaves it in the register."
+        },
+        "a_refused_unlink_is_forgotten": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::spend",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "Spending::Refuse(Membership { refused: unlink, ..self })",
+          "replace": "Spending::Refuse(self)",
+          "defect": "Refuses an unlink without a record of it."
+        },
+        "an_unborn_id_is_not_spent": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::spend_unborn",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "Founding::Spend(Membership { spent: true, ..self })",
+          "replace": "Founding::Spend(self)",
+          "defect": "Reports the id as spent and writes it unspent."
+        },
+        "an_attempt_begins_without_its_read": {
+          "function": "rtdb_unit_store::lineage::child_edit_run::begin",
+          "file": "rust/crates/unit-store/src/lineage/child_edit_run.rs",
+          "find": "Next::Ask(Act::Read, ChildEditRun { link,",
+          "replace": "Next::Ask(Act::Joins, ChildEditRun { link,",
+          "defect": "Asks for the join before the manifest of the parent is read."
+        },
+        "a_page_entry_has_trailing_bytes": {
+          "function": "rtdb_unit_store::page_view::overlay::Entry::write",
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "proof! { assert(out@ =~= old(out)@ + entry_bytes(self)); }\n",
+          "replace": "proof! { assert(out@ =~= old(out)@ + entry_bytes(self)); }\n        field::put_u16(out, self.patch);\n",
+          "defect": "Writes the patch of an entry a second time behind it."
+        },
+        "a_page_entry_loses_its_patch_page": {
+          "function": "rtdb_unit_store::page_view::overlay::Entry::read",
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "        Ok(entry)\n",
+          "replace": "        Ok(Self { page, patch, patch_page: 0 })\n",
+          "defect": "Reads every overlaid page from the first page of its patch."
+        },
+        "only_one_patch_key_is_read": {
+          "function": "rtdb_unit_store::page_view::overlay::read_patches",
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "while patches.len() < count as usize {",
+          "replace": "while patches.len() < count as usize && patches.len() < 1 {",
+          "defect": "Reads one patch key, whatever the count says."
+        },
+        "only_one_page_entry_is_read": {
+          "function": "rtdb_unit_store::page_view::overlay::read_entries",
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "while entries.len() < count as usize {",
+          "replace": "while entries.len() < count as usize && entries.len() < 1 {",
+          "defect": "Reads one overlaid page, whatever the count says."
+        },
+        "distinct_patches_are_repeated": {
+          "function": "rtdb_unit_store::page_view::overlay::all_distinct",
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "        at += 1;\n    }\n    true\n",
+          "replace": "        at += 1;\n    }\n    false\n",
+          "defect": "Reports a repeated patch where all differ."
+        },
+        "an_unnamed_patch_is_accepted": {
+          "function": "rtdb_unit_store::page_view::overlay::in_order",
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "    if named == count {",
+          "replace": "    if named <= count {",
+          "defect": "Accepts patches that no entry names."
+        },
+        "entries_out_of_order_are_read": {
+          "function": "rtdb_unit_store::page_view::overlay::read",
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "    if let Err(why) = in_order(entries.as_slice(), patches.len()) { return Err(why); }\n",
+          "replace": "",
+          "defect": "Accepts an overlay whose entries are not in the one order."
+        },
+        "a_raised_floor_resets_the_generation": {
+          "function": "rtdb_unit_store::ephemeral::fence_step::WitnessFence::changed",
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "Changed::Write(Self { floor, generation: self.generation })",
+          "replace": "Changed::Write(Self { floor, generation: 0 })",
+          "defect": "Forgets the purges when the floor rises."
+        },
+        "a_manifest_without_a_write_is_whole": {
+          "function": "rtdb_unit_store::lineage::body::stored::Body::is_whole",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "if self.write == 0 { return false; }",
+          "replace": "if self.write == 0 { return true; }",
+          "defect": "Accepts a manifest that no write made."
+        },
+        "a_whole_manifest_is_not_written": {
+          "function": "rtdb_unit_store::lineage::body::stored::Body::written",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "        Some(image(self))\n",
+          "replace": "        None\n",
+          "defect": "Writes nothing for a whole manifest."
         }
       }
     },
