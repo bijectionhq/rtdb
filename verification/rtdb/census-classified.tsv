@@ -38406,8 +38406,9 @@ rust/crates/unit-store/src/lineage/body.rs	written	shell	converts manifest field
 rust/crates/unit-store/src/lineage/fork_fence.rs	admit	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	advance	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	advance_fence_queue	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	answer	shell	maps the three GroupGate verdicts to success, hold_gated or fenced
 rust/crates/unit-store/src/lineage/fork_fence.rs	bind	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/unit-store/src/lineage/fork_fence.rs	check_gating	shell	passes commit and transaction or restore matches to gate_group and maps its verdict to the corresponding refusal
+rust/crates/unit-store/src/lineage/fork_fence.rs	check_gating	shell	passes the open flag and both lazy frame scans to gate_group and returns the verdict through GroupGate::answer
 rust/crates/unit-store/src/lineage/fork_fence.rs	classify	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	close	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	close_ungranted	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
@@ -38603,9 +38604,11 @@ rust/crates/unit-store/src/passthrough.rs	birth_root	shell	formats a typed famil
 rust/crates/unit-store/src/passthrough.rs	delete_missing_ok	shell	forwards one deletion through the verified missing-object rule
 rust/crates/unit-store/src/passthrough.rs	framed	shell	converts bytes and typed framing errors around record_frame
 rust/crates/unit-store/src/passthrough.rs	misnamed_root	shell	formats a typed family path and passes it to object key admission
+rust/crates/unit-store/src/passthrough.rs	publication	shell	wraps the key admitted by ObjectKey::new and propagates its validation error
 rust/crates/unit-store/src/passthrough.rs	register_entry	shell	formats a typed family path and passes it to object key admission
 rust/crates/unit-store/src/passthrough.rs	root	shell	formats a typed family path and passes it to object key admission
 rust/crates/unit-store/src/passthrough.rs	root_object	shell	formats a typed family path and passes it to object key admission
+rust/crates/unit-store/src/passthrough.rs	roots	shell	formats the database root directory and returns the admission result from ObjectKey::new
 rust/crates/unit-store/src/passthrough.rs	segment	shell	reports invalid keys from first-byte admission
 rust/crates/unit-store/src/passthrough.rs	unframed	shell	converts bytes and typed framing errors around record_frame
 rust/crates/unit-store/src/passthrough.rs	wait	shell	applies the verified retry and jitter transitions before one clock sleep

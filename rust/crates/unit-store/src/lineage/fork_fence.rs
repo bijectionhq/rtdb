@@ -952,7 +952,7 @@ impl GatedFrames {
 
     /// HG2: a committing decision meeting the gating answers `hold-gated`; a transaction or restore `ErasureFenced`.
     fn check_gating(&self, gating: &Gating) -> Result<()> {
-        match fork_fence_step::gate_group(
+        fork_fence_step::gate_group(
             gating.is_open(),
             || self.frames.iter().any(|(_, frame)| matches!(frame, GatedFrame::Commit(writes) if gating.meets(writes))),
             || self.frames.iter().any(|(_, frame)| match frame {
@@ -960,7 +960,13 @@ impl GatedFrames {
                 GatedFrame::Restore => true,
                 GatedFrame::Commit(_) => false,
             }),
-        ) {
+        ).answer()
+    }
+}
+
+impl GroupGate {
+    fn answer(self) -> Result<()> {
+        match self {
             GroupGate::Admit => Ok(()),
             GroupGate::HoldGated => Err(hold_gated()),
             GroupGate::ErasureFenced => Err(fenced()),
