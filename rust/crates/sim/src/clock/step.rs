@@ -18,6 +18,11 @@ pub open spec fn wake_through(now: u128, target: u128) -> u128 {
     if target > now { target } else { now }
 }
 
+// lean-link: sim_values = RTDB.Serve.SimValues.allocatable
+pub open spec fn seat_available(next: u64) -> bool {
+    next < u64::MAX
+}
+
 // lean-link: sim_values = RTDB.Serve.SimValues.wallRange
 pub open spec fn wall_range(value: int) -> int {
     if value > i64::MAX { i64::MAX as int }
@@ -45,21 +50,30 @@ pub(super) fn wake_boundary(now: Duration, target: Duration) -> (Duration, u64) 
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub(super) enum Wait {
     Ready,
-    Reserve,
-    Replace(u64),
+    Pending(u64),
+    Exhausted,
 }
 
 /// Replacing a waker preserves its place among sleepers with the same deadline.
+/// Only a fresh wait advances the counter, and the split sentinel is never issued.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {
-        Wait::Ready => due_spec(now, deadline),
-        Wait::Reserve => !due_spec(now, deadline) && seat.is_none(),
-        Wait::Replace(index) => !due_spec(now, deadline) && seat == Some(index),
+        Wait::Ready => due_spec(now, deadline) && *final(next) == *old(next),
+        Wait::Pending(index) => !due_spec(now, deadline) && match seat {
+            Some(prior) => index == prior && *final(next) == *old(next),
+            None => index == *old(next) && seat_available(index) && *final(next) == index + 1,
+        },
+        Wait::Exhausted => !due_spec(now, deadline) && seat.is_none()
+            && !seat_available(*old(next)) && *final(next) == *old(next),
     },
 ))]
-pub(super) fn registration(now: u128, deadline: u128, seat: Option<u64>) -> Wait {
+pub(super) fn registration(now: u128, deadline: u128, seat: Option<u64>, next: &mut u64) -> Wait {
     if due(now, deadline) { return Wait::Ready; }
-    match seat { Some(index) => Wait::Replace(index), None => Wait::Reserve }
+    if let Some(index) = seat { return Wait::Pending(index); }
+    if *next == u64::MAX { return Wait::Exhausted; }
+    let index = *next;
+    *next = index + 1;
+    Wait::Pending(index)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -99,10 +113,15 @@ mod tests {
 
     #[test]
     fn only_a_new_future_wait_reserves_a_seat() {
-        assert_eq!(registration(8, 9, None), Wait::Reserve);
-        assert_eq!(registration(8, 9, Some(7)), Wait::Replace(7));
-        assert_eq!(registration(9, 9, Some(7)), Wait::Ready);
-        assert_eq!(registration(10, 9, None), Wait::Ready);
+        let last = u64::MAX - 1;
+        let mut next = last;
+        assert_eq!(registration(10, 9, None, &mut next), Wait::Ready);
+        assert_eq!(registration(8, 9, None, &mut next), Wait::Pending(last));
+        assert_eq!(next, u64::MAX);
+        assert_eq!(registration(8, 9, Some(last), &mut next), Wait::Pending(last));
+        assert_eq!(registration(9, 9, Some(last), &mut next), Wait::Ready);
+        assert_eq!(registration(8, 9, None, &mut next), Wait::Exhausted);
+        assert_eq!(next, u64::MAX);
     }
 
     #[test]

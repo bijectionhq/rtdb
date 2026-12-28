@@ -54,10 +54,13 @@ def due (now deadline : Nat) : Prop := deadline ≤ now
 
 def wakeThrough (now target : Nat) : Nat := max now target
 
-theorem wakes_exactly_due (now target deadline seat : Nat) (allocated : seat < 18446744073709551615) :
+def allocatable (seat : Nat) : Prop := seat + 1 ≤ 18446744073709551615
+
+theorem wakes_exactly_due (now target deadline seat : Nat) (allocated : allocatable seat) :
     (deadline < wakeThrough now target ∨
       (deadline = wakeThrough now target ∧ seat < 18446744073709551615)) ↔
       due now deadline ∨ due target deadline := by
+  unfold allocatable at allocated
   unfold wakeThrough due
   omega
 

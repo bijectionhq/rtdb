@@ -68,5 +68,12 @@
     "find": "if target > now { target } else { now }",
     "replace": "if target > now { now } else { target }",
     "theorem": "link_wake_through"
+  },
+  {
+    "name": "allocate_split_sentinel",
+    "file": "rust/crates/sim/src/clock/step.rs",
+    "find": "next < u64::MAX",
+    "replace": "next <= u64::MAX",
+    "theorem": "link_seat_available"
   }
 ]

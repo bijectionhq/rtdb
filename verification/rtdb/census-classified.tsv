@@ -31118,7 +31118,7 @@ rust/crates/sim/src/clock.rs	cooperate	shell	Boxes Tokio's budget yield for the 
 rust/crates/sim/src/clock.rs	drop	shell	Removes the registered wait from the clock under the line lock.
 rust/crates/sim/src/clock.rs	new	shell	Captures the host tick and creates an empty line, or attaches the wall epoch and a zeroed atomic skew to that clock.
 rust/crates/sim/src/clock.rs	now	shell	Projects elapsed time onto the host tick or passes epoch, elapsed microseconds and atomic skew to step::wall_micros.
-rust/crates/sim/src/clock.rs	poll	shell	Applies step::registration under the line lock, allocating a seat only on Reserve and installing the current task's waker.
+rust/crates/sim/src/clock.rs	poll	shell	Runs step::registration under the line lock, installs the waker at the returned seat, returns on readiness and stops on exhaustion.
 rust/crates/sim/src/clock.rs	skew	shell	Stores the requested wall offset atomically.
 rust/crates/sim/src/clock.rs	sleep_until	shell	Converts the host deadline to an elapsed duration and boxes an unregistered sleep.
 rust/crates/sim/src/clock.rs	spawn	shell	Hands the task to the current Tokio runtime with cancellation on drop, returning the task on runtime lookup failure.

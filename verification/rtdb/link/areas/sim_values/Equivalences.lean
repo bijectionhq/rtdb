@@ -46,4 +46,9 @@ theorem link_wake_through (now target : Nat) :
   unfold wake_through wakeThrough
   split <;> omega
 
+theorem link_seat_available (next : Nat) :
+    seat_available next ↔ allocatable next := by
+  unfold seat_available allocatable
+  omega
+
 end RTDB.Link.sim_values

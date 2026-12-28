@@ -366,12 +366,12 @@
       ]
     },
     "sim_registration": {
-      "defect": "Reserves another seat on a repeated poll.",
+      "defect": "Replaces an existing seat with the next unallocated index.",
       "mutate": [
         {
           "file": "rust/crates/sim/src/clock/step.rs",
-          "find": "Some(index) => Wait::Replace(index)",
-          "replace": "Some(index) => Wait::Reserve"
+          "find": "return Wait::Pending(index);",
+          "replace": "return Wait::Pending(*next);"
         }
       ],
       "expect": [
@@ -650,6 +650,40 @@
         {
           "file": "verification/verus/sim_values/proof.rs",
           "function": "as_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_seat_reuse": {
+      "defect": "Leaves a newly allocated seat free for the next sleeper.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "find": "*next = index + 1;",
+          "replace": "*next = index;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "function": "registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_seat_exhaustion": {
+      "defect": "Hands out the wake boundary after the last usable seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "find": "return Wait::Exhausted;",
+          "replace": "return Wait::Pending(*next);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "function": "registration",
           "category": "postcondition not satisfied"
         }
       ]

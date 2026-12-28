@@ -64,14 +64,10 @@ impl Future for Sleep<'_> {
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
         let mut line = self.clock.line.lock();
-        let seat = match step::registration(line.now.as_nanos(), self.deadline.as_nanos(), self.seat) {
+        let seat = match step::registration(line.now.as_nanos(), self.deadline.as_nanos(), self.seat, &mut line.seats) {
             Wait::Ready => return Poll::Ready(()),
-            Wait::Replace(seat) => seat,
-            Wait::Reserve => {
-                let seat = line.seats;
-                line.seats += 1;
-                seat
-            }
+            Wait::Pending(seat) => seat,
+            Wait::Exhausted => panic!("simulated clock exhausted its sleeper seats"),
         };
         line.sleepers.insert((self.deadline, seat), context.waker().clone());
         drop(line);
