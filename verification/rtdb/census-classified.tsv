@@ -32036,11 +32036,14 @@ rust/crates/storage-encoding/src/exact_sum.rs	text	shell	writes each limb with t
 rust/crates/storage-encoding/src/exact_sum.rs	to_decimal_128	shell	zeros_after, narrowed_digits and signed_number choose the digits, the scale and the number
 rust/crates/storage-encoding/src/exact_sum.rs	total	shell	names the case that the proved chosen gives
 rust/crates/storage-encoding/src/exact_sum.rs	unscaled_at	shell	Forwards an exact rescale to the coefficient narrowing operation.
+rust/crates/storage-encoding/src/exact_sum.rs	value	shell	Reinterprets the rounded bits supplied by ExactSum::bits as an f64.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	add	shell	Decodes both operands and wraps the result of limbs::add_modulo.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	coefficient	shell	Constructs the physical coefficient from limbs::encode without changing its bytes.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	from_le_bytes	shell	Stores the 32 supplied bytes unchanged in the non-Arrow coefficient.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	narrow	shell	Passes the four decoded limbs to read_integer for the sign-extension check.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	negate	shell	Wraps the two’s-complement limbs returned by magnitude::negated.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	negative	shell	Passes the decoded coefficient to limbs::sign_bit.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	to_le_bytes	shell	Returns the non-Arrow coefficient’s complete byte array.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	widen	shell	Wraps the sign-extended limbs from wide_integer as a coefficient.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	words	shell	Passes the physical coefficient bytes to limbs::decode.
 rust/crates/storage-encoding/src/exact_sum/wide.rs	at_least	shell	compares two whole numbers by one num_bigint call; the exact_sum area states its result as trusted
@@ -32086,10 +32089,15 @@ rust/crates/storage-encoding/src/id.rs	table	shell	Borrows the table reference h
 rust/crates/storage-encoding/src/id.rs	table_iids	shell	Borrows the TableIids supplied to RowIids.
 rust/crates/storage-encoding/src/id.rs	validate	shell	certified: declarable decides; words the refusal
 rust/crates/storage-encoding/src/id.rs	validate_catalog	shell	certified: declarable_in_catalog decides; words the refusal
+rust/crates/storage-encoding/src/index_key.rs	ordered_field	shell	Supplies ordered_scalar and the destination buffer to append_field.
+rust/crates/storage-encoding/src/index_key.rs	ordered_scalar	shell	Supplies the canonical floating key encoder to value::scalar.
+rust/crates/storage-encoding/src/index_key.rs	retained_field	shell	Supplies the bit-preserving floating encoder to value::scalar and forwards its result to append_field.
 rust/crates/storage-encoding/src/index_key.rs	split_ordered_field	shell	gives the proved split of the key and the reader of ordered floats to the proved first value
 rust/crates/storage-encoding/src/index_key.rs	split_retained_field	shell	gives the proved split of the key and the reader of retained floats to the proved first value
 rust/crates/storage-encoding/src/index_key.rs	utf8	shell	gives the UTF-8 answer of the standard library to the proved choice of an undamaged text
 rust/crates/storage-encoding/src/index_key/ranges.rs	from	shell	Passes one range to of.
+rust/crates/storage-encoding/src/index_key/ranges.rs	into_iter	shell	Delegates iteration over borrowed ranges to KeyRanges::iter.
+rust/crates/storage-encoding/src/index_key/ranges.rs	iter	shell	Borrows the existing range vector in storage order.
 rust/crates/storage-encoding/src/index_key/ranges.rs	of	shell	Sorts the open ranges and appends or lengthens the last one as touches and ends_later say.
 rust/crates/storage-encoding/src/key_id.rs	attached	shell	reads the listed units; key_id_step::carried decides what the cell says of its row
 rust/crates/storage-encoding/src/key_id.rs	intersects	shell	one library comparison of two sets
@@ -32143,6 +32151,7 @@ rust/crates/storage-encoding/src/record_reader.rs	once	shell	attaches the record
 rust/crates/storage-encoding/src/record_reader.rs	refused	shell	formats the selected field failure under the record code
 rust/crates/storage-encoding/src/record_reader.rs	required	shell	attaches the record diagnostic to the required field verdict
 rust/crates/storage-encoding/src/record_reader.rs	set	shell	once decides on the insertion of each member
+rust/crates/storage-encoding/src/row_key.rs	row_key	shell	Forwards the leading component and opaque suffix unchanged to row_key_step::owned_key.
 rust/crates/storage-encoding/src/row_key.rs	with_row_key	shell	borrows scratch storage for the key and passes it to the lookup
 rust/crates/storage-encoding/src/schema.rs	behind_schema	shell	words one refusal and its context
 rust/crates/storage-encoding/src/schema.rs	decode	shell	open_as of the verified frame decides; words its refusals
