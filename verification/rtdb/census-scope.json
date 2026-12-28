@@ -1647,16 +1647,6 @@
       "model": "IdentityAndMembershipConcurrency",
       "test": "rust/crates/auth/src/policy_cache/signer_watch.rs::a_register_read_past_the_deadline_cannot_publish_roots"
     },
-    "rust/crates/typed-memory/src/memory/source.rs::select_samples": {
-      "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/typed-memory/src/memory/tests.rs::indexed_history_matches_scanned_windows_across_overwrites_and_gaps"
-    },
-    "rust/crates/typed-memory/src/lib.rs::complete_read": {
-      "test": "rust/crates/typed-memory/src/memory/tests.rs::inline_reads_resume_cooperative_yields_and_refuse_external_waits"
-    },
-    "rust/crates/typed-memory/src/memory.rs::yield_read": {
-      "test": "rust/crates/typed-memory/src/memory/tests.rs::inline_reads_resume_cooperative_yields_and_refuse_external_waits"
-    },
     "rust/crates/query/src/sections/read.rs::answer_at": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/query/src/sections/read.rs::primary_replay_masks_the_committed_key_before_visibility_and_projects_after_filtering"

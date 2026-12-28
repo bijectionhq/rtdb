@@ -58,9 +58,9 @@
    "run": "cargo test --locked -p rtdb-host --test fault_sweep retired_keyring_refuses_recreation_through_the_key_home",
    "note": "A keyring over a memory key home: created, retired and asked for again."},
   {"name": "vopr_tree",
-   "files": ["rust/crates/typed-memory/tests/vopr_tree.rs"],
-   "run": "cargo test --locked -p rtdb-typed-memory --test vopr_tree",
-   "note": "The in-memory adapter database. It has no disk, clock or network."},
+   "files": ["rust/crates/embedded/src/reference/vopr_tree.rs"],
+   "run": "cargo test --locked -p rtdb-embedded --lib reference::vopr_tree::",
+   "note": "The embedded reference model explores branches of the shared transaction fold in memory."},
   {"name": "vopr_sync",
    "files": ["rust/crates/writer/tests/vopr_sync.rs"],
    "run": "cargo test --locked -p rtdb-writer --test vopr_sync",
@@ -109,7 +109,6 @@
   {"class": "concurrent_retry", "pattern": "\\bBuggifyGuard::enter\\(", "what": "delays and lost races at the buggify! sites of the shipped code"}
  ],
  "not_harness": [
-  {"files": "rust/crates/crypto/src/simulation.rs", "reason": "a fast cipher for sweeps; it injects nothing and runs nothing"},
-  {"files": "rust/crates/typed-memory/src/memory/tests/erased_everywhere.rs", "reason": "unit tests of one snapshot after one erase, without a schedule"}
+  {"files": "rust/crates/crypto/src/simulation.rs", "reason": "a fast cipher for sweeps; it injects nothing and runs nothing"}
  ]
 }

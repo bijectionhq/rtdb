@@ -118,7 +118,6 @@ rust/crates/trust	kernel	165	68	3	17	0	1	0	35	29	12	70.97	71	57.26	0
 rust/crates/tx	kernel	4585	942	181	238	0	0	0	2026	1020	178	40.18	1123	33.16	0
 rust/crates/tx-contract	kernel	212	72	2	18	0	0	0	67	30	23	57.86	74	46.54	0
 rust/crates/typed-engine	kernel	1091	206	28	87	0	37	0	492	154	87	37.76	233	27.41	0
-rust/crates/typed-memory	kernel	2831	433	130	129	0	0	3	1302	704	130	34.65	563	28.19	0
 rust/crates/typed-model	kernel	2621	1135	174	91	0	41	1	572	366	241	69.51	1308	64.95	0
 rust/crates/unit-store	kernel	2037	396	23	110	0	0	4	937	422	145	35.99	415	28.23	0
 rust/crates/value	kernel	449	206	23	32	0	13	0	79	55	41	73.94	229	64.87	0
