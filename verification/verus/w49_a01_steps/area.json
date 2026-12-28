@@ -20,6 +20,23 @@
     "proof::laws::put_requires_the_requested_units": "verification/verus/w49_a01_steps/laws.rs"
   },
   "controls": {
+    "mark_reply_inverts_lost": {
+      "defect": "Retries a definite failure and propagates a lost comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/staging_w49_step.rs",
+          "find": "Err((true, _)) => Ok(None),\n        Err((false, error)) => Err(error),",
+          "replace": "Err((false, _)) => Ok(None),\n        Err((true, error)) => Err(error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/staging_w49_step.rs",
+          "function": "mark_reply_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w49-a01-show-closed-mark": {
       "defect": "Shows a closed restore instead of releasing its mark.",
       "mutate": [

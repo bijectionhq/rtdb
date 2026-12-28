@@ -114,6 +114,57 @@
     "proof::write_step::uncompressed_spans_complete": "rust/crates/ipc/src/write_step.rs"
   },
   "controls": {
+    "iid_lookup_loses_prepaid_leaf": {
+      "defect": "Reports an absent leaf when the lookup was prepaid.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "(Some(found), Some(budget)) => IidLookup::Prepaid(found, budget),",
+          "replace": "(Some(_), Some(_)) => IidLookup::Absent,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "function": "iid_lookup_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "iid_span_loses_insertion_point": {
+      "defect": "Includes earlier identities in the requested range.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "Some((first, first + equal))",
+          "replace": "Some((0, first + equal))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "function": "iid_span_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "merge_time_prefers_predecessor": {
+      "defect": "Hides a regressing new time when both tables have a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "(_, Some(time)) => time,",
+          "replace": "(Some(previous), Some(_)) => previous, (None, Some(time)) => time,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "function": "merge_time_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w9_funded_aligned_valid_lt": {
       "defect": "Rejects byte_len equal to allocated_bytes.",
       "mutate": [

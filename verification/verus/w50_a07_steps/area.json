@@ -31,6 +31,23 @@
     "proof::laws::only_proof_permits_rootless_end": "verification/verus/w50_a07_steps/laws.rs"
   },
   "controls": {
+    "stage_edit_inverts_closure": {
+      "defect": "Only edits the owned stage after it has closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/staging_w50_step.rs",
+          "find": "Some(true) => !closed,",
+          "replace": "Some(true) => closed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/staging_w50_step.rs",
+          "function": "stage_edit_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w50-a07-foreign-retry": {
       "defect": "Resumes a mark held by a different retry or epoch.",
       "mutate": [
