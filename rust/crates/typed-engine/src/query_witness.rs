@@ -390,7 +390,7 @@ impl QueryReplay {
         let mut erasure = self.erasure.clone();
         let table = predicate.table.table_ref();
         let visibility = source.visibility_column(&table);
-        let access = scope.for_table(visibility.is_some());
+        let access = scope.access();
         if query_witness_step::needs_table_erasure(
             access == RowAccess::Hidden,
             matches!(self.query.shape, Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. }),

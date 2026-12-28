@@ -966,7 +966,6 @@ impl MemoryDatabase {
         table: &'a Table,
         units: &BTreeSet<KeyId>,
         addresses: &mut BTreeSet<(TableName, Vec<u8>, rtdb_typed_model::model::ValidTime)>,
-        labels: &mut BTreeMap<TableName, BTreeSet<Vec<u8>>>,
         rows: &mut BTreeMap<(TableName, Vec<u8>), &'a Option<rtdb_domain::scope::ScopeTagColumn>>,
     ) {
         for key in table.unit_row_keys(units) {
@@ -974,9 +973,6 @@ impl MemoryDatabase {
             if !history.iter().any(|event| event.erased(units)) { continue; }
             for event in history.iter().filter(|event| event.erased(units)) {
                 addresses.insert((name.clone(), key.clone(), event.valid));
-                if let Some(label) = table.visibility.as_ref().and_then(|label| event.row()?.scope_label(&label.column)) {
-                    labels.entry(name.clone()).or_default().insert(label.to_vec());
-                }
             }
             rows.insert((name.clone(), key), &table.visibility);
         }
@@ -990,15 +986,14 @@ impl MemoryDatabase {
 
     /// The addresses an ancestor's erases remove from this member's retained history, and their feed changes.
     fn purge_changes(&self, units: &BTreeSet<KeyId>, closed: &BTreeSet<KeyId>) -> (ErasedAddresses, Vec<StoredChange>) {
-        let (mut addresses, mut labels, mut rows) = (BTreeSet::new(), BTreeMap::new(), BTreeMap::new());
+        let (mut addresses, mut rows) = (BTreeSet::new(), BTreeMap::new());
         let mut erased = ErasedAddresses { inherited: true, ..ErasedAddresses::default() };
         for entry in self.history.values() {
             erased.record_series(entry, units);
             for (name, table) in &entry.state.tables {
-                Self::record_table_purge_changes(name, table, units, &mut addresses, &mut labels, &mut rows);
+                Self::record_table_purge_changes(name, table, units, &mut addresses, &mut rows);
             }
         }
-        erased.labels = labels;
         for (table, key, valid) in addresses { erased.by_table.entry(table).or_default().push((key, valid)); }
         let feed = rows.into_iter().flat_map(|((table, key), visibility)| {
             let surviving = self.surviving_for_purge(&table, &key, units, closed);

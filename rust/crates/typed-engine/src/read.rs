@@ -4459,7 +4459,7 @@ async fn open_candidate<S: SectionSource>(
         budget.charge((lower.capacity() + upper.capacity()) as u64)?;
         ranges.push((lower, upper));
     }
-    if read_step::opens_candidate_directly(width, index::MAX_ORDERED_PREFIXES) {
+    if read_step::opens_candidate_directly(width, rtdb_typed_model::seek::prefix::MAX_ORDERED_PREFIXES) {
         let temporal = key.valid.map(|valid| (valid, now));
         return Ok(Opening::Direct(index_entries(captured, &key.section, ranges, Reach::Enclosing, budget, temporal).await?));
     }

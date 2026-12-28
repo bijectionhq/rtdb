@@ -542,7 +542,7 @@ fn decode_operation(input: &mut &[u8], tag: u8, purged: bool, key: &[u8], valid:
 
 fn encode_changes(entry: &Entry, out: &mut impl std::io::Write) -> Result<()> {
     snapshot_write!(out, (&entry.delta, &entry.expiry_transfers, &entry.changes, &entry.erased.by_table,
-        &entry.erased.labels, entry.erased.inherited, &entry.erased.series, entry.feed.len()));
+        entry.erased.inherited, &entry.erased.series, entry.feed.len()));
     for event in entry.feed.iter() {
         snapshot_write!(out, (event.series_ordinal, &event.change, &event.removal.units, event.removal.masked,
             event.removal.masks_image, event.removal.masked_put, &event.visibility));
@@ -552,14 +552,14 @@ fn encode_changes(entry: &Entry, out: &mut impl std::io::Write) -> Result<()> {
 
 /// What the commit of a cut did, over a state that is yet to be set.
 fn decode_changes(input: &mut &[u8]) -> Result<Entry> {
-    let (delta, expiry_transfers, changes, by_table, labels, inherited, series, count): (_, _, _, _, _, _, _, usize) = snapshot_read!(input);
+    let (delta, expiry_transfers, changes, by_table, inherited, series, count): (_, _, _, _, _, _, usize) = snapshot_read!(input);
     let mut feed = Vec::new();
     for _ in 0..count {
         let (series_ordinal, change, units, masked, masks_image, masked_put, visibility) = snapshot_read!(input);
         feed.push(StoredChange { series_ordinal, change, removal: Removal { units, masked, masks_image, masked_put }, visibility });
     }
     Ok(Entry { state: Arc::default(), delta, expiry_transfers, changes,
-        erased: ErasedAddresses { by_table, labels, inherited, series }, feed: Arc::new(feed) })
+        erased: ErasedAddresses { by_table, inherited, series }, feed: Arc::new(feed) })
 }
 
 /// The place of a posting in its section.

@@ -111,12 +111,12 @@ async fn indexed_candidates<S: SectionSource>(
 #[allow(clippy::too_many_arguments)]
 async fn candidates<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    (access, visibility): (RankedAccess, Option<&str>), now: Timestamp,
+    (access, _visibility): (RankedAccess, Option<&str>), now: Timestamp,
     budget: &mut S::Budget, work: Option<&mut QueryWork>,
 ) -> Result<(Candidates, Option<ReadFootprint>)> {
     let predicate = &query.predicate;
     let admits = |row: &Row| {
-        access.rows().admits(visibility.and_then(|column| row.scope_label(column)))
+        access.rows().is_allowed()
             && predicate.valid.admits(&row.valid)
     };
     // Opening a mixed-label section itself charges every posting before any point
@@ -174,7 +174,7 @@ pub(super) async fn answer<S: SectionSource>(
     let predicate = &query.predicate;
     let membership = predicate.has_membership();
     let additions = additions.iter().copied().filter(|row| answer_step::addition_step(
-        access.rows().admits(visibility.and_then(|column| row.scope_label(column))),
+        access.rows().is_allowed(),
         predicate.valid.admits(&row.valid), predicate.admits_place(&row.key.prefix), membership, places.contains(&row.key.prefix),
     ));
     let erasure = evidence(query, &groups, additions.clone(), budget)?;

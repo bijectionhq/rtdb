@@ -13,7 +13,7 @@ use prost::Message;
 use rtdb_history::proof;
 
 use rtdb_adapter_api::{
-    v1::tables::{self as proto, rtdb_adapter_api::v1::receipt::Outcome},
+    v1::{tables as proto, receipt::Outcome},
     evidence::{reply::{Commitment, ReplyVerifier}, request::DecisionRequest},
 };
 use rtdb_client_api::{CommitReceipt, VerifiedCut};

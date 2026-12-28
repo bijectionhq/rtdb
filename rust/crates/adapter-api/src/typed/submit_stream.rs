@@ -128,7 +128,7 @@ impl Exchange {
         match class {
             RefusalClass::OutsideEarly => fits::is_early(self.not_before, at),
             RefusalClass::OutsideLate => self.before.zip(at).is_some_and(|(cap, at)| step::late_time(cap, at)),
-            RefusalClass::Fence | RefusalClass::ClockExhausted | RefusalClass::Capacity => true,
+            RefusalClass::ClockExhausted | RefusalClass::Capacity => true,
         }
     }
 }

@@ -11,6 +11,7 @@
 //! database name and the writer epoch are typed request fields.
 //! An answer that ends without its gRPC status is an error here (`whole_stream`), never the end of a whole one.
 
+use futures::StreamExt;
 use crate::v1;
 use tonic::{
     IntoRequest, IntoStreamingRequest, Response, Status,
@@ -254,7 +255,7 @@ where
         &mut self,
         commands: impl IntoStreamingRequest<Message = crate::v1::ChangesRequest>,
     ) -> Result<Response<Streaming<crate::v1::ChangesFrame>>, Status> {
-        let request = commands.into_streaming_request();
+        let request = commands.into_streaming_request().map(StreamExt::boxed);
         self.ready().await?;
         self.inner.streaming(request, PathAndQuery::from_static(rtdb_paths::CHANGES), CheckedReplyCodec::new()).await
     }
