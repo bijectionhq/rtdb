@@ -24,7 +24,12 @@
     "proof::laws::abort_reads_only_published_receipts": "verification/verus/w47_a01_steps/laws.rs",
     "proof::laws::a_claim_cannot_be_cancelled_or_read_as_success": "verification/verus/w47_a01_steps/laws.rs",
     "proof::laws::fork_reserves_the_ready_marker": "verification/verus/w47_a01_steps/laws.rs",
-    "proof::laws::unavailability_excludes_policy_and_request_failures": "verification/verus/w47_a01_steps/laws.rs"
+    "proof::laws::unavailability_excludes_policy_and_request_failures": "verification/verus/w47_a01_steps/laws.rs",
+    "proof::provider_w47_step::fork_allocated": "rust/crates/blob/src/provider/provider_w47_step.rs",
+    "proof::provider_w47_step::ready_start": "rust/crates/blob/src/provider/provider_w47_step.rs",
+    "proof::provider_w47_step::part_end": "rust/crates/blob/src/provider/provider_w47_step.rs",
+    "proof::provider_w47_step::receipt_fields": "rust/crates/blob/src/provider/provider_w47_step.rs",
+    "proof::provider_w47_step::field_matches": "rust/crates/blob/src/provider/provider_w47_step.rs"
   },
   "controls": {
     "w47-a01-abort-action": {
@@ -176,6 +181,91 @@
         {
           "file": "rust/crates/outbound/src/errors/errors_w47_step.rs",
           "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_fork_allocated": {
+      "defect": "Treats a fork marker followed by extra bytes as an unused allocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "body.len() == 1 && matches!",
+          "replace": "body.len() >= 1 && matches!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "fork_allocated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_ready_start": {
+      "defect": "Publishes the ready marker as part of the payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "{ Some(1) } else { None }",
+          "replace": "{ Some(0) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "ready_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_part_end": {
+      "defect": "Lets a later part consume all remaining bytes even when they exceed its width.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "if width < length - start",
+          "replace": "if width < length - start && start == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "part_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_receipt_fields": {
+      "defect": "Rejects a complete digest followed by an empty tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "if record.len() < 32",
+          "replace": "if record.len() <= 32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "receipt_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_field_matches": {
+      "defect": "Credits a different tag or digest of the same length.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "    equal\n}",
+          "replace": "    equal || field.len() == observed.len()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "field_matches",
           "category": "postcondition not satisfied"
         }
       ]

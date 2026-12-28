@@ -264,7 +264,7 @@ async fn publish_ready(store: &dyn ObjectStore, key: &ObjectKey, bytes: Bytes) -
     } else {
         const PART: usize = 8 << 20;
         let parts = (0..bytes.len()).step_by(PART)
-            .map(|start| bytes.slice(start..bytes.len().min(start + PART))).collect();
+            .map(|start| bytes.slice(start..provider_w47_step::part_end(start, bytes.len(), PART))).collect();
         store.multipart_upload(key.as_str(), MultipartUpload { parts, condition: Some(Condition::Absent) }).await
     };
     match result {
@@ -290,7 +290,8 @@ fn published_receipt<'a>(key: &ObjectKey, receipt: &'a [u8]) -> Result<Option<Pu
         Receipt::Pending => Err(Error::Remote { key: key.to_string(), message: "Upload still pending".into() }),
         Receipt::Absent => Ok(None),
         Receipt::Published => {
-            let (digest, tag) = record.split_at_checked(32).ok_or_else(|| Error::InvalidInventory { key: key.to_string() })?;
+            let (digest, tag) = provider_w47_step::receipt_fields(record)
+                .ok_or_else(|| Error::InvalidInventory { key: key.to_string() })?;
             Ok(Some(PublishedReceipt { digest, tag }))
         }
     }
@@ -406,7 +407,9 @@ impl BlobStore for Provider {
             let name = stage.as_str();
             let (body, tag) = store.get(name).await.map_err(|e| failure(name, e))?
                 .ok_or_else(|| Error::MissingObject(name.into()))?;
-            if body.as_ref() != b"F" { return Err(Error::Closed("Fork allocation already used".into())); }
+            if !provider_w47_step::fork_allocated(&body) {
+                return Err(Error::Closed("Fork allocation already used".into()));
+            }
             store.put_if_match(name, ready, tag).await.map_err(|e| failure(name, e))
         }).await?;
         Ok(token.reply(expected, self.complete(&upload).await?))
@@ -446,13 +449,13 @@ impl BlobStore for Provider {
             let name = stage.as_str();
             let (ready, generation) = store.get(name).await.map_err(|e| failure(name, e))?
                 .ok_or_else(|| Error::MissingObject(name.into()))?;
-            if !ready.starts_with(b"R") {
+            let Some(start) = provider_w47_step::ready_start(&ready) else {
                 return Err(Error::Remote { key: key.to_string(), message: "Upload already claimed".into() });
-            }
+            };
             // Only the winner of this CAS may send the publish request.
             let claimed = store.put_if_match(name, Bytes::from_static(b"P"), generation).await
                 .map_err(|e| failure(name, e))?;
-            let (outcome, receipt) = publish_ready(store.as_ref(), &key, ready.slice(1..)).await?;
+            let (outcome, receipt) = publish_ready(store.as_ref(), &key, ready.slice(start..)).await?;
             store.put_if_match(name, receipt, claimed).await.map_err(|_| Error::Remote {
                 key: key.to_string(), message: "Unconfirmed upload receipt".into(),
             })?;
@@ -490,9 +493,9 @@ impl BlobStore for Provider {
         let Some((receipt, _)) = receipt else { return Ok(None) };
         let Some(PublishedReceipt { digest, tag }) = published_receipt(token.key(), &receipt)? else { return Ok(None) };
         let Some((bytes, current)) = self.get_tagged(token.key(), &ctx).await? else { return Ok(None) };
-        if current.0.as_bytes() != tag { return Ok(None); }
+        if !provider_w47_step::field_matches(tag, current.0.as_bytes()) { return Ok(None); }
         let current_digest = sha256(&bytes);
-        if digest != current_digest { return Ok(None); }
+        if !provider_w47_step::field_matches(digest, &current_digest) { return Ok(None); }
         Ok(Some(BlobMeta { key: token.key().clone(), size: bytes.len() as u64, tag: current,
             sha256: Some(current_digest), version: None }))
     }
@@ -558,6 +561,45 @@ mod tests {
             assert_eq!(ready.is_ok(), size < WHOLE_OBJECT_BYTES);
         }
         assert_eq!(provider_w47_step::ready_size(usize::MAX, WHOLE_OBJECT_BYTES), Err(usize::MAX));
+    }
+
+    #[test]
+    fn only_a_bare_allocation_can_transfer_and_only_ready_bytes_can_publish() {
+        for body in [b"".as_slice(), b"Fx", b"P", b"C", b"A"] {
+            assert!(!provider_w47_step::fork_allocated(body));
+            assert_eq!(provider_w47_step::ready_start(body), None);
+        }
+        assert!(provider_w47_step::fork_allocated(b"F"));
+        assert_eq!(provider_w47_step::ready_start(b"F"), None);
+        for body in [b"R".as_slice(), b"RR"] {
+            assert!(!provider_w47_step::fork_allocated(body));
+            assert_eq!(provider_w47_step::ready_start(body), Some(1));
+        }
+    }
+
+    #[test]
+    fn parts_stop_at_the_payload_end_even_when_a_full_part_would_overflow() {
+        use provider_w47_step::part_end;
+        assert_eq!(part_end(0, 9, 4), 4);
+        assert_eq!(part_end(4, 8, 4), 8);
+        assert_eq!(part_end(8, 9, 4), 9);
+        assert_eq!(part_end(usize::MAX - 1, usize::MAX, 4), usize::MAX);
+    }
+
+    #[test]
+    fn a_receipt_binds_all_digest_and_tag_bytes() {
+        let key = ObjectKey::new("one").unwrap();
+        let mut bytes = vec![b'C'];
+        bytes.extend_from_slice(&[7; 31]);
+        assert!(matches!(published_receipt(&key, &bytes), Err(Error::InvalidInventory { .. })));
+        bytes.push(7);
+        assert!(published_receipt(&key, &bytes).unwrap().unwrap().tag.is_empty());
+        bytes.extend_from_slice(b"version");
+        let receipt = published_receipt(&key, &bytes).unwrap().unwrap();
+        assert!(provider_w47_step::field_matches(receipt.digest, &[7; 32]));
+        assert!(!provider_w47_step::field_matches(receipt.digest, &[8; 32]));
+        assert!(provider_w47_step::field_matches(receipt.tag, b"version"));
+        assert!(!provider_w47_step::field_matches(receipt.tag, b"versio"));
     }
 
     #[test]

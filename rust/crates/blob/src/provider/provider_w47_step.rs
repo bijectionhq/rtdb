@@ -67,6 +67,54 @@ pub(super) fn receipt_action(marker: u8, single: bool) -> Receipt {
     }
 }
 
+/// An allocation has no payload. A ready upload can have an empty payload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (body@.len() == 1 && body@[0] == b'F'),
+))]
+pub(super) fn fork_allocated(body: &[u8]) -> bool {
+    body.len() == 1 && matches!(body.first().copied(), Some(b'F'))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (body@.len() > 0 && body@[0] == b'R'),
+    out matches Some(start) ==> start == 1 && start <= body@.len(),
+))]
+pub(super) fn ready_start(body: &[u8]) -> Option<usize> {
+    if matches!(body.first().copied(), Some(b'R')) { Some(1) } else { None }
+}
+
+/// One full multipart chunk or the remaining suffix, whichever is shorter.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires start < length, width > 0,
+    ensures
+        start < out <= length,
+        out as int == if start + width < length { start as int + width } else { length as int },
+))]
+pub(super) fn part_end(start: usize, length: usize, width: usize) -> usize {
+    if width < length - start { start + width } else { length }
+}
+
+/// The published record after its marker is a SHA-256 digest followed by the entire tag.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> record@.len() >= 32,
+    out matches Some((digest, tag)) ==> digest@.len() == 32 && record@ == digest@ + tag@,
+))]
+pub(super) fn receipt_fields(record: &[u8]) -> Option<(&[u8], &[u8])> {
+    if record.len() < 32 { return None; }
+    let (digest, tag) = record.split_at(32);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(record@ =~= digest@ + tag@); }
+    Some((digest, tag))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (field@ == observed@)))]
+pub(super) fn field_matches(field: &[u8], observed: &[u8]) -> bool {
+    let equal = field == observed;
+    #[cfg(verus_keep_ghost)]
+    proof! { if equal { assert(field@ =~= observed@); } }
+    equal
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == fits_stage(payload as int, maximum as int),
 ))]

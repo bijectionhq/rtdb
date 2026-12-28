@@ -3526,8 +3526,8 @@ rust/crates/blob/src/provider.rs	cancel_fork	shell	Maps the abort response to th
 rust/crates/blob/src/provider.rs	certifies_tagged_absence	shell	The remote provider never certifies tagged absence.
 rust/crates/blob/src/provider.rs	check_precondition	shell	The default driver accepts a tag without additional provider checks.
 rust/crates/blob/src/provider.rs	children	shell	Normalizes child names into a sorted set and builds the provider page using after_cursor and continuation.
-rust/crates/blob/src/provider.rs	complete	shell	Claims a ready generation, invokes publish_ready and conditionally persists its receipt.
-rust/crates/blob/src/provider.rs	completed	shell	Reads the published receipt and checks the current tag and content digest before returning metadata.
+rust/crates/blob/src/provider.rs	complete	shell	Claims the generation accepted by ready_start, publishes the suffix at that offset and conditionally persists its receipt.
+rust/crates/blob/src/provider.rs	completed	shell	Reads the receipt and current object, checking the tag before hashing and the digest afterward with field_matches.
 rust/crates/blob/src/provider.rs	completed_fork	shell	Checks the completed metadata against the requested content through read_back::by_head.
 rust/crates/blob/src/provider.rs	create	shell	Sends one absent-only put through the provider and maps only a lost precondition to Occupied.
 rust/crates/blob/src/provider.rs	delete_tagged	shell	Forwards retirement to the tagged delete, which checks the generation and maps the conditional delete reply.
@@ -3544,8 +3544,8 @@ rust/crates/blob/src/provider.rs	list_page	shell	Pages the inventory and reads m
 rust/crates/blob/src/provider.rs	open	shell	Passes the provider, monotonic clock and probed profile to OpenedProvider::from_probed.
 rust/crates/blob/src/provider.rs	page	shell	Walks ordered keys using after_cursor, page_size and continuation for the page boundaries.
 rust/crates/blob/src/provider.rs	physical	shell	Joins the configured prefix when present and otherwise copies the key.
-rust/crates/blob/src/provider.rs	publish_ready	shell	Sends an empty or multipart absent-only upload and encodes the resulting receipt.
-rust/crates/blob/src/provider.rs	published_receipt	shell	Decodes the marker through receipt_action and splits a published record into digest and tag.
+rust/crates/blob/src/provider.rs	publish_ready	shell	Sends an empty put or multipart upload bounded by part_end under the absent condition and records the result.
+rust/crates/blob/src/provider.rs	published_receipt	shell	Translates receipt_action and receipt_fields into a pending error, absence, malformed record error or borrowed receipt.
 rust/crates/blob/src/provider.rs	read	shell	Routes whole and ranged reads to the store and checks empty reads with valid_empty_range.
 rust/crates/blob/src/provider.rs	ready_body	shell	Allocates the size accepted by ready_size and writes the marker and payload.
 rust/crates/blob/src/provider.rs	replace	shell	Checks the tag and sends a matching put, mapping a lost precondition to Conflict.
@@ -3555,7 +3555,7 @@ rust/crates/blob/src/provider.rs	revoke	shell	Conditionally replaces the stage w
 rust/crates/blob/src/provider.rs	run	shell	Acquires the current driver store inside the sized I/O admission call.
 rust/crates/blob/src/provider.rs	stage	shell	Mints a token and sends its marked body in an absent-only write.
 rust/crates/blob/src/provider.rs	stage_key	shell	Decodes the upload handle and formats the staging key under the physical target digest.
-rust/crates/blob/src/provider.rs	transfer_fork	shell	Verifies the payload, exchanges the allocation marker for the ready body and completes the upload.
+rust/crates/blob/src/provider.rs	transfer_fork	shell	Verifies the payload and exchanges the generation accepted by fork_allocated for the ready body before completing it.
 rust/crates/blob/src/provider/versions.rs	check_selector	shell	Accepts the selector by default so providers can impose their own checks.
 rust/crates/blob/src/provider/versions.rs	erase	shell	Issues deletions in order, uses after_deletion to retain uncertainty across missing versions and confirms absence by listing again.
 rust/crates/blob/src/provider/versions.rs	list_versions	shell	Scopes the listing, rejects a memory cursor and translates provider entries and the next cursor into inventory evidence.

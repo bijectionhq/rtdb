@@ -7910,6 +7910,11 @@
     },
     "rust/crates/blob": {
       "required": {
+        "rtdb_blob::provider::provider_w47_step::fork_allocated": "rust/crates/blob/src/provider/provider_w47_step.rs",
+        "rtdb_blob::provider::provider_w47_step::ready_start": "rust/crates/blob/src/provider/provider_w47_step.rs",
+        "rtdb_blob::provider::provider_w47_step::part_end": "rust/crates/blob/src/provider/provider_w47_step.rs",
+        "rtdb_blob::provider::provider_w47_step::receipt_fields": "rust/crates/blob/src/provider/provider_w47_step.rs",
+        "rtdb_blob::provider::provider_w47_step::field_matches": "rust/crates/blob/src/provider/provider_w47_step.rs",
         "rtdb_blob::read_back::fork_reply": "rust/crates/blob/src/read_back.rs",
         "rtdb_blob::read_back::matches_transfer": "rust/crates/blob/src/read_back.rs",
         "rtdb_blob::io_lane::io_lane_step::QueueLoad::incoming": "rust/crates/blob/src/io_lane_step.rs",
@@ -8116,6 +8121,41 @@
         "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs"
       },
       "controls": {
+        "blob_fork_allocated": {
+          "function": "rtdb_blob::provider::provider_w47_step::fork_allocated",
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "body.len() == 1 && matches!",
+          "replace": "body.len() >= 1 && matches!",
+          "defect": "Treats a fork marker followed by extra bytes as an unused allocation."
+        },
+        "blob_ready_start": {
+          "function": "rtdb_blob::provider::provider_w47_step::ready_start",
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "{ Some(1) } else { None }",
+          "replace": "{ Some(0) } else { None }",
+          "defect": "Publishes the ready marker as part of the payload."
+        },
+        "blob_part_end": {
+          "function": "rtdb_blob::provider::provider_w47_step::part_end",
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "if width < length - start",
+          "replace": "if width < length - start && start == 0",
+          "defect": "Lets a later part consume all remaining bytes even when they exceed its width."
+        },
+        "blob_receipt_fields": {
+          "function": "rtdb_blob::provider::provider_w47_step::receipt_fields",
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "if record.len() < 32",
+          "replace": "if record.len() <= 32",
+          "defect": "Rejects a complete digest followed by an empty tag."
+        },
+        "blob_field_matches": {
+          "function": "rtdb_blob::provider::provider_w47_step::field_matches",
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "    equal\n}",
+          "replace": "    equal || field.len() == observed.len()\n}",
+          "defect": "Credits a different tag or digest of the same length."
+        },
         "blob_reply_ignores_request": {
           "function": "rtdb_blob::read_back::fork_reply",
           "file": "rust/crates/blob/src/read_back.rs",
