@@ -16,12 +16,12 @@ pub(crate) enum Hold {
     KeyLease,
 }
 
-/// Whether a log that ended wrote nothing: it ended before a first record, over a root without records of its own.
+/// Whether a log that ended at `through` wrote nothing. The first record of a log is at position 1.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!wrote && blank_root),
+    ensures out <==> through == 0,
 ))]
-pub(super) fn ended_empty(wrote: bool, blank_root: bool) -> bool {
-    !wrote && blank_root
+pub(super) fn ended_empty(through: u64) -> bool {
+    through == 0
 }
 
 /// Whether a finding is news. `said` is whether the last finding, if there is one, was the same.
