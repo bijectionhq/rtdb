@@ -1169,6 +1169,23 @@
         }
       ]
     },
+    "empty_batch_has_allowance": {
+      "defect": "An empty batch is admitted to deferred sizing with a zero allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "if rows == 0 { None } else { Some(usize::MAX / rows) }",
+          "replace": "if rows == 0 { Some(0) } else { Some(usize::MAX / rows) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "function": "row_allowance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "plan_charges_one_row": {
       "defect": "The gather plan reserves a single descriptor even for a multi-row batch.",
       "mutate": [
