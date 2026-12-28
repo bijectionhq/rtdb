@@ -148,11 +148,11 @@ fn judge_adapter<'a, 'v>(
         Err(Ungranted::Uncovered) => return Err(invalid_record()),
     };
     let assigned = assignment.ok().map(AssignedTime::time);
-    let predecessor_through = judgment_step::read_through(request.validates_only(), position).map(Version);
+    let (rows, globals) = judgment_step::read_through(request.validates_only(), position);
     let mut predecessor = ViewPredecessor::read(
-        view, request.key.clone(), adapter, assigned, answer_replays, predecessor_through,
+        view, request.key.clone(), adapter, assigned, answer_replays, rows.map(Version),
     )?;
-    predecessor.global_through = Version(position.saturating_sub(1));
+    predecessor.global_through = Version(globals);
     let resolved = resolve_reads(view, &mut predecessor, adapter, admitted, now, position, assignment)?;
     let resolution = match resolved {
         Ok(resolution) => resolution,

@@ -113639,8 +113639,8 @@
         "w23_c18_judgment_read_through": {
           "function": "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::read_through",
           "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
-          "find": "else { Some(position - 1) }",
-          "replace": "else { Some(position) }"
+          "find": "let prior = if position == 0 { 0 } else { position - 1 };",
+          "replace": "let prior = position;"
         },
         "w23_c18_judgment_record_debt": {
           "function": "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::record_debt",

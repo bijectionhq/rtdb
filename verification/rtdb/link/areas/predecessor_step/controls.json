@@ -167,6 +167,13 @@
     "theorem": "link_prefix_span_spec"
   },
   {
+    "name": "let_globals_include_the_append",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+    "find": "globals + 1 == position",
+    "replace": "globals == position",
+    "theorem": "link_read_through_spec"
+  },
+  {
     "name": "discard_the_observed_census_floor",
     "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
     "find": "None => if floor > clock { floor } else { clock }",

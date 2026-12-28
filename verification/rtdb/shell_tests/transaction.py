@@ -389,8 +389,8 @@ class TransactionShellTests(ShellCase):
             ("commit-position terms use the granted position when it skips the predecessor",
              "mutation_policy::regresses_position(granted.0, position.0)", ("false",)),
             ("the hosted resolver supplies the append position to the same judge",
-             "Some(Version(position)), adapter.work.as_ref(),",
-             ("None, adapter.work.as_ref(),",)),
+             "Some(Version(position)), adapter.work.as_ref())",
+             ("None, adapter.work.as_ref())",)),
         ):
             shell = "bound-judge" if law.startswith("a fenced record") else "adapter-judge-step"
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -3794,8 +3794,8 @@ class TransactionShellTests(ShellCase):
                     "refuses it (SHARD-v2 X3)")
         for law, original, replacement in (
             (judged, "assignment.map(AssignedTime::time).map_err(Refusal::from)", "Ok(now)"),
-            (judged, "SubmitJudge::judge_at_with_fences(&*predecessor, visibility, admitted, now, fingerprint, assign,",
-             "SubmitJudge::judge_at_with_fences(&*predecessor, visibility, admitted, now, fingerprint, |_| Ok(now),"),
+            (judged, "SubmitJudge::judge_admitted(&*predecessor, visibility, admitted, now, fingerprint, assign,",
+             "SubmitJudge::judge_admitted(&*predecessor, visibility, admitted, now, fingerprint, |_| Ok(now),"),
             (answered,
              "Ok(Receipt { reservation_guard, ..receipt })",
              "return Err(invalid_record());"),
@@ -4481,8 +4481,8 @@ class TransactionShellTests(ShellCase):
     def test_an_adapter_submission_commits_only_inside_its_window_on_its_assigned_time(self):
         self.check_rejected_replacements(
             "adapter-window", "a granted write supplies the grant's time to the same Submit judge",
-            "view, request.key.clone(), adapter, assigned, answer_replays, predecessor_through,",
-            ("view, request.key.clone(), adapter, Some(now), answer_replays, predecessor_through,",),
+            "view, request.key.clone(), adapter, assigned, answer_replays, rows.map(Version),",
+            ("view, request.key.clone(), adapter, Some(now), answer_replays, rows.map(Version),",),
         )
         judged = "a history window refuses an assigned time below not_before as Early and at or past before as Late"
         appended = "a submission's window is judged on its assigned time, and a time outside it is an appended refusal"
@@ -5838,7 +5838,7 @@ class TransactionShellTests(ShellCase):
             ("an empty named globals map writes no section (R87 R94 N1)",
              "if !global_generations.is_empty() {", ("if true {",)),
             ("the predecessor uses the line position immediately below the decision (R87 R94)",
-             "predecessor.global_through = Version(position.saturating_sub(1));", ("predecessor.global_through = head(view).cut.through;",)),
+             "predecessor.global_through = Version(globals);", ("predecessor.global_through = head(view).cut.through;",)),
             ("a fork inherits the global generation history only through its selected cut",
              "let selected = cut.unwrap_or(*head);", ("let selected = *head;",)),
             ("a fork inherits the global generation history only through its selected cut",

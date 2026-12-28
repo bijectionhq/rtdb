@@ -170,7 +170,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "the hosted resolver supplies the append position to the same judge": "SubmitJudge::judge_at_with_fences\\(&\\*predecessor, visibility, admitted, now, fingerprint, assign,\\s*Some\\(Version\\(position\\)\\), adapter\\.work\\.as_ref\\(\\),\\s*\\|\\| fence_gate\\.judge\\(view\\.meta\\(\\), &adapter\\.fences\\.claims\\)\\)"
+        "the hosted resolver supplies the append position to the same judge": "SubmitJudge::judge_admitted\\(&\\*predecessor, visibility, admitted, now, fingerprint, assign,\\s*Some\\(Version\\(position\\)\\), adapter\\.work\\.as_ref\\(\\)\\)"
       }
     },
     {
@@ -178,7 +178,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "the submission judge uses the ordered grant and assigns an observed time only for a validation": "let assignment = match GrantedTime::at_head\\(view\\.cut, now, time\\) \\{\\s*Ok\\(assigned\\) => Ok\\(assigned\\),\\s*Err\\(Ungranted::Refused\\(refusal\\)\\) => Err\\(refusal\\),\\s*Err\\(Ungranted::Uncovered\\) => return Err\\(invalid_record\\(\\)\\),\\s*\\};\\s*let assigned = assignment\\.ok\\(\\)\\.map\\(AssignedTime::time\\);[\\s\\S]*?let resolved = resolve_reads\\(view, &mut predecessor, adapter, admitted, fence_gate, now, position, assignment\\)\\?;[\\s\\S]*?let assign = \\|_\\| assignment\\.map\\(AssignedTime::time\\)\\.map_err\\(Refusal::from\\);[\\s\\S]*?loop \\{\\s*predecessor\\.awaited\\.take\\(\\);\\s*predecessor\\.lacking\\.take\\(\\);\\s*match SubmitJudge::judge_at_with_fences\\(&\\*predecessor, visibility, admitted, now, fingerprint, assign,\\s*Some\\(Version\\(position\\)\\), adapter\\.work\\.as_ref\\(\\),\\s*\\|\\| fence_gate\\.judge\\(view\\.meta\\(\\), &adapter\\.fences\\.claims\\)\\) \\{"
+        "the submission judge uses the ordered grant and assigns an observed time only for a validation": "let assignment = match GrantedTime::at_head\\(view\\.cut, now, time\\) \\{\\s*Ok\\(assigned\\) => Ok\\(assigned\\),\\s*Err\\(Ungranted::Refused\\(refusal\\)\\) => Err\\(refusal\\),\\s*Err\\(Ungranted::Uncovered\\) => return Err\\(invalid_record\\(\\)\\),\\s*\\};\\s*let assigned = assignment\\.ok\\(\\)\\.map\\(AssignedTime::time\\);[\\s\\S]*?let resolved = resolve_reads\\(view, &mut predecessor, adapter, admitted, now, position, assignment\\)\\?;[\\s\\S]*?let assign = \\|_\\| assignment\\.map\\(AssignedTime::time\\)\\.map_err\\(Refusal::from\\);[\\s\\S]*?loop \\{\\s*predecessor\\.awaited\\.take\\(\\);\\s*predecessor\\.lacking\\.take\\(\\);\\s*match SubmitJudge::judge_admitted\\(&\\*predecessor, visibility, admitted, now, fingerprint, assign,\\s*Some\\(Version\\(position\\)\\), adapter\\.work\\.as_ref\\(\\)\\) \\{"
       }
     }
   ]

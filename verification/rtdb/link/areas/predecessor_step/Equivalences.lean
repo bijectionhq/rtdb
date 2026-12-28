@@ -83,6 +83,10 @@ theorem link_incarnation_admitted_spec (comparison : Option (Bool × Bool)) :
 #print axioms link_incarnation_admitted_spec
 #print axioms Predecessor.only_the_current_incarnation_or_no_premise
 
+theorem link_read_through_spec (validation : Bool) (position : Nat) (rows : Option Nat) (globals : Nat) :
+    read_through_spec validation position rows globals ↔ Predecessor.readThrough validation position rows globals := by
+  cases position <;> cases validation <;> simp [read_through_spec, Predecessor.readThrough] <;> omega
+
 theorem link_census_time_spec (grant : Option Int) (clock floor : Int) :
     census_time_spec grant clock floor = Predecessor.censusTime grant clock floor := by
   cases grant with
@@ -191,6 +195,8 @@ theorem link_indexes_unchanged_spec (dropped ordered ranked : Bool) :
 #print axioms Predecessor.a_drop_invalidates_both_kinds_of_reuse
 #print axioms Predecessor.any_index_change_invalidates_reuse
 #print axioms link_same_round_spec
+#print axioms link_read_through_spec
+#print axioms Predecessor.a_write_reads_rows_and_globals_at_the_same_cut
 #print axioms link_census_time_spec
 #print axioms link_is_closed_spec
 #print axioms link_closed_unit_spec

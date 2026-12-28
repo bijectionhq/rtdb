@@ -330,8 +330,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
-          "find": "else { Some(position - 1) }",
-          "replace": "else { Some(position) }"
+          "find": "let prior = if position == 0 { 0 } else { position - 1 };",
+          "replace": "let prior = position;"
         }
       ],
       "expect": [

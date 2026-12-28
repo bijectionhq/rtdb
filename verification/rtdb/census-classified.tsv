@@ -34147,13 +34147,13 @@ rust/crates/tx/src/transact/adapter_resolve/judgment.rs	execute_writes	shell	Low
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	finish_writes	shell	Collects globals, checks the counter edit and records erased models, row debt and settlement.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	incarnation_matches	shell	Projects database and restore marker equality from the optional expected incarnation into incarnation_admitted.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	index_building	shell	constructs the backfill refusal
-rust/crates/tx/src/transact/adapter_resolve/judgment.rs	judge_adapter	shell	Carries the assigned time through predecessor reads, signed coverage checks and refusal evidence.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	judge_adapter	shell	Uses read_through for the row and global cuts and passes the granted time to the predecessor and the Submit judge.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	ordered_frame	shell	Uses answer_validation to distinguish a validation reply from publication and positions an appended batch at its log version.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	recorded_refusal	shell	translates a classified refusal to the recorded anomaly
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	refuse_unlabelled	shell	Asks admits_unlabelled_writes before opening globals and counters.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	refused_answer	shell	Carries the assigned time through predecessor reads, signed coverage checks and refusal evidence.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	resolve_adapter	shell	Sequences admission, judgment, framing and append, returning any earlier answer.
-rust/crates/tx/src/transact/adapter_resolve/judgment.rs	resolve_reads	shell	Carries the assigned time through predecessor reads, signed coverage checks and refusal evidence.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	resolve_reads	shell	Retries the same admitted submission after reading the missing bound rows or unique counts and forwards the granted time and append position.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	unique_count	shell	Carries the assigned time through predecessor reads, signed coverage checks and refusal evidence.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	account	shell	parses the key and asks the matching parent for the legal owner's grant
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	check_block	shell	reads the block and checks its identity, lease and grant through lowering_step

@@ -2,6 +2,15 @@ import Std
 
 namespace RTDB.Transaction.Predecessor
 
+def readThrough (validation : Bool) (position : Nat) (rows : Option Nat) (globals : Nat) : Prop :=
+  rows = (if validation then none else some globals) ∧ globals = position - 1
+
+theorem a_write_reads_rows_and_globals_at_the_same_cut {position globals : Nat} {rows : Option Nat}
+    (cut : readThrough false position rows globals) :
+    rows = some (position - 1) ∧ globals = position - 1 := by
+  obtain ⟨r, g⟩ := cut
+  exact ⟨by simpa [g] using r, g⟩
+
 inductive StageRead (T : Type) where
   | refused
   | publicRow
