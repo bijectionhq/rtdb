@@ -13684,6 +13684,244 @@
           "find": "        (true, None) => Key::MissingDigest,",
           "replace": "        (true, None) => Key::Direct,",
           "defect": "Allows a direct lookup of a top page without its digest."
+        },
+        "a_cold_file_has_any_metadata_object": {
+          "function": "rtdb_catalog::publish_record_step::cold_compartment_valid",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "        && meta_object == 1\n",
+          "replace": "",
+          "defect": "Accepts a cold file whose metadata is not object 1 of its keyring."
+        },
+        "a_file_without_units_is_refused": {
+          "function": "rtdb_catalog::publish_record_step::unit_set_cardinality_valid",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "(false, None) => true,",
+          "replace": "(false, None) => false,",
+          "defect": "Refuses a file that names no unit set and counts no units."
+        },
+        "a_seal_covers_no_page": {
+          "function": "rtdb_catalog::publish_record_step::seal_shape_verdict",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    } else if pages == 0 || pages > MAX_SEALED_PAGES",
+          "replace": "    } else if pages > MAX_SEALED_PAGES",
+          "defect": "Accepts a sealed object without a page."
+        },
+        "recency_makes_a_file_current": {
+          "function": "rtdb_catalog::publish_record_step::file_class_of",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "} else if !has_recency {",
+          "replace": "} else if has_recency {",
+          "defect": "Swaps the current and the historical files."
+        },
+        "a_move_counts_its_inputs": {
+          "function": "rtdb_catalog::publish_record_step::expected_source_count",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "if moves {\n        0",
+          "replace": "if moves {\n        inputs",
+          "defect": "Expects row tallies from a move, which carries none."
+        },
+        "a_drop_bound_needs_no_input": {
+          "function": "rtdb_catalog::publish_record_step::rewrite_bounds_gate",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    } else if has_dropped_below && (moves || !has_inputs)",
+          "replace": "    } else if has_dropped_below && moves",
+          "defect": "Lets a publication without inputs state what it dropped."
+        },
+        "a_derivation_carries_both_or_neither": {
+          "function": "rtdb_catalog::publish_record_step::derivation_shape_valid",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "artefacts_empty == has_index_backfill",
+          "replace": "artefacts_empty != has_index_backfill",
+          "defect": "Accepts a derivation with both kinds of content, or with none."
+        },
+        "runs_do_not_replace_a_failure": {
+          "function": "rtdb_catalog::publish_record_step::backfill_yields",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "BackfillOutcomeKind::RowFailure, BackfillOutcomeKind::Runs) => true,",
+          "replace": "BackfillOutcomeKind::RowFailure, BackfillOutcomeKind::Runs) => false,",
+          "defect": "Keeps a failed backfill after a later one built the runs."
+        },
+        "a_failure_needs_no_code": {
+          "function": "rtdb_catalog::publish_record_step::backfill_outcome_valid",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "            has_marker && non_empty_code && row_len_ok",
+          "replace": "            has_marker && row_len_ok",
+          "defect": "Accepts a failed backfill that does not say why it failed."
+        },
+        "no_first_line_proves_the_erases": {
+          "function": "rtdb_catalog::publish_record_step::cold_asked_valid",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,",
+          "defect": "Accepts an erase proof that does not say where it starts."
+        },
+        "a_cold_entry_needs_no_metadata_size": {
+          "function": "rtdb_catalog::publish_record_step::cold_entry_eligible",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    if !has_metadata_obj || !has_metadata_size",
+          "replace": "    if !has_metadata_obj",
+          "defect": "Admits a run whose metadata has no recorded size."
+        },
+        "a_manifest_drops_an_input": {
+          "function": "rtdb_catalog::publish_record_step::cold_replacement_shape_valid",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "        && entry_count == unique_inputs\n",
+          "replace": "",
+          "defect": "Accepts a manifest with fewer entries than the runs it replaces."
+        },
+        "an_empty_successor_settles_an_erase": {
+          "function": "rtdb_catalog::publish_record_step::cold_successor_mode",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "(true, true) => ColdSuccessorMode::EraseSettled,",
+          "replace": "(true, _) => ColdSuccessorMode::EraseSettled,",
+          "defect": "Reads a successor that changes nothing as a settled erase."
+        },
+        "a_settlement_must_name_a_line": {
+          "function": "rtdb_catalog::publish_record_step::cold_erase_advance_valid",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,",
+          "defect": "Refuses a settlement that passes no erase line."
+        },
+        "a_successor_takes_the_key_of_its_own_section": {
+          "function": "rtdb_catalog::publish_record_step::cold_successor_fresh",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    !same_key && !in_pred && !in_succ",
+          "replace": "    !same_key && !in_pred",
+          "defect": "Lets a manifest take a key that it refers to itself."
+        },
+        "a_successor_is_no_change": {
+          "function": "rtdb_catalog::publish_record_step::cold_change_mode",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "(false, true) => ColdChangeMode::Successor,",
+          "replace": "(false, true) => ColdChangeMode::None,",
+          "defect": "Drops a cold successor from its publication."
+        },
+        "a_backfill_may_retire": {
+          "function": "rtdb_catalog::publish_record_step::derived_publication_gate",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    if has_backfill && (derivation_count != 1 || retirement_count > 0",
+          "replace": "    if has_backfill && (derivation_count != 1",
+          "defect": "Lets a backfill retire files in the same publication."
+        },
+        "pruning_needs_no_input": {
+          "function": "rtdb_catalog::publish_record_step::pruning_horizon_valid",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    !has_pruning || (!has_horizon && !has_tail && has_inputs",
+          "replace": "    !has_pruning || (!has_horizon && !has_tail",
+          "defect": "Accepts a pruning horizon on a publication that rewrites nothing."
+        },
+        "a_tail_runs_backwards": {
+          "function": "rtdb_catalog::publish_record_step::tail_bounds_valid",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    lower < upper",
+          "replace": "    lower != upper",
+          "defect": "Accepts a tail that ends before it starts."
+        },
+        "a_full_record_is_too_large": {
+          "function": "rtdb_catalog::publish_record_step::cold_budget_valid",
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    !has_cold || encoded_len <= max_bytes",
+          "replace": "    !has_cold || encoded_len < max_bytes",
+          "defect": "Refuses a record that is exactly as long as a record may be."
+        },
+        "a_change_moves_the_clear_count": {
+          "function": "rtdb_catalog::registry::registry_step::sketch_changed",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "        cleared,\n    }",
+          "replace": "        cleared: changes,\n    }",
+          "defect": "Records a clear of the sketches at an ordinary change."
+        },
+        "a_clear_is_no_change": {
+          "function": "rtdb_catalog::registry::registry_step::sketch_cleared",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "        changes: next,",
+          "replace": "        changes,",
+          "defect": "Clears the sketches and leaves their change count behind."
+        },
+        "an_older_clear_counts": {
+          "function": "rtdb_catalog::registry::registry_step::sketch_cleared_since",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    cleared > before_changes",
+          "replace": "    cleared != before_changes",
+          "defect": "Takes a clear from before the reading for a later one."
+        },
+        "the_largest_total_overflows": {
+          "function": "rtdb_catalog::registry::registry_step::fold_row_delta",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "current > i64::MAX - delta",
+          "replace": "current >= i64::MAX - delta",
+          "defect": "Refuses a total that is exactly the largest one."
+        },
+        "the_first_oid_is_refused": {
+          "function": "rtdb_catalog::registry::registry_step::schema_id_allowed",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    !is_built_in && oid >= first_table_oid",
+          "replace": "    !is_built_in && oid > first_table_oid",
+          "defect": "Refuses the first oid that a schema may take."
+        },
+        "a_recorded_id_stands_twice": {
+          "function": "rtdb_catalog::registry::registry_step::recorded_id_gate",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "RecordedIdGate::Duplicate",
+          "replace": "RecordedIdGate::Accept",
+          "defect": "Accepts the same id twice on one schema page."
+        },
+        "a_table_is_placed_twice": {
+          "function": "rtdb_catalog::registry::registry_step::recorded_placement_gate",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "PlacementRecordGate::Duplicate",
+          "replace": "PlacementRecordGate::Accept",
+          "defect": "Accepts two placements of one table on a schema page."
+        },
+        "home_is_a_placement_to_hold": {
+          "function": "rtdb_catalog::registry::registry_step::hold_placement_action",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    if is_home || same_as_held",
+          "replace": "    if same_as_held",
+          "defect": "Records the home class, which is held by absence."
+        },
+        "an_ended_definition_ends_again": {
+          "function": "rtdb_catalog::registry::registry_step::definition_end_applies",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    onward && same_scope && same_row && !already_ended && !is_same_key",
+          "replace": "    onward && same_scope && same_row && !is_same_key",
+          "defect": "Ends a definition version that has already ended."
+        },
+        "an_end_is_recorded_twice": {
+          "function": "rtdb_catalog::registry::registry_step::definition_lacks_step",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    } else if !mine_ended && other_ended",
+          "replace": "    } else if other_ended",
+          "defect": "Records an end that this registry already holds."
+        },
+        "a_held_placement_is_lacking": {
+          "function": "rtdb_catalog::registry::registry_step::placement_lacks",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    !is_home && !same_as_held",
+          "replace": "    !is_home",
+          "defect": "Reports a placement that both registries hold as missing."
+        },
+        "the_allocator_stays_where_it_was": {
+          "function": "rtdb_catalog::registry::registry_step::next_oid_advance",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "Some(other)",
+          "replace": "Some(mine)",
+          "defect": "Keeps the old mark, so ids of the other registry are given out again."
+        },
+        "new_allocations_go_unseen": {
+          "function": "rtdb_catalog::registry::registry_step::allocations_changed",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    !lacks_empty || !indexes_equal",
+          "replace": "    !indexes_equal",
+          "defect": "Reports an unchanged catalog after it adopted allocations."
+        },
+        "a_newer_sketch_is_dropped": {
+          "function": "rtdb_catalog::registry::registry_step::unnamed_sketch_needs_drop",
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "carries_units && predates\n",
+          "replace": "carries_units\n",
+          "defect": "Drops a sketch that was built after the erase."
         }
       }
     },
@@ -90052,6 +90290,76 @@
           "find": "-> Option<i128> {\n        if group >= self.0.len() { return None; }",
           "replace": "-> Option<i128> {\n        if group >= self.0.len() { return Some(0); }",
           "defect": "Charges a group that was never opened."
+        },
+        "a_batch_keeps_no_position": {
+          "function": "rtdb_query::judge::decision_step::log_position_advance_ok",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
+          "find": "    new_pos >= current_pos",
+          "replace": "    new_pos > current_pos",
+          "defect": "Refuses to bind a batch to the position that it already has."
+        },
+        "an_old_table_reads_as_empty": {
+          "function": "rtdb_query::judge::decision_step::overlay_table_slices_source",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
+          "find": "OverlaySliceSource::Predecessor\n    }",
+          "replace": "OverlaySliceSource::FreshEmpty\n    }",
+          "defect": "Hides the stored rows of a table that is not fresh."
+        },
+        "an_active_index_takes_a_zero_vector": {
+          "function": "rtdb_query::judge::decision_step::overlay_searchable_refuses",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
+          "find": "    staged_zero || active_zero",
+          "replace": "    staged_zero",
+          "defect": "Admits a vector without a direction to an active index."
+        },
+        "a_guard_names_an_instant_series": {
+          "function": "rtdb_query::judge::decision_step::guard_table_admitted",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
+          "find": "    !is_instant_series && !is_bound_table",
+          "replace": "    !is_bound_table",
+          "defect": "Lets a predicate guard name an instant series."
+        },
+        "a_unique_tuple_has_any_type": {
+          "function": "rtdb_query::judge::decision_step::unique_tuple_admitted",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
+          "find": "    cols_len == vals_len && all_stored",
+          "replace": "    cols_len == vals_len",
+          "defect": "Admits a tuple whose values do not have the types of the index."
+        },
+        "a_removal_attaches_units_to_any_row": {
+          "function": "rtdb_query::judge::decision_step::removal_units_valid",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
+          "find": "    admitted_row_units && !any_bad_unit",
+          "replace": "    !any_bad_unit",
+          "defect": "Accepts units on a removal that may not carry them."
+        },
+        "a_hidden_put_ends_no_expiry": {
+          "function": "rtdb_query::judge::decision_step::folded_expiry_write_included",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
+          "find": "FoldWriteKind::Put | FoldWriteKind::Delete => true,",
+          "replace": "FoldWriteKind::Put | FoldWriteKind::Delete => ends_visible,",
+          "defect": "Leaves out a put or a delete that ends no visible row."
+        },
+        "a_refused_add_is_counted": {
+          "function": "rtdb_query::judge::decision_step::owner_counter_add_valid",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
+          "find": "    add_valid && commit_time < window_end",
+          "replace": "    commit_time < window_end",
+          "defect": "Counts an addition that its own check refused."
+        },
+        "a_refused_settlement_is_admitted": {
+          "function": "rtdb_query::judge::decision_step::owner_counter_settle_valid",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
+          "find": "    settlement_valid && ops_len == 1",
+          "replace": "    ops_len == 1",
+          "defect": "Admits a settlement that its own check refused."
+        },
+        "the_longest_key_is_refused": {
+          "function": "rtdb_query::judge::decision_step::set_global_key_valid",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
+          "find": "    key_len >= 1 && key_len <= max_key_bytes",
+          "replace": "    key_len >= 1 && key_len < max_key_bytes",
+          "defect": "Refuses a key that is exactly as long as a key may be."
         }
       }
     },
@@ -137852,6 +138160,118 @@
           "find": "(Some(prefix), Some(occupant)),",
           "replace": "(Some(prefix), None),",
           "defect": "Drops the writer of a taken seat without handing it back."
+        },
+        "a_moved_head_keeps_the_tenure": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::standing_tenure_matches",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    same_db && observed_matches",
+          "replace": "    same_db",
+          "defect": "Keeps a tenure whose head is no longer the observed one."
+        },
+        "another_erase_waits_out_the_pause": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::finish_pause_select",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "        PauseSelect::Immediate",
+          "replace": "        PauseSelect::UseFailedNext",
+          "defect": "Holds a new erase back for the failure of another one."
+        },
+        "a_relative_mark_closes_the_family": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::fast_closure_ready",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    has_reading && all_own && !has_unresolved",
+          "replace": "    has_reading && !has_unresolved",
+          "defect": "Reuses a reading whose mark covers erases of a relative."
+        },
+        "a_writer_without_authority_wraps": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::family_erase_wrap_cause",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    has_unresolved && !is_flush_unsettled && has_authority",
+          "replace": "    has_unresolved && !is_flush_unsettled",
+          "defect": "Reports an unresolved erase after the writer lost its authority."
+        },
+        "a_pause_ends_early": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::publish_unmasked_due",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    remaining_nanos == 0",
+          "replace": "    remaining_nanos <= 1",
+          "defect": "Ends the pause one nanosecond early."
+        },
+        "a_first_part_is_refused": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::resolution_part_matches",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,",
+          "defect": "Refuses a part where the ledger expects no particular one."
+        },
+        "a_burst_resolves_nothing_owed": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::should_resolve_after_burst",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    has_unresolved && prefix_settled",
+          "replace": "    prefix_settled",
+          "defect": "Runs the family resolution although no erase is unresolved."
+        },
+        "an_unsettled_prefix_records_an_erase": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::inherited_erase_ready",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    !has_unresolved && prefix_settled && remaining_nanos == 0",
+          "replace": "    !has_unresolved && remaining_nanos == 0",
+          "defect": "Records an inherited erase before the prefix is settled."
+        },
+        "a_root_database_probes_its_ancestry": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::ancestry_probe_needed",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    !ancestors_empty && submits_erase",
+          "replace": "    submits_erase",
+          "defect": "Probes the ancestors of a database that has none."
+        },
+        "a_pipeline_follows_backwards": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::followed_pipeline_valid",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    forward && covers_witness",
+          "replace": "    covers_witness",
+          "defect": "Follows a pipeline that moved backwards."
+        },
+        "an_erased_ledger_is_silent": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::lost_mark_is_silent",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    !has_proved && reads_as_never_erased",
+          "replace": "    !has_proved",
+          "defect": "Takes a ledger with erases for an empty one."
+        },
+        "lost_history_leaves_nothing_to_collect": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::floor_collection_pending",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "!has_seat || !head_observed || !has_retained_history",
+          "replace": "!has_seat || !head_observed",
+          "defect": "Reports no collection work where no history is retained."
+        },
+        "a_mark_misses_its_own_erase": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::unmarked_already_covered",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "        Some(at) => at >= position",
+          "replace": "        Some(at) => at > position",
+          "defect": "Does not count the erase at the mark as covered."
+        },
+        "a_report_needs_no_authority": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::report_authority_valid",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    has_authority && !fence_seen",
+          "replace": "    !fence_seen",
+          "defect": "Builds a due report without the authority to write."
+        },
+        "a_fenced_writer_reports": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::report_still_valid",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "position_head_version == expected_epoch && !fence_seen",
+          "replace": "position_head_version == expected_epoch",
+          "defect": "Emits a report after the writer saw a fence."
+        },
+        "a_full_room_raises_no_incident": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::ledger_growth_incident",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    held > before && (!charged || !room_free)",
+          "replace": "    held > before && !charged",
+          "defect": "Hides growth that found no free room."
         }
       }
     },
