@@ -26,7 +26,15 @@
     "proof::exact_sum::decimal_words::divided": "rust/crates/storage-encoding/src/exact_sum/decimal_words.rs",
     "proof::exact_sum::state::ExactSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
     "proof::exact_sum::state::LinearSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
-    "proof::exact_sum::DecimalSum::default": "rust/crates/storage-encoding/src/exact_sum.rs"
+    "proof::exact_sum::DecimalSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::ten_power": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::abs_i128": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::abs_i64": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::DecimalSum::aligned": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::DecimalSum::changed": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::DecimalSum::at_scale": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::DecimalSum::fits_scale": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::signed_size": "rust/crates/storage-encoding/src/exact_sum.rs"
   },
   "controls": {
     "a_last_dependency_lingers": {
@@ -314,6 +322,142 @@
         {
           "file": "rust/crates/storage-encoding/src/exact_sum.rs",
           "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_scale_has_no_factor": {
+      "defect": "Returns zero for the identity scaling factor after the loop finishes.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "        out *= 10;\n        i += 1;\n    }\n    out",
+          "replace": "        out *= 10;\n        i += 1;\n    }\n    if gap == 0 { 0 } else { out }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "function": "ten_power",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reinterpret_negative_coefficient": {
+      "defect": "Reinterprets a negative coefficient as unsigned instead of taking its magnitude.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "        (-value) as u128",
+          "replace": "        value as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "function": "abs_i128",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reinterpret_negative_weight": {
+      "defect": "Uses the unsigned representation of a negative weight as its magnitude.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "        (-value) as u64",
+          "replace": "        value as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "function": "abs_i64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "align_zero_as_negative": {
+      "defect": "Assigns a negative sign to a zero coefficient during alignment.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "return (false, zeros);",
+          "replace": "return (true, zeros);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "function": "aligned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_a_nonempty_total": {
+      "defect": "Returns an empty total after a successful update that leaves contributors.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "            Some(self)\n        } else {",
+          "replace": "            Some(Self::default())\n        } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_sign_after_rescaling": {
+      "defect": "Returns the unsigned quotient even when rescaling a negative total.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "Some(CoefficientSum { limbs: if negative { negated(quotient) } else { quotient } })",
+          "replace": "Some(CoefficientSum { limbs: quotient })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "function": "at_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "check_only_scale_range": {
+      "defect": "Treats every supported scale as exact even when the division loses digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "{ self.at_scale(scale).is_some() }",
+          "replace": "{ scale <= DEC_SCALE }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "function": "fits_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "treat_all_magnitudes_as_positive": {
+      "defect": "Loses the sign of a negative total after computing its magnitude.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "digit_step::signed_or_zero(negative, sum_step::is_zero(&size), size)",
+          "replace": "digit_step::signed_or_zero(false, sum_step::is_zero(&size), size)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "function": "signed_size",
           "category": "postcondition not satisfied"
         }
       ]
