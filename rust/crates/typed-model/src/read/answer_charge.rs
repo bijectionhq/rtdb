@@ -8,14 +8,18 @@ mod answer_charge_step;
 
 use answer_charge_step as step;
 
+#[cfg(feature = "arrow")]
 use arrow_array::{Array, BinaryArray, ListArray, RecordBatch};
 use rtdb_value::error::Result;
 
 use super::{AdapterRow, AnswerCharge, TypedAnswer};
 use crate::{
-    count_contributors, filter::Keyset, model::{ID, Row, TableDef, UNITS},
+    count_contributors, filter::Keyset,
     query::{self, AggregateFragment, Answer, JoinCursor, MeasureFragment, RankedCursor, RankedPage, RankedPageMeta, ReadFootprint},
-    submit::columnar::{arrow_value_at, row_units}, workspace,
+};
+#[cfg(feature = "arrow")]
+use crate::{
+    model::{ID, Row, TableDef, UNITS}, submit::columnar::{arrow_value_at, row_units}, workspace,
 };
 
 impl AnswerCharge {
@@ -42,6 +46,7 @@ impl AnswerCharge {
 
     /// The same logical images as the row decoder, without a second IPC decode or materializing
     /// a page of rows. Null columns are absent from an RTDB row. Units are a set.
+    #[cfg(feature = "arrow")]
     pub fn arrow_rows(&mut self, def: &TableDef, batches: &[RecordBatch]) -> std::result::Result<(), &'static str> {
         if !self.limited() { return Ok(()); }
         for batch in batches {
@@ -61,6 +66,7 @@ impl AnswerCharge {
         Ok(())
     }
 
+    #[cfg(feature = "arrow")]
     fn arrow_fields(def: &TableDef, batch: &RecordBatch, index: usize) -> std::result::Result<usize, &'static str> {
         let mut fields = 0usize;
         for column in &def.columns {

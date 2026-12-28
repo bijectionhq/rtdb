@@ -35,6 +35,7 @@ impl AnswerCharge {
     pub fn section(&mut self) { self.hold(section_bytes(true)); }
 }
 
+#[cfg(feature = "arrow")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if fields + next > usize::MAX { usize::MAX as int } else { fields + next },
 ))]

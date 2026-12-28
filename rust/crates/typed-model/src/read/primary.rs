@@ -1,43 +1,57 @@
+#[cfg(feature = "arrow")]
 use std::sync::Arc;
 
-use arrow_array::{Array, RecordBatch};
+#[cfg(feature = "arrow")]
+use arrow_array::RecordBatch;
+#[cfg(feature = "arrow")]
 use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 
 use crate::{
     filter::{Column, Keyset, OrderKey, Predicate},
-    model::{ColumnType, EXPIRES, FieldType, ID, TableDef, UNITS, VALID_FROM, VALID_TO, Value}, seek,
+    model::Value, seek,
 };
+#[cfg(feature = "arrow")]
+use crate::model::{ColumnType, EXPIRES, FieldType, ID, TableDef, UNITS, VALID_FROM, VALID_TO};
 
+#[cfg(test)]
 use super::primary_cmp;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod primary_step;
 
 /// Metadata key tagging columns whose Arrow physical type alone does not name their RTDB typed type.
+#[cfg(feature = "arrow")]
 pub const ARROW_TYPED_KEY: &str = "rtdb.typed";
+#[cfg(feature = "arrow")]
 pub const ARROW_ORIGIN: &str = "_origin";
+#[cfg(feature = "arrow")]
 pub const ARROW_ORIGIN_DATABASE: &str = "_origin_database";
+#[cfg(feature = "arrow")]
 pub const ARROW_SYSTEM_FROM: &str = "_system_from";
 
 /// A zero-copy columnar Arrow row page matching the `rtdb.v1.tables` `Rows.arrow_ipc` wire schema:
 /// `_id`, `_key_prefix`, `_units`, `_valid_from`, `_valid_to`, `_expires`, all declared columns of `TableDef`,
 /// `_origin`, and `_origin_database`.
+#[cfg(feature = "arrow")]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColumnarRows {
     pub batch: RecordBatch,
     pub resume: Option<Keyset>,
 }
 
+#[cfg(feature = "arrow")]
 impl ColumnarRows {
     pub fn num_rows(&self) -> usize {
         self.batch.num_rows()
     }
 }
 
+#[cfg(feature = "arrow")]
 pub(super) fn arrow_timestamp_type() -> DataType {
     DataType::Timestamp(TimeUnit::Microsecond, Some(Arc::from("UTC")))
 }
 
+#[cfg(feature = "arrow")]
 pub(super) fn arrow_point_fields() -> Fields {
     Fields::from(vec![
         Field::new("lon", DataType::Float64, false),
@@ -45,6 +59,7 @@ pub(super) fn arrow_point_fields() -> Fields {
     ])
 }
 
+#[cfg(feature = "arrow")]
 fn arrow_complex_type(ty: &ColumnType) -> DataType {
     match ty {
         ColumnType::Vector { dims } => DataType::FixedSizeList(
@@ -59,6 +74,7 @@ fn arrow_complex_type(ty: &ColumnType) -> DataType {
 }
 
 /// The Arrow data type corresponding to a declared RTDB column type on the `rtdb.v1.tables` wire.
+#[cfg(feature = "arrow")]
 pub fn arrow_data_type(ty: &ColumnType) -> DataType {
     match ty {
         ColumnType::Bool => DataType::Boolean,
@@ -72,6 +88,7 @@ pub fn arrow_data_type(ty: &ColumnType) -> DataType {
     }
 }
 
+#[cfg(feature = "arrow")]
 pub(super) fn arrow_struct_fields(fields: &[FieldType]) -> Fields {
     Fields::from(
         fields
@@ -82,6 +99,7 @@ pub(super) fn arrow_struct_fields(fields: &[FieldType]) -> Fields {
 }
 
 /// The Arrow `Field` (including `rtdb.typed` metadata for `Id`, `Point` and `Geometry`) for one declared column.
+#[cfg(feature = "arrow")]
 pub fn arrow_field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
     let field = Field::new(name, arrow_data_type(ty), nullable);
     match ty {
@@ -93,6 +111,7 @@ pub fn arrow_field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
 }
 
 /// Canonical `rtdb.v1.tables` `Answer.Rows.arrow_ipc` schema for `def`.
+#[cfg(feature = "arrow")]
 pub fn arrow_read_schema(def: &TableDef) -> Arc<Schema> {
     let mut fields = Vec::with_capacity(5 + def.columns.len() + 2);
     fields.push(Field::new(ID, DataType::Binary, false));
@@ -114,6 +133,7 @@ pub fn arrow_read_schema(def: &TableDef) -> Arc<Schema> {
 
 /// Canonical `rtdb.v1.tables` `Answer.Rows.arrow_ipc` schema for `def` with `_system_from` appended
 /// when `PrimaryRows.include_system_from` is true.
+#[cfg(feature = "arrow")]
 pub fn arrow_read_schema_with_system_from(def: &TableDef) -> Arc<Schema> {
     let base = arrow_read_schema(def);
     let mut fields = Vec::with_capacity(base.fields().len() + 1);

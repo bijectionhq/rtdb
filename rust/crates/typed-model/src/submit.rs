@@ -1,6 +1,7 @@
 //! The typed adapter submission (`dev/doc/typed-tables.adoc`): predicate guards and typed mutations over typed
 //! tables, decided at one ordered predecessor by [`crate::judge::SubmitJudge`].
 
+#[cfg(feature = "arrow")]
 pub mod columnar;
 pub mod decision;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -38,6 +39,7 @@ use scope_ceiling::Unlabelled;
 use sorts::{Ask, Sort};
 pub use envelope::{PreparedSubmission, SubmissionPlan, SubmitRecords};
 pub use ordinal::SubmissionOrdinals;
+#[cfg(feature = "arrow")]
 pub use columnar::ColumnarSubmitBatch;
 pub use instant::Instant;
 pub use recorded::{ArmEffects, Blinding, Commitments, Part, PartBlinding};

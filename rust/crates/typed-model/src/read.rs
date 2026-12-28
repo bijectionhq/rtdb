@@ -29,7 +29,9 @@ pub mod page_bytes;
 mod page_cuts;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod point_ids;
+#[cfg(feature = "arrow")]
 pub mod arrow_answer;
+#[cfg(feature = "arrow")]
 pub mod arrow_rows;
 pub mod primary;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -42,9 +44,11 @@ mod walk_ranges;
 mod work;
 
 pub use crate::primary_order::primary_cmp;
+pub use primary::{primary_order, primary_position};
+#[cfg(feature = "arrow")]
 pub use primary::{
-    arrow_data_type, arrow_field, arrow_read_schema, arrow_read_schema_with_system_from, primary_order,
-    primary_position, ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_SYSTEM_FROM, ARROW_TYPED_KEY, ColumnarRows,
+    arrow_data_type, arrow_field, arrow_read_schema, arrow_read_schema_with_system_from,
+    ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_SYSTEM_FROM, ARROW_TYPED_KEY, ColumnarRows,
 };
 pub use page_cuts::{CursorCut, CursorCuts};
 pub(crate) use primary::check_cursor as check_primary_cursor;

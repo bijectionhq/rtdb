@@ -43,6 +43,27 @@ class ProductionFeatures(unittest.TestCase):
     def test_the_split_media_features_pass(self):
         self.assertEqual(production_features.problems(meta(**clean())), [])
 
+    def test_arrow_is_opt_in_across_the_client_and_model(self):
+        packages = clean()
+        packages["rtdb-client-api"] = ([dep("rtdb-typed-model")], {"arrow": ["rtdb-typed-model/arrow"]})
+        packages["rtdb-typed-model"] = (
+            [dep("index"), dep("rtdb-columnar", optional=True), dep("arrow-schema", kind="dev")],
+            {"arrow": ["dep:rtdb-columnar"]},
+        )
+        packages["index"] = ([], {})
+        self.assertEqual(production_features.problems(meta(**packages)), [])
+        graph = production_features.workspace_packages(meta(**packages))
+        links = production_features.closure(graph, "rtdb-client-api", root_features=("arrow",))
+        self.assertIn("rtdb-columnar", links.reached)
+
+        packages["index"][0].append(dep("arrow-buffer"))
+        packages["rtdb-client-api"][1]["default"] = ["arrow"]
+        self.assertEqual(production_features.problems(meta(**packages)), [
+            "rtdb-typed-model links arrow-buffer by default",
+            "rtdb-client-api links arrow-buffer by default",
+            "rtdb-client-api links rtdb-columnar by default",
+        ])
+
     def test_weak_features_follow_only_the_declaring_crates_active_edge(self):
         packages = {
             "root": {"dependencies": [dep("reader"), dep("transport")]},

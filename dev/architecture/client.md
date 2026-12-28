@@ -115,6 +115,11 @@ A page of a join carries no observation, so no submission can be guarded by it, 
 
 ### Scans as Arrow
 
+The default features of `rtdb-client-api` and `rtdb-typed-model` link no Arrow crates.
+Enable `rtdb-client-api/arrow` for scans.
+It enables `rtdb-typed-model/arrow` for columnar submissions, row batches and their logical page charges.
+Native reads, primary cursor validation and materialized page charges remain available without that feature.
+
 `AnalyticalReader` answers the rows of one table as Arrow, a page at a time, and every implementation of `Database` answers it too.
 `read_arrow_stream` reads all pages of an `ArrowScan` in the order of their primary keys.
 Every page is read at the same cut, so a long scan is one answer, and a caller that lost the stream gets the same rows by starting it again.

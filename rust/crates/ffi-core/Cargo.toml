@@ -25,7 +25,7 @@ rtdb-schema-vocab = { workspace = true, optional = true }
 rtdb-session = { workspace = true, optional = true }
 # `database_open` runs the durable engine of one directory.
 rtdb-embedded.workspace = true
-rtdb-typed-model.workspace = true
+rtdb-typed-model = { workspace = true, features = ["arrow"] }
 rtdb-client-api.workspace = true
 rtdb-adapter-api.workspace = true
 rtdb-columnar.workspace = true

@@ -12295,3 +12295,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `cargo test --locked -p rtdb-index total::`, `cargo test --locked -p rtdb-index section::`, `cargo test --locked -p rtdb-index-witness a_clamped_total`, `cargo test --locked -p rtdb-text-epochs partials::` and `cargo test --locked -p rtdb-fold-persisted grouped_measures_preserve_both_signed_extrema`.
     Check both coefficient layouts against 32-byte witness and checkpoint round trips, signed cancellation, digest wraparound and final overflow policy.
     Confirm the manually updated lock edges with `cargo metadata --locked --format-version 1`.
+
+- `refactor(client): make Arrow opt-in for the typed model and client API (unverified)`
+  - [ ] Run `cargo test --locked -p rtdb-typed-model --no-default-features`, `cargo test --locked -p rtdb-client-api --no-default-features`, `cargo test --locked -p rtdb-typed-model --features arrow` and `cargo test --locked -p rtdb-client-api --features arrow` separately to avoid feature unification.
+  - [ ] Run `cargo check --locked --all-targets -p rtdb-adapter-api -p rtdb-adapter-feeds -p rtdb-typed-engine -p rtdb-embedded -p rtdb-ffi-core -p rtdb-client -p rtdb-sim -p rtdb-host`.
+    Inspect `cargo tree --locked -p rtdb-typed-model -e normal,build` and `cargo tree --locked -p rtdb-client-api -e normal,build` separately for Arrow or columnar dependencies beyond the local manifest graph.
+    Check Bijection's store client in isolation and qualify the Verus coverage of gated modules with the Arrow feature enabled.

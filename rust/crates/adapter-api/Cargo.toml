@@ -47,7 +47,7 @@ rtdb-crypto.workspace = true
 rtdb-history.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-trust.workspace = true
-rtdb-typed-model.workspace = true
+rtdb-typed-model = { workspace = true, features = ["arrow"] }
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 rtdb-wire.workspace = true

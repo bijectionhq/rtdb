@@ -10,10 +10,12 @@ publish.workspace = true
 verify = true
 
 [features]
+default = []
+arrow = ["rtdb-value/arrow", "dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:rtdb-columnar"]
 test-support = []
 verus = [
     "rtdb-budget/verus",
-    "rtdb-columnar/verus",
+    "rtdb-columnar?/verus",
     "rtdb-domain/verus",
     "rtdb-geometry/verus",
     "rtdb-history/verus",
@@ -25,13 +27,13 @@ verus = [
 ]
 
 [dependencies]
-arrow-array.workspace = true
-arrow-buffer.workspace = true
-arrow-schema.workspace = true
+arrow-array = { workspace = true, optional = true }
+arrow-buffer = { workspace = true, optional = true }
+arrow-schema = { workspace = true, optional = true }
 bincode.workspace = true
 bytes.workspace = true
 rtdb-budget.workspace = true
-rtdb-columnar.workspace = true
+rtdb-columnar = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 rtdb-geometry.workspace = true
 rtdb-history.workspace = true

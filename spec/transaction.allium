@@ -252,6 +252,8 @@
 -- A Cell, Admin or Maintenance call that names a feature which the serving process does not have is refused by that name before it is read.
 -- A relay forwards the names of a call, may add the feature that the relay itself needs on a Data call, returns a refusal of a name as it is, and never repeats the call without the name.
 -- A name is a feature and never a build: a process tells its commit as information, and no call can be held to it.
+-- The default Rust database interface and typed model admit native requests and answers without linking Arrow.
+-- The arrow feature enables analytical scans and their columnar representations without changing native admission.
 -- An Arrow scan reads every page of a table at one position, in the order of the primary keys, and each of its requests names the features of its projection, including continuations and retries.
 -- An embedded database answers the same scan with the same columns, and tells the commit time of each version where the scan asks for it.
 -- A page of changes names the cursor that it follows and the cut that it reaches, in an embedded and in a hosted database alike.

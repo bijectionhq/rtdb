@@ -2,13 +2,14 @@
 //!
 //! `rtdb-embedded` answers [`Database`] from a directory of this process, and `rtdb-client` from a cell over gRPC.
 //! A handle is bound to one database and one authority when it is made, so no call names either.
-//! [`AnalyticalReader`] answers the rows of a table as Arrow, and every [`Database`] implements it as well.
+//! The `arrow` feature adds `AnalyticalReader` for scanning a table as Arrow batches.
 //! [`Database::query_join`] runs a multi-table read at one cut. [`Database::changes`] follows a selection from that cut.
 //! [`evidence`] records what a client has verified.
 //! `dev/architecture/client.md` states the contract. This crate holds no runtime, no clock and no transport.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[cfg(feature = "arrow")]
 mod analytics;
 pub mod changes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -59,6 +60,7 @@ pub use rtdb_typed_model::submit::{EraseUnits, Mutation, Submit};
 pub use rtdb_value::error::ErrorClass;
 pub use {rtdb_storage_encoding::coord::{DatabaseId, LogId, Version}, rtdb_value::{error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
+#[cfg(feature = "arrow")]
 pub use analytics::{AnalyticalReader, ArrowPage, ArrowScan, Fetched, read_arrow_stream};
 pub use decision::{Applied, Decision, Rejection, Settlement, SubmitError, closing_request};
 pub use evidence::{CommitProof, CommitProver, CommitReceipt, CutRecord, CutWriter, VerifiedCut, Verify};
