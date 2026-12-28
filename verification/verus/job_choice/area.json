@@ -17,6 +17,23 @@
     "proof::laws::the_outputs_of_a_merge_have_keys_of_their_own": "verification/verus/job_choice/laws.rs"
   },
   "controls": {
+    "a_new_place_was_already_chosen": {
+      "defect": "The planner counts the newly appended file as a member of the earlier selection, even on the first pick.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "find": "listed(chosen.push(one), one as int),",
+          "replace": "listed(chosen.push(one), one as int), listed(chosen, one as int),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "function": "a_place_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_tainted_file_is_taken_without_its_erase": {
       "defect": "A file from before an erase is rewritten by a job that does not apply the erase.",
       "mutate": [

@@ -17,6 +17,23 @@
     "proof::laws::a_failure_goes_on": "verification/verus/table_walk/laws.rs"
   },
   "controls": {
+    "a_new_answer_was_already_named": {
+      "defect": "The walk counts the incoming item's name among the earlier answers, even when the list was empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk.rs",
+          "find": "ensures named(list.push(one), one.0),",
+          "replace": "ensures named(list.push(one), one.0), named(list, one.0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk.rs",
+          "function": "a_name_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_failure_ends_the_walk": {
       "defect": "The walk leaves with its first failure, as `?` in the loop did.",
       "mutate": [
