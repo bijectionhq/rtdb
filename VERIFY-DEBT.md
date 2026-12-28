@@ -12681,3 +12681,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     It has no scope_key_buckets, issuer hook, metrics input or output, retained alarm topic or leave limit.
     Reconcile the client and IAM generator, release pin checks, topology and storage-rights checks, zone proofs and verification queue with the upstream interface before retiring the fleet.
     Build, test, typecheck, lint, code generation, inventory, shell, mutation and formal checks (Lean, Verus and TLA+) remain deferred.
+
+- [ ] refactor(adapter-services): deliver all v1 query frames through one stream (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-adapter-services data::service` and focused native session streaming and relay cases.
+    Exercise lane and memory release on last page, error and cancellation, Arrow trailer delivery, refusal details and page overflow.
+    Run deferred build, type, lint, code generation, answer-guard shell mutation and proof checks.
