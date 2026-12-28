@@ -20210,6 +20210,7 @@ rust/crates/host/src/process.rs	recheck_certified_read	shell	the admission of th
 rust/crates/host/src/process.rs	require_policy	shell	Checks the cell with serves_policy before asking the observed roots to validate the policy digest.
 rust/crates/host/src/process.rs	resolved_analytical_endpoints	shell	endpoint_joins decides
 rust/crates/host/src/process.rs	root_resolver	shell	clones the resolver held by the logs or reports the missing log tier input
+rust/crates/host/src/process.rs	run_keepers	shell	Waits for cancellation or the refresh interval, reports acknowledgements and logs any failure to refresh keeper hints.
 rust/crates/host/src/process.rs	serving_node	shell	projects the name of the node
 rust/crates/host/src/process.rs	session_state_keyring	shell	stages the key and wraps it
 rust/crates/host/src/process.rs	staged_session_state_keyring	shell	opens the staged key and wraps it
@@ -20217,7 +20218,8 @@ rust/crates/host/src/process.rs	suspended_reader	shell	the admission of the pool
 rust/crates/host/src/process.rs	sync_analytical_directory	shell	hands the pool view to the directory, or reads the snapshot without one
 rust/crates/host/src/process.rs	worker_jobs	shell	refuses media of another key role by their type and wires the jobs
 rust/crates/host/src/process.rs	writer	shell	the principal, its capability and the mover decide; dispatches by the purpose of the writer
-rust/crates/host/src/proof_clock.rs	of	shell	wires the monotonic clock and the optional keeper floor into CapabilityProofClock
+rust/crates/host/src/proof_clock.rs	of	shell	Wires the monotonic clock and optional keeper floor into CredentialClock.
+rust/crates/host/src/proof_clock.rs	passed	shell	Forwards the keeper floor read to WallGap::passed without changing the optional timestamp.
 rust/crates/host/src/providers.rs	database_secrets	shell	Passes the selected key service and effects to DatabaseSecrets::new.
 rust/crates/host/src/providers.rs	role_name	shell	Projects the sealed provider variant into the diagnostic role selected by providers_step.
 rust/crates/host/src/providers.rs	service	shell	Borrows the shared service directly or through its retirement capability.
@@ -20240,14 +20242,17 @@ rust/crates/host/src/resources.rs	home	shell	opens the publication key home over
 rust/crates/host/src/resources.rs	keyrings	shell	opens the pool lineage over the publication home; open callees: home (this file)
 rust/crates/host/src/resources.rs	metrics	shell	requests live rows
 rust/crates/host/src/resources.rs	new	shell	binds the key media and runtime to the domain
+rust/crates/host/src/resources.rs	newest	shell	Reads the pool's current key generation through SegmentKeys and maps failures with custody_error.
 rust/crates/host/src/resources.rs	node_home	shell	pairs the opened home with the second bucket
 rust/crates/host/src/resources.rs	open_disk_cache	shell	opens and registers the cache with the chosen capacity source
 rust/crates/host/src/resources.rs	reclaim_incidents	shell	chains incident sources into the registry
 rust/crates/host/src/resources.rs	register_disk_cache	shell	reserves and registers the cache metrics provider
+rust/crates/host/src/resources.rs	rotate	shell	Forwards the pool and expected generation to rotate_group_kek, converts the outcome and maps failures with custody_error.
 rust/crates/host/src/resources.rs	rows	shell	reads gauges and projects observed counters into reserved rows
 rust/crates/host/src/resources.rs	sample_step	shell	requests rolled rows
 rust/crates/host/src/resources.rs	secondary	shell	clones the secondary bucket as a bucket port
-rust/crates/host/src/resources.rs	segment_keys	shell	hands the key home to keyhome::SegmentKeys::new
+rust/crates/host/src/resources.rs	segment_home	shell	Checks the two buckets through the medium and caches the opened segment key home on successful initialization.
+rust/crates/host/src/resources.rs	segment_keys	shell	Passes the opened segment key home and domain key to SegmentKeys::new.
 rust/crates/host/src/resources.rs	session_state_keys	shell	checks the three names and hands the buckets to SessionStateKeys::new
 rust/crates/host/src/runtime.rs	assemble	shell	Pairs listener and exporter handles with the drivers owned by the server.
 rust/crates/host/src/runtime.rs	assign_slice_uris	shell	cycles through selected and distinct static URIs

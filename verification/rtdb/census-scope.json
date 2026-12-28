@@ -1012,10 +1012,6 @@
       "model": "Settling",
       "test": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/tests.rs::a_shared_read_dropped_at_any_await_leaves_the_flights"
     },
-    "rust/crates/cell-custody/src/logkeeper_logs.rs::run_keepers": {
-      "model": "Settling",
-      "test": "rust/crates/cell-custody/src/logkeeper_logs/tests.rs::a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone"
-    },
     "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs::run": {
       "model": "Settling",
       "test": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/tests.rs::a_loss_after_a_node_ended_is_told_before_its_log_and_its_row_go"
@@ -1088,6 +1084,10 @@
     "rust/crates/host/src/process.rs::node": {
       "model": "HostLifecycle",
       "test": "rust/crates/host/src/process.rs::stateless_analytical_node_starts_without_writer_tenure_and_coordinator_syncs_directory"
+    },
+    "rust/crates/host/src/process.rs::run_keepers": {
+      "model": "HostLifecycle",
+      "test": "rust/crates/host/src/memory/tests.rs::a_node_assembled_over_memory_media_serves_its_local_listener_and_drains_on_shutdown"
     },
     "rust/crates/host/src/process.rs::start_ingress": {
       "model": "HostLifecycle",
