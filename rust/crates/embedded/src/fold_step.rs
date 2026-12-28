@@ -205,3 +205,46 @@ pub(crate) fn exclusive(references: usize) -> bool {
 pub(crate) fn newer(held: Option<i64>, at: i64) -> bool {
     match held { Some(old) => at > old, None => true }
 }
+
+pub(crate) enum Constraint { Requested, Hold(u64), Birth(u64) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Requested) <==> (
+        (match held { Some(h) => requested <= h, None => true })
+        && (match birth { Some(b) => requested <= b, None => true })
+    ),
+    match held {
+        Some(h) => (out == Constraint::Hold(h)) <==> (h < requested && match birth { Some(b) => h <= b, None => true }),
+        None => !(out is Hold),
+    },
+    match birth {
+        Some(b) => (out == Constraint::Birth(b)) <==> (b < requested && match held { Some(h) => b < h, None => true }),
+        None => !(out is Birth),
+    },
+))]
+pub(crate) fn floor_clamp(requested: u64, held: Option<u64>, birth: Option<u64>) -> Constraint {
+    let hold = match held {
+        Some(at) if at < requested => at,
+        _ => requested,
+    };
+    match birth {
+        Some(at) if at < hold => Constraint::Birth(at),
+        _ if hold < requested => Constraint::Hold(hold),
+        _ => Constraint::Requested,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out >= at, out >= retained, out == at || out == retained))]
+pub(crate) fn floor_target(at: u64, retained: u64) -> u64 {
+    if at < retained { retained } else { at }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (unread || (exact && all_ended))))]
+pub(crate) fn expiry_candidate(unread: bool, exact: bool, all_ended: bool) -> bool {
+    unread || exact && all_ended
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> expires <= now))]
+pub(crate) fn due(expires: i64, now: i64) -> bool {
+    expires <= now
+}

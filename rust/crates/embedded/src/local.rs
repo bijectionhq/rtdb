@@ -1,6 +1,6 @@
 //! An exclusive Logkeeper decision log over an in-process transaction fold.
 //! Recovery consumes the very same record bytes as a follower. No rows or indexes have a local encoding.
-use std::{io, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, io, sync::Arc, time::Duration};
 
 use bincode::Options;
 use rtdb_domain::scope::{DecisionScope, ScopeFilter};
@@ -9,19 +9,19 @@ use rtdb_frame_evidence::{
     decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, Refusal as LogRefusal, ReplayLog, ReplayedLog, Settled, Tip},
     frame_header::DecisionKind,
 };
-use rtdb_history::history_pin::{self, FeedPinRequest, FloorClamp, FloorHolder, PinTerms, RaisedFloor};
+use rtdb_history::history_pin::{self, FeedPinRequest, FloorClamp, FloorHolder, PinRejection, PinTerms, RaisedFloor};
 use rtdb_journal::AnswerGuard;
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use rtdb_storage_encoding::{coord::{LogId, TimedCut, Version}, hash::Digest, schema::{Framed, Schema}};
 use rtdb_typed_model::{
-    query::Query,
+    erase::row_ends::ShownEnd, model::TableName, query::Query, seek,
     submit::{Evidence, ExpiryEntry, Head, Mutation, Refusal, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, Submit, maintenance_key},
 };
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::checkpoint::Image;
-use crate::fold_step::{self, Barrier, Publication, Stop};
+use crate::fold_step::{self, Barrier, Constraint, Publication, Stop};
 use crate::{NodePorts, SubmitError, engine::{Decision as Prepared, Engine, Page, ReadOptions, inline, invalid}};
 
 pub(crate) const DEFAULT_IMAGE_LIMIT: usize = 256 << 20;
@@ -312,11 +312,7 @@ impl Local {
             Ok(rejection) => rejection,
             Err(error) => return Ok(Err(error)),
         } {
-            if let Some(expired) = rejection.record {
-                let rejected = rtdb_fold_persisted::sections::HistoryPinRejected(expired);
-                if let Err(error) = self.section(Some(now), Framed::encode(&rejected))? { return Ok(Err(error)); }
-            }
-            return Ok(Err(rejection.answer));
+            return self.reject_pin(rejection, now);
         }
         match self.db.plan_pin(&request, &name, terms) {
             Ok(Some(pin)) => if let Err(error) = self.section(Some(now), Framed::encode(&pin))? { return Ok(Err(error)); },
@@ -326,6 +322,14 @@ impl Local {
         let _guard = self.guard()?;
         let at = self.db.head().meta.pin(&name).and_then(|pin| pin.at).ok_or_else(corrupt)?;
         Ok(inline(self.db.stamp(Version(at))))
+    }
+
+    fn reject_pin(&mut self, rejection: PinRejection, now: Timestamp) -> io::Result<Result<TimedCut, Anomaly>> {
+        if let Some(expired) = rejection.record {
+            let rejected = rtdb_fold_persisted::sections::HistoryPinRejected(expired);
+            if let Err(error) = self.section(Some(now), Framed::encode(&rejected))? { return Ok(Err(error)); }
+        }
+        Ok(Err(rejection.answer))
     }
 
     pub fn release_feed_pin(&mut self, id: u64, principal: &[u8], now: Timestamp) -> io::Result<Result<(), Anomaly>> {
@@ -354,7 +358,7 @@ impl Local {
             Ok(rows) => rows,
             Err(error) => return Ok(Err(SweepFailure::Database(error))),
         };
-        let due = rows.partition_point(|entry| entry.expires <= now.0);
+        let due = rows.partition_point(|entry| fold_step::due(entry.expires, now.0));
         let next = rows.get(due).map(|entry| Timestamp(entry.expires));
         if due == 0 { return Ok(Ok(Swept { cut: None, next })); }
         rows.truncate(due);
@@ -369,12 +373,37 @@ impl Local {
     }
 }
 
+fn expiry_candidates(keys: Vec<(Vec<u8>, bool)>) -> Result<Vec<(Vec<u8>, i64)>, Anomaly> {
+    let mut candidates = Vec::new();
+    for (bytes, live) in keys {
+        if !live { continue; }
+        let (place, expires, id) = seek::split_expires_key(&bytes).ok_or_else(invalid)?;
+        candidates.push((rtdb_storage_encoding::row_key::row_key(&place, id), expires));
+    }
+    Ok(candidates)
+}
+
+fn collect_expiries(
+    page: &mut BTreeSet<(i64, TableName, Vec<u8>)>, table: &TableName,
+    candidates: Vec<(Vec<u8>, i64)>, ends: &BTreeMap<Vec<u8>, Vec<ShownEnd>>,
+) {
+    for (key, expires) in candidates {
+        let Some(shown) = ends.get(&key) else { continue };
+        let unread = shown.contains(&ShownEnd::Unread);
+        let exact = shown.contains(&ShownEnd::At(expires));
+        let all_ended = shown.iter().all(|end| matches!(end, ShownEnd::At(at) if fold_step::due(*at, expires)));
+        if fold_step::expiry_candidate(unread, exact, all_ended) {
+            page.insert((expires, table.clone(), key));
+            if !fold_step::fits(page.len() as u64, SWEEP_PAGE_SIZE as u64) { page.pop_last(); }
+        }
+    }
+}
+
 impl Engine {
     async fn expiries(&self) -> Result<Vec<ExpiryEntry>, Anomaly> {
         use rtdb_fold_persisted::expiry_entries::{expiry_keys, shown_ends};
-        use rtdb_typed_model::{erase::row_ends::ShownEnd, seek};
         let cut = self.cut();
-        let mut page = std::collections::BTreeSet::new();
+        let mut page = BTreeSet::new();
         for (index, _) in self.head().meta.tables(cut.basis) {
             let Some(table) = seek::expiry_table(index) else { continue };
             let rows = table.table_ref();
@@ -385,22 +414,10 @@ impl Engine {
                 let Some((last, _)) = keys.last() else { break };
                 from = last.clone();
                 from.push(0);
-                let mut candidates = Vec::new();
-                for (bytes, live) in keys {
-                    if !live { continue; }
-                    let (place, expires, id) = seek::split_expires_key(&bytes).ok_or_else(invalid)?;
-                    candidates.push((rtdb_storage_encoding::row_key::row_key(&place, id), expires));
-                }
+                let candidates = expiry_candidates(keys)?;
                 let named = candidates.iter().map(|(key, _)| key.clone()).collect();
                 let ends = shown_ends(&head, self.buffers(), self.state.memory(), &rows, cut, named).await?;
-                for (key, expires) in candidates {
-                    let Some(shown) = ends.get(&key) else { continue };
-                    if shown.contains(&ShownEnd::Unread) || (shown.contains(&ShownEnd::At(expires))
-                        && shown.iter().all(|end| matches!(end, ShownEnd::At(at) if *at <= expires))) {
-                        page.insert((expires, table.clone(), key));
-                        if page.len() > SWEEP_PAGE_SIZE { page.pop_last(); }
-                    }
-                }
+                collect_expiries(&mut page, &table, candidates, &ends);
             }
         }
         Ok(page.into_iter().map(|(expires, table, key)| ExpiryEntry { table, key, expires }).collect())
@@ -447,10 +464,13 @@ impl Engine {
     pub(crate) fn plan_floor(&self, requested: Version, birth: Option<u64>) -> Result<RaisedFloor<TimedCut>, Anomaly> {
         if fold_step::advances(requested.0, self.cut().basis.position()) { return Err(crate::session::basis_ahead()); }
         let held = self.head().meta.live_pins(None).filter_map(|(_, pin)| pin.after).min();
-        let clamp = held.into_iter().map(|at| FloorClamp { holder: FloorHolder::Hold, at })
-            .chain(birth.map(|at| FloorClamp { holder: FloorHolder::ForkBirth, at }))
-            .filter(|pin| pin.at < requested.0).min_by_key(|pin| pin.at);
-        let version = Version(clamp.map_or(requested.0, |pin| pin.at)).max(self.retained_floor());
+        let clamp = match fold_step::floor_clamp(requested.0, held, birth) {
+            Constraint::Requested => None,
+            Constraint::Hold(at) => Some(FloorClamp { holder: FloorHolder::Hold, at }),
+            Constraint::Birth(at) => Some(FloorClamp { holder: FloorHolder::ForkBirth, at }),
+        };
+        let target = clamp.map_or(requested.0, |pin| pin.at);
+        let version = Version(fold_step::floor_target(target, self.retained_floor().0));
         Ok(RaisedFloor { floor: inline(self.stamp(version))?, clamp })
     }
 }
@@ -458,6 +478,26 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use crate::fold_step::*;
+
+    #[test]
+    fn earliest_constraint_wins_with_holds_first_on_ties() {
+        assert!(matches!(floor_clamp(9, Some(9), None), Constraint::Requested));
+        assert!(matches!(floor_clamp(9, Some(5), Some(5)), Constraint::Hold(5)));
+        assert!(matches!(floor_clamp(9, Some(5), Some(4)), Constraint::Birth(4)));
+        assert!(matches!(floor_clamp(9, None, Some(6)), Constraint::Birth(6)));
+        assert_eq!(floor_target(4, 7), 7);
+        assert_eq!(floor_target(8, 7), 8);
+    }
+
+    #[test]
+    fn sweep_includes_unread_rows_or_the_last_visible_expiry() {
+        assert!(expiry_candidate(true, false, false));
+        assert!(expiry_candidate(false, true, true));
+        assert!(!expiry_candidate(false, true, false));
+        assert!(!expiry_candidate(false, false, true));
+        assert!(due(4, 4));
+        assert!(!due(5, 4));
+    }
 
     #[test]
     fn only_a_matching_barrier_installs_the_fold() {

@@ -40,7 +40,11 @@
     "proof::fold_step::removal_only": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::image_limit": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::exclusive": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::newer": "rust/crates/embedded/src/fold_step.rs"
+    "proof::fold_step::newer": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::floor_clamp": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::floor_target": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::expiry_candidate": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::due": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
     "embedded_retained": {
@@ -464,6 +468,74 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "newer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_floor_clamp": {
+      "defect": "A fork birth takes precedence over an equally early live pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(at) if at < hold => Constraint::Birth(at)",
+          "replace": "Some(at) if at <= hold => Constraint::Birth(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "floor_clamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_floor_target": {
+      "defect": "Collection can move behind the retained floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if at < retained { retained } else { at }",
+          "replace": "at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "floor_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_expiry_candidate": {
+      "defect": "An index entry with a later visible version is swept.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    unread || exact && all_ended\n",
+          "replace": "    unread || exact\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "expiry_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_due": {
+      "defect": "An expiration at the observed time is postponed.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    expires <= now\n",
+          "replace": "    expires < now\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "due",
           "category": "postcondition not satisfied"
         }
       ]

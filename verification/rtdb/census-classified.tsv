@@ -10962,6 +10962,7 @@ rust/crates/embedded/src/local.rs	barrier	shell	Projects log settlement and tip 
 rust/crates/embedded/src/local.rs	check_image	shell	Measures the captured image with bincode and applies fits to its size.
 rust/crates/embedded/src/local.rs	checkpoint	shell	Checks exclusive access, reclaims the erase target, rebuilds the image and installs it after the log checkpoint.
 rust/crates/embedded/src/local.rs	checkpoint_due	shell	Polls the guarded log for compaction and then for a pending erase target.
+rust/crates/embedded/src/local.rs	collect_expiries	shell	Projects visible ends into expiry_candidate and keeps the earliest entries within the page limit using fits.
 rust/crates/embedded/src/local.rs	control	shell	Applies an entry to a clone, publishes it and takes the answer guard.
 rust/crates/embedded/src/local.rs	corrupt	shell	Constructs the journal invalid-data I/O error.
 rust/crates/embedded/src/local.rs	create	shell	Captures the initial engine image and opens its decision log at birth.
@@ -10969,6 +10970,8 @@ rust/crates/embedded/src/local.rs	current_cut	shell	Reads the engine cut under t
 rust/crates/embedded/src/local.rs	decode	shell	Decodes a bounded journal slice with trailing bytes refused by the codec.
 rust/crates/embedded/src/local.rs	encode	shell	Serializes through bincode with the process image ceiling.
 rust/crates/embedded/src/local.rs	erase_target	shell	Finds the latest erase and delegates progress to advances before and after the floor plan.
+rust/crates/embedded/src/local.rs	expiries	shell	Pages through resident expiry indexes and joins their live keys to shown row ends for collect_expiries.
+rust/crates/embedded/src/local.rs	expiry_candidates	shell	Decodes live expiry keys into row addresses and expiration times.
 rust/crates/embedded/src/local.rs	from_log	shell	Installs the root, checks replay_follows, applies each record and compares the resulting log tips.
 rust/crates/embedded/src/local.rs	guard	shell	Obtains a log guard and retains the local answer reference on a running writer.
 rust/crates/embedded/src/local.rs	guard_cut	shell	Pairs the local cut with its answer guard.
@@ -10976,11 +10979,14 @@ rust/crates/embedded/src/local.rs	install_after_barrier	shell	Applies publicatio
 rust/crates/embedded/src/local.rs	kind	shell	Projects the entry tag into the corresponding journal kind.
 rust/crates/embedded/src/local.rs	limit_image	shell	Stores the configured checkpoint byte limit.
 rust/crates/embedded/src/local.rs	new	shell	Assembles the engine, exclusive log and answer reference.
+rust/crates/embedded/src/local.rs	pin_feed	shell	Routes history pin rejections and planned sections to the journal and reads the guarded pin stamp.
+rust/crates/embedded/src/local.rs	plan_floor	shell	Projects live pins and fork birth into floor_clamp, then stamps the version chosen by floor_target.
 rust/crates/embedded/src/local.rs	plan_pin	shell	Obtains the existing pin, checks ownership and renewal with history_pin and assembles the register section.
 rust/crates/embedded/src/local.rs	publish	shell	Encodes a decision, checks fits and image_limit, then appends and waits for the barrier.
 rust/crates/embedded/src/local.rs	read_with_options	shell	Accumulates previously unheld answers from the read page and journals their bodies before guarded delivery.
 rust/crates/embedded/src/local.rs	reclaim	shell	Publishes the planned floor when advances permits it and returns the guarded result.
 rust/crates/embedded/src/local.rs	register	shell	Delegates sequence allocation to successor and applies the timed control to the transaction state.
+rust/crates/embedded/src/local.rs	reject_pin	shell	Persists any required expiry record before returning the pin register rejection.
 rust/crates/embedded/src/local.rs	release_feed_pin	shell	Encodes the named release after witnessing the clock.
 rust/crates/embedded/src/local.rs	section	shell	Encodes a history section and dispatches a timed register or a collection entry.
 rust/crates/embedded/src/local.rs	settle	shell	Delegates a claim to the decision log.
@@ -10988,6 +10994,7 @@ rust/crates/embedded/src/local.rs	snapshot	shell	Clones the current engine under
 rust/crates/embedded/src/local.rs	stopped	shell	Reads the stopped marker.
 rust/crates/embedded/src/local.rs	submit	shell	Projects mutation kinds into removal_only and publishes prepared records before acquiring the delivery guard.
 rust/crates/embedded/src/local.rs	submit_witnessed	shell	Witnesses the clock before submitting the request.
+rust/crates/embedded/src/local.rs	sweep_expired	shell	Partitions the ordered page with due and maps submission evidence to the next sweep report.
 rust/crates/embedded/src/local.rs	witness_time	shell	Persists a witness when newer accepts the observed time.
 rust/crates/embedded/src/maintenance.rs	default	shell	gives the first pause to a new worker
 rust/crates/embedded/src/maintenance.rs	due_at	shell	asks again after a collection where nothing was due

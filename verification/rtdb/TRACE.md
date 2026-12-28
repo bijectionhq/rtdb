@@ -1063,7 +1063,7 @@ The table says what is registered. A run record says what passed.
 | [`effect_kind`](../verus/effect_kind/area.json) | 13 | 16 | `rust/crates/tx/src/record_effect/kind.rs`, `rust/crates/tx/src/record_effect/recorded.rs` |
 | [`element_place`](../verus/element_place/area.json) | 11 | 8 | `rust/crates/format/src/metadata/element_place.rs` |
 | [`embedded_feed`](../verus/embedded_feed/area.json) | 4 | 5 | `rust/crates/embedded/src/session/interests/interest_step.rs` |
-| [`embedded_fold`](../verus/embedded_fold/area.json) | 25 | 25 | `rust/crates/embedded/src/fold_step.rs` |
+| [`embedded_fold`](../verus/embedded_fold/area.json) | 29 | 29 | `rust/crates/embedded/src/fold_step.rs` |
 | [`embedded_wal`](../verus/embedded_wal/area.json) | 60 | 53 | `rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs`, `rust/crates/typed-memory/src/durable/local/family/family_step.rs`, `rust/crates/typed-memory/src/durable/local_step.rs`, `rust/crates/typed-memory/src/durable/wal.rs`, `rust/crates/typed-memory/src/memory/clock_step.rs`, `rust/crates/typed-memory/src/memory/control_step.rs` |
 | [`end_run`](../verus/end_run/area.json) | 8 | 12 | `rust/crates/cell/src/lifecycle/end_run.rs` |
 | [`end_runs`](../verus/end_runs/area.json) | 5 | 6 | `rust/crates/keys/src/bucket/end_runs.rs` |
