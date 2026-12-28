@@ -31,6 +31,8 @@ mod key;
 mod diagnostics;
 #[path = "../../../rust/crates/value/src/error/anomaly.rs"]
 mod anomaly;
+#[path = "../../../rust/crates/value/src/error/policy.rs"]
+mod policy;
 #[path = "../../../rust/crates/value/src/error/after_apply.rs"]
 mod after_apply;
 #[path = "../../../rust/crates/value/src/error/write_end.rs"]

@@ -8,6 +8,19 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::anomaly::Anomaly::with_retry_after": "rust/crates/value/src/error/policy.rs",
+    "proof::anomaly::Anomaly::retry_after": "rust/crates/value/src/error/policy.rs",
+    "proof::anomaly::Anomaly::is": "rust/crates/value/src/error/policy.rs",
+    "proof::anomaly::Anomaly::is_memory_exhausted": "rust/crates/value/src/error/policy.rs",
+    "proof::anomaly::Anomaly::category": "rust/crates/value/src/error/policy.rs",
+    "proof::anomaly::Anomaly::retry": "rust/crates/value/src/error/policy.rs",
+    "proof::anomaly::Anomaly::stopped": "rust/crates/value/src/error/policy.rs",
+    "proof::anomaly::Anomaly::with_write": "rust/crates/value/src/error/policy.rs",
+    "proof::anomaly::Anomaly::with_effect": "rust/crates/value/src/error/policy.rs",
+    "proof::anomaly::Anomaly::fate": "rust/crates/value/src/error/policy.rs",
+    "proof::anomaly::Anomaly::fate_after_send": "rust/crates/value/src/error/policy.rs",
+    "proof::anomaly::Anomaly::limit": "rust/crates/value/src/error/policy.rs",
+    "proof::anomaly::Anomaly::is_caller_error": "rust/crates/value/src/error/policy.rs",
     "proof::code::Code::is": "rust/crates/value/src/error/code.rs",
     "proof::code::Code::is_one_of": "rust/crates/value/src/error/code.rs",
     "proof::laws::a_code_answers_for_itself_alone": "verification/verus/error_codes/laws.rs",
@@ -38,6 +51,227 @@
     "proof::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs"
   },
   "controls": {
+    "anomaly_with_retry_after_wrong": {
+      "defect": "Forgets the supplied delay floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "self.diagnostics.retry_after = Some(retry_after);",
+          "replace": "self.diagnostics.retry_after = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "with_retry_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_retry_after_wrong": {
+      "defect": "Hides an installed delay floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "self.diagnostics.retry_after\n    }",
+          "replace": "None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "retry_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_is_wrong": {
+      "defect": "Treats a public detail as an unqualified cause.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "self.code.detail.is_none() && same_kind(&self.kind, kind)",
+          "replace": "same_kind(&self.kind, kind)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "is",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_is_memory_exhausted_wrong": {
+      "defect": "Inverts the memory exhaustion report.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "self.kind.is_memory_exhausted()",
+          "replace": "!self.kind.is_memory_exhausted()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "is_memory_exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_category_wrong": {
+      "defect": "Calls every refusal busy.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "self.kind.category()\n    }",
+          "replace": "AnomalyCategory::Busy\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "category",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_retry_wrong": {
+      "defect": "Discards uncertainty about a prior use on retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "self.kind.retry_under(self.prior_use_unknown())",
+          "replace": "self.kind.retry_under(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_stopped_wrong": {
+      "defect": "Treats a stopped commit as never sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "error.with_effect(effect)",
+          "replace": "error.with_effect(OutcomeEffect::NotApplied)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "stopped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_with_write_wrong": {
+      "defect": "Clears the effect of a possible write.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "self.with_effect(write.effect())",
+          "replace": "self.with_effect(OutcomeEffect::NotApplied)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "with_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_with_effect_wrong": {
+      "defect": "Marks the key precisely when there is no doubt.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "self.with_key(Key::after(doubt))",
+          "replace": "self.with_key(Key::after(!doubt))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "with_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_fate_wrong": {
+      "defect": "Forgets the unresolved key at the end of the request.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "self.kind.fate_under(self.prior_use_unknown())",
+          "replace": "self.kind.fate_under(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_fate_after_send_wrong": {
+      "defect": "Reads a peer cancellation as a local refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "self.kind.fate_of_reply(self.prior_use_unknown())",
+          "replace": "self.kind.fate_under(self.prior_use_unknown())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "fate_after_send",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_limit_wrong": {
+      "defect": "Suppresses the exceeded limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "self.kind.limit()\n    }",
+          "replace": "None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_is_caller_error_wrong": {
+      "defect": "Blames the caller for an unjudged request.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "find": "self.kind.is_caller_error()",
+          "replace": "!self.kind.is_caller_error()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/policy.rs",
+          "function": "is_caller_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "two_kinds_have_one_code": {
       "defect": "Two kinds of error are told to have one code.",
       "mutate": [

@@ -11162,6 +11162,7 @@ rust/crates/value/src/error/kind.rs	temporal_fields	verus	keep	r-w1-core	Tempora
 rust/crates/value/src/error/kind.rs	w43_a17_steps	verus	keep	r-w1-core	W43-A17: A narrowed read respects the parent’s authority and lifetime, unsigned refusals report their width, and overloads retain their wire names. (w43_a17_steps)	design	active
 rust/crates/value/src/error/kind.rs	w46_a09_steps	verus	keep	r-w1-core	W46-A09: Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin. (w46_a09_steps)	design	active
 rust/crates/value/src/error/kind.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
+rust/crates/value/src/error/policy.rs	error_codes	verus	keep	r-w1-core	Refusal identity and caller policy follow the declared code, diagnostics and prior use of the write key.	design	active
 rust/crates/value/src/error/public.rs	analytical_admission	verus	keep	r-w11-adapter	Public refusal codes (analytical_admission)	design	active
 rust/crates/value/src/error/public.rs	error_codes	verus	keep	r-w1-core	Public refusal codes (error_codes)	design	active
 rust/crates/value/src/error/public.rs	error_table	verus	keep	r-w1-core	Public refusal codes (error_table)	design	active
