@@ -223,15 +223,18 @@ mod tests {
 
     #[test]
     fn a_restricted_read_never_holds_a_window_between_its_places_or_ranges() {
+        use super::super::held_windows::{place_reach, range_reach};
+
         let ranges = [at(b"c", b"1"), at(b"a", b"2"), at(b"a", b"1"), at(b"c", b"3")];
-        assert_eq!(windows(&ranges, Reach::Enclosing), vec![(at(b"a", b"1").0, at(b"c", b"3").1)]);
-        assert_eq!(windows(&ranges, Reach::Places), vec![
+        assert_eq!(place_reach(true), range_reach(true));
+        assert_eq!(windows(&ranges, place_reach(true)), vec![(at(b"a", b"1").0, at(b"c", b"3").1)]);
+        assert_eq!(windows(&ranges, place_reach(false)), vec![
             (at(b"a", b"1").0, at(b"a", b"2").1),
             (at(b"c", b"1").0, at(b"c", b"3").1),
         ]);
-        assert_eq!(windows(&ranges, Reach::Ranges), vec![at(b"a", b"1"), at(b"a", b"2"), at(b"c", b"1"), at(b"c", b"3")]);
+        assert_eq!(windows(&ranges, range_reach(false)), vec![at(b"a", b"1"), at(b"a", b"2"), at(b"c", b"1"), at(b"c", b"3")]);
         let between = ordered_component(b"b");
-        assert!(windows(&ranges, Reach::Places).iter().all(|window| !contains(window, &(between.clone(), between.clone()))));
+        assert!(windows(&ranges, place_reach(false)).iter().all(|window| !contains(window, &(between.clone(), between.clone()))));
     }
 
     #[test]

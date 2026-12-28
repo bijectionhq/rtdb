@@ -1,12 +1,16 @@
 {
   "summary": "Which windows of an index a read opens for the ranges that it seeks. Each range lies whole in one window. A reader who does not see every row opens only sought ranges, or what lies between two of them at one place. Two windows share no key, so nothing counts twice.",
   "caller_sources": [
+    "rust/crates/query/src/sections/read.rs",
+    "rust/crates/query/src/sections/read/answers.rs",
     "rust/crates/query/src/sections/read/held.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::held_windows::place_reach": "rust/crates/query/src/sections/read/held_windows.rs",
+    "proof::held_windows::range_reach": "rust/crates/query/src/sections/read/held_windows.rs",
     "proof::held_windows::contains": "rust/crates/query/src/sections/read/held_windows.rs",
     "proof::held_windows::copied": "rust/crates/query/src/sections/read/held_windows.rs",
     "proof::held_windows::joins": "rust/crates/query/src/sections/read/held_windows.rs",
@@ -16,6 +20,40 @@
     "proof::held_windows::a_joined_range_opens_no_more": "rust/crates/query/src/sections/read/held_windows.rs"
   },
   "controls": {
+    "held_windows_place_reach": {
+      "defect": "A scalar probe opens the hidden places between its selected places.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "find": "    if all_rows { Reach::Enclosing } else { Reach::Places }",
+          "replace": "    Reach::Enclosing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "function": "place_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_windows_range_reach": {
+      "defect": "An aggregate opens gaps between restricted ranges at one place.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "find": "    if all_rows { Reach::Enclosing } else { Reach::Ranges }",
+          "replace": "    if all_rows { Reach::Enclosing } else { Reach::Places }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "function": "range_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_scoped_window_reaches_over_the_gap": {
       "defect": "A read under a scope opens one window over all its ranges, with the hidden rows between them.",
       "mutate": [

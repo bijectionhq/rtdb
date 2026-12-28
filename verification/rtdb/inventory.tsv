@@ -9581,6 +9581,7 @@ rust/crates/query/src/sections/read.rs	cursor_binding	verus	keep	r-w4-query	CURS
 rust/crates/query/src/sections/read.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
 rust/crates/query/src/sections/read.rs	footprint_cover	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	inferred	active
 rust/crates/query/src/sections/read.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	inferred	active
+rust/crates/query/src/sections/read.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: scalar probes may bridge gaps within admitted places and aggregates stay within admitted ranges	design	active
 rust/crates/query/src/sections/read.rs	id_bounds	verus	keep	r-w4-query	ID-BOUNDS-1: a read by ids misses no row that its filter takes, and an early page is held for just the keys that it looked at	design	active
 rust/crates/query/src/sections/read.rs	key_span	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	inferred	active
 rust/crates/query/src/sections/read.rs	leaf_walk	verus	keep	r-w4-query	LEAF-WALK-1: a region meets its entries by leaf cell, id and place, and the replay of its page meets them in the same order	design	active
@@ -9608,6 +9609,7 @@ rust/crates/query/src/sections/read/after_window.rs	page_windows	verus	keep	r-w4
 rust/crates/query/src/sections/read/aggregate_stop.rs	aggregate_stop	verus	keep	r-w4-query	AGGREGATE-STOP-1: the page after an aggregate page finds the entry that was left, and no key lies between the two pages	design	active
 rust/crates/query/src/sections/read/analytics.rs	w24_c19_steps	verus	keep	r-w1-core	W24-C19: Replay counters, resampling, retirement reachability, point transitions and ordered range scratch. (w24_c19_steps)	inferred	active
 rust/crates/query/src/sections/read/analytics_step.rs	w24_c19_steps	verus	keep	r-w1-core	W24-C19: Replay counters, resampling, retirement reachability, point transitions and ordered range scratch. (w24_c19_steps)	design	active
+rust/crates/query/src/sections/read/answers.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: scalar probes may bridge gaps within admitted places and aggregates stay within admitted ranges	design	active
 rust/crates/query/src/sections/read/answers.rs	w16_c06_steps	verus	keep	r-w4-query	Batch admission, page dispatch, visibility and ordered input accounting under RTDB.Read.PageLaws.showCosts	inferred	active
 rust/crates/query/src/sections/read/answer_step.rs	w16_c06_steps	verus	keep	r-w1-core	Typed page budgets, routing, evidence and spatial row admission under RTDB.Read.PageLaws.spatialCandidate (link served_page)	design	active
 rust/crates/query/src/sections/read/answer_step.rs	w44_a14_steps	verus	keep	r-w1-core	W44-A14: An expiry scan starts strictly after the live cut, reads through one lookahead and debits every examined posting before resuming. (w44_a14_steps)	inferred	active

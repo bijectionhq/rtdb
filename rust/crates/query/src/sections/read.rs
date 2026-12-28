@@ -3658,7 +3658,7 @@ async fn read_total<S: SectionSource>(
         let summary = SummaryWitness::total(&total, *overflow, contributors);
         return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, footprint(key, ranges, None, summary, contributors)));
     }
-    let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Ranges };
+    let reach = held_windows::range_reach(access.is_allowed());
     let owned = Held::open_owners(captured, &key, &ranges, reach, budget).await?;
     let reads: Vec<_> = owned.sections().map(ReadSections::read).collect();
     let admitted = if filter {

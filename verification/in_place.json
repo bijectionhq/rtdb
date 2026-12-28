@@ -80958,6 +80958,8 @@
         "rtdb_query::sections::read::cost::cost_step::without": "rust/crates/query/src/sections/read/cost_step.rs",
         "rtdb_query::sections::read::ended_page::page_told": "rust/crates/query/src/sections/read/ended_page.rs",
         "rtdb_query::sections::read::held::held_step::last_start": "rust/crates/query/src/sections/read/held/held_step.rs",
+        "rtdb_query::sections::read::held_windows::place_reach": "rust/crates/query/src/sections/read/held_windows.rs",
+        "rtdb_query::sections::read::held_windows::range_reach": "rust/crates/query/src/sections/read/held_windows.rs",
         "rtdb_query::sections::read::held_windows::a_joined_range_opens_no_more": "rust/crates/query/src/sections/read/held_windows.rs",
         "rtdb_query::sections::read::held_windows::contains": "rust/crates/query/src/sections/read/held_windows.rs",
         "rtdb_query::sections::read::held_windows::copied": "rust/crates/query/src/sections/read/held_windows.rs",
@@ -81334,6 +81336,20 @@
         "rtdb_query::judge::judge_step::same_commitment": "rust/crates/query/src/judge/judge_step.rs"
       },
       "controls": {
+        "held_windows_place_reach": {
+          "function": "rtdb_query::sections::read::held_windows::place_reach",
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "find": "    if all_rows { Reach::Enclosing } else { Reach::Places }",
+          "replace": "    Reach::Enclosing",
+          "defect": "A scalar probe opens the hidden places between its selected places."
+        },
+        "held_windows_range_reach": {
+          "function": "rtdb_query::sections::read::held_windows::range_reach",
+          "file": "rust/crates/query/src/sections/read/held_windows.rs",
+          "find": "    if all_rows { Reach::Enclosing } else { Reach::Ranges }",
+          "replace": "    if all_rows { Reach::Enclosing } else { Reach::Places }",
+          "defect": "An aggregate opens gaps between restricted ranges at one place."
+        },
         "page_policy_scan_costs": {
           "function": "rtdb_query::sections::read::page_policy::scan_costs",
           "file": "rust/crates/query/src/sections/read/page_policy.rs",

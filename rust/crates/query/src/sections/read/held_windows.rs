@@ -114,6 +114,26 @@ proof fn a_joined_range_opens_no_more(ranges: Seq<Asked<'_>>, reach: Reach, firs
 }
 }
 
+/// A scalar probe admits each selected place whole, including gaps between its seeks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if all_rows { Reach::Enclosing } else { Reach::Places },
+    forall|ranges: Seq<Asked<'_>>, key: Seq<u8>| #[trigger] may_open(ranges, out, key)
+        == (all_rows || in_a_range(ranges, key) || in_a_place(ranges, key)),
+))]
+pub(super) fn place_reach(all_rows: bool) -> Reach {
+    if all_rows { Reach::Enclosing } else { Reach::Places }
+}
+
+/// Aggregate and total ranges can exclude entries even within one place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if all_rows { Reach::Enclosing } else { Reach::Ranges },
+    forall|ranges: Seq<Asked<'_>>, key: Seq<u8>| #[trigger] may_open(ranges, out, key)
+        == (all_rows || in_a_range(ranges, key)),
+))]
+pub(super) fn range_reach(all_rows: bool) -> Reach {
+    if all_rows { Reach::Enclosing } else { Reach::Ranges }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == bytes@))]
 fn copied(bytes: &[u8]) -> Vec<u8> {
     let mut copy = Vec::with_capacity(bytes.len());

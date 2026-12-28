@@ -423,7 +423,7 @@ impl ScalarTable<'_> {
             name_points(&mut named, keys, arity, every, &places);
         }
         for (_, (key, ranges)) in entries {
-            let reach = if self.scope.access() == RowAccess::All { Reach::Enclosing } else { Reach::Places };
+            let reach = held_windows::place_reach(self.scope.access().is_allowed());
             let keys = index_entries(source, &key.section, ranges.into_iter().collect(), reach, budget,
                 key.valid.map(|valid| (valid, self.expiry_at.0))).await?;
             name_points(&mut named, keys, key.arity, every, &places);
@@ -714,7 +714,7 @@ impl PageRead<'_> {
             }
             OrderedQuery::Rows(plan) => self.ordered_rows(source, budget, plan, &places, work, slot).await?,
             OrderedQuery::Aggregate(plan) => {
-                let reach = if self.scope.access() == RowAccess::All { Reach::Enclosing } else { Reach::Ranges };
+                let reach = held_windows::range_reach(self.scope.access().is_allowed());
                 aggregate_answer(source, self.page_cut, self.defined, self.query, plan, &places, reach, budget, work).await?
             }
         };
