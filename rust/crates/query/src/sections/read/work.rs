@@ -153,9 +153,9 @@ impl QueryWork {
     pub(super) fn joined(components: impl Iterator<Item = Self>) -> Self {
         let mut join = JoinWork::default();
         let mut work = Self::fused(components.enumerate().map(|(i, part)| {
-            (join.left_rows_examined, join.right_rows_examined) =
-                work_step::join_rows(i, join.left_rows_examined, join.right_rows_examined, part.rows_examined);
-            if i != 0 { rtdb_storage_encoding::counter::count(&mut join.right_probes); }
+            (join.left_rows_examined, join.right_rows_examined, join.right_probes) = work_step::join_rows(
+                i, join.left_rows_examined, join.right_rows_examined, join.right_probes, part.rows_examined,
+            );
             part
         }));
         work.join = Some(join);
@@ -201,17 +201,14 @@ impl QueryWork {
     }
 
     pub(super) fn path(&mut self, access: AccessPath, index: Option<&str>) {
-        // A whole-table sibling can subsume the selected seek.
-        if access != AccessPath::OrderedIndexSeek {
-            self.choice = None;
-        }
+        self.choice = work_step::retained_choice(access == AccessPath::OrderedIndexSeek, self.choice);
         self.access = access;
         self.index = index.map(str::to_owned);
     }
 
     pub(super) fn examined(&mut self, rows: u64, indexed: bool) {
-        self.rows_examined = work_step::added(self.rows_examined, rows);
-        self.index_entries = work_step::added(self.index_entries, work_step::entries_of(rows, indexed));
+        (self.rows_examined, self.index_entries) =
+            work_step::examined_totals(self.rows_examined, self.index_entries, rows, indexed);
     }
 
     pub(super) fn section(&mut self, contributed: bool) {
@@ -294,7 +291,20 @@ mod tests {
     }
 
     #[test]
+    fn an_unindexed_input_can_saturate_row_work_before_index_work() {
+        let mut work = QueryWork::empty();
+        work.examined(u64::MAX - 2, true);
+        work.examined(3, false);
+        assert_eq!((work.rows_examined, work.index_entries), (u64::MAX, u64::MAX - 2));
+        work.examined(1, true);
+        assert_eq!((work.rows_examined, work.index_entries), (u64::MAX, u64::MAX - 1));
+        work.examined(2, true);
+        assert_eq!((work.rows_examined, work.index_entries), (u64::MAX, u64::MAX));
+    }
+
+    #[test]
     fn join_includes_empty_probes_without_counting_inputs_twice() {
+        assert_eq!(super::work_step::join_rows(1, 3, 5, u64::MAX, 0), (3, 5, u64::MAX));
         let mut left = QueryWork::empty();
         left.executor = super::Executor::IndexOnlyRows;
         left.examined(3, true);

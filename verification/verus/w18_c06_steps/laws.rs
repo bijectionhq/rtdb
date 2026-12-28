@@ -27,9 +27,9 @@ proof fn an_older_probe_states_no_smaller_age(young: u128, old: u128)
 }
 
 fn right_pages_accumulate_without_changing_the_left(left: u64, first: u64, second: u64) {
-    let one = work_step::join_rows(1, left, 0, first);
-    let both = work_step::join_rows(2, one.0, one.1, second);
-    assert(both.0 == left && both.1 == work_step::at_most_all(first + second));
+    let one = work_step::join_rows(1, left, 0, 0, first);
+    let both = work_step::join_rows(2, one.0, one.1, one.2, second);
+    assert(both.0 == left && both.1 == work_step::at_most_all(first + second) && both.2 == 2);
 }
 
 /// A counter that stays at the last number does not depend on the order of its parts.

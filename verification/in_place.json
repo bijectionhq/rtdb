@@ -81078,6 +81078,8 @@
         "rtdb_query::sections::read::select_step::together": "rust/crates/query/src/sections/read/select_step.rs",
         "rtdb_query::sections::read::select_step::uncounted": "rust/crates/query/src/sections/read/select_step.rs",
         "rtdb_query::sections::read::select_step::with_next": "rust/crates/query/src/sections/read/select_step.rs",
+        "rtdb_query::sections::read::work::work_step::examined_totals": "rust/crates/query/src/sections/read/work/work_step.rs",
+        "rtdb_query::sections::read::work::work_step::retained_choice": "rust/crates/query/src/sections/read/work/work_step.rs",
         "rtdb_query::sections::read::work::work_step::added": "rust/crates/query/src/sections/read/work/work_step.rs",
         "rtdb_query::sections::read::work::work_step::counted_nanos": "rust/crates/query/src/sections/read/work/work_step.rs",
         "rtdb_query::sections::read::work::work_step::disagree_after": "rust/crates/query/src/sections/read/work/work_step.rs",
@@ -81351,6 +81353,27 @@
         "rtdb_query::judge::judge_step::same_commitment": "rust/crates/query/src/judge/judge_step.rs"
       },
       "controls": {
+        "work_step_join_rows": {
+          "function": "rtdb_query::sections::read::work::work_step::join_rows",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
+          "find": "added(right, rows), added(probes, 1)",
+          "replace": "added(right, rows), added(probes, if rows == 0 { 0 } else { 1 })",
+          "defect": "An empty right probe goes uncounted."
+        },
+        "work_step_examined_totals": {
+          "function": "rtdb_query::sections::read::work::work_step::examined_totals",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
+          "find": "added(examined, rows), added(entries, entries_of(rows, indexed))",
+          "replace": "added(examined, rows), added(examined, entries_of(rows, indexed))",
+          "defect": "Counts previously examined unindexed rows as index entries."
+        },
+        "work_step_retained_choice": {
+          "function": "rtdb_query::sections::read::work::work_step::retained_choice",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
+          "find": "if ordered { choice } else { None }",
+          "replace": "choice",
+          "defect": "A whole-table read keeps the displaced index estimate."
+        },
         "held_windows_place_reach": {
           "function": "rtdb_query::sections::read::held_windows::place_reach",
           "file": "rust/crates/query/src/sections/read/held_windows.rs",
@@ -83962,8 +83985,8 @@
         "w18_c06_work_join_rows": {
           "function": "rtdb_query::sections::read::work::work_step::join_rows",
           "file": "rust/crates/query/src/sections/read/work/work_step.rs",
-          "find": "if part == 0 { (rows, right) }",
-          "replace": "if part == 0 { (left, right) }",
+          "find": "if part == 0 { (rows, right, probes) }",
+          "replace": "if part == 0 { (left, right, probes) }",
           "defect": "Drops the rows of the left page."
         },
         "w18_c06_work_reason_stands": {

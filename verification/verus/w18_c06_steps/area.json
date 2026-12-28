@@ -32,6 +32,8 @@
     "proof::node_step::offered": "rust/crates/cell/src/peer/node/node_step.rs",
     "proof::event_file_step::lacks_bytes": "rust/crates/format/src/event_file/event_file_step.rs",
     "proof::event_file_step::filled_after": "rust/crates/format/src/event_file/event_file_step.rs",
+    "proof::work_step::examined_totals": "rust/crates/query/src/sections/read/work/work_step.rs",
+    "proof::work_step::retained_choice": "rust/crates/query/src/sections/read/work/work_step.rs",
     "proof::work_step::added": "rust/crates/query/src/sections/read/work/work_step.rs",
     "proof::work_step::counted_nanos": "rust/crates/query/src/sections/read/work/work_step.rs",
     "proof::work_step::entries_of": "rust/crates/query/src/sections/read/work/work_step.rs",
@@ -65,6 +67,57 @@
     "proof::window_step::numeric_rank": "rust/crates/query-operators/src/window/window_step.rs"
   },
   "controls": {
+    "w18_c06_steps_join_rows": {
+      "defect": "An empty right probe goes uncounted.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
+          "find": "added(right, rows), added(probes, 1)",
+          "replace": "added(right, rows), added(probes, if rows == 0 { 0 } else { 1 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
+          "function": "join_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c06_steps_examined_totals": {
+      "defect": "Counts previously examined unindexed rows as index entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
+          "find": "added(examined, rows), added(entries, entries_of(rows, indexed))",
+          "replace": "added(examined, rows), added(examined, entries_of(rows, indexed))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
+          "function": "examined_totals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c06_steps_retained_choice": {
+      "defect": "A whole-table read keeps the displaced index estimate.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
+          "find": "if ordered { choice } else { None }",
+          "replace": "choice"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
+          "function": "retained_choice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w18_c06_record_compressible": {
       "defect": "Compresses a body that is too short to gain by it.",
       "mutate": [
@@ -325,8 +378,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/read/work/work_step.rs",
-          "find": "(left, added(right, rows))",
-          "replace": "(left, rows)"
+          "find": "(left, added(right, rows), added(probes, 1))",
+          "replace": "(left, rows, added(probes, 1))"
         }
       ],
       "expect": [
@@ -393,8 +446,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/read/work/work_step.rs",
-          "find": "if part == 0 { (rows, right) }",
-          "replace": "if part == 0 { (left, right) }"
+          "find": "if part == 0 { (rows, right, probes) }",
+          "replace": "if part == 0 { (left, right, probes) }"
         }
       ],
       "expect": [

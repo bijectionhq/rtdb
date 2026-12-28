@@ -35975,11 +35975,12 @@ rust/crates/query/src/sections/read/work.rs	add_duration	shell	counted_nanos and
 rust/crates/query/src/sections/read/work.rs	discard	shell	clears the work where it is kept
 rust/crates/query/src/sections/read/work.rs	elapsed	shell	passes the time since the start to add_duration
 rust/crates/query/src/sections/read/work.rs	empty	shell	constructs work without any count
+rust/crates/query/src/sections/read/work.rs	examined	shell	Stores both counters returned by examined_totals for the admitted input.
 rust/crates/query/src/sections/read/work.rs	fmt	shell	passes the reason to its own display
 rust/crates/query/src/sections/read/work.rs	from	shell	makes a list of work where the caller asked for one
 rust/crates/query/src/sections/read/work.rs	fused	shell	added, first_named, disagree_after and reason_stands decide
-rust/crates/query/src/sections/read/work.rs	joined	shell	Aggregates join_rows by side and reports the composite TypedPages executor.
-rust/crates/query/src/sections/read/work.rs	path	shell	keeps the choice for an ordered seek alone
+rust/crates/query/src/sections/read/work.rs	joined	shell	Applies join_rows to the side counts and probe count and reports the composite TypedPages executor.
+rust/crates/query/src/sections/read/work.rs	path	shell	Records the access path and index with the estimate kept by retained_choice.
 rust/crates/query/src/sections/read/work.rs	record	shell	keeps the work where it is asked for
 rust/crates/query/src/sections/read/work.rs	refusal	shell	joins the evidence and the refused work into one refusal; open callees: refused (this file)
 rust/crates/query/src/sections/read/work.rs	refused	shell	takes the work and clears what a refused read may not tell
