@@ -18364,13 +18364,12 @@ rust/crates/format/src/statistics.rs	fold_runs	shell	Dispatches a supported run-
 rust/crates/format/src/statistics.rs	fold_scalar	shell	Projects the Arrow layout and extension into scalar_summary and dispatches the selected summary.
 rust/crates/format/src/statistics.rs	fold_struct	shell	Intersects parent validity with the row mask and writes the child summaries.
 rust/crates/format/src/statistics.rs	fold_union	shell	Builds the child bitmap from selected union legs and folds each child.
-rust/crates/format/src/statistics.rs	has_child_offsets	shell	identifies fields containing child references
+rust/crates/format/src/statistics.rs	has_child_offsets	shell	Scans the Arrow field names with names_children to find a child reference.
 rust/crates/format/src/statistics.rs	instant_bound	shell	rounds a finite floating point bound out to timestamp precision
 rust/crates/format/src/statistics.rs	invalid	shell	translates the caller's failure into the corresponding typed anomaly or wording
 rust/crates/format/src/statistics.rs	keeps	shell	translates mask coordinates to Arrow selection and bit operations
-rust/crates/format/src/statistics.rs	names_children	shell	identifies fields containing child references
 rust/crates/format/src/statistics.rs	numeric_bounds	shell	builds nullable minimum and maximum arrays
-rust/crates/format/src/statistics.rs	offset_page_children	shell	maps moved_child across Arrow child reference arrays
+rust/crates/format/src/statistics.rs	offset_page_children	shell	Applies moved_child to the Arrow indices selected by names_children and preserves validity and list offsets.
 rust/crates/format/src/statistics.rs	page_statistics	shell	builds the requested representation of event summaries
 rust/crates/format/src/statistics.rs	present_cells	shell	supplies validity and mask evidence to the counting steps
 rust/crates/format/src/statistics.rs	rows	shell	translates mask coordinates to Arrow selection and bit operations

@@ -45376,6 +45376,7 @@
         "rtdb_format::statistics::statistics_step::visible_end": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_step::within_nesting": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_w46_step::combined_count": "rust/crates/format/src/statistics_w46_step.rs",
+        "rtdb_format::statistics::statistics_w46_step::names_children": "rust/crates/format/src/statistics_w46_step.rs",
         "rtdb_format::statistics::statistics_w46_step::scalar_summary": "rust/crates/format/src/statistics_w46_step.rs",
         "rtdb_format::statistics::statistics_w46_step::selects_leg": "rust/crates/format/src/statistics_w46_step.rs",
         "rtdb_format::table_keys_step::artefact_pack_valid": "rust/crates/format/src/table_keys_step.rs",
@@ -45741,6 +45742,13 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_statistics_w46_step_names_children": {
+          "function": "rtdb_format::statistics::statistics_w46_step::names_children",
+          "file": "rust/crates/format/src/statistics_w46_step.rs",
+          "find": "name == \"list\" || name == \"set\" || name == \"struct\"",
+          "replace": "name == \"list\" || name == \"struct\"",
+          "defect": "Leaves the child of a set at its old file position when the leaf moves."
+        },
         "format_page_cut_of_rows": {
           "function": "rtdb_format::trie::page_cut::PageLimit::of_rows",
           "file": "rust/crates/format/src/trie/page_cut.rs",

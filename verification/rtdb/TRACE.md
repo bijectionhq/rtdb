@@ -2358,7 +2358,7 @@ The table says what is registered. A run record says what passed.
 | [`w46_a07_steps`](../verus/w46_a07_steps/area.json) | 6 | 3 | `rust/crates/flight-sql/src/execute_w46_step.rs`, `rust/crates/trust/src/principal/principal_w46_step.rs` |
 | [`w46_a08_steps`](../verus/w46_a08_steps/area.json) | 4 | 2 | `rust/crates/trust/src/receipt_namespace/receipt_namespace_w46_step.rs` |
 | [`w46_a09_steps`](../verus/w46_a09_steps/area.json) | 18 | 14 | `rust/crates/typed-memory/src/durable_w46_step.rs`, `rust/crates/value/src/error/class.rs`, `rust/crates/value/src/error/public.rs`, `rust/crates/value/src/error/reason.rs`, `rust/crates/value/src/error_w46_step.rs`, `rust/crates/writer-retention/src/retention_w46_step.rs` |
-| [`w46_a10_steps`](../verus/w46_a10_steps/area.json) | 6 | 3 | `rust/crates/format/src/statistics_w46_step.rs` |
+| [`w46_a10_steps`](../verus/w46_a10_steps/area.json) | 7 | 4 | `rust/crates/format/src/statistics_w46_step.rs` |
 | [`w46_a11_steps`](../verus/w46_a11_steps/area.json) | 4 | 2 | `rust/crates/erasure/src/passes/erasure/expiry_names/expiry_names_w46_step.rs` |
 | [`w46_a13_steps`](../verus/w46_a13_steps/area.json) | 6 | 4 | `rust/crates/fold-persisted/src/history/index_rows_w46_step.rs`, `rust/crates/pg-codec/src/text_w46_step.rs`, `rust/crates/typed-memory/src/memory/predecessor_w46_step.rs` |
 | [`w46_a15_steps`](../verus/w46_a15_steps/area.json) | 5 | 2 | `rust/crates/blob/src/io_lane_w46_step.rs` |

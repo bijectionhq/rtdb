@@ -32,6 +32,14 @@ pub(super) open spec fn summary(physical: bool, extension: bool, bytes: bool) ->
 
 }
 
+/// Only these statistics store places of other summaries in the file.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (name@ == "list"@ || name@ == "set"@ || name@ == "struct"@),
+))]
+pub(super) fn names_children(name: &str) -> bool {
+    name == "list" || name == "set" || name == "struct"
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == selected(tag, leg)))]
 pub(super) fn selects_leg(tag: i8, leg: i8) -> bool {
     tag == leg

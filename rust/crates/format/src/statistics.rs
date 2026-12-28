@@ -4,7 +4,7 @@ mod statistics_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod statistics_w46_step;
 
-use statistics_w46_step::ScalarSummary;
+use statistics_w46_step::{ScalarSummary, names_children};
 use statistics_step::Count;
 
 use rtdb_value::ordered::StructFields;
@@ -159,9 +159,6 @@ pub(crate) fn page_statistics(batch: &RecordBatch, blooms: Blooms, base: i32) ->
     let columns = event_statistics(batch, blooms, base)?;
     build_statistics(&columns)
 }
-
-/// Whether the column statistic `name` names other summaries of its leaf by their places.
-fn names_children(name: &str) -> bool { matches!(name, "list" | "set" | "struct") }
 
 pub(crate) fn has_child_offsets(columns: &StructArray) -> bool {
     columns.fields().iter().any(|field| names_children(field.name()))
@@ -678,6 +675,21 @@ mod tests {
     use super::*;
     use arrow_array::{Int16Array, cast::AsArray};
     use arrow_schema::UnionFields;
+
+    #[test]
+    fn only_child_places_move_with_the_leaf() {
+        for name in ["list", "set", "struct", "count", "List", "sets", "structure", ""] {
+            let field = Arc::new(Field::new(name, DataType::Int32, true));
+            let places: ArrayRef = Arc::new(Int32Array::from(vec![Some(3), None]));
+            let columns = StructArray::from(vec![(field, places)]);
+            let moves = matches!(name, "list" | "set" | "struct");
+            assert_eq!(has_child_offsets(&columns), moves, "{name}");
+            let shifted = offset_page_children(&columns, 4).unwrap();
+            let values = downcast::<Int32Array>(shifted.column(0).as_ref()).unwrap();
+            assert_eq!(values.value(0), if moves { 7 } else { 3 }, "{name}");
+            assert!(values.is_null(1));
+        }
+    }
 
     #[test]
     fn a_reader_finds_bounds_that_enclose_the_times_at_both_ends_of_time() {
