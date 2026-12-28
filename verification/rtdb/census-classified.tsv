@@ -22040,7 +22040,6 @@ rust/crates/lang/src/arrow_kernel.rs	new	shell	Dispatches constants, downcasts a
 rust/crates/lang/src/arrow_kernel.rs	primitive	shell	Specializes ArrowInput::new to PrimitiveArray and forwards the constant reader
 rust/crates/lang/src/arrow_kernel.rs	primitive_column	shell	Feeds the supplied cell evaluator to the primitive builder in row order with check_row cancellation checks
 rust/crates/lang/src/arrow_kernel.rs	width	shell	Projects the corresponding signed Width for each typed Arrow input variant.
-rust/crates/lang/src/cast.rs	cast_err	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	cast_to_target	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	check_exists	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	check_list_exists	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
@@ -22166,7 +22165,6 @@ rust/crates/lang/src/functions/arithmetic.rs	with_float	shell	thin arithmetic/ro
 rust/crates/lang/src/functions/bitwise.rs	defs	shell	Wires the six fixed bitwise names to the corresponding signed kernels and result rules.
 rust/crates/lang/src/functions/collection.rs	classify_nth_index	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	classify_nth_source	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
-rust/crates/lang/src/functions/collection.rs	col_err	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	collection_access_defs	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	defs	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	i32_nullable	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
@@ -22251,7 +22249,6 @@ rust/crates/lang/src/functions/temporal.rs	range_bin_element_type	shell	thin tem
 rust/crates/lang/src/functions/temporal.rs	second_type	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	seconds_type	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	strip_maybe	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
-rust/crates/lang/src/functions/temporal.rs	time_err	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	time_unit_tag	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	truncation_zone	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	ts_local_ty	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
@@ -22259,7 +22256,6 @@ rust/crates/lang/src/functions/temporal.rs	tstz_ty	shell	thin temporal scalar wr
 rust/crates/lang/src/functions/volatile_effects.rs	defs	shell	Registers the two volatile kernels and the fixed numeric, duration and interval sleep signatures.
 rust/crates/lang/src/interval_cast.rs	cast	shell	Validates the source, uses the same result_unit as type inference and projects the source into the field parser, integer_interval, duration_nanos or normalize before constructing that exact storage variant.
 rust/crates/lang/src/interval_cast.rs	interval_value	shell	constructs the interval variant selected by the qualifier result unit
-rust/crates/lang/src/interval_cast.rs	invalid	shell	Attaches the bound start and end field names to INVALID_INTERVAL_STRING.
 rust/crates/lang/src/interval_cast.rs	multi	shell	Runs compound_pattern, reads the whole_slot and fraction_slot captures with zero for omitted fields and sends the fields and negative_sign to measured. Regex execution and capture extraction remain here.
 rust/crates/lang/src/interval_cast.rs	normalize	shell	Dispatches normalization to cut_tick, carried or with_days, resolves SECOND through fractional_precision and fraction_unit and translates refusals.
 rust/crates/lang/src/interval_cast.rs	normalized_text	shell	reserves the scratch specified by interval_fields and normalizes the parsed text
@@ -22278,7 +22274,6 @@ rust/crates/lang/src/like.rs	strip_through	shell	Uses split_once for an exact st
 rust/crates/lang/src/pg_catalog.rs	format_regclass	shell	delegates to the available catalog
 rust/crates/lang/src/pg_catalog.rs	format_regproc	shell	finds a procedure by OID and reserves its spelling
 rust/crates/lang/src/pg_catalog.rs	format_relation_name	shell	reserves the checked byte count and formats the selected spelling
-rust/crates/lang/src/pg_catalog.rs	name_oid	shell	hashes the supplied catalog name
 rust/crates/lang/src/pg_catalog.rs	relation_name	shell	visits the catalog and formats a matching relation
 rust/crates/lang/src/pg_catalog.rs	relation_oid	shell	visits matching relations and applies schema precedence
 rust/crates/lang/src/pg_catalog.rs	resolve_regclass	shell	looks up the qualified name or walks the search path
@@ -22293,10 +22288,8 @@ rust/crates/lang/src/regex.rs	binary_like	shell	Reserves binary_like_bytes, trav
 rust/crates/lang/src/regex.rs	compile	shell	Applies compile_plan and parsed flags to RegexBuilder and reserves the planned scratch, program and per-capture bytes using checked budget arithmetic.
 rust/crates/lang/src/regex.rs	compile_error	shell	Translates the engine size failure directly, projects the parser error into SyntaxFault and attaches syntax_code to the diagnostic.
 rust/crates/lang/src/regex.rs	for_call	shell	Projects the optional text from the first tail value, passes the arity to replacement_flags and compiles the admitted pattern and flags.
-rust/crates/lang/src/regex.rs	invalid_replacement	shell	Attaches INVALID_REPLACEMENT to the supplied wording
 rust/crates/lang/src/regex.rs	is_match	shell	Calls the compiled regex engine directly
 rust/crates/lang/src/regex.rs	parse	shell	Folds regex_work::RegexFlags::with_flag over characters and reports the first refused character as INVALID_FLAG.
-rust/crates/lang/src/regex.rs	pattern_limit	shell	Attaches PATTERN_LIMIT to the supplied wording
 rust/crates/lang/src/regex.rs	reference_part	shell	resolves the reference token from regex_work against the compiled capture names and template text
 rust/crates/lang/src/regex.rs	replace	shell	Feeds engine matches and UTF-8 widths to next_match under charge_search, expands captures on emitted matches and copies the unmatched spans from unmatched_start.
 rust/crates/lang/src/regex.rs	replacement_parts	shell	Splits the template at literal_prefix and reference boundaries, resolves capture names in engine order and copies parts into funded storage.
@@ -22365,7 +22358,6 @@ rust/crates/lang/src/types.rs	malformed	shell	thin type interval/precision/decim
 rust/crates/lang/src/types.rs	missing_interval_fraction	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	names_object	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	number_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
-rust/crates/lang/src/types.rs	parse	shell	Wraps interval_named in the typed INVALID_INTERVAL_UNITS error with the original input spelling.
 rust/crates/lang/src/types.rs	planning	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	promote_non_numeric_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	promote_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
@@ -37638,11 +37630,9 @@ rust/crates/lang/src/functions/arithmetic/execution.rs	stored	shell	thin arithme
 rust/crates/lang/src/functions/arithmetic/execution.rs	stored_integer	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	stored_temporal	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	tick_scale	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
-rust/crates/lang/src/functions/arithmetic/execution.rs	type_mismatch	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	unary_f64	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	whole_number	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/bitwise/execution.rs	binary_bit	shell	Unpacks two operands for bit_pair, obtains the promoted scalar from ResultRule and wraps combined at that type.
-rust/crates/lang/src/functions/bitwise/execution.rs	bit_err	shell	constructs the typed function mismatch anomaly
 rust/crates/lang/src/functions/bitwise/execution.rs	bit_input	shell	Projects NULL and Undefined to BitInput::Null and delegates integer extraction to numeric::integer.
 rust/crates/lang/src/functions/bitwise/execution.rs	eval_bit_and	shell	binds a fixed bitwise operator to its row adapter without inspecting operands
 rust/crates/lang/src/functions/bitwise/execution.rs	eval_bit_not	shell	Preserves the signed Value variant around complemented, whose contract retains every input width.
@@ -37751,7 +37741,6 @@ rust/crates/lang/src/functions/period/execution.rs	instant_micros	shell	places a
 rust/crates/lang/src/functions/period/execution.rs	is_null	shell	one match on the null value
 rust/crates/lang/src/functions/period/execution.rs	only_period	shell	carries out the verdict of period_step::one_answer
 rust/crates/lang/src/functions/period/execution.rs	operands	shell	refuses a call by period_step::takes
-rust/crates/lang/src/functions/period/execution.rs	period_err	shell	builds one type error
 rust/crates/lang/src/functions/period/execution.rs	period_of	shell	reads the period of an operand or refuses it
 rust/crates/lang/src/functions/period/execution.rs	period_pair	shell	asks period_relation::relates about two periods
 rust/crates/lang/src/functions/period/execution.rs	two_periods	shell	carries out the verdict of period_step::pair_answer
@@ -37775,7 +37764,6 @@ rust/crates/lang/src/functions/search/execution.rs	is_null	shell	names the two n
 rust/crates/lang/src/functions/search/execution.rs	operands	shell	shape decides; parse_analyzer names the analyzer
 rust/crates/lang/src/functions/search/execution.rs	parse_analyzer	shell	names the analyzer, or the simple one
 rust/crates/lang/src/functions/search/execution.rs	probe_square	shell	probe_admitted decides; adds the squares in floating point
-rust/crates/lang/src/functions/search/execution.rs	search_err	shell	gives the refusal
 rust/crates/lang/src/functions/search/execution.rs	vector_component	shell	cosine_component decides; gives the refusal
 rust/crates/lang/src/functions/session_info/execution.rs	asked	shell	splits the grant option from one word
 rust/crates/lang/src/functions/session_info/execution.rs	eval_current_schema	shell	copies the first schema of the search path
@@ -37925,7 +37913,6 @@ rust/crates/lang/src/functions/string/execution.rs	parse_string_to_array_null	sh
 rust/crates/lang/src/functions/string/execution.rs	split_part_lookup	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string/execution.rs	split_to_array_values	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string/execution.rs	sql_infinities	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
-rust/crates/lang/src/functions/string/execution.rs	str_err	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string/execution.rs	str_values	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/temporal.rs	normalize_timezone	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/functions/temporal/execution.rs	bin_coordinate	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
