@@ -60463,8 +60463,10 @@
         "rtdb_iam::register_access::register_access_step::statement_count": "rust/crates/iam/src/register_access/register_access_step.rs",
         "rtdb_iam::right_step::Grant::read": "rust/crates/iam/src/right_step.rs",
         "rtdb_iam::right_step::Grant::write": "rust/crates/iam/src/right_step.rs",
+        "rtdb_iam::right_step::cell_family": "rust/crates/iam/src/right_step.rs",
         "rtdb_iam::right_step::grant": "rust/crates/iam/src/right_step.rs",
         "rtdb_iam::right_step::may_list": "rust/crates/iam/src/right_step.rs",
+        "rtdb_iam::right_step::protected_reach": "rust/crates/iam/src/right_step.rs",
         "rtdb_iam::right_step::scope_of": "rust/crates/iam/src/right_step.rs",
         "rtdb_iam::right_step::shields": "rust/crates/iam/src/right_step.rs",
         "rtdb_iam::witness::witness_step::table_scope": "rust/crates/iam/src/witness/witness_step.rs",
@@ -60653,6 +60655,20 @@
           "find": "roles: nodes, key: exposures,",
           "replace": "roles: nodes, key: cell,",
           "defect": "Give partner nodes the cell fence key instead of the exposure subtree."
+        },
+        "iam-register-cell-family-pool": {
+          "function": "rtdb_iam::right_step::cell_family",
+          "file": "rust/crates/iam/src/right_step.rs",
+          "find": "RegisterAccess { family, reach: Reach::Scope, selection: RegisterSelection::Descendants }",
+          "replace": "RegisterAccess { family, reach: Reach::EveryPool, selection: RegisterSelection::Descendants }",
+          "defect": "Bind the cell family to a wildcard pool prefix."
+        },
+        "iam-register-invert-protection": {
+          "function": "rtdb_iam::right_step::protected_reach",
+          "file": "rust/crates/iam/src/right_step.rs",
+          "find": "if !shields(grant(Node, class)) {",
+          "replace": "if shields(grant(Node, class)) {",
+          "defect": "Omit denials for the classes the node must never overwrite."
         },
         "iam-register-broaden-read": {
           "function": "rtdb_iam::right_step::Grant::read",

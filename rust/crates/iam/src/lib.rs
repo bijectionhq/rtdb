@@ -58,7 +58,7 @@ pub use log_clients::{LogKeyCopy, LogStores};
 pub use right_step::{Grant, Principal, Reach, Write, grant};
 use iam_step::{self as step, HeadRight, PutTag, SectionPool, WriteForm};
 use iam_w41_step::{CellSection, cell_section, takes_control};
-use right_step::{RegisterScope, may_list, scope_of, shields};
+use right_step::{RegisterScope, RegisterSelection, may_list, protected_reach, scope_of};
 
 #[cfg(test)]
 mod tests;
@@ -117,13 +117,6 @@ const fn class_sid(class: GrantClass) -> &'static str {
 
 const MEMBER_POOL: &str = "${aws:PrincipalTag/rtdb_pool}";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RegisterSelection {
-    Exact,
-    Child(&'static str),
-    Descendants,
-}
-
 /// One managed register locator with the policy selection applied after binding its scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct RegisterLocator {
@@ -144,7 +137,6 @@ impl RegisterLocator {
     fn path(self, binding: &str, serialize_literal: fn(&str) -> String) -> String {
         let (before_scope, after_scope) = self.namespace.path_parts();
         let selection = match self.selection {
-            RegisterSelection::Exact => String::new(),
             RegisterSelection::Child(child) => format!("/{child}"),
             RegisterSelection::Descendants => "/*".into(),
         };
@@ -399,11 +391,9 @@ fn bucket_profile(principal: Principal) -> Statement {
 /// The classes a node may read but never overwrite, over every scope it reads them in.
 fn node_protected() -> Vec<Resource> {
     CLASSES.into_iter()
-        .filter(|class| shields(grant(Principal::Node, *class)))
-        .map(|class| {
-            let reach = match class.scope_kind() { ScopeKind::Pool => Reach::EveryPool, ScopeKind::Cell | ScopeKind::Domain => Reach::Scope };
+        .filter_map(|class| protected_reach(class).map(|reach| {
             register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants)
-        })
+        }))
         .collect()
 }
 

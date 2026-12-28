@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_register_schema::register::{GrantClass, ScopeKind};
+use rtdb_register_schema::register::{GrantClass, RegisterFamily, ScopeKind};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -37,6 +37,32 @@ pub enum Reach {
     OwnPool,
     EveryPool,
     Scope,
+}
+
+/// What a policy selects below the namespace after binding its scope.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RegisterSelection {
+    Child(&'static str),
+    Descendants,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct RegisterAccess {
+    pub(super) family: RegisterFamily,
+    pub(super) reach: Reach,
+    pub(super) selection: RegisterSelection,
+}
+
+/// A cell family grant or denial covers all records of that family in the bound scope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.family == family,
+    out.reach is Scope,
+    out.selection is Descendants,
+))]
+pub(super) const fn cell_family(family: RegisterFamily) -> RegisterAccess {
+    RegisterAccess { family, reach: Reach::Scope, selection: RegisterSelection::Descendants }
 }
 
 /// What a principal may write under a class.
@@ -188,6 +214,21 @@ pub(super) const fn may_list(own: Grant) -> bool { own.read.is_some() }
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (node.read is Some && !overwrites_by_condition(node.write))))]
 pub(super) const fn shields(node: Grant) -> bool {
     node.read.is_some() && !matches!(node.write, Some((Write::Conditional | Write::Membership, _)))
+}
+
+/// Bucket denials cover every pool for a protected pool class, even when the caller belongs to just one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (is_create_only(class) || class is CellAdmin),
+    out matches Some(reach) ==> reach == (if is_pool_scoped(class) { EveryPool } else { Scope }),
+))]
+pub(super) const fn protected_reach(class: GrantClass) -> Option<Reach> {
+    if !shields(grant(Node, class)) {
+        return None;
+    }
+    match class.scope_kind() {
+        ScopeKind::Pool => Some(EveryPool),
+        ScopeKind::Cell | ScopeKind::Domain => Some(Scope),
+    }
 }
 
 /// The pattern that a grant writes for the scope, or `None` for a reach that the scope kind does not have.

@@ -20317,7 +20317,7 @@ rust/crates/iam/src/lib.rs	log_bucket_statements	shell	lists the constant statem
 rust/crates/iam/src/lib.rs	managed_register_prefix	shell	gives the constant mount of the registers
 rust/crates/iam/src/lib.rs	member_prefixes	shell	may_list decides the classes; lists the prefixes of a pool member
 rust/crates/iam/src/lib.rs	new	shell	scope_of decides the scope of the locator
-rust/crates/iam/src/lib.rs	node_protected	shell	shields decides the classes; lists their resources
+rust/crates/iam/src/lib.rs	node_protected	shell	Renders the class descendants at each reach selected by protected_reach.
 rust/crates/iam/src/lib.rs	of	shell	names the root of each role
 rust/crates/iam/src/lib.rs	parse	shell	finds the root of a name
 rust/crates/iam/src/lib.rs	path	shell	writes the parts of a register path in their order

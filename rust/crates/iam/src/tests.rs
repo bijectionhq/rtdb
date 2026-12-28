@@ -207,7 +207,7 @@ pub(super) fn covers(pattern: &str, key: &str) -> bool {
 }
 
 #[test]
-fn the_bucket_denies_node_compare_and_set_and_delete_over_cell_create_and_cell_admin() {
+fn node_swap_and_delete_denials_cover_exactly_the_protected_classes_in_every_pool_and_the_cell() {
     let bucket = section(None, "bucket");
     let principals = json!(NODE_ROLES);
     let cas = statement(&bucket, "DenyNodeProtectedCompareAndSet");
@@ -218,12 +218,14 @@ fn the_bucket_denies_node_compare_and_set_and_delete_over_cell_create_and_cell_a
     assert_eq!((delete["Effect"].clone(), delete["Principal"].clone()), (json!("Deny"), json!("*")));
     assert_eq!(strings(&delete["Action"]), ["s3:DeleteObject", "s3:DeleteObjectVersion"]);
     assert_eq!(delete["Condition"], json!({"ArnLike": {"aws:PrincipalArn": principals}}));
-    for denied in [&cas, &delete] {
-        let resources = strings(&denied["Resource"]);
-        assert!(resources.contains(&cell_create()), "{denied}");
-        assert!(resources.contains(&format!("{REGISTERS}/registers/rtdb/cell/c1/cell-admin/*")), "{denied}");
-        assert!(!resources.iter().any(|resource| resource.contains("cell-mutable") || resource.contains("pool-mutable")), "{denied}");
-    }
+    let protected = [
+        format!("{REGISTERS}/registers/rtdb/pool/*/pool-create/*"),
+        cell_create(),
+        format!("{REGISTERS}/registers/rtdb/cell/c1/cell-admin/*"),
+        format!("{REGISTERS}/registers/rtdb/cell/c1/cell-trust-create/*"),
+    ];
+    assert_eq!(strings(&cas["Resource"]), protected);
+    assert_eq!(strings(&delete["Resource"]), protected);
 }
 
 #[test]

@@ -8,13 +8,8 @@ use rtdb_identity_records::issuer_records::{MediaNames, PoolDomainRecord, accoun
 use logkeeper_proto::locator::HEAD_ROOT;
 use rtdb_register_schema::register::{GrantClass, RegisterFamily};
 
-use super::{Condition, Reach, RegisterNamespace, RegisterSelection, Resource, Statement, Store, register_resource};
-
-struct RegisterAccess {
-    family: RegisterFamily,
-    reach: Reach,
-    selection: RegisterSelection,
-}
+use super::right_step::{RegisterAccess, RegisterSelection, cell_family};
+use super::{Condition, Reach, RegisterNamespace, Resource, Statement, Store, register_resource};
 
 impl RegisterAccess {
     fn resource(&self) -> Resource {
@@ -43,10 +38,6 @@ const WATERMARK: RegisterAccess = RegisterAccess {
 
 const ACCOUNT: RegisterAccess = cell_family(CELL_ACCOUNTS);
 const REVOCATION: RegisterAccess = cell_family(ControlFamily::TerminalPrincipalRevocation.declaration());
-
-const fn cell_family(family: RegisterFamily) -> RegisterAccess {
-    RegisterAccess { family, reach: Reach::Scope, selection: RegisterSelection::Descendants }
-}
 
 /// The names of the cell's pools.
 const POOL_NAMES: Resource = Resource::Root(Store::Registers, "registers/rtdb/pool/");
