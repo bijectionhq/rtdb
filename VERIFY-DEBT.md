@@ -12989,3 +12989,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Exercise store admission, suspension, unknown time, regional replacement and the check immediately before each mutation and retry.
   Reconcile the retired custody roster and settler proofs with the scoped directory, feed sweep and served-log owner.
   Confirm failed listings never advance a cursor and owed work cannot cancel a read.
+
+- refactor(cell): consume bounded pool time for lifecycle and reclamation (unverified)
+  Check default, wider and unsupported policy dispatch, floor persistence through restart, signed skew and range limits.
+  Exercise archive relay, cold fork, restore, disposal and unavailable-clock expiry after replacing the remaining physical head consumers.
+  Reconcile the interval and policy lemmas with the public clock contract.

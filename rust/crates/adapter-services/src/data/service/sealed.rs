@@ -9,19 +9,17 @@ use crate::protocol::decode::data::DecodedSealedChanges;
 pub(crate) struct ArchiveSource {
     heads: Arc<NodeHeads>,
     pool: String,
-    database: DatabaseId,
 }
 
 impl ArchiveSource {
-    fn new(routes: &PoolData, database: DatabaseId) -> Self {
-        Self { heads: Arc::clone(&routes.heads), pool: routes.ingress.pool().to_owned(), database }
+    fn new(routes: &PoolData) -> Self {
+        Self { heads: Arc::clone(&routes.heads), pool: routes.ingress.pool().to_owned() }
     }
 
     /// The witness of a fresh keeper round of the archive's log, for the next peer.
     pub(super) async fn witness(&self) -> Result<RelayWitness, Status> {
-        let (floor, ceiling) = self.heads.access()
-            .archive_round(&self.pool, uuid::Uuid::from_bytes(self.database.0)).await.map_err(pre)?;
-        rtdb_database::delivery::origin_witness(floor, ceiling).ok_or_else(relay_read_deadline)
+        let now = self.heads.access().archive_round(&self.pool).await.map_err(pre)?;
+        rtdb_database::delivery::origin_witness(now.lower().bound_us(), now.upper().0).ok_or_else(relay_read_deadline)
     }
 }
 
@@ -34,7 +32,7 @@ impl RtdbService {
         let DataRoutes::Pool(routes) = &self.0.routes else { return Err(refused) };
         if read_right(admitted).is_err() { return Err(refused); }
         let Some(request) = request.into_sealed() else { return Err(refused) };
-        let source = ArchiveSource::new(routes, request.database);
+        let source = ArchiveSource::new(routes);
         let backend = self.heads(admitted, None)?;
         let answer = run_until(admitted, self.0.monotonic.as_ref(), deadline,
             verbs::sealed_read(&backend, request), RefusalEffect::NotApplied).await??;
@@ -59,9 +57,9 @@ impl RtdbService {
             return Err(unsupported_status("data.directory", "Sealed ranges are not served on this listener"));
         };
         let charged = charge(admitted.memory(), open.encoded_len(), 32)?;
-        let database = DecodedSealedChanges::page(&open, &range)?.range.database;
+        DecodedSealedChanges::page(&open, &range)?;
         let witness = if admitted.routed_delivery() {
-            FeedWitness::Archive(ArchiveSource::new(routes, database))
+            FeedWitness::Archive(ArchiveSource::new(routes))
         } else {
             FeedWitness::Unrouted
         };

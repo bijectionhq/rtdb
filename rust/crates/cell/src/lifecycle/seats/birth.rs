@@ -322,7 +322,7 @@ impl Seats {
 /// Arms the timer that takes back what an attempt to bear `db` writes after the disposal of `db` ([`DueKind::LateBirth`]). It
 /// fires [`BIRTH_BOUND`] from now, and each call arms its own.
 pub(crate) async fn arm_late_birth(
-    registers: &DueStore, log: &PoolLog, opener: &rtdb_writer::DatabaseOpener, pool: &Pool, node: &str, db: Db,
+    registers: &DueStore, log: &rtdb_cell_registers::pool_logs::ScopedLog, opener: &rtdb_writer::DatabaseOpener, pool: &Pool, node: &str, db: Db,
 ) -> Result<()> {
     let hi = fork_time(log, rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
     let expires_at = birth_step::expires_at(hi, birth_step::bound_micros(BIRTH_BOUND.as_micros()));

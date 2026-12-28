@@ -377,7 +377,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 
     use bytes::Bytes;
-    use logkeeper_law::ClockBounds;
+    use rtdb_domain::lapse::ClockBounds;
     use parking_lot::Mutex;
     use rtdb_blob::{
         BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId,
@@ -480,7 +480,7 @@ mod tests {
         Timeout,
         Interrupted(Arc<tokio::sync::Notify>),
         Fixed(ForkTimeWitness),
-        LiveKeeper(rtdb_log::KeeperTime),
+        Bounded(rtdb_domain::time::TimeWindow),
     }
 
     struct ScriptedForkTimeDispatcher {
@@ -535,9 +535,8 @@ mod tests {
                     policy_floor: witness.policy_floor(),
                     effective_bounds: witness.effective_bounds(),
                 }),
-                PoolTimeSource::LiveKeeper(keeper_time) => {
-                    let witnessed = keeper_time.witness_scope_for_policy(minimum.into_inner()).await?;
-                    let witness = ForkTimeWitness::from_witnessed(witnessed)?;
+                PoolTimeSource::Bounded(window) => {
+                    let witness = ForkTimeWitness::from_window(window, minimum)?;
                     Ok(LifecycleReadAnswer::ForkTime {
                         lo_micros: witness.lo_micros(),
                         hi_micros: witness.hi_micros(),
@@ -1148,46 +1147,18 @@ mod tests {
     }
 
     #[test]
-    fn live_keeper_time_dispatch_propagates_policy_floor_through_control_plane() {
-        use logkeeper_contract::NodeId as KeeperNodeId;
-        use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
-
+    fn bounded_time_dispatch_propagates_policy_floor_through_control_plane() {
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(31),
             rtdb_effects::deterministic::FaultPlan::empty(),
         )
         .unwrap();
         det.block_on(async {
-            let scope = rtdb_log::memory::named("cell-reclaim", "pool-live");
-            let group = rtdb_log::log_address::group_ref(&scope);
-            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(group.cluster.clone()).unwrap();
-            let tier = rtdb_log::keeper::LogTier::new(
-                rtdb_log::keeper::KeeperBoundary::standard(
-                    keepers.port([1; 32], KeeperNodeId(1), group.cluster, group.owner),
-                    rtdb_log::keeper::Placement::Static(keepers.members()),
-                ),
-                Arc::new(logkeeper_testkit::MemoryRegisters::new()),
-                scope.cell.clone(),
-                scope.pool.clone(),
-                1_000,
-                logkeeper::LogConfig::new(Duration::from_millis(1_000)),
-                keepers.identities(),
-                Arc::new(MemorySegmentKeys::new()),
-                rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
-            )
-            .unwrap();
-            let db_log = rtdb_log::PoolLog::new(
-                tier.log().unwrap(),
-                keepers.identities(),
-                rtdb_log::CellLimits::TEST_DEFAULT,
-                scope,
-            )
-            .database(Uuid::nil());
-            let kt = rtdb_log::KeeperTime::new(&db_log);
-
+            let floor = u64::try_from(millis(RETRY_FOR) + 125_000).unwrap() * 1_000;
+            let sample = rtdb_domain::time::TimeWindow::from_bound(floor, 1_000).unwrap();
             let pool = Pool::new("pool-live");
             let mut sources = BTreeMap::new();
-            sources.insert(pool.clone(), PoolTimeSource::LiveKeeper(kt));
+            sources.insert(pool.clone(), PoolTimeSource::Bounded(sample));
             for name in ["a", "b", "c", "d"] {
                 sources.insert(Pool::new(name), PoolTimeSource::Timeout);
             }
@@ -1209,7 +1180,7 @@ mod tests {
             let (restarted, agent2) = harness.start_control(&pools, ClockBounds::DEFAULT).await;
             restarted.reclaim_cell_step().await.unwrap();
             assert_eq!(harness.dispatcher.take_probed(), vec![pool]);
-            assert_eq!(db_log.policy_floor(), ClockBounds::DEFAULT);
+            assert_eq!(ForkTimeWitness::from_window(sample, ValidatedClockBounds::DEFAULT).unwrap().lo_micros(), floor as i64);
             assert!(records.receipt_birth_floor(&harness.cell).await.unwrap().is_some());
             assert_eq!(
                 records.receipt_birth_snapshot(&harness.cell).await.unwrap().unwrap().policy,

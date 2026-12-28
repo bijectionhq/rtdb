@@ -1,5 +1,5 @@
 //! Node-side [`DueExecutor`] bridging [`DueRunner`](crate::maintenance::due_runner::DueRunner) to [`LifecycleActs`],
-//! [`PoolLog`], [`DueStore`], and node-level
+//! [`ScopedLog`], [`DueStore`], and node-level
 //! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, X7-r', X12, Amendment 7).
 
 use rtdb_value::error::public;
@@ -9,7 +9,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use logkeeper_proto::{Head, Cause, Versioned};
 use bijection_effects::WallClock;
-use rtdb_log::{KeeperTime, PoolLog, log_error};
+use rtdb_cell_registers::pool_logs::ScopedLog;
+use rtdb_log::{log_error};
 use rtdb_log::ended::{HeadEnd, LogEnded};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Code, Kind, Result};
@@ -233,12 +234,12 @@ async fn arm_unfinished(
     arm_member_drops(registers, cell, here, db, asker, &[DueKind::Collect]).await
 }
 
-/// Production [`PoolDueWork`] wired over node storage, [`DisposalRunner`], [`PoolLog`], and [`LifecycleActs`].
+/// Production [`PoolDueWork`] wired over node storage, [`DisposalRunner`], [`ScopedLog`], and [`LifecycleActs`].
 pub struct NodePoolDueWork {
     cell: Cell,
     pool: Pool,
     registers: DueStore,
-    log: PoolLog,
+    log: ScopedLog,
     databases: Arc<dyn WriterDatabases>,
     disposal: DisposalRunner,
     acts: Arc<LifecycleActs>,
@@ -352,7 +353,7 @@ impl NodePoolDueWork {
         cell: Cell,
         pool: Pool,
         registers: DueStore,
-        log: PoolLog,
+        log: ScopedLog,
         databases: Arc<dyn WriterDatabases>,
         acts: Arc<LifecycleActs>,
     ) -> Self {
@@ -405,7 +406,7 @@ impl NodePoolDueWork {
         let retired = writer.retire_erased_routers(Version(after.position), models).await?;
         if !retired.is_empty() {
             // Read after the confirmation, so the retirement is dated no earlier than it happened.
-            let at_micros = KeeperTime::new(&self.log.database(issuer.0)).witness().await?.upper().0;
+            let at_micros = self.log.log.time_window().await?.upper().0;
             for retirement in retired {
                 progress.write(issuer.0, after.position, &EraseProgress::RouterRetired { retirement, at_micros }).await?;
             }
@@ -649,7 +650,7 @@ impl PoolDueWork for NodePoolDueWork {
         // One that is still being suspended has a writer, which resolves the erase as it parks.
         let (Head::Sealed { .. }, Some(mover)) = (&head.value, &self.family_peers) else { return Ok(()) };
         let storage = self.databases.collection().erasure_for(&self.databases.opener().domain_floor());
-        let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
+        let collector = rtdb_erasure::Collector::over(&storage, Arc::clone(&self.log.log));
         self.wake_parked(mover, db, collector.writer_due(db.0)).await
     }
 
@@ -669,7 +670,7 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn erase(&self, db: Db) -> Result<bool> {
-        let time = KeeperTime::new(&self.log.database(db.0));
+        let time = Arc::clone(&self.log.log);
         let collector = self.databases.collection().erase_collector(&self.databases.opener().domain_floor(), &time);
         let erased = collector.run_erasures(db.0).await.map(|outcomes| outcomes.values().all(|outcome| !outcome.unsearched));
         self.arming_damaged(db, db, erased).await
@@ -678,7 +679,7 @@ impl PoolDueWork for NodePoolDueWork {
     async fn resume_archive(&self, issuer: Db, position: u64, turn: u64) -> Result<rtdb_erasure::ArchiveVisit> {
         let opener = self.databases.opener();
         let collection = self.databases.collection();
-        let time = KeeperTime::new(&self.log.database(issuer.0));
+        let time = Arc::clone(&self.log.log);
         let collector = collection.erase_collector(&opener.domain_floor(), &time);
         use rtdb_erasure::ArchiveVisit;
         let visit = collector.resume_archive(issuer.0, position, turn).await?;
@@ -700,7 +701,7 @@ impl PoolDueWork for NodePoolDueWork {
         if let rtdb_history::attachment::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, .. } = &after.purpose {
             let opener = self.databases.opener();
             let storage = self.databases.collection().erasure_for(&opener.domain_floor());
-            let time = KeeperTime::new(&self.log.database(after.database));
+            let time = Arc::clone(&self.log.log);
             return rtdb_erasure::Collector::over(&storage, time)
                 .rewrite_condemned_owed(*erased_by, after.position, after.database).await;
         }
@@ -744,7 +745,7 @@ impl PoolDueWork for NodePoolDueWork {
         let opener = self.databases.opener();
         let storage = self.databases.collection().erasure_for(&opener.domain_floor());
         let log = self.log.database(member.0);
-        let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
+        let collector = rtdb_erasure::Collector::over(&storage, Arc::clone(&self.log.log));
         // A review that cannot answer leaves the erase owed, so near the deadline it pages like one that finds something.
         let review = async || self.review_erase_surfaces(&collector, &log, issuer, position, member).await;
         let reviewed = review().await;
@@ -768,7 +769,7 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn hold_close_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
-        Ok(KeeperTime::new(&self.log.database(issuer.0)).witness().await?.lower())
+        Ok(self.log.log.trusted_time().await?.timestamp())
     }
 
 
@@ -861,7 +862,7 @@ pub struct NodeDueParts {
     pub monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub registers: DueStore,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    pub log: PoolLog,
+    pub log: ScopedLog,
     pub work: Arc<dyn PoolDueWork>,
     /// The membership lease clock the awake timer's exact writer read samples.
     pub wall: Arc<dyn WallClock>,
@@ -880,7 +881,7 @@ pub struct NodeDueExecutor {
     monotonic: Arc<dyn bijection_effects::Monotonic>,
     registers: DueStore,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    log: PoolLog,
+    log: ScopedLog,
     work: Arc<dyn PoolDueWork>,
     wall: Arc<dyn WallClock>,
     disposal: Arc<dyn RegisterDisposal>,

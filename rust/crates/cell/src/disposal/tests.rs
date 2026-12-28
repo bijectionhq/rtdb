@@ -263,11 +263,7 @@ async fn a_disposal_that_clears_an_unbound_timer_arms_the_late_birth_timer_first
 }
 
 mod drop_record_tests {
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    use {logkeeper_proto::{BoxFuture, Clock, ReadResult, Cause, Witnessed as KeeperWitnessed}, logkeeper_contract::GroupRef};
-    use rtdb_log::{CellLimits, DatabaseLog, KeeperTime, memory::KeeperCell};
+    use rtdb_domain::time::{TimeOracle, TimeWindow};
     use rtdb_store::register::{Db, Pool, RegisterStore};
 
     use crate::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
@@ -276,11 +272,14 @@ mod drop_record_tests {
     use crate::maintenance::due_queue::DueKind;
     use crate::maintenance::due_store::DueStore;
 
-    struct UnreachableClock;
+    struct Clock(Option<i64>);
 
-    impl Clock for UnreachableClock {
-        fn witness<'a>(&'a self, _group: &'a GroupRef) -> BoxFuture<'a, ReadResult<KeeperWitnessed>> {
-            Box::pin(async { Err(Cause::Unreachable) })
+    impl TimeOracle for Clock {
+        fn time_window(&self) -> futures::future::BoxFuture<'_, rtdb_value::error::Result<TimeWindow>> {
+            Box::pin(async {
+                self.0.and_then(|us| TimeWindow::from_readings(us, us, 0, 0))
+                    .ok_or_else(|| rtdb_log::StorageRefusal::Transient.anomaly())
+            })
         }
     }
 
@@ -293,26 +292,20 @@ mod drop_record_tests {
         let drops = registers.control_records();
         drops.record_drop(&pool, db, &record).await.unwrap();
 
-        let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
-        let handle = Arc::new(keepers.handle(1));
-        let log = DatabaseLog::open(handle, keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), db.0);
-        let keeper_time = KeeperTime::new(&log);
-        let mut unreachable_log = log;
-        unreachable_log.set_fixture_clock(Arc::new(UnreachableClock));
-        let unavailable = KeeperTime::new(&unreachable_log);
+        let unavailable = Clock(None);
 
         let retain_through = record.unreadable_by_micros + i64::try_from(RETRY_FOR.as_micros()).unwrap();
         let next = retain_through / 1_000 + 1;
         assert_eq!(collect_drop_record(&registers, &pool, db, next - 1, &unavailable).await.unwrap(), Some(next));
         assert!(collect_drop_record(&registers, &pool, db, next, &unavailable).await.is_err());
-        keepers.set_time(retain_through);
+        let keeper_time = Clock(Some(retain_through));
         assert_eq!(collect_drop_record(&registers, &pool, db, next, &keeper_time).await.unwrap(),
             Some(next + DISPOSAL_RETRY_MS));
         assert_eq!(drops.dropped(&pool, db).await.unwrap(), Some(record));
         let retire = crate::maintenance::due_queue::DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
         assert!(!registers.timers().armed(&retire).await.unwrap());
 
-        keepers.set_time(retain_through + 1);
+        let keeper_time = Clock(Some(retain_through + 1));
         assert_eq!(collect_drop_record(&registers, &pool, db, next, &keeper_time).await.unwrap(), None);
         assert_eq!(drops.dropped(&pool, db).await.unwrap(), None);
         assert!(registers.timers().armed(&retire).await.unwrap());
@@ -331,11 +324,7 @@ mod drop_record_tests {
         let expiry = crate::maintenance::due_queue::DueMarker::of_db(pool.clone(), crate::maintenance::due_runner::drop_expiry_at(&record), DueKind::Dispose, db);
         registers.timers().arm(&expiry, "node").await.unwrap();
 
-        let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
-        let handle = Arc::new(keepers.handle(1));
-        let mut unreachable_log = DatabaseLog::open(handle, keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), db.0);
-        unreachable_log.set_fixture_clock(Arc::new(UnreachableClock));
-        let unavailable = KeeperTime::new(&unreachable_log);
+        let unavailable = Clock(None);
 
         let next = collect_drop_record(&registers, &pool, db, expiry.at - 1, &unavailable).await.unwrap();
         assert_eq!(next, Some(expiry.at));

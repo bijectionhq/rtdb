@@ -409,7 +409,7 @@ impl Seats {
             let stand = if instant_step::instant_settled(last, as_of_micros, census_floor.0) {
                 TimeStand::Settled
             } else {
-                self.settle_restore_time(db, &log, &observed.head, last, as_of_micros, marked).await?
+                self.settle_restore_time(db, &observed.head, last, as_of_micros, marked).await?
             };
             match stand {
                 TimeStand::Settled =>
@@ -423,9 +423,9 @@ impl Seats {
 
     /// Tries to settle `as_of_micros` behind the commit at `last`: by a mark of the idle writer, or by a fence at a parked head.
     async fn settle_restore_time(
-        &self, db: Db, log: &DatabaseLog, head: &Versioned<Head>, last: Option<i64>, as_of_micros: i64, marked: bool,
+        &self, db: Db, head: &Versioned<Head>, last: Option<i64>, as_of_micros: i64, marked: bool,
     ) -> Result<TimeStand> {
-        let now = rtdb_log::KeeperTime::new(log).witness().await?.lower();
+        let now = self.own.log.trusted_time().await?.timestamp();
         let floor = instant_step::settling_floor(as_of_micros, now.0).ok_or_else(time_not_settled)?;
         match restore_step::settling(matches!(head.value, Head::Open { .. }), marked) {
             Settling::Mark => {

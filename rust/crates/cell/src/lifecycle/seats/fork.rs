@@ -222,10 +222,10 @@ impl Seats {
         if let Some(observed) = fixed_parent {
             let log = self.log(parent);
             let runtime = self.open_fork_runtime(&log, observed).await?;
-            let witnessed = rtdb_log::KeeperTime::new(&log).witness().await?;
+            let witnessed = self.own.log.time_window().await?;
             return runtime.lifecycle.fork_image(ForkImageRequest::Cold {
                 child: child.0, from, window,
-                birth_time: witnessed.upper(), witnessed_floor: Some(witnessed.lower()), terms,
+                birth_time: witnessed.upper(), witnessed_floor: Some(witnessed.lower().timestamp()), terms,
             }).await;
         }
         let opener = self.databases.opener();
@@ -238,12 +238,12 @@ impl Seats {
             }
             None => {
                 let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
-                let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0)).witness().await?;
+                let witnessed = self.own.log.time_window().await?;
                 database.load_newest_root().await?;
                 let runtime = opener.runtime(Arc::new(database)).await?;
                 runtime.lifecycle.fork_image(ForkImageRequest::Cold {
                     child: child.0, from, window,
-                    birth_time: witnessed.upper(), witnessed_floor: Some(witnessed.lower()), terms,
+                    birth_time: witnessed.upper(), witnessed_floor: Some(witnessed.lower().timestamp()), terms,
                 }).await
             }
         }
@@ -527,10 +527,9 @@ pub(super) fn cleanup_at(wall_ms: i64, hi_micros: i64, bound: Duration) -> rtdb_
 
 /// The time of `pool`'s keepers, which every pool-level timer of a birth is armed and fired by.
 pub async fn fork_time(
-    pool: &rtdb_log::PoolLog, minimum: rtdb_cell_registers::timing::ValidatedClockBounds,
+    pool: &rtdb_cell_registers::pool_logs::ScopedLog, minimum: rtdb_cell_registers::timing::ValidatedClockBounds,
 ) -> Result<rtdb_cell_registers::timing::ForkTimeWitness> {
-    let witnessed = rtdb_log::KeeperTime::new(&pool.database(uuid::Uuid::nil()))
-        .witness_scope_for_policy(minimum.into_inner())
+    let witnessed = pool.log.time_window()
         .await
         .map_err(|error| {
             Anomaly::from_code(
@@ -538,5 +537,5 @@ pub async fn fork_time(
                 format!("The keepers' time witness for fork expiry does not check ({error}); retry"),
             )
         })?;
-    rtdb_cell_registers::timing::ForkTimeWitness::from_witnessed(witnessed)
+    rtdb_cell_registers::timing::ForkTimeWitness::from_window(witnessed, minimum)
 }

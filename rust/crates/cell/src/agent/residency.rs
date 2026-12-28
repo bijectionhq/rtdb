@@ -944,8 +944,7 @@ impl NodeServing {
     }
 
     async fn reclaim_birth_floor(&self, db: Db) {
-        let Ok(witnessed) = rtdb_log::KeeperTime::new(&self.seats.pool_log().database(db.0)).witness_scope().await else { return };
-        let Ok(witness) = rtdb_cell_registers::timing::ForkTimeWitness::from_witnessed(witnessed) else { return };
+        let Ok(witness) = self.seats.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await else { return };
         if let Err(error) = self.control.reclaim_expired_receipt_births(witness, 64).await {
             tracing::debug!(%db, code = %error.code, "Could not advance Control receipt-birth floor");
         }

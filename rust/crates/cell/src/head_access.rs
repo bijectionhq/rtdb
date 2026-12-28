@@ -7,7 +7,7 @@ use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_domain::placement::DbRef;
 use rtdb_fold_persisted::durable_roots::{ColdRoot, StoredRoots};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_log::{DatabaseLog, FreshProbe, KeeperTime, ended::HeadEnd, refusal::is_retired_unborn, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
+use rtdb_log::{DatabaseLog, FreshProbe, ended::HeadEnd, refusal::is_retired_unborn, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::register::Cell;
 use rtdb_history::attachment::access::AttachmentAccess;
 use crate::maintenance::due_store::DueStore;
@@ -596,8 +596,8 @@ impl HeadAccess {
         let Some(retain_until) = evidence.retain_until_micros.map(Timestamp) else {
             return Err(SealedChangesError::HoldExpired);
         };
-        let now = KeeperTime::new(&log).witness().await?;
-        if rtdb_domain::lapse::lapsed(retain_until, Some(now.witnessed_lower())) {
+        let now = self.logs.of(reader.views.pool()).await?.log.trusted_time().await?;
+        if rtdb_domain::lapse::lapsed(retain_until, Some(now.into())) {
             return Err(SealedChangesError::HoldExpired);
         }
         if reader.views.opener().disposed(database).await? {
@@ -626,17 +626,9 @@ impl HeadAccess {
         Ok(SealedDatabase { head, view, log, pinned_floor })
     }
 
-    /// Checks pin expiry against a fresh keeper witness for a passive archive read.
-    pub async fn feed_pin_witness(&self, pool: &str, database: Uuid) -> Result<rtdb_domain::lapse::WitnessedLower> {
-        let log = self.logs.of(&Pool::new(pool)).await?.database(database);
-        Ok(KeeperTime::new(&log).witness().await?.witnessed_lower())
-    }
-
-    /// A fresh keeper witness `(floor, ceiling)` of a database's log, µs, for a routed answer that an archive gives.
-    pub async fn archive_round(&self, pool: &str, database: Uuid) -> Result<(i64, i64)> {
-        let log = self.logs.of(&Pool::new(pool)).await?.database(database);
-        let now = KeeperTime::new(&log).witness().await?;
-        Ok((now.lower().0, now.upper().0))
+    /// A fresh interval from the serving pool for a routed archive answer.
+    pub async fn archive_round(&self, pool: &str) -> Result<rtdb_domain::time::TimeWindow> {
+        self.logs.of(&Pool::new(pool)).await?.log.time_window().await
     }
 
     pub fn install_owner_time_seats(&self, seats: &Arc<crate::lifecycle::seats::Seats>) {

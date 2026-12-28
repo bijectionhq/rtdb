@@ -630,9 +630,7 @@ impl Agent {
     }
 
     async fn report_keeper_floor(&self) -> Result<()> {
-        let log = self.residency.seats().pool_log().database(uuid::Uuid::nil());
-        let witnessed = rtdb_log::KeeperTime::new(&log).witness_scope().await?;
-        let witness = rtdb_cell_registers::timing::ForkTimeWitness::from_witnessed(witnessed)?;
+        let witness = self.residency.seats().fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?;
         self.residency.control().reclaim_expired_receipt_births(witness, IDLE_RECLAIM_LIMIT).await.map(drop)
     }
 

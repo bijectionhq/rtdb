@@ -177,19 +177,21 @@ pub struct ForkTimeWitness {
 }
 
 impl ForkTimeWitness {
-    /// Constructs a validated witness from a live [`rtdb_log::Witnessed`] round.
-    pub fn from_witnessed(witnessed: rtdb_log::Witnessed) -> Result<Self> {
-        if !witnessed.is_online() {
-            return Err(Anomaly::from_code(
-                rtdb_log::errors::UNWITNESSED, "ForkTime requires a measured online round",
-            ));
-        }
-        Self::from_verified(
-            witnessed.lower().0,
-            witnessed.upper().0,
-            witnessed.policy_floor(),
-            witnessed.effective_bounds(),
-        )
+    /// The hosted clock already accounts for the default policy and the round trip.
+    /// A wider skew only costs the difference. A higher rate needs the raw round duration.
+    pub fn from_window(window: rtdb_domain::time::TimeWindow, minimum: ValidatedClockBounds) -> Result<Self> {
+        let baseline = ClockBounds::DEFAULT;
+        let floor = ValidatedClockBounds::DEFAULT.join(minimum);
+        let policy = floor.into_inner();
+        let unavailable = || Anomaly::from_code(
+            rtdb_log::errors::UNWITNESSED, "The clock sample cannot cover the required policy",
+        );
+        if policy.max_rate_ppm > baseline.max_rate_ppm { return Err(unavailable()); }
+        let lo = window.lower().bound_us().checked_sub_unsigned(policy.max_ahead_us - baseline.max_ahead_us)
+            .ok_or_else(unavailable)?;
+        let hi = window.upper().0.checked_add_unsigned(policy.max_behind_us - baseline.max_behind_us)
+            .ok_or_else(unavailable)?;
+        Self::from_validated(lo, hi, floor, floor)
     }
 
     /// Whether this lower bound lies further ahead of `wall` than a true one can, where `wall` lies at most `behind` behind
@@ -206,18 +208,6 @@ impl ForkTimeWitness {
             hi_micros: timing_step::upper_with(self.hi_micros, clock.0),
             ..self
         }
-    }
-
-    /// Constructs a validated witness from verified bounds components.
-    fn from_verified(
-        lo_micros: i64,
-        hi_micros: i64,
-        policy_floor: ClockBounds,
-        effective_bounds: ClockBounds,
-    ) -> Result<Self> {
-        let policy_floor = ValidatedClockBounds::new(policy_floor)?;
-        let effective_bounds = ValidatedClockBounds::new(effective_bounds)?;
-        Self::from_validated(lo_micros, hi_micros, policy_floor, effective_bounds)
     }
 
     /// Constructs a validated witness from already-validated [`ValidatedClockBounds`] components.
@@ -365,6 +355,19 @@ mod tests {
 
     fn bounds_120s() -> ValidatedClockBounds {
         ValidatedClockBounds::new(ClockBounds::new(120_000_000, 120_000_000, 500).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn bounded_clock_applies_only_additional_skew_and_refuses_overflow() {
+        use rtdb_domain::time::TimeWindow;
+        let window = TimeWindow::from_bound(200_000_000, 2_000_000).unwrap();
+        let sample = ForkTimeWitness::from_window(window, ValidatedClockBounds::DEFAULT).unwrap();
+        assert_eq!((sample.lo_micros(), sample.hi_micros()), (200_000_000, 202_000_000));
+        let wide = ForkTimeWitness::from_window(window, bounds_120s()).unwrap();
+        assert_eq!(wide.policy_floor(), bounds_120s());
+        assert_eq!((wide.lo_micros(), wide.hi_micros()), (81_500_000, 321_500_000));
+        let edge = TimeWindow::from_bound(i64::MAX as u64 - 1, 0).unwrap();
+        assert!(ForkTimeWitness::from_window(edge, bounds_120s()).is_err());
     }
 
     fn witness_at_ms(lo_ms: i64, policy: ValidatedClockBounds, effective: ValidatedClockBounds) -> ForkTimeWitness {

@@ -94,6 +94,12 @@ impl RawSignedLower {
     }
 }
 
+impl From<crate::time::TrustedTime> for WitnessedLower {
+    fn from(sample: crate::time::TrustedTime) -> Self {
+        Self(sample.timestamp())
+    }
+}
+
 impl WitnessedLower {
     pub const fn from_safe_lower(bound: SafeLowerBound) -> Self {
         Self(Timestamp(bound.as_micros()))

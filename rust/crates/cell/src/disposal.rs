@@ -7,7 +7,8 @@ use rtdb_value::error::public;
 use std::{collections::BTreeMap, sync::Arc};
 
 use {logkeeper_contract::Checkpoint, logkeeper_proto::{Head, Cause, Versioned}};
-use rtdb_log::{KeeperTime, LastHead, PoolLog, log_error};
+use rtdb_cell_registers::pool_logs::ScopedLog;
+use rtdb_log::{LastHead, log_error};
 use rtdb_reclaim_ledger::deadline::{Deadline, Verdict};
 use rtdb_log::{ended::{HeadEnd, LogEnded}, log_address, refusal::is_retired_unborn};
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
@@ -25,7 +26,7 @@ pub(crate) struct DisposalRunner {
     cell: Cell,
     pool: Pool,
     registers: DueStore,
-    log: PoolLog,
+    log: ScopedLog,
     databases: Arc<dyn WriterDatabases>,
     /// How many passes in a row each database's disposal was deferred here. A restarted node counts from zero again.
     deferred: parking_lot::Mutex<BTreeMap<uuid::Uuid, u32>>,
@@ -89,7 +90,7 @@ pub(crate) async fn published_held_tail(
 impl DisposalRunner {
     pub(crate) fn new(
         wall: Arc<dyn WallClock>, cell: Cell, pool: Pool, registers: DueStore,
-        log: PoolLog, databases: Arc<dyn WriterDatabases>,
+        log: ScopedLog, databases: Arc<dyn WriterDatabases>,
     ) -> Self {
         Self { wall, cell, pool, registers, log, databases, deferred: Default::default() }
     }
@@ -239,7 +240,7 @@ impl DisposalRunner {
         let opener = self.databases.opener();
         self.keep_late_birth(db).await?;
         forget_disposed_registers(&self.registers, &self.cell, &self.pool, db).await?;
-        let time = KeeperTime::new(&self.log.database(ended.db()));
+        let time = Arc::clone(&self.log.log);
         // An ended writer loses its keys and then its last request ends. What it stored in that time is in no head, and no later
         // pass lists this database, so its uploads, its staged payloads and its deadline copies are listed once more after that.
         let receipt = rtdb_reclaim_ledger::collection::CollectionRecords::new(opener.store().as_ref()).disposal_settled(ended.db()).await?;
@@ -248,7 +249,7 @@ impl DisposalRunner {
         {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
         }
-        let next = collect_drop_record(&self.registers, &self.pool, db, now, &time).await?;
+        let next = collect_drop_record(&self.registers, &self.pool, db, now, time.as_ref()).await?;
         let unborn = ended.kind() == rtdb_log::ended::EndKind::Unborn;
         let named = next.is_none() && unborn && self.registers.control_records().named(&self.cell, db).await?.is_some();
         let held = false;
@@ -263,7 +264,7 @@ impl DisposalRunner {
     /// that record cannot be read.
     async fn page_unfinished_drop(&self, db: uuid::Uuid) {
         let (opener, collection) = (self.databases.opener(), self.databases.collection());
-        let time = KeeperTime::new(&self.log.database(db));
+        let time = Arc::clone(&self.log.log);
         match self.registers.control_records().dropped(&self.pool, Db(db)).await {
             Ok(Some(record)) => {
                 collection.page_unfinished_drop(&opener.domain_floor(), &time, db, Some(Timestamp(record.unreadable_by_micros))).await;
@@ -343,15 +344,15 @@ const DEFERRED_RETRY_MAX_MS: Millis = 15 * 60_000;
 
 /// Collects the deadline after the completed drop's final retry window, as judged by the keepers.
 pub(super) async fn collect_drop_record(
-    registers: &DueStore, pool: &Pool, db: Db, now: Millis, time: &KeeperTime,
+    registers: &DueStore, pool: &Pool, db: Db, now: Millis, time: &dyn rtdb_domain::time::TimeOracle,
 ) -> Result<Option<Millis>> {
     let drops = registers.control_records();
     let Some(record) = drops.dropped(pool, db).await? else { return Ok(None) };
     let retain_through = crate::maintenance::due_runner::drop_deadline_retained_through(&record);
     let next = crate::maintenance::due_runner::drop_expiry_at(&record);
     if let Some(at) = disposal_step::expiry_wait(now, next) { return Ok(Some(at)); }
-    let witnessed = time.witness().await?;
-    if !matches!(Deadline::from_micros(disposal_step::after_retention(retain_through)).judge(witnessed), Verdict::Past) {
+    let witnessed = time.time_window().await?;
+    if !matches!(Deadline::from_micros(disposal_step::after_retention(retain_through)).judge(witnessed.into()), Verdict::Past) {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
     }
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
