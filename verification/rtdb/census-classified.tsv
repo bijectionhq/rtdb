@@ -32396,16 +32396,16 @@ rust/crates/store/src/register.rs	check_named	shell	checks key belongs to handle
 rust/crates/store/src/register.rs	check_prepared_discipline	shell	enforces replace discipline before starting a conditional replace send
 rust/crates/store/src/register.rs	check_replace	shell	checks verified WriteDiscipline::allows_replace
 rust/crates/store/src/register.rs	collect_names	shell	Walks provider pages through ListingWalk and retains the first requested names in key order.
-rust/crates/store/src/register.rs	create	shell	one conditional create of the register space; open callees: register_object_key (this file), check_family (this file)
+rust/crates/store/src/register.rs	create	shell	checks the typed family and encodes the value for RegisterStore::create, which validates the key and maps the conditional create reply to CasOutcome
 rust/crates/store/src/register.rs	decision	shell	passes the tagged settlement through verdict to answer_step::write_decision with the applied and conflict outcomes
-rust/crates/store/src/register.rs	decode_envelope	shell	returns the value that decode_envelope_with_id accepts; open callees: decode_envelope_with_id (this file)
+rust/crates/store/src/register.rs	decode_envelope	shell	projects the value from decode_envelope_with_id and propagates decode errors
 rust/crates/store/src/register.rs	decode_envelope_with_id	shell	deserializes JSON header, checks format via verified answer_step::format_matches, and decodes envelope
 rust/crates/store/src/register.rs	delete	shell	checks family/removable wrapper and delegates to RegisterStore::remove
 rust/crates/store/src/register.rs	delete_tagged	shell	checks family/removable wrapper and delegates to RegisterStore::remove_tagged
 rust/crates/store/src/register.rs	deserialize	shell	deserializes UUID and validates non-nil via WriteId::from_uuid
 rust/crates/store/src/register.rs	dispatch_prepared	shell	dispatches PreparedWrite create or replace to RegisterStore
 rust/crates/store/src/register.rs	edit_numbered	shell	drives Register::exchange using verified numbered_edit::numbering
-rust/crates/store/src/register.rs	encode_envelope	shell	passes a fresh write id to encode_envelope_with_id; open callees: fresh (this file)
+rust/crates/store/src/register.rs	encode_envelope	shell	passes the identity from WriteId::fresh to encode_envelope_with_id and propagates draw and encoding errors
 rust/crates/store/src/register.rs	encode_envelope_with_id	shell	one serde_json call over the envelope
 rust/crates/store/src/register.rs	exchange	shell	runs verified exchange::Rounds retry loop over exchange_round
 rust/crates/store/src/register.rs	exchange_round	shell	executes one read-judge-offer-answered round using verified exchange::judge and Proposal::answered
@@ -32413,7 +32413,7 @@ rust/crates/store/src/register.rs	fmt	shell	formats Display/Debug representation
 rust/crates/store/src/register.rs	fresh	shell	wraps one uuid_from draw as a WriteId and maps a failed draw to entropy_failed
 rust/crates/store/src/register.rs	fresh_uuid	shell	draws a UUID through uuid_from using the register space entropy port and maps a failed draw to entropy_failed
 rust/crates/store/src/register.rs	from_uuid	shell	validates non-nil UUID bytes via verified answer_step::is_non_nil_bytes
-rust/crates/store/src/register.rs	get_tagged	shell	one tagged read of the register space; open callees: register_object_key (this file)
+rust/crates/store/src/register.rs	get_tagged	shell	validates the object key, performs one tagged read and binds the returned tag to that key
 rust/crates/store/src/register.rs	in_doubt	shell	delegates to rtdb_blob::mutation::MutationSends::in_doubt
 rust/crates/store/src/register.rs	in_memory	shell	opens an in-memory MemoryBlobStore for testing and local registers
 rust/crates/store/src/register.rs	into_update	shell	projects Exchanged outcome to UpdateOutcome
@@ -32426,24 +32426,24 @@ rust/crates/store/src/register.rs	list	shell	validates cursor, collects ordered 
 rust/crates/store/src/register.rs	list_all	shell	checks family and collects all keys under prefix
 rust/crates/store/src/register.rs	list_children	shell	lists provider children under prefix and validates child components
 rust/crates/store/src/register.rs	list_directories	shell	collects ordered immediate child directory names and cuts page via verified Page::cut
-rust/crates/store/src/register.rs	list_page	shell	one listing of the register space after the family check; open callees: check_family (this file), list (this file)
+rust/crates/store/src/register.rs	list_page	shell	checks the prefix family and forwards the prefix, cursor and limit to RegisterStore::list
 rust/crates/store/src/register.rs	new	shell	constructs scope component, RegisterStore, or const RemovableRoot using verified key_step guards
 rust/crates/store/src/register.rs	numbered_result	shell	maps Exchanged ending to NumberedEdit result
 rust/crates/store/src/register.rs	observe	shell	reads register value and binds it to its key as Observed
 rust/crates/store/src/register.rs	of	shell	encodes a verified Proposal into an Offer with fresh WriteId
 rust/crates/store/src/register.rs	offer	shell	sends one conditional Offer and classifies reply via verified answer_step::told
-rust/crates/store/src/register.rs	or_contended	shell	passes on the outcome of cas_update and turns Contended into its error
+rust/crates/store/src/register.rs	or_contended	shell	returns the applied or unchanged reading and maps UpdateOutcome::Contended to the typed contention error
 rust/crates/store/src/register.rs	other_family	shell	constructs wrong-family KEY Anomaly
 rust/crates/store/src/register.rs	outcome_unknown	shell	Constructs the typed OUTCOME_UNKNOWN refusal from the caller’s detail.
 rust/crates/store/src/register.rs	prefix	shell	delegates prefix construction to RegisterFamily::prefix
 rust/crates/store/src/register.rs	prepare_create	shell	checks family, mints fresh WriteId, and encodes PreparedWrite
-rust/crates/store/src/register.rs	prepare_delete	shell	copies the observed tag and write id into the prepared delete after the family checks; open callees: check_family (this file)
+rust/crates/store/src/register.rs	prepare_delete	shell	checks the observed tag through key_of and copies its tag and write identity into a PreparedDelete with a fresh send history
 rust/crates/store/src/register.rs	prepare_replace	shell	checks family/replace discipline, mints distinct WriteId, and encodes PreparedWrite
-rust/crates/store/src/register.rs	read	shell	drops the write id from what read_identified returns; open callees: read_identified (this file)
+rust/crates/store/src/register.rs	read	shell	projects the value and tag from the optional read_identified result
 rust/crates/store/src/register.rs	read_error	shell	maps blob Error into register read Anomaly
-rust/crates/store/src/register.rs	read_identified	shell	one tagged read; decode_envelope_with_id decides whether the bytes are a value of the family; open callees: check_family (this file), decode_envelope_with_id (this file)
-rust/crates/store/src/register.rs	read_if_changed	shell	drops the write id from what read_if_changed_identified returns; open callees: read_if_changed_identified (this file)
-rust/crates/store/src/register.rs	read_if_changed_identified	shell	one conditional read; decode_envelope_with_id decides whether changed bytes are a value of the family; open callees: check_family (this file), read_tagged (this file), decode_envelope_with_id (this file)
+rust/crates/store/src/register.rs	read_identified	shell	checks the key family and passes the record location to RegisterStore::read_record
+rust/crates/store/src/register.rs	read_if_changed	shell	preserves Missing and Unchanged and drops the write identity from the changed reading returned by read_if_changed_identified
+rust/crates/store/src/register.rs	read_if_changed_identified	shell	checks the tag key through check_named, calls read_tagged and decodes changed bytes with decode_envelope_with_id
 rust/crates/store/src/register.rs	read_record	shell	reads tagged bytes and decodes Identified record
 rust/crates/store/src/register.rs	read_tagged	shell	performs conditional get_if_changed on RegisterSpace and maps TaggedObject
 rust/crates/store/src/register.rs	register_object_key	shell	checks bounds via key_step::fits and component validity before building ObjectKey
@@ -32452,8 +32452,8 @@ rust/crates/store/src/register.rs	removable_tag	shell	validates tag key via remo
 rust/crates/store/src/register.rs	remove	shell	reads current tag and executes one tagged delete
 rust/crates/store/src/register.rs	remove_tagged	shell	executes one conditional delete_tagged on RegisterSpace and maps errors
 rust/crates/store/src/register.rs	removed	shell	maps DeleteOutcome reply through verified answer_step::delete_reply_answer
-rust/crates/store/src/register.rs	replace	shell	one conditional replace of the register space; open callees: register_object_key (this file)
-rust/crates/store/src/register.rs	replace_observed	shell	passes the observed tag to cas; open callees: cas (this file)
+rust/crates/store/src/register.rs	replace	shell	validates the tag key and maps the provider’s conditional replace reply to a new tag for that key or a conflict
+rust/crates/store/src/register.rs	replace_observed	shell	binds the observed key and optional tag through Expected::at and forwards the result to cas
 rust/crates/store/src/register.rs	require_replace	shell	delegates to check_replace
 rust/crates/store/src/register.rs	resume	shell	delegates to verified ListingWalk::resume and maps error
 rust/crates/store/src/register.rs	scan_page	shell	lists one provider page, checks cursor progress via check_continuation, and wraps keys
