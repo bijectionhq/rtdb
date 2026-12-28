@@ -8,7 +8,7 @@ use rtdb_domain::region_answer::RegionServed;
 use rtdb_domain::relay::relay_witness::RelayWitness;
 use rtdb_unit_store::{HeldView, ReadContext};
 use rtdb_value::error::Result;
-use super::read_progress::InflightBasis;
+use super::{head_choice::same_masks, read_progress::InflightBasis};
 use adapter::AdapterReadDelivery;
 use rtdb_value::error::Anomaly;
 
@@ -54,7 +54,7 @@ pub(crate) struct SpeculativeReadRelease {
 impl SpeculativeReadRelease {
     pub(crate) async fn require_current(&self) -> Result<rtdb_domain::region_answer::RegionServed> {
         let (current, region) = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
-        if current.family_closure().read_fingerprint() != self.mask {
+        if !same_masks(&current.family_closure().read_fingerprint(), &self.mask) {
             return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
                 "The speculative read missed a committed erasure; re-open it"));
         }

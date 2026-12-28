@@ -2664,7 +2664,7 @@ class ProtocolsShellTests(ShellCase):
              "admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref())",
              ("admit_speculative_read(self.generation, 0, self.epoch, self.pool.as_deref())",)),
             ("speculative release re-admits the same position and compares the masks the answer held",
-             "if current.family_closure().read_fingerprint() != self.mask {", ("if false {",)),
+             "if !same_masks(&current.family_closure().read_fingerprint(), &self.mask) {", ("if false {",)),
             ("the database submits the same speculative generation and position for admission",
              "ReadAdmission::speculative(&self.writes, generation, position, epoch, pool)",
              ("ReadAdmission::speculative(&self.writes, generation, 0, epoch, pool)",)),

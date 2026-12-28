@@ -177,7 +177,7 @@
         "rust/crates/database/src/delivery.rs"
       ],
       "require": {
-        "speculative release re-admits the same position and compares the masks the answer held": "impl SpeculativeReadRelease \\{\\s*pub\\(crate\\) async fn require_current\\(&self\\) -> Result<rtdb_domain::region_answer::RegionServed> \\{\\s*let \\(current, region\\) = self\\.database\\.admit_speculative_read\\(self\\.generation, self\\.position, self\\.epoch, self\\.pool\\.as_deref\\(\\)\\)\\.await\\?;\\s*if current\\.family_closure\\(\\)\\.read_fingerprint\\(\\) != self\\.mask \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,\\s*\"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(region\\)\\s*\\}"
+        "speculative release re-admits the same position and compares the masks the answer held": "impl SpeculativeReadRelease \\{\\s*pub\\(crate\\) async fn require_current\\(&self\\) -> Result<rtdb_domain::region_answer::RegionServed> \\{\\s*let \\(current, region\\) = self\\.database\\.admit_speculative_read\\(self\\.generation, self\\.position, self\\.epoch, self\\.pool\\.as_deref\\(\\)\\)\\.await\\?;\\s*if !same_masks\\(&current\\.family_closure\\(\\)\\.read_fingerprint\\(\\), &self\\.mask\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,\\s*\"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(region\\)\\s*\\}"
       }
     },
     {

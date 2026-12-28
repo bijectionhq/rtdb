@@ -2,6 +2,7 @@
   "summary": "Which head a read is answered from, and what a node says of a database that it holds: a statement as of a time takes the applied head only if nothing can be added up to that time, no statement about the present is answered from a retained head, and a node whose writes are stopped does not say that it writes. That a head really is confirmed is proved with the seat (`seat_serving`, `fresh_cut`).",
   "caller_sources": [
     "rust/crates/database/src/lib.rs",
+    "rust/crates/database/src/delivery.rs",
     "rust/crates/database/src/held_read.rs",
     "rust/crates/history/src/attachment/read_selector.rs",
     "rust/crates/tx/src/system_time.rs"

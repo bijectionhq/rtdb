@@ -9790,11 +9790,13 @@ rust/crates/database/src/confirmed_head.rs	definition	shell	passes the call to r
 rust/crates/database/src/confirmed_head.rs	feed_definition	shell	passes the confirmed registers and cursor to read_applied_feed_definition
 rust/crates/database/src/confirmed_head.rs	of	shell	passes the head that confirmed_head gives
 rust/crates/database/src/confirmed_head.rs	require_keyed_history	shell	projects placement and signature availability into handle_step::keyed_history and maps refusal to INCOMPLETE
-rust/crates/database/src/delivery.rs	grant	shell	takes one grant and has judged decide on it; open callees: judged (this file)
+rust/crates/database/src/delivery.rs	grant	shell	runs under the caller's cancellation; checks the family and then the erase basis of a committed read, or the release of a speculative one
+rust/crates/database/src/delivery.rs	interrupted	shell	names one typed refusal
 rust/crates/database/src/delivery.rs	parse_relay_witness_header	shell	folds the signed fields and checks framing with delivery_step
 rust/crates/database/src/delivery.rs	protected_answer	shell	holds the admitted view and lease across the release check and read
 rust/crates/database/src/delivery.rs	relay_time	shell	folds the signed fields and checks framing with delivery_step
 rust/crates/database/src/delivery.rs	relay_witness_header	shell	formats the three signed witness fields
+rust/crates/database/src/delivery.rs	require_current	shell	takes the speculative admission again; head_choice::same_masks compares its closure fingerprint with the one the read held, then the typed refusal
 rust/crates/database/src/delivery/cleared.rs	clear	shell	takes one grant and keeps it with the value
 rust/crates/database/src/delivery/cleared.rs	fmt	shell	formats the value without exposing custody
 rust/crates/database/src/delivery/cleared.rs	render	shell	passes the value to the caller's renderer and keeps the delivery
@@ -9965,19 +9967,18 @@ rust/crates/database/src/serving.rs	adapter_submit	shell	Forwards the cancellati
 rust/crates/database/src/serving.rs	adapter_submit_ordered	shell	Runs the handle submission under serve_keyed with a default turn and the supplied work, options and expected incarnation.
 rust/crates/database/src/serving.rs	adapter_submit_writer	shell	passes the call to the writer; open callees: bind_submit_writer (writer/src/pipeline/writer.rs)
 rust/crates/database/src/serving.rs	adapter_tip_seal	shell	runs the call of the handle under the caller's cancellation
+rust/crates/database/src/serving.rs	adapter_trusted_time	shell	takes the writer's keeper time source and asks it for the lower bound of one fresh round
 rust/crates/database/src/serving.rs	adapter_wait_applied	shell	Waits for the family baseline or a feed_window wake and probes each remaining window for local and routed touches.
 rust/crates/database/src/serving.rs	adapter_wait_floor_raised	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_witness_activity	shell	Passes placement and both window bounds to witness_activity_gate before scanning applied rows and recording router activity.
 rust/crates/database/src/serving.rs	adapter_witness_cause	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_witness_head	shell	Captures the admitted feed head and passes its recorded time at the captured cut to AdapterWitnessHead::at_time.
-rust/crates/database/src/serving.rs	adapter_witnessed_lower	shell	reads the lower bound of one witnessed time
 rust/crates/database/src/serving.rs	adapter_writer	shell	passes the call to the handle
 rust/crates/database/src/serving.rs	admit_cut	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	admit_statement_cut	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	admit_statement_cut_within	shell	runs wait_for_statement_cut under the caller's cancellation; open callees: wait_for_statement_cut (this file)
 rust/crates/database/src/serving.rs	admitted_change_head	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	admitted_feed_head	shell	takes the head of admitted_change_head
-rust/crates/database/src/serving.rs	answer_join	shell	reads the join and moves its answer into the rows
 rust/crates/database/src/serving.rs	applied_head	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	applied_router_touches	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	apply_cut_opening	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -10000,12 +10001,9 @@ rust/crates/database/src/serving.rs	feed_window	shell	Combines the ordering posi
 rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle; open callees: finish_block (database/src/lib.rs)
 rust/crates/database/src/serving.rs	fleet_clock_bounds	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	inherited_erase_status	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	interrupted	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	into_outcome	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	into_queries	shell	gives the queries of a read, if it is no join
 rust/crates/database/src/serving.rs	into_read	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	is_writer	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	join	shell	lends the join of a read, if it is one
 rust/crates/database/src/serving.rs	judged_time	shell	Reads the recorded time at the supplied position and supplies Timestamp::MIN for an absent batch, propagating storage errors.
 rust/crates/database/src/serving.rs	keeper_round	shell	reads one witnessed time
 rust/crates/database/src/serving.rs	linearizable_head	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -10013,7 +10011,6 @@ rust/crates/database/src/serving.rs	local_writer_epoch	shell	thin serving wrappe
 rust/crates/database/src/serving.rs	new	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	operation_cancelled	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	pin_feed	shell	Passes the pin name, version, expiry and class to the writer with default options.
-rust/crates/database/src/serving.rs	queries	shell	lends the queries of a read, or none for a join
 rust/crates/database/src/serving.rs	raise_floor	shell	passes the requested floor to the handle
 rust/crates/database/src/serving.rs	recheck_family_on_read_err	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	record_router_activity	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -10051,8 +10048,8 @@ rust/crates/database/src/serving/observations.rs	closure_revision	shell	digests 
 rust/crates/database/src/serving/observations.rs	describe	shell	asks one describe page and refuses another kind of answer
 rust/crates/database/src/serving/observations.rs	observe_transitions	shell	binds the writer digest and the captured frontier; observations_step::may_export, incarnation_of and frontier_floor decide
 rust/crates/database/src/serving/observations.rs	page	shell	reads one page at the stamped cut; observations_step::page_is_free, answers_once and shows_places decide
-rust/crates/database/src/serving/observations.rs	read	shell	asks one page and refuses an answer that holds no rows
 rust/crates/database/src/serving/observations.rs	refused	shell	renders the refusal of an observation as its typed anomaly
+rust/crates/database/src/serving/observations.rs	rows	shell	asks one population page and refuses an answer that holds no rows
 rust/crates/database/src/serving/observations.rs	stamp	shell	reads the cut of an admitted position; observations_step::stamps decides
 rust/crates/database/src/transaction.rs	anchored	shell	Maps the optional client anchor through place_of and assigns only the place selected by transaction_step::anchor_place, retaining the request's existing place when absent.
 rust/crates/database/src/transaction.rs	decides_restricted	shell	reads the visibility and the request; transaction_step::decides_restricted decides
@@ -10081,11 +10078,9 @@ rust/crates/database/src/writes.rs	place_of	shell	Maps a supplied anchor through
 rust/crates/database/src/writes.rs	require_recorded	shell	requests one anchored writer receipt by exact namespace and fingerprint and propagates refusal
 rust/crates/database/src/writes.rs	transact	shell	uses local_admission to select the writer entry point and preserves both the namespace and visibility through receipt projection
 rust/crates/database/src/writes.rs	transact_at_epoch	shell	calls require_unrestricted_decision before submitting the anchored request with its epoch and expiry
-rust/crates/database/src/writes.rs	transact_scoped	shell	takes the admitted value or derives it from the exact label set selected by scoped_visibility before submitting
 rust/crates/database/src/writes.rs	tx_status	shell	takes the answer of the writer's receipt
 rust/crates/database/src/writes.rs	tx_status_anchored	shell	looks up the receipt at the anchor mapped by this database's lineage keys
 rust/crates/database/src/writes.rs	tx_status_at	shell	Requests a key-matched receipt from the writer at the supplied namespace and place.
-rust/crates/database/src/writes.rs	tx_status_scoped	shell	takes the answer of the writer's receipt
 rust/crates/deploy-config/src/lib.rs	parse	shell	delegates process document decoding to serde_yaml::from_str
 rust/crates/deploy-config/src/lib.rs	validate_paths	shell	projects Path::is_absolute for each local path and formats the first_relative refusal
 rust/crates/deploy-config/src/secret.rs	file_value	shell	splits the original text at the byte boundary selected by secret_length
