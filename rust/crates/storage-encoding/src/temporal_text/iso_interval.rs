@@ -2,7 +2,7 @@
 
 #[path = "interval_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod interval_step;
+pub(super) mod interval_step;
 use interval_step as step;
 
 /// Which spellings of a component a text may use.
@@ -117,7 +117,8 @@ fn duration_parts(time: &str, days: i64, negative: bool, dialect: Dialect) -> Re
         ordered(&mut previous, index)?;
         let (whole, fractional) = seconds_parts(number, unit, dialect);
         signed_digits(whole, dialect)?;
-        *field = whole.parse::<i64>().map_err(invalid)?.checked_mul(multiplier).ok_or_else(|| invalid("Interval seconds overflow"))?;
+        *field = step::scaled_seconds(whole.parse::<i64>().map_err(invalid)?, multiplier)
+            .ok_or_else(|| invalid("Interval seconds overflow"))?;
         if let Some(digits) = fractional {
             fraction = parse_fraction(digits, whole.starts_with('-'))?;
         }
@@ -133,7 +134,7 @@ fn seconds_parts(number: &str, unit: u8, dialect: Dialect) -> (&str, Option<&str
     }
 }
 
-fn parse_fraction(digits: &str, negative: bool) -> Result<i32> {
+pub(super) fn parse_fraction(digits: &str, negative: bool) -> Result<i32> {
     if !step::fraction_fits(digits.len()) || !step::all_digits(digits.as_bytes()) {
         return Err(invalid("Interval seconds allow at most nine fractional digits"));
     }
@@ -145,14 +146,9 @@ fn parse_fraction(digits: &str, negative: bool) -> Result<i32> {
 fn finish_duration(
     days: i64, hours: i64, minutes: i64, seconds: i64, fraction: i32, negative: bool,
 ) -> Result<(i64, u32)> {
-    let seconds = step::add_seconds(minutes, seconds)
-        .and_then(|minutes| step::add_seconds(hours, minutes))
-        .and_then(|seconds| step::add_seconds(days, seconds))
-        .and_then(|seconds| step::add_seconds(seconds, i64::from(fraction.div_euclid(1_000_000_000))))
+    let (seconds, fraction) = step::duration_seconds(days, hours, minutes, seconds)
+        .and_then(|total| step::normalized_duration(total, fraction, negative))
         .ok_or_else(|| invalid("Duration seconds overflow"))?;
-    let fraction = fraction.rem_euclid(1_000_000_000) as u32;
-    if !negative { return Ok((seconds, fraction)); }
-    let (seconds, fraction) = step::negated(seconds, fraction);
     Ok((i64::try_from(seconds).map_err(invalid)?, fraction))
 }
 

@@ -50,6 +50,9 @@
     "proof::interval_step::total_micros": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
     "proof::interval_step::has_component": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
     "proof::interval_step::day_seconds": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+    "proof::interval_step::scaled_seconds": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+    "proof::interval_step::duration_seconds": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+    "proof::interval_step::normalized_duration": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
     "proof::interval_step::add_seconds": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
     "proof::interval_step::signed_fraction": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
     "proof::interval_step::negated": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
@@ -654,6 +657,57 @@
         {
           "file": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
           "function": "day_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duration_skips_component_scale": {
+      "defect": "A component counts as seconds regardless of its unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+          "find": "value.checked_mul(multiplier)",
+          "replace": "value.checked_mul(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+          "function": "scaled_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duration_drops_days": {
+      "defect": "The clock is returned without the days or their overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+          "find": "add_seconds(through_hours, days)",
+          "replace": "Some(through_hours)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+          "function": "duration_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duration_ignores_outer_sign": {
+      "defect": "The fraction is normalized but the leading minus sign is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+          "find": "Some(negated(whole, sub))",
+          "replace": "Some((whole as i128, sub))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+          "function": "normalized_duration",
           "category": "postcondition not satisfied"
         }
       ]

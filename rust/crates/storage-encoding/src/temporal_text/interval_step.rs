@@ -97,6 +97,51 @@ pub(crate) fn add_seconds(left: i64, right: i64) -> Option<i64> {
     if sum < i64::MIN as i128 || sum > i64::MAX as i128 { None } else { Some(sum as i64) }
 }
 
+/// A component must fit in seconds before it can cancel a component of opposite sign.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if fits(value * multiplier) { Some((value * multiplier) as i64) } else { None },
+))]
+pub(crate) fn scaled_seconds(value: i64, multiplier: i64) -> Option<i64> {
+    value.checked_mul(multiplier)
+}
+
+/// Accumulate from the smallest unit, rejecting overflow at each intermediate sum.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if fits(seconds + minutes)
+        && fits(seconds + minutes + hours)
+        && fits(seconds + minutes + hours + days) {
+        Some((seconds + minutes + hours + days) as i64)
+    } else { None },
+))]
+pub(crate) fn duration_seconds(days: i64, hours: i64, minutes: i64, seconds: i64) -> Option<i64> {
+    let through_minutes = add_seconds(seconds, minutes)?;
+    let through_hours = add_seconds(through_minutes, hours)?;
+    add_seconds(through_hours, days)
+}
+
+/// Borrow a second for a negative fraction before applying the sign of the whole literal.
+/// Keep the signed result wide so callers can distinguish overflow at negation from overflow at the borrow.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires -1_000_000_000 < fraction < 1_000_000_000,
+    ensures
+        out is None <==> (seconds == i64::MIN && fraction < 0),
+        out matches Some(pair) ==> {
+            &&& pair.1 < 1_000_000_000
+            &&& nanos(pair.0 as int, pair.1 as int) == if negative {
+                -nanos(seconds as int, fraction as int)
+            } else { nanos(seconds as int, fraction as int) }
+            &&& (fits(pair.0 as int) <==> !(negative && seconds == i64::MIN && fraction == 0))
+        },
+))]
+pub(crate) fn normalized_duration(seconds: i64, fraction: i32, negative: bool) -> Option<(i128, u32)> {
+    let (whole, sub) = if fraction < 0 {
+        (add_seconds(seconds, -1)?, (1_000_000_000 + fraction) as u32)
+    } else {
+        (seconds, fraction as u32)
+    };
+    if negative { Some(negated(whole, sub)) } else { Some((whole as i128, sub)) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires 0 <= magnitude < 1_000_000_000,
     ensures out == if negative { -magnitude } else { magnitude as int },

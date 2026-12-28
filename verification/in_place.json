@@ -101158,6 +101158,9 @@
         "rtdb_storage_encoding::submessage::split": "rust/crates/storage-encoding/src/submessage.rs",
         "rtdb_storage_encoding::submessage::unpack": "rust/crates/storage-encoding/src/submessage.rs",
         "rtdb_storage_encoding::submessage::with_rows": "rust/crates/storage-encoding/src/submessage.rs",
+        "rtdb_storage_encoding::temporal_text::iso_interval::interval_step::scaled_seconds": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+        "rtdb_storage_encoding::temporal_text::iso_interval::interval_step::duration_seconds": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+        "rtdb_storage_encoding::temporal_text::iso_interval::interval_step::normalized_duration": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
         "rtdb_storage_encoding::temporal_text::iso_interval::interval_step::add_seconds": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
         "rtdb_storage_encoding::temporal_text::iso_interval::interval_step::all_digits": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
         "rtdb_storage_encoding::temporal_text::iso_interval::interval_step::day_count": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
@@ -105928,6 +105931,27 @@
           "file": "rust/crates/storage-encoding/src/order/placed/placed_step.rs",
           "find": "if shown < i64::MIN + offset { None }",
           "replace": "if shown < i64::MIN + offset { Some(shown) }"
+        },
+        "duration_skips_component_scale": {
+          "function": "rtdb_storage_encoding::temporal_text::iso_interval::interval_step::scaled_seconds",
+          "file": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+          "find": "value.checked_mul(multiplier)",
+          "replace": "value.checked_mul(1)",
+          "defect": "A component counts as seconds regardless of its unit."
+        },
+        "duration_drops_days": {
+          "function": "rtdb_storage_encoding::temporal_text::iso_interval::interval_step::duration_seconds",
+          "file": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+          "find": "add_seconds(through_hours, days)",
+          "replace": "Some(through_hours)",
+          "defect": "The clock is returned without the days or their overflow."
+        },
+        "duration_ignores_outer_sign": {
+          "function": "rtdb_storage_encoding::temporal_text::iso_interval::interval_step::normalized_duration",
+          "file": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+          "find": "Some(negated(whole, sub))",
+          "replace": "Some((whole as i128, sub))",
+          "defect": "The fraction is normalized but the leading minus sign is ignored."
         },
         "w27_c19_interval_add_seconds": {
           "function": "rtdb_storage_encoding::temporal_text::iso_interval::interval_step::add_seconds",

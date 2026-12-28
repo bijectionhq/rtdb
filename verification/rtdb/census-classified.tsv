@@ -32050,11 +32050,11 @@ rust/crates/storage-encoding/src/sql_time.rs	validate_sql_time_literal	shell	tim
 rust/crates/storage-encoding/src/temporal_text.rs	add_interval_unit	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	clock_amount	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	clock_unit	shell	Reads or renders temporal fields around temporal_text_step
-rust/crates/storage-encoding/src/temporal_text.rs	component	shell	Reads or renders temporal fields around temporal_text_step
+rust/crates/storage-encoding/src/temporal_text.rs	component	shell	Parses the optional field and uses scaled_seconds for the unit product, mapping failure to the component error.
 rust/crates/storage-encoding/src/temporal_text.rs	date	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	duration	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	duration_days	shell	Reads or renders temporal fields around temporal_text_step
-rust/crates/storage-encoding/src/temporal_text.rs	finish_duration	shell	Reads or renders temporal fields around temporal_text_step
+rust/crates/storage-encoding/src/temporal_text.rs	finish_duration	shell	Reads the component sign and fractional text, then converts the normalized_duration result to total_nanos or the parser overflow error.
 rust/crates/storage-encoding/src/temporal_text.rs	fmt	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	format_iso_duration	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	fraction	shell	Reads or renders temporal fields around temporal_text_step
@@ -32070,14 +32070,13 @@ rust/crates/storage-encoding/src/temporal_text.rs	invalid_period_number	shell	Re
 rust/crates/storage-encoding/src/temporal_text.rs	is_overflow	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	local_timestamp	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	message	shell	Reads or renders temporal fields around temporal_text_step
-rust/crates/storage-encoding/src/temporal_text.rs	nanoseconds	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	offset_suffix	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	overflow	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	parse	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	parse_fixed_duration_interval	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	parse_interval_literal	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	parse_interval_parts	shell	Reads or renders temporal fields around temporal_text_step
-rust/crates/storage-encoding/src/temporal_text.rs	parse_iso_duration_nanos	shell	Reads or renders temporal fields around temporal_text_step
+rust/crates/storage-encoding/src/temporal_text.rs	parse_iso_duration_nanos	shell	Reads the header, date and clock fields, asks complete_duration about missing components and passes the scaled fields to duration_seconds.
 rust/crates/storage-encoding/src/temporal_text.rs	parse_iso_interval	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	parse_iso_period	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	parse_iso_time_duration	shell	Reads or renders temporal fields around temporal_text_step
@@ -32104,8 +32103,8 @@ rust/crates/storage-encoding/src/temporal_text/iso_interval.rs	component	shell	g
 rust/crates/storage-encoding/src/temporal_text/iso_interval.rs	duration	shell	splits date and time and decodes the day count under the duration syntax
 rust/crates/storage-encoding/src/temporal_text/iso_interval.rs	duration_micros	shell	gathers the inputs and acts on the result; interval_step decides
 rust/crates/storage-encoding/src/temporal_text/iso_interval.rs	duration_nanos	shell	gathers the inputs and acts on the result; interval_step decides
-rust/crates/storage-encoding/src/temporal_text/iso_interval.rs	duration_parts	shell	parses ordered time units and delegates fractional handling and checked addition
-rust/crates/storage-encoding/src/temporal_text/iso_interval.rs	finish_duration	shell	combines checked components in parse order and normalizes the seconds fraction
+rust/crates/storage-encoding/src/temporal_text/iso_interval.rs	duration_parts	shell	Reads ISO unit markers in order, sends whole fields to scaled_seconds and delegates the fraction and final sign.
+rust/crates/storage-encoding/src/temporal_text/iso_interval.rs	finish_duration	shell	Passes the fields to duration_seconds and normalized_duration and maps the two overflow cases to the wire errors.
 rust/crates/storage-encoding/src/temporal_text/iso_interval.rs	fmt	shell	writes the message of a refusal
 rust/crates/storage-encoding/src/temporal_text/iso_interval.rs	invalid	shell	builds the refusal of a text
 rust/crates/storage-encoding/src/temporal_text/iso_interval.rs	ordered	shell	gathers the inputs and acts on the result; interval_step decides

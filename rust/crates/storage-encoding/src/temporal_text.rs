@@ -3,6 +3,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod temporal_text_step;
 pub mod iso_interval;
+use iso_interval::interval_step;
 
 use std::fmt;
 use serde::{Deserialize, Serialize};
@@ -231,7 +232,7 @@ impl DurationLiteral {
     }
 
     pub fn nanoseconds(self) -> i128 {
-        i128::from(self.seconds) * NANOS_PER_SECOND + i128::from(self.nanosecond)
+        interval_step::total_nanos(self.seconds, self.nanosecond)
     }
 
     /// Microseconds, or nanoseconds where the text names a part of a microsecond. A whole second decides nothing here.
@@ -377,7 +378,7 @@ pub fn parse_iso_duration_nanos(text: &str) -> std::result::Result<i128, &'stati
                 value
                     .parse::<i64>()
                     .ok()
-                    .and_then(|v| v.checked_mul(multiplier))
+                    .and_then(|v| interval_step::scaled_seconds(v, multiplier))
                     .ok_or(error)
             })
             .transpose()
@@ -418,10 +419,7 @@ pub fn parse_iso_duration_nanos(text: &str) -> std::result::Result<i128, &'stati
     let hour_seconds = component(hours, 3600, "Text cannot be parsed to a Duration: hours")?;
     let minute_seconds = component(minutes, 60, "Text cannot be parsed to a Duration: minutes")?;
     let whole_seconds = component(seconds, 1, "Text cannot be parsed to a Duration: seconds")?;
-    let whole_seconds = whole_seconds
-        .checked_add(minute_seconds)
-        .and_then(|sum| sum.checked_add(hour_seconds))
-        .and_then(|sum| sum.checked_add(day_seconds))
+    let whole_seconds = interval_step::duration_seconds(day_seconds, hour_seconds, minute_seconds, whole_seconds)
         .ok_or(OVERFLOW)?;
 
     finish_duration(whole_seconds, fraction_str, seconds, negate_all)
@@ -429,24 +427,12 @@ pub fn parse_iso_duration_nanos(text: &str) -> std::result::Result<i128, &'stati
 
 fn finish_duration(whole_seconds: i64, fraction_str: Option<&str>, seconds: Option<&str>, negate_all: bool) -> std::result::Result<i128, &'static str> {
     const OVERFLOW: &str = "Text cannot be parsed to a Duration: overflow";
-    let mut nanos = i128::from(whole_seconds) * NANOS_PER_SECOND;
-    if let Some(frac) = fraction_str.filter(|f| !f.is_empty()) {
-        let value = frac
-            .parse::<i128>()
-            .map_err(|_| "Text cannot be parsed to a Duration: fraction")?
-            * 10i128.pow((9 - frac.len()) as u32);
-        nanos += if seconds.is_some_and(|s| s.starts_with('-')) {
-            -value
-        } else {
-            value
-        };
-    }
-    i64::try_from(nanos.div_euclid(NANOS_PER_SECOND)).map_err(|_| OVERFLOW)?;
-    if negate_all {
-        nanos = -nanos;
-    }
-    i64::try_from(nanos.div_euclid(NANOS_PER_SECOND)).map_err(|_| OVERFLOW)?;
-    Ok(nanos)
+    let negative = seconds.is_some_and(|s| s.starts_with('-'));
+    let fraction = iso_interval::parse_fraction(fraction_str.unwrap_or_default(), negative)
+        .map_err(|_| "Text cannot be parsed to a Duration: fraction")?;
+    let (seconds, fraction) = interval_step::normalized_duration(whole_seconds, fraction, negate_all)
+        .ok_or(OVERFLOW)?;
+    Ok(interval_step::total_nanos(i64::try_from(seconds).map_err(|_| OVERFLOW)?, fraction))
 }
 
 #[allow(clippy::expect_used, reason = "A `String` takes every write, and `write_iso_duration` fails for nothing else.")]
@@ -830,6 +816,29 @@ mod tests {
         assert_eq!(time_text(0, false).unwrap(), "00:00");
         assert_eq!(interval(14, -3, 500_000_000), "P1Y2M-3DT0.5S");
         assert!(duration(i128::from(i64::MAX) + 1).is_err());
+    }
+
+    #[test]
+    fn duration_readers_agree_on_borrows_negation_and_intermediate_overflow() {
+        for (text, expected) in [
+            ("PT-9223372036854775808S", (i64::MIN, 0)),
+            ("PT9223372036854775807.999999999S", (i64::MAX, 999_999_999)),
+            ("-PT-0.1S", (0, 100_000_000)),
+            ("PT-0.000000001S", (-1, 999_999_999)),
+            ("-PT9223372036854775807.999999999S", (i64::MIN, 1)),
+        ] {
+            assert_eq!(<(i64, u32)>::from(DurationLiteral::parse(text).unwrap()), expected, "{text}");
+            assert_eq!(iso_interval::duration(text).unwrap(), expected, "{text}");
+        }
+        for text in [
+            "PT-9223372036854775808.000000001S",
+            "-PT-9223372036854775808S",
+            "PT-1H1M9223372036854775807S",
+            "PT2562047788015216H-3600S",
+        ] {
+            assert!(DurationLiteral::parse(text).is_err(), "{text}");
+            assert!(iso_interval::duration(text).is_err(), "{text}");
+        }
     }
 
     #[test]
