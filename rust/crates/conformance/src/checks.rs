@@ -4,7 +4,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use rtdb_client_api::{
-    Applied, Described, Rejection, changes::ChangeAction, model::F64,
+    Applied, ChangeEvent, ChangePage, Described, Feed, ReadAt, Rejection, Version,
+    changes::{ChangeAction, ChangeGroup, RowChange}, model::F64,
     query::{Answer, FusedHit, Group, RankedPage, Shape}, submit::{Head, Refusal},
 };
 use crate::{ClientDecision, Decision, Expected, ReadAnswer, Receipt};
@@ -201,6 +202,89 @@ pub(crate) fn sealed_witness(witness: Option<Vec<u8>>) -> Option<Vec<u8>> {
     match witness {
         Some(bytes) if !bytes.is_empty() => Some(bytes),
         _ => None,
+    }
+}
+
+/// A saved receipt requires that exact version, including when its position is zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match cut {
+        None => ReadAt::Head,
+        Some(position) => ReadAt::Exact(Version(position)),
+    },
+))]
+pub(crate) fn read_at(cut: Option<u64>) -> ReadAt {
+    match cut {
+        Some(at) => ReadAt::Exact(Version(at)),
+        None => ReadAt::Head,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (*expected matches Expected::Read(ReadAnswer::InvalidQuery)),
+))]
+pub(crate) fn expects_invalid_query(expected: &Expected) -> bool {
+    matches!(expected, Expected::Read(ReadAnswer::InvalidQuery))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if answers@.len() == 1 { Some(answers@[0]) } else { None },
+))]
+pub(crate) fn single_answer<T>(answers: Vec<T>) -> Option<T> {
+    let mut slots = answers;
+    if slots.len() == 1 { slots.pop() } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> after.0 < through.0,
+))]
+pub(crate) fn changes_pending(after: Version, through: Version) -> bool {
+    through.0 > after.0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match feed {
+        Feed::Page(received) => Some(received),
+        Feed::Restored(_) | Feed::Expired(_) => None,
+    },
+))]
+pub(crate) fn change_page(feed: Feed) -> Option<ChangePage> {
+    match feed {
+        Feed::Page(page) => Some(page),
+        Feed::Restored(_) | Feed::Expired(_) => None,
+    }
+}
+
+/// A one-commit page can advance past the last requested version without contributing events.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_none() <==> commits@.len() > 1,
+        out matches Some(events) ==> (
+            if commits@.len() == 1 && commits@[0].at.0 <= through.0 {
+                events == commits@[0].events
+            } else {
+                events@.len() == 0
+            }
+        ),
+))]
+pub(crate) fn window_events<T>(commits: Vec<ChangeGroup<T>>, through: Version) -> Option<Vec<T>> {
+    if commits.len() > 1 { return None; }
+    let mut page = commits;
+    match page.pop() {
+        Some(group) if group.at.0 <= through.0 => Some(group.events),
+        _ => Some(Vec::new()),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match event {
+        ChangeEvent::Row { change: row, .. } => Some(row),
+        ChangeEvent::ErasedRange { .. } | ChangeEvent::Unnamed { .. } => None,
+    },
+))]
+pub(crate) fn row_change(event: ChangeEvent) -> Option<RowChange> {
+    match event {
+        ChangeEvent::Row { change, .. } => Some(change),
+        ChangeEvent::ErasedRange { .. } | ChangeEvent::Unnamed { .. } => None,
     }
 }
 

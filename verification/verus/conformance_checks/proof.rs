@@ -74,7 +74,23 @@ pub mod submit {
         Other(u64),
     }
 }
+#[derive(Clone, Copy)]
+pub struct Version(pub u64);
+pub enum ReadAt { Head, Exact(Version), AtLeast(Version) }
+pub struct ChangePage(pub u64);
+pub enum Feed { Page(ChangePage), Restored(u64), Expired(u64) }
+pub enum ChangeEvent {
+    Row { change: changes::RowChange, replaced: u64 },
+    ErasedRange { payload: u64 },
+    Unnamed { table: u64 },
+}
 pub mod changes {
+    use super::Version;
+    pub struct RowChange(pub u64);
+    pub struct ChangeGroup<T = RowChange> {
+        pub at: Version,
+        pub events: Vec<T>,
+    }
     pub enum ChangeAction<Image = u64> { InstantSeries(u64), Put(Image), Touched, Delete, Erased, ErasedAddress, Schema }
 }
 pub struct Described(pub u64);

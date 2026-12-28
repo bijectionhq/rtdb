@@ -83,7 +83,14 @@
     "proof::checks::fixture_key": "rust/crates/conformance/src/checks.rs",
     "proof::checks::setup_applied": "rust/crates/conformance/src/checks.rs",
     "proof::checks::submission": "rust/crates/conformance/src/checks.rs",
-    "proof::checks::public_refusal": "rust/crates/conformance/src/checks.rs"
+    "proof::checks::public_refusal": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::read_at": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::expects_invalid_query": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::single_answer": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::changes_pending": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::change_page": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::window_events": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::row_change": "rust/crates/conformance/src/checks.rs"
   },
   "controls": {
     "conformance_checks_failed_guard": {
@@ -1323,6 +1330,142 @@
         {
           "file": "rust/crates/conformance/src/checks.rs",
           "function": "public_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_read_at": {
+      "defect": "Allows a newer version to answer a saved cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "Some(at) => ReadAt::Exact(Version(at)),",
+          "replace": "Some(at) => ReadAt::AtLeast(Version(at)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "read_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_expects_invalid_query": {
+      "defect": "Accepts an invalid request where the fixture expects a missing table.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "matches!(expected, Expected::Read(ReadAnswer::InvalidQuery))",
+          "replace": "matches!(expected, Expected::Read(ReadAnswer::UnknownTable))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "expects_invalid_query",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_single_answer": {
+      "defect": "Accepts the last of multiple answers for a single ask.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "if slots.len() == 1 { slots.pop() }",
+          "replace": "if slots.len() >= 1 { slots.pop() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "single_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_changes_pending": {
+      "defect": "Requests another page at the inclusive end of the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "through.0 > after.0",
+          "replace": "through.0 >= after.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "changes_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_change_page": {
+      "defect": "Drops an available page as if the cursor expired.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "Feed::Page(page) => Some(page),",
+          "replace": "Feed::Page(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "change_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_window_events": {
+      "defect": "Drops events of the commit at the inclusive upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "Some(group) if group.at.0 <= through.0",
+          "replace": "Some(group) if group.at.0 < through.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "window_events",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_window_limit": {
+      "defect": "Accepts two commits despite the single-commit limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "if commits.len() > 1 { return None; }",
+          "replace": "if commits.len() > 2 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "window_events",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_row_change": {
+      "defect": "Rejects an ordinary row change as an unnamed event.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "ChangeEvent::Row { change, .. } => Some(change),",
+          "replace": "ChangeEvent::Row { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "row_change",
           "category": "postcondition not satisfied"
         }
       ]

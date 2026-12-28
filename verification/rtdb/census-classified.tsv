@@ -9471,7 +9471,12 @@ rust/crates/columnar/src/values_funded.rs	require_uris	shell	parses each URI wit
 rust/crates/columnar/src/values_funded.rs	take	shell	reads the packed array of a list and checks its decimals
 rust/crates/columnar/src/values_funded.rs	time_overflow	shell	names the overflow error
 rust/crates/columnar/src/values_funded.rs	viewed	shell	maps each list view to its tag for values_funded_w29_step
+rust/crates/conformance/src/client.rs	answer_guard	shell	Obtains the guard from single_answer, applies the intervening batch, and submits the guarded check.
 rust/crates/conformance/src/client.rs	apply	shell	Submits a setup request and requires setup_applied on its public decision.
+rust/crates/conformance/src/client.rs	changes	shell	While changes_pending, checks change_page and follows, projects row_change from window_events and advances the cursor.
+rust/crates/conformance/src/client.rs	check	shell	Runs setup and dispatches the public operations in vector order, resolving feed marks for the admission and image checks.
+rust/crates/conformance/src/client.rs	check_database	shell	Anchors fixtures at the witnessed time, assigns each vector its enumeration index and reports failures with its name.
+rust/crates/conformance/src/client.rs	read	shell	Uses read_at and expects_invalid_query, compares the database and observation, then passes single_answer through complete and check_read.
 rust/crates/conformance/src/client.rs	request	shell	Wraps fixture_key over the contract prefix, big-endian vector scope and retry ordinal in a perpetual request.
 rust/crates/conformance/src/client.rs	submit	shell	Dispatches submission, compares the database log, forwards applied receipts to Observations and checks rejection evidence with public_refusal.
 rust/crates/conformance/src/lib.rs	admitted	shell	Checks Selection admission and matching for the address, prior images and the result of after_image.

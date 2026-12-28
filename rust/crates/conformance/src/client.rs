@@ -1,11 +1,11 @@
 //! Exercise the same cases against a fresh embedded or hosted database.
 use rtdb_client_api::{
-    ChangeEvent, Database, ErrorClass, Feed, Follow, LogId, ReadAt, ReadRequest, Rejection,
-    RetryIdentity, Submit, Version,
+    Database, ErrorClass, Follow, LogId, ReadRequest, Rejection, RetryIdentity, Submit, Version,
+    interest::Selection, query::Query,
 };
 
 use crate::{
-    Batch, Check, Change, Database::Parent, Evidence, Expected, Observations, Operation, ReadAnswer,
+    Batch, Check, Change, Database::Parent, Evidence, Expected, Mark, Observations, Operation, ReadAnswer,
     Receipt, Result, Timeline, Vector, checks::{self, Submission}, vectors::{Fixture, database_vectors},
 };
 
@@ -53,13 +53,67 @@ impl Client<'_> {
             Ok(Submission::Validated(head)) => assert_eq!(head.cut.log, LogId::of(self.database.id())),
             Ok(Submission::Refused(refusal, reason)) => {
                 let wanted = Rejection::from(reason.clone());
-                assert!(checks::public_refusal(
-                    refusal.class() == wanted.class(), refusal.key_occupied(), wanted.key_occupied(),
-                ), "expected {wanted:?}, received {refusal:?}");
+                let actual = (refusal.class(), refusal.key_occupied());
+                let target = (wanted.class(), wanted.key_occupied());
+                assert!(checks::public_refusal(actual.0 == target.0, actual.1, target.1),
+                    "expected (class, key occupied) {target:?}, received {actual:?}");
             }
             Err(actual) => panic!("expected {expected:?}, received {actual:?}"),
         }
         Ok(())
+    }
+
+    async fn read(&self, observed: &mut Observations, vector: &Vector, at: Option<Mark>,
+        query: &Query, expected: &Expected) -> Result<()> {
+        let cut = at.map(|mark| observed.receipt_position(mark));
+        let request = ReadRequest {
+            at: checks::read_at(cut), asks: vec![query.clone().into()], ..Default::default()
+        };
+        let page = match self.database.read(&request).await {
+            Err(error) if checks::expects_invalid_query(expected) => {
+                assert_eq!(error.class(), ErrorClass::InvalidRequest);
+                return Ok(());
+            }
+            result => result?,
+        };
+        assert_eq!(page.cut.basis.database, self.database.id());
+        let slot = checks::single_answer(page.answers).ok_or("expected one read answer")?;
+        assert!(slot.observation.is_none());
+        let answer = ReadAnswer::complete(slot.answer)?;
+        observed.check_read(vector, query, cut, page.cut.basis.position(), answer, expected);
+        Ok(())
+    }
+
+    async fn answer_guard(&self, observed: &mut Observations, query: &Query,
+        intervening: &Batch, check: &Batch, expected: &Expected) -> Result<()> {
+        let page = self.database.read(&ReadRequest {
+            asks: vec![query.clone().into()], record: true, ..Default::default()
+        }).await?;
+        let slot = checks::single_answer(page.answers).ok_or("expected one recorded answer")?;
+        let guard = slot.observation.ok_or("read omitted the requested observation")?.guard();
+        self.apply(intervening).await?;
+        let mut check = check.clone();
+        check.guards.push(guard);
+        self.submit(observed, &check, expected).await
+    }
+
+    async fn changes(&self, selection: &Selection, after: Version, through: Version) -> Result<Vec<Change>> {
+        let mut follow = Follow { selection: selection.clone(), after, limit_commits: 1 };
+        let mut rows = Vec::new();
+        while checks::changes_pending(follow.after, through) {
+            let feed = self.database.changes(&follow).await?;
+            let page = checks::change_page(feed).ok_or("change feed ended before the requested commit")?;
+            assert!(page.follows(self.database.id(), &follow));
+            let events = checks::window_events(page.commits, through).expect("expected at most one commit");
+            for event in events {
+                let change = checks::row_change(event).ok_or("expected a row change")?;
+                rows.push(Change {
+                    matched: None, place: change.place, id: change.id, before: change.before, action: change.action,
+                });
+            }
+            follow.after = page.through.basis.version();
+        }
+        Ok(rows)
     }
 
     async fn check(&self, vector: &Vector) -> Result<()> {
@@ -71,57 +125,15 @@ impl Client<'_> {
             match operation {
                 Operation::Submit(batch) => self.submit(&mut observed, batch, expected).await?,
                 Operation::Read { database: Parent, at, query } => {
-                    let cut = at.map(|mark| observed.receipt_position(mark));
-                    let request = ReadRequest {
-                        at: cut.map_or(ReadAt::Head, |v| ReadAt::Exact(Version(v))),
-                        asks: vec![query.clone().into()], ..Default::default()
-                    };
-                    let page = match self.database.read(&request).await {
-                        Err(error) if matches!(expected, Expected::Read(ReadAnswer::InvalidQuery)) => {
-                            assert_eq!(error.class(), ErrorClass::InvalidRequest);
-                            continue;
-                        }
-                        result => result?,
-                    };
-                    assert_eq!(page.cut.basis.database, self.database.id());
-                    let [slot]: [_; 1] = page.answers.try_into().map_err(|_| "expected one read answer")?;
-                    assert!(slot.observation.is_none());
-                    let answer = ReadAnswer::complete(slot.answer)?;
-                    observed.check_read(vector, query, cut, page.cut.basis.position(), answer, expected);
+                    self.read(&mut observed, vector, *at, query, expected).await?;
                 }
                 Operation::Evidence(Evidence::AnswerGuard { query, intervening, check }) => {
-                    let page = self.database.read(&ReadRequest {
-                        asks: vec![query.clone().into()], record: true, ..Default::default()
-                    }).await?;
-                    let [slot]: [_; 1] = page.answers.try_into().map_err(|_| "expected one recorded answer")?;
-                    let guard = slot.observation.ok_or("read omitted the requested observation")?.guard();
-                    self.apply(intervening).await?;
-                    let mut check = check.clone();
-                    check.guards.push(guard);
-                    self.submit(&mut observed, &check, expected).await?;
+                    self.answer_guard(&mut observed, query, intervening, check, expected).await?;
                 }
                 Operation::Timeline(Timeline::Changes { after, through, selection }) => {
-                    let mut follow = Follow {
-                        selection: selection.clone(), after: Version(observed.receipt_position(after)), limit_commits: 1,
-                    };
+                    let start = Version(observed.receipt_position(after));
                     let end = Version(observed.receipt_position(through));
-                    let mut rows = Vec::new();
-                    while follow.after < end {
-                        let Feed::Page(page) = self.database.changes(&follow).await? else {
-                            return Err("change feed ended before the requested commit".into());
-                        };
-                        assert!(page.follows(self.database.id(), &follow));
-                        assert!(page.commits.len() <= 1);
-                        for group in page.commits.into_iter().take_while(|group| group.at <= end) {
-                            for event in group.events {
-                                let ChangeEvent::Row { change, .. } = event else { return Err("expected a row change".into()) };
-                                rows.push(Change {
-                                    matched: None, place: change.place, id: change.id, before: change.before, action: change.action,
-                                });
-                            }
-                        }
-                        follow.after = page.through.basis.version();
-                    }
+                    let rows = self.changes(selection, start, end).await?;
                     Observations::admitted(selection, &rows);
                     Observations::images(vector, rows, expected);
                 }
