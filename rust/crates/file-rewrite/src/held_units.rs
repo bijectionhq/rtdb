@@ -3,7 +3,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held_units_step;
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 use arrow_array::RecordBatch;
 use rtdb_blob::key::ObjectKey;
@@ -15,19 +15,20 @@ use rtdb_value::{id::TableRef, key_id::KeyId};
 use crate::findings::{EvidenceRewrite, MissedUnits};
 
 /// The unit evidence of a file, and what the rows read so far carry that it leaves out.
-#[derive(Default)]
 pub struct HeldUnits {
     recorded: RecordedUnits,
-    rows: u64,
-    closed: BTreeSet<KeyId>,
-    open: BTreeSet<KeyId>,
+    misses: held_units_step::Misses<KeyId>,
+}
+
+impl Default for HeldUnits {
+    fn default() -> Self { Self::of(RecordedUnits::default()) }
 }
 
 impl HeldUnits {
-    pub fn of(recorded: RecordedUnits) -> Self { Self { recorded, ..Self::default() } }
+    pub fn of(recorded: RecordedUnits) -> Self { Self { recorded, misses: held_units_step::fresh() } }
 
     /// Forgets what an earlier attempt read, which the next one reads again.
-    pub fn restart(&mut self) { *self = Self::of(std::mem::take(&mut self.recorded)); }
+    pub fn restart(&mut self) { self.misses = held_units_step::fresh(); }
 
     /// Holds the evidence to one row of the file, which carries `units`.
     pub fn hold_to(&mut self, units: impl IntoIterator<Item = KeyId>, closes: impl Fn(&KeyId) -> bool) {
@@ -35,14 +36,11 @@ impl HeldUnits {
         for unit in units {
             let missing = self.recorded.misses(unit);
             missed = held_units_step::row_missed(missed, missing);
-            if !missing { continue; }
-            match held_units_step::keep_closed(closes(&unit), self.open.len(), MissedUnits::MOST_OPEN) {
-                Some(true) => { self.closed.insert(unit); }
-                Some(false) => { self.open.insert(unit); }
-                None => {}
+            if missing {
+                held_units_step::record_miss(&mut self.misses, unit, closes(&unit), MissedUnits::MOST_OPEN);
             }
         }
-        self.rows = held_units_step::finish_row(self.rows, missed);
+        self.misses.rows = held_units_step::finish_row(self.misses.rows, missed);
     }
 
     /// Holds the evidence to each row of a page whose units can be read. An erase that patches the page must not stop at another.
@@ -59,8 +57,33 @@ impl HeldUnits {
 
     /// What the evidence of `file` left out, `None` where it named every unit of the rows read.
     pub fn missed(&self, database: uuid::Uuid, table: &TableRef, file: &ObjectKey, by: EvidenceRewrite) -> Option<MissedUnits> {
-        held_units_step::has_misses(self.rows).then(|| MissedUnits {
-            database, table: table.clone(), file: file.to_string(), rows: self.rows, by, closed: self.closed.clone(), open: self.open.clone(),
+        held_units_step::has_misses(self.misses.rows).then(|| MissedUnits {
+            database, table: table.clone(), file: file.to_string(), rows: self.misses.rows, by,
+            closed: self.misses.closed.clone(), open: self.misses.sample.clone(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restart_forgets_all_misses_including_closed_units_beyond_the_sample_limit() {
+        let mut held = HeldUnits::default();
+        let sampled = KeyId([1; 32]);
+        let closed = KeyId([2; 32]);
+        held.misses.rows = 1;
+        held_units_step::record_miss(&mut held.misses, sampled, false, 1);
+        held_units_step::record_miss(&mut held.misses, KeyId([3; 32]), false, 1);
+        held_units_step::record_miss(&mut held.misses, closed, true, 1);
+        assert_eq!(held.misses.sample, [sampled].into());
+        assert_eq!(held.misses.closed, [closed].into());
+        assert_eq!(held.misses.rows, 1);
+
+        held.restart();
+        assert_eq!(held.misses.rows, 0);
+        assert!(held.misses.sample.is_empty());
+        assert!(held.misses.closed.is_empty());
     }
 }

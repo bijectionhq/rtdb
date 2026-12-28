@@ -8,6 +8,7 @@ rust/crates/cell/src/maintenance/due_runner/director.rs	*	text_lookup::texts_are
 rust/crates/cell-membership/src/membership/snapshot_step.rs	lookup_by_node	text_lookup::texts_are_ordered	&str
 rust/crates/adapter-feeds/src/read_progress/watch_step.rs	*	byte_keys::byte_strings_are_ordered, write_touch::iids_are_ordered	Vec<u8>; Iid
 rust/crates/gc/src/catalog_candidates.rs	*	object_key_order::object_keys_are_ordered	ObjectKey
+rust/crates/file-rewrite/src/held_units_step.rs	*	lawful_keys::units_are_ordered	KeyId
 rust/crates/fold-core/src/each_step.rs	each_entry	lawful_keys::tables_are_ordered	TableRef
 rust/crates/fold-core/src/erasure/bind_step.rs	bind_table	write_touch::iids_are_ordered	Iid
 rust/crates/fold-core/src/erasure/closed_bounds.rs	close	write_touch::iids_are_ordered, bound_erases::erased_versions_are_ordered	Iid; (Iid, EraseMark)

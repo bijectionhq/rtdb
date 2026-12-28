@@ -3,11 +3,23 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use std::collections::BTreeSet;
+
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
+
+/// All the findings of one read attempt.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Misses<K> {
+    pub(super) rows: u64,
+    pub(super) closed: BTreeSet<K>,
+    pub(super) sample: BTreeSet<K>,
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
+broadcast use lemma_btree_set_insert_ensures_if_obeys_cmp_concrete_eq;
+
 pub open spec fn sampled(count: usize, limit: usize) -> bool { count < limit }
 
 pub open spec fn destination(closes: bool, count: usize, limit: usize) -> Option<bool> {
@@ -19,6 +31,38 @@ pub open spec fn affected(previous: bool, missing: bool) -> bool { previous || m
 pub open spec fn counted(rows: u64, missed: bool) -> int {
     if missed { rows + 1 } else { rows as int }
 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires obeys_cmp::<K>(),
+    ensures
+        out.rows == 0,
+        btree_set_inv(&out.closed), out.closed@ == Set::empty(),
+        btree_set_inv(&out.sample), out.sample@ == Set::empty(),
+))]
+pub(super) fn fresh<K: Ord>() -> Misses<K> {
+    Misses { rows: 0, closed: BTreeSet::new(), sample: BTreeSet::new() }
+}
+
+/// The sample limit never excludes a closed unit.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        obeys_cmp::<K>(), obeys_cmp_concrete_eq::<K>(),
+        btree_set_inv(&old(misses).closed), btree_set_inv(&old(misses).sample),
+    ensures
+        btree_set_inv(&final(misses).closed), btree_set_inv(&final(misses).sample),
+        final(misses).rows == old(misses).rows,
+        final(misses).closed@ == if closes { old(misses).closed@.insert(unit) } else { old(misses).closed@ },
+        final(misses).sample@ == if !closes && old(misses).sample@.len() < limit {
+            old(misses).sample@.insert(unit)
+        } else { old(misses).sample@ },
+))]
+pub(super) fn record_miss<K: Ord>(misses: &mut Misses<K>, unit: K, closes: bool, limit: usize) {
+    match keep_closed(closes, misses.sample.len(), limit) {
+        Some(true) => { misses.closed.insert(unit); }
+        Some(false) => { misses.sample.insert(unit); }
+        None => {}
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
