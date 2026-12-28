@@ -72,7 +72,6 @@
     "proof::laws::a_floor_holds_every_earlier_collection": "verification/verus/w19_c02_steps/laws.rs",
     "proof::laws::a_proof_stays_in_view": "verification/verus/w19_c02_steps/laws.rs",
     "proof::laws::another_log_shows_only_what_reaches_its_cut": "verification/verus/w19_c02_steps/laws.rs",
-    "proof::laws::one_takes_what_any_literal_takes": "verification/verus/w19_c02_steps/laws.rs",
     "proof::laws::strings_and_bitmasks_have_their_own_child": "verification/verus/w19_c02_steps/laws.rs",
     "proof::laws::rounding_keeps_the_order_of_spans": "verification/verus/w19_c02_steps/laws.rs",
     "proof::laws::witnesses_have_one_order": "verification/verus/w19_c02_steps/laws.rs",

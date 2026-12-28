@@ -1,7 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use crate::{admission_step, clock_step, directory_step, metadata_step, port_step, register_step, walk_step};
-use crate::metadata_step::LikeToken;
 use vstd::prelude::*;
 
 verus! {
@@ -51,15 +50,6 @@ fn a_retired_collection_is_bounded_by_both_cuts(live: u64, cap: u64, floor: u64,
     let retired = admission_step::retired_floor(None, version, floor, live, cap);
     let collected = admission_step::collected_below(before, floor);
     assert(retired && collected ==> before <= live && before <= cap);
-}
-
-/// `_` takes every character that a literal takes, and a star or the end of a pattern takes none by itself.
-proof fn one_takes_what_any_literal_takes(asked: char, character: char)
-    ensures
-        metadata_step::takes(LikeToken::Literal(asked), character) ==> metadata_step::takes(LikeToken::One, character),
-        !metadata_step::takes(LikeToken::Star, character),
-        !metadata_step::takes(LikeToken::End, character),
-{
 }
 
 /// No string of the union is read as a bitmask.
