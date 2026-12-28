@@ -186,7 +186,7 @@ rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs	rust/crates/adapte
 rust/crates/adapter-feeds/src/retained_batches.rs	rust/crates/adapter-feeds	kernel+test	16	0	0	1	0	1	0	11	3	0	0	0	-
 rust/crates/adapter-feeds/src/retained_batches/batch_step.rs	rust/crates/adapter-feeds	kernel+test	11	3	5	0	0	0	0	0	3	0	8	0	w20_c04_steps
 rust/crates/adapter-feeds/src/scope_filter.rs	rust/crates/adapter-feeds	kernel+test	19	0	0	0	0	0	0	13	6	0	0	0	-
-rust/crates/adapter-feeds/src/scope_filter/image_step.rs	rust/crates/adapter-feeds	kernel+test	7	1	2	0	0	0	0	0	2	2	3	0	receipt_visibility
+rust/crates/adapter-feeds/src/scope_filter/image_step.rs	rust/crates/adapter-feeds	kernel+test	9	1	3	0	0	0	0	0	3	2	4	0	receipt_visibility
 rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs	rust/crates/adapter-feeds	kernel	11	5	5	0	0	0	0	0	0	1	10	0	w21_c08_steps
 rust/crates/adapter-server/src/dispatch.rs	rust/crates/adapter-server	kernel	11	0	0	1	0	0	1	9	0	0	0	0	-
 rust/crates/adapter-services/src/admin/admin_step.rs	rust/crates/adapter-services	kernel	4	3	0	0	0	0	0	0	0	1	3	0	w21_c03_steps
@@ -1100,7 +1100,7 @@ rust/crates/cell/src/peer/node.rs	rust/crates/cell	kernel+test	32	0	0	9	0	4	0	15
 rust/crates/cell/src/peer/node/node_step.rs	rust/crates/cell	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w18_c06_steps
 rust/crates/cell/src/peer/node/node_w42_step.rs	rust/crates/cell	kernel	4	2	0	0	0	0	0	0	0	2	2	0	w42_a19_steps
 rust/crates/cell/src/peer/open_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	peer_opening
-rust/crates/cell/src/peer/order_step.rs	rust/crates/cell	kernel	8	5	0	0	0	0	0	0	0	3	5	0	peer_order
+rust/crates/cell/src/peer/order_step.rs	rust/crates/cell	kernel	11	4	3	0	0	0	0	0	0	4	7	0	peer_order
 rust/crates/cell/src/peer/peer_step.rs	rust/crates/cell	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c09_steps
 rust/crates/cell/src/peer/peer_w50_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w50_a17_steps
 rust/crates/cell/src/peer/pool_dues.rs	rust/crates/cell	kernel+test	11	0	0	1	0	2	0	6	2	0	0	0	-
@@ -1526,7 +1526,7 @@ rust/crates/domain/src/table_versions/table_versions_w41_step.rs	rust/crates/dom
 rust/crates/domain/src/tenant.rs	rust/crates/domain	kernel+test	53	0	0	10	0	0	0	35	6	2	0	0	-
 rust/crates/domain/src/tenant/layout.rs	rust/crates/domain	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
 rust/crates/domain/src/tenant/renaming.rs	rust/crates/domain	kernel	4	1	0	0	0	0	0	0	0	3	1	0	audience_renaming
-rust/crates/domain/src/tenant/tenant_step.rs	rust/crates/domain	kernel	16	9	6	0	0	0	0	0	0	1	15	0	w15_c02_steps
+rust/crates/domain/src/tenant/tenant_step.rs	rust/crates/domain	kernel	18	11	6	0	0	0	0	0	0	1	17	0	w15_c02_steps
 rust/crates/domain/src/typed_tables.rs	rust/crates/domain	kernel	9	0	0	3	0	0	0	6	0	0	0	0	-
 rust/crates/domain/src/typed_tables/declared_name.rs	rust/crates/domain	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	declared_name;named_keys;table_names
 rust/crates/domain/src/typed_tables/table_name.rs	rust/crates/domain	kernel+test	8	6	0	0	0	0	0	0	2	0	6	0	named_keys
@@ -5649,7 +5649,7 @@ rust/crates/typed-model/src/planning/planning_step.rs	rust/crates/typed-model	ke
 rust/crates/typed-model/src/planning/scope_admitted.rs	rust/crates/typed-model	kernel	10	7	0	0	0	0	0	0	0	3	7	0	plan_properties
 rust/crates/typed-model/src/primary_order.rs	rust/crates/typed-model	kernel	2	2	0	0	0	0	0	0	0	0	2	0	contributor_page;primary_walk;window_rows
 rust/crates/typed-model/src/purge.rs	rust/crates/typed-model	kernel+test	31	0	0	0	0	2	0	19	4	6	0	0	-
-rust/crates/typed-model/src/purge_step.rs	rust/crates/typed-model	kernel	15	14	1	0	0	0	0	0	0	0	15	0	w22_c18_steps
+rust/crates/typed-model/src/purge_step.rs	rust/crates/typed-model	kernel+test	23	20	2	0	0	0	0	0	1	0	22	0	w22_c18_steps
 rust/crates/typed-model/src/purge_w31_step.rs	rust/crates/typed-model	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w31_c05_steps
 rust/crates/typed-model/src/query/answer_admission.rs	rust/crates/typed-model	kernel	20	8	9	0	0	0	0	0	0	3	17	0	w14_c01_steps;w22_c05_steps;w23_c10_steps
 rust/crates/typed-model/src/query/binding.rs	rust/crates/typed-model	kernel+test	12	6	1	0	0	0	0	0	3	2	7	0	cursor_binding
@@ -5669,7 +5669,7 @@ rust/crates/typed-model/src/query/query_step.rs	rust/crates/typed-model	kernel	1
 rust/crates/typed-model/src/query/query_w35_step.rs	rust/crates/typed-model	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w35_c06_steps
 rust/crates/typed-model/src/query/query_w41_step.rs	rust/crates/typed-model	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w41_c08_steps
 rust/crates/typed-model/src/query/query_w43_step.rs	rust/crates/typed-model	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w43_a19_steps
-rust/crates/typed-model/src/query/ranked/ranked_step.rs	rust/crates/typed-model	kernel	26	18	4	0	0	0	0	0	0	4	22	0	w11_ttqel_steps
+rust/crates/typed-model/src/query/ranked/ranked_step.rs	rust/crates/typed-model	kernel+test	29	18	5	0	0	0	0	0	2	4	23	0	w11_ttqel_steps
 rust/crates/typed-model/src/query/row_admission.rs	rust/crates/typed-model	kernel+test	19	0	0	0	0	0	0	10	8	1	0	0	-
 rust/crates/typed-model/src/query/row_admission_step.rs	rust/crates/typed-model	kernel	14	7	6	0	0	0	0	0	0	1	13	0	w14_c01_steps
 rust/crates/typed-model/src/query/section.rs	rust/crates/typed-model	kernel+test	9	0	0	1	0	0	0	6	1	1	0	0	-
@@ -6493,7 +6493,7 @@ rust/crates/writer/src/pipeline/writer/writer_w31_step.rs	rust/crates/writer	ker
 rust/crates/writer/src/pipeline/writer/writer_w32_step.rs	rust/crates/writer	kernel	6	5	0	0	0	0	0	0	0	1	5	0	w32_c08_steps
 rust/crates/writer/src/policy.rs	rust/crates/writer	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/writer/src/record_protection.rs	rust/crates/writer	kernel+test	23	0	0	1	0	0	0	18	4	0	0	0	-
-rust/crates/writer/src/record_protection_step.rs	rust/crates/writer	kernel+test	12	3	3	0	0	0	0	0	5	1	6	0	w21_c01_steps
+rust/crates/writer/src/record_protection_step.rs	rust/crates/writer	kernel+test	13	4	3	0	0	0	0	0	5	1	7	0	w21_c01_steps
 rust/crates/writer/src/recovery.rs	rust/crates/writer	kernel+test	44	0	0	3	0	4	0	28	8	1	0	0	-
 rust/crates/writer/src/recovery/recovery_step.rs	rust/crates/writer	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w14_c06_steps
 rust/crates/writer/src/recovery/recovery_w33_step.rs	rust/crates/writer	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w33_c05_steps
