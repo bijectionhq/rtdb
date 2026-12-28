@@ -41308,8 +41308,8 @@ rust/crates/value/src/diagnostics.rs	write_str	shell	diagnostic-forms checks tha
 rust/crates/value/src/diagnostics.rs	write_type	shell	takes the child depth from child_depth and writes each wrapper with its framing
 rust/crates/value/src/diagnostics.rs	write_type_map	shell	diagnostic-forms checks that key and value writers receive the child depth
 rust/crates/value/src/diagnostics.rs	write_type_sequence	shell	diagnostic-forms checks framing and depth across the whole sequence
+rust/crates/value/src/error.rs	after_committed_rows	shell	Formats words and batch_doubt, carries the row count and prior doubt into context, then calls with_write for committed batches.
 rust/crates/value/src/error.rs	capacity_exceeded	shell	raises the kind under its own code
-rust/crates/value/src/error.rs	code	shell	Names each route refusal and forwards overload dimensions to overload_code.
 rust/crates/value/src/error.rs	cut_undone	shell	names the code and words of an undone cut
 rust/crates/value/src/error.rs	deserialize	shell	reads the context in the form that context_as_text names
 rust/crates/value/src/error.rs	ended	shell	words the gone refusal and names its cause
@@ -41320,7 +41320,6 @@ rust/crates/value/src/error.rs	from	shell	moves each field across
 rust/crates/value/src/error.rs	gone	shell	raises the route refusal
 rust/crates/value/src/error.rs	invalid_entity_id	shell	raises the fixed code
 rust/crates/value/src/error.rs	moved	shell	words the route refusal with the pool and generation
-rust/crates/value/src/error.rs	name	shell	Renders the fixed name, overload dimension or route selected by kind_name.
 rust/crates/value/src/error.rs	overloaded	shell	raises the kind under its own code
 rust/crates/value/src/error.rs	public_code	shell	Builds the public code from the detail or kind selected by identity.
 rust/crates/value/src/error.rs	public_name	shell	Reads the public name from the detail or kind selected by identity.
@@ -41332,6 +41331,7 @@ rust/crates/value/src/error.rs	serialize	shell	writes the fields that carries_do
 rust/crates/value/src/error.rs	try_from	shell	Resolves the wire detail, checks same_kind and restores the carried diagnostics.
 rust/crates/value/src/error.rs	undone_by	shell	raises the kind under the name of the code
 rust/crates/value/src/error.rs	with_expected_calibration_bound	shell	puts a finite bound into the context
+rust/crates/value/src/error.rs	with_known	shell	Extends the context with the supplied key and value through Option::map, leaving absent metadata out.
 rust/crates/value/src/error/after_apply.rs	from	shell	Delegates anomaly conversion to MayStand::behind and MayStand::into_anomaly.
 rust/crates/value/src/error/facts.rs	answer_floor	shell	reads one number
 rust/crates/value/src/error/facts.rs	current_lineage	shell	all_of_three of the verified facts_step decides

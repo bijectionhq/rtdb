@@ -111786,10 +111786,13 @@
         "rtdb_value::error::kind::Kind::kept_name": "rust/crates/value/src/error/reading.rs",
         "rtdb_value::error::kind::Kind::limit": "rust/crates/value/src/error/kind.rs",
         "rtdb_value::error::kind::Kind::moved_to": "rust/crates/value/src/error/reading.rs",
+        "rtdb_value::error::kind::Kind::name": "rust/crates/value/src/error.rs",
         "rtdb_value::error::kind::Kind::overload": "rust/crates/value/src/error/reading.rs",
         "rtdb_value::error::kind::Kind::retry": "rust/crates/value/src/error/kind.rs",
         "rtdb_value::error::kind::Kind::retry_under": "rust/crates/value/src/error/reading.rs",
         "rtdb_value::error::kind::Kind::told_name": "rust/crates/value/src/error/reading.rs",
+        "rtdb_value::error::kind::Overload::code": "rust/crates/value/src/error.rs",
+        "rtdb_value::error::kind::RouteRefusal::code": "rust/crates/value/src/error.rs",
         "rtdb_value::error::public::detail": "rust/crates/value/src/error/public.rs",
         "rtdb_value::error::public::family_kind": "rust/crates/value/src/error/public.rs",
         "rtdb_value::error::public::lookup": "rust/crates/value/src/error/public.rs",
@@ -118500,6 +118503,27 @@
           "find": "TimeUnit::Second => \"second\"",
           "replace": "TimeUnit::Second => \"milli\"",
           "defect": "Render seconds as milliseconds."
+        },
+        "route_refusal_code": {
+          "function": "rtdb_value::error::kind::RouteRefusal::code",
+          "file": "rust/crates/value/src/error.rs",
+          "find": "Self::NotHere { .. } => NOT_HELD,",
+          "replace": "Self::NotHere { .. } => MOVED,",
+          "defect": "Tells a caller that the database moved when the node only knows it does not hold it."
+        },
+        "overload_wire_code": {
+          "function": "rtdb_value::error::kind::Overload::code",
+          "file": "rust/crates/value/src/error.rs",
+          "find": "error_w43_step::overload_code(self)",
+          "replace": "error_w43_step::overload_code(Overload::Pins)",
+          "defect": "Labels every overloaded dimension as a pin limit."
+        },
+        "kind_route_spelling": {
+          "function": "rtdb_value::error::kind::Kind::name",
+          "file": "rust/crates/value/src/error.rs",
+          "find": "KindName::Route(route) => route.code(),",
+          "replace": "KindName::Route(_) => GONE,",
+          "defect": "Reports every routing failure as a gone database."
         }
       }
     },
