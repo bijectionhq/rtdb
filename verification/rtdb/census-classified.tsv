@@ -39198,7 +39198,7 @@ rust/crates/typed-model/src/model.rs	partial_cmp	shell	thin typed-model shell de
 rust/crates/typed-model/src/model.rs	place	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	plain_components	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	predates	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	primary_address	shell	Validate the key and append ordered fields to the place and id buffers.
+rust/crates/typed-model/src/model.rs	primary_address	shell	Encodes each component into the buffer selected by primary_part_step and checks both sizes after primary_suffix_step.
 rust/crates/typed-model/src/model.rs	readable_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	scope_label	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	seeded	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
@@ -39215,7 +39215,7 @@ rust/crates/typed-model/src/model.rs	validate_column_types	shell	thin typed-mode
 rust/crates/typed-model/src/model.rs	validate_columns_and_names	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	validate_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	validate_instant_series	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	validate_primary_key	shell	Check the implicit id or look up distinct, ordered, non-null key columns.
+rust/crates/typed-model/src/model.rs	validate_primary_key	shell	Passes partition and key shape to primary_shape_step and distinctness and declared type facts to primary_column_step.
 rust/crates/typed-model/src/model.rs	validate_secondary_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	validate_total_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	validate_vector_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step

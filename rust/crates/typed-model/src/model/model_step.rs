@@ -22,6 +22,64 @@ pub const MAX_ROW_UNITS: usize = 64;
 /// Maximum stored geometry WKB length in bytes (matches `model::MAX_GEOMETRY_BYTES`).
 pub const MAX_GEOMETRY_BYTES: usize = 1 << 20;
 
+pub(super) enum PrimaryShape {
+    Misplaced,
+    Implicit,
+    Empty,
+    Columns,
+}
+
+/// A declared partition must lead even the implicit key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Misplaced) <==> partition_leads == Some(false),
+    (out is Implicit) <==> partition_leads != Some(false) && implicit,
+    (out is Empty) <==> partition_leads != Some(false) && !implicit && count == 0,
+    (out is Columns) <==> partition_leads != Some(false) && !implicit && count > 0,
+))]
+pub(super) fn primary_shape_step(partition_leads: Option<bool>, implicit: bool, count: usize) -> PrimaryShape {
+    if let Some(false) = partition_leads { return PrimaryShape::Misplaced; }
+    if implicit { return PrimaryShape::Implicit; }
+    if count == 0 { PrimaryShape::Empty } else { PrimaryShape::Columns }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> fresh && column == Some((false, true)),
+))]
+pub(super) fn primary_column_step(fresh: bool, column: Option<(bool, bool)>) -> bool {
+    match column {
+        Some((nullable, ordered)) => fresh && !nullable && ordered,
+        None => false,
+    }
+}
+
+pub(super) enum PrimaryPart {
+    Prefix,
+    Suffix,
+    Invalid,
+}
+
+/// Only the leading component routes the row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Invalid) <==> null || !admitted,
+    (out is Prefix) <==> !null && admitted && index == 0,
+    (out is Suffix) <==> !null && admitted && index > 0,
+))]
+pub(super) fn primary_part_step(index: usize, null: bool, admitted: bool) -> PrimaryPart {
+    if null || !admitted { return PrimaryPart::Invalid; }
+    if index == 0 { PrimaryPart::Prefix } else { PrimaryPart::Suffix }
+}
+
+/// A key with only a routing component still needs a nonempty row id.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    suffix@.len() == 0 ==> out@ == suffix@.push(0u8),
+    suffix@.len() > 0 ==> out@ == suffix@,
+))]
+pub(super) fn primary_suffix_step(suffix: Vec<u8>) -> Vec<u8> {
+    let mut out = suffix;
+    if out.is_empty() { out.push(0u8); }
+    out
+}
+
 /// Pure tag mirroring `model::ValidMode` wire values.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

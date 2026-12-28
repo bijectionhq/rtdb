@@ -949,34 +949,41 @@ impl TableDef {
     }
 
     fn validate_primary_key(&self) -> Result<(), String> {
-        if self.partition_by.is_some() && self.partition_by.as_ref() != self.primary_key.first() {
-            return Err(format!("Partition column must lead the primary key of {}", self.table));
+        use model_step::PrimaryShape;
+        let leads = self.partition_by.as_ref().map(|name| self.primary_key.first() == Some(name));
+        let invalid = || format!("Table {} needs distinct, non-null, ordered primary key columns", self.table);
+        match model_step::primary_shape_step(leads, self.primary_key == ["_id"], self.primary_key.len()) {
+            PrimaryShape::Misplaced => return Err(format!("Partition column must lead the primary key of {}", self.table)),
+            PrimaryShape::Implicit => return Ok(()),
+            PrimaryShape::Empty => return Err(invalid()),
+            PrimaryShape::Columns => {}
         }
-        if self.primary_key == ["_id"] { return Ok(()); }
         let mut seen = BTreeSet::new();
-        if self.primary_key.is_empty() || !self.primary_key.iter().all(|name| {
-            seen.insert(name) && self.column(name).is_some_and(|c| !c.nullable && c.ty.ordered())
-        }) {
-            return Err(format!("Table {} needs distinct, non-null, ordered primary key columns", self.table));
+        for name in &self.primary_key {
+            let column = self.column(name).map(|c| (c.nullable, c.ty.ordered()));
+            if !model_step::primary_column_step(seen.insert(name), column) { return Err(invalid()); }
         }
         Ok(())
     }
 
     /// The first component routes the row. The remaining fields form a self-delimiting sort key.
     pub fn primary_address(&self, columns: &BTreeMap<String, Value>) -> Result<PrimaryKey, String> {
+        use model_step::PrimaryPart;
         self.validate_primary_key()?;
         let mut prefix = Vec::new();
         let mut suffix = Vec::new();
         for (i, name) in self.primary_key.iter().enumerate() {
             let column = self.column(name).ok_or_else(|| format!("{} requires an explicit address", self.table))?;
             let value = columns.get(name).ok_or_else(|| format!("Missing primary key column {name}"))?;
-            let part = if i == 0 { &mut prefix } else { &mut suffix };
-            if matches!(value, Value::Null) || !column.ty.admits(value)
-                || !rtdb_value::index_key::ordered_field(&value.field(), part) {
-                return Err(format!("Invalid primary key column {name}"));
-            }
+            let invalid = || format!("Invalid primary key column {name}");
+            let part = match model_step::primary_part_step(i, value.is_null(), column.ty.admits(value)) {
+                PrimaryPart::Prefix => &mut prefix,
+                PrimaryPart::Suffix => &mut suffix,
+                PrimaryPart::Invalid => return Err(invalid()),
+            };
+            if !rtdb_value::index_key::ordered_field(&value.field(), part) { return Err(invalid()); }
         }
-        if suffix.is_empty() { suffix.push(0); }
+        let suffix = model_step::primary_suffix_step(suffix);
         if !model_step::row_key_sizes_valid(suffix.len(), prefix.len()) {
             return Err(format!("Primary key of {} exceeds the key limit", self.table));
         }
@@ -1288,6 +1295,22 @@ mod tests {
         assert!(backfilled(Some(Value::Int64(1))).evolution(&current).is_err());
         assert!(backfilled(Some(Value::Int64(0))).evolution(&backfilled(None)).is_err());
         assert_eq!(backfilled(Some(Value::Int64(0))).evolution(&current).unwrap(), current);
+    }
+
+    #[test]
+    fn partition_precedes_implicit_key_and_single_component_has_a_suffix() {
+        let mut def = placed(Some("tenant".into()));
+        assert!(def.validate_primary_key().unwrap_err().starts_with("Partition column"));
+        def.primary_key.clear();
+        assert!(def.validate_primary_key().unwrap_err().starts_with("Partition column"));
+        def.primary_key.push("tenant".into());
+        def.columns.push(ColumnDef { name: "tenant".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+        let address = |value| def.primary_address(&BTreeMap::from([("tenant".into(), value)]));
+        assert!(address(Value::Null).is_err());
+        assert!(address(Value::Utf8("1".into())).is_err());
+        let key = address(Value::Int64(1)).unwrap();
+        assert!(!key.prefix.is_empty());
+        assert_eq!(key.suffix, [0]);
     }
 
     #[test]

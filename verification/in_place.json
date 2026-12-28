@@ -132114,6 +132114,10 @@
         "rtdb_typed_model::model::model_step::kept_column_evolution_verdict": "rust/crates/typed-model/src/model/model_step.rs",
         "rtdb_typed_model::model::model_step::row_column_admission_verdict": "rust/crates/typed-model/src/model/model_step.rs",
         "rtdb_typed_model::model::model_step::row_key_sizes_valid": "rust/crates/typed-model/src/model/model_step.rs",
+        "rtdb_typed_model::model::model_step::primary_shape_step": "rust/crates/typed-model/src/model/model_step.rs",
+        "rtdb_typed_model::model::model_step::primary_column_step": "rust/crates/typed-model/src/model/model_step.rs",
+        "rtdb_typed_model::model::model_step::primary_part_step": "rust/crates/typed-model/src/model/model_step.rs",
+        "rtdb_typed_model::model::model_step::primary_suffix_step": "rust/crates/typed-model/src/model/model_step.rs",
         "rtdb_typed_model::model::model_step::row_times_verdict": "rust/crates/typed-model/src/model/model_step.rs",
         "rtdb_typed_model::model::model_step::row_unit_count_valid": "rust/crates/typed-model/src/model/model_step.rs",
         "rtdb_typed_model::model::model_step::row_unit_len_valid": "rust/crates/typed-model/src/model/model_step.rs",
@@ -138275,6 +138279,55 @@
           "file": "rust/crates/typed-model/src/model/model_step.rs",
           "find": "        if nullable {\n            RowColumnVerdict::Ok\n        } else {\n            RowColumnVerdict::NullNotAllowed\n        }",
           "replace": "        if nullable {\n            RowColumnVerdict::Ok\n        } else {\n            RowColumnVerdict::Ok\n        }"
+        },
+        "primary_key_ignores_partition": {
+          "function": "rtdb_typed_model::model::model_step::primary_shape_step",
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "if let Some(false) = partition_leads { return PrimaryShape::Misplaced; }",
+          "replace": "if let Some(true) = partition_leads { return PrimaryShape::Misplaced; }",
+          "defect": "Accepts a partition that does not lead the primary key."
+        },
+        "primary_key_accepts_empty": {
+          "function": "rtdb_typed_model::model::model_step::primary_shape_step",
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "if count == 0 { PrimaryShape::Empty } else { PrimaryShape::Columns }",
+          "replace": "if count == 0 { PrimaryShape::Implicit } else { PrimaryShape::Columns }",
+          "defect": "Treats the missing key as the implicit id."
+        },
+        "primary_key_repeats_column": {
+          "function": "rtdb_typed_model::model::model_step::primary_column_step",
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "fresh && !nullable && ordered,",
+          "replace": "!nullable && ordered,",
+          "defect": "Accepts a repeated primary key column."
+        },
+        "primary_key_nullable_column": {
+          "function": "rtdb_typed_model::model::model_step::primary_column_step",
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "fresh && !nullable && ordered,",
+          "replace": "fresh && ordered,",
+          "defect": "Permits a nullable primary key column."
+        },
+        "primary_key_misroutes_second": {
+          "function": "rtdb_typed_model::model::model_step::primary_part_step",
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "if index == 0 { PrimaryPart::Prefix }",
+          "replace": "if index <= 1 { PrimaryPart::Prefix }",
+          "defect": "Routes the second component into the prefix."
+        },
+        "primary_key_null_admitted": {
+          "function": "rtdb_typed_model::model::model_step::primary_part_step",
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "if null || !admitted { return PrimaryPart::Invalid; }",
+          "replace": "if null && !admitted { return PrimaryPart::Invalid; }",
+          "defect": "Accepts a non-null component of the wrong type."
+        },
+        "primary_key_wrong_sentinel": {
+          "function": "rtdb_typed_model::model::model_step::primary_suffix_step",
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "if out.is_empty() { out.push(0u8); }",
+          "replace": "if out.is_empty() { out.push(1u8); }",
+          "defect": "Changes the id of a key without any trailing fields."
         },
         "w7_model_row_keys_allows_empty_id": {
           "function": "rtdb_typed_model::model::model_step::row_key_sizes_valid",
