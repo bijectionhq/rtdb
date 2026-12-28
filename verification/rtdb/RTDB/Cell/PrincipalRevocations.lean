@@ -82,6 +82,41 @@ theorem installation_replay_keeps_the_named_stream {incarnation requested versio
 #print axioms a_nonempty_snapshot_was_published
 #print axioms installation_replay_keeps_the_named_stream
 
+/-- A competing publication settles a write only when it carries the requested policy. -/
+def policyCurrent {Digest : Type} (configured : Option Digest) (digest : Digest) : Prop :=
+  configured = some digest
+
+def retryRevocations (attempted observed : Nat) : Prop :=
+  observed ≠ attempted
+
+theorem a_snapshot_settles_only_one_policy {Digest : Type} {configured : Option Digest} {first second : Digest}
+    (a : policyCurrent configured first) (b : policyCurrent configured second) : first = second :=
+  Option.some.inj (Eq.trans (Eq.symm a) b)
+
+theorem a_retry_advances_on_a_monotone_stream {attempted observed : Nat}
+    (monotone : attempted ≤ observed) (retry : retryRevocations attempted observed) :
+    attempted < observed := by
+  unfold retryRevocations at retry
+  omega
+
+/-- A signer slot contains a key and its activation version. -/
+def reopenedSigner {Key : Type} (staged opened : Key × Nat) (requested : Nat) : Prop :=
+  staged = opened ∧ opened.2 = requested
+
+def freshSigner {Key : Type} (prior : Option Key) (opened : Key) : Prop :=
+  prior ≠ some opened
+
+theorem a_rotation_stages_a_different_key_at_the_requested_version {Key : Type}
+    {staged opened : Key × Nat} {prior : Key} {requested : Nat}
+    (reopened : reopenedSigner staged opened requested) (fresh : freshSigner (some prior) opened.1) :
+    staged.1 ≠ prior ∧ staged.2 = requested := by
+  rw [reopened.1]
+  exact ⟨fun same => fresh (congrArg some same.symm), reopened.2⟩
+
+#print axioms a_snapshot_settles_only_one_policy
+#print axioms a_retry_advances_on_a_monotone_stream
+#print axioms a_rotation_stages_a_different_key_at_the_requested_version
+
 def mayAct (member revoked : Bool) : Bool := member && !revoked
 
 def completePage (unreadable : Nat) (missingNames : Bool) (prefixes : Nat) : Bool :=

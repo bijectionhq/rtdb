@@ -71,6 +71,28 @@ theorem link_installed_epoch (held : Option Nat) (requested : Nat) :
 #print axioms link_admits_snapshot
 #print axioms link_installed_epoch
 
+theorem link_policy_current (configured : Option (Vector UInt8 32)) (digest : Vector UInt8 32) :
+    policy_current configured digest ↔ PrincipalRevocations.policyCurrent configured digest := by
+  simp [policy_current, PrincipalRevocations.policyCurrent]
+
+theorem link_retry_revocations (attempted observed : Nat) :
+    retry_revocations attempted observed ↔ PrincipalRevocations.retryRevocations attempted observed := by
+  simp [retry_revocations, PrincipalRevocations.retryRevocations]
+
+theorem link_reopened_signer {Key : Type} [DecidableEq Key] (staged opened : Key × Nat) (requested : Nat) :
+    reopened_signer (decide (staged = opened)) opened.2 requested ↔
+      PrincipalRevocations.reopenedSigner staged opened requested := by
+  simp [reopened_signer, PrincipalRevocations.reopenedSigner]
+
+theorem link_fresh_signer {Key : Type} [DecidableEq Key] (prior : Option Key) (opened : Key) :
+    fresh_signer (prior.map fun key => decide (key = opened)) ↔ PrincipalRevocations.freshSigner prior opened := by
+  cases prior <;> simp [fresh_signer, PrincipalRevocations.freshSigner]
+
+#print axioms link_policy_current
+#print axioms link_retry_revocations
+#print axioms link_reopened_signer
+#print axioms link_fresh_signer
+
 private def cutRole : Family → PrincipalRevocations.CutRole
   | .Issuance | .Ingress | .Egress | .Relays | .Writers | .Homes | .Lifecycle => .holder
   | .Revocations | .RevocationFolds => .terminal

@@ -125810,8 +125810,12 @@
         "rtdb_cell_registers::founder_declaration::raise::raise": "rust/crates/cell-registers/src/founder_declaration/raise.rs",
         "rtdb_cell_registers::grant_roots::roots_step::activation": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
         "rtdb_cell_registers::grant_roots::roots_step::admits_snapshot": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+        "rtdb_cell_registers::grant_roots::roots_step::fresh_signer": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
         "rtdb_cell_registers::grant_roots::roots_step::installed_epoch": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
         "rtdb_cell_registers::grant_roots::roots_step::is_published": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+        "rtdb_cell_registers::grant_roots::roots_step::policy_current": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+        "rtdb_cell_registers::grant_roots::roots_step::reopened_signer": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+        "rtdb_cell_registers::grant_roots::roots_step::retry_revocations": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
         "rtdb_cell_registers::passes::cadence::Cadence::priority": "rust/crates/cell-registers/src/passes/cadence.rs",
         "rtdb_cell_registers::passes::cadence::Cadence::turn": "rust/crates/cell-registers/src/passes/cadence.rs",
         "rtdb_cell_registers::passes::cadence::report_time": "rust/crates/cell-registers/src/passes/cadence.rs",
@@ -126202,6 +126206,30 @@
         "rtdb_cell_registers::timing::timing_step::upper_with": "rust/crates/cell-registers/src/timing_step.rs"
       },
       "controls": {
+        "grant_policy_accepts_another_digest": {
+          "function": "rtdb_cell_registers::grant_roots::roots_step::policy_current",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "    configured == Some(digest)\n",
+          "replace": "    configured.is_some()\n"
+        },
+        "grant_revocations_retry_unchanged": {
+          "function": "rtdb_cell_registers::grant_roots::roots_step::retry_revocations",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "    observed != attempted\n",
+          "replace": "    observed >= attempted\n"
+        },
+        "grant_signer_ignores_version": {
+          "function": "rtdb_cell_registers::grant_roots::roots_step::reopened_signer",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "    same_slot && opened == requested\n",
+          "replace": "    same_slot\n"
+        },
+        "grant_signer_reuses_key": {
+          "function": "rtdb_cell_registers::grant_roots::roots_step::fresh_signer",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "    !matches!(prior_matches, Some(true))\n",
+          "replace": "    !matches!(prior_matches, Some(false))\n"
+        },
         "an_activation_skips_a_version": {
           "function": "rtdb_cell_registers::grant_roots::roots_step::activation",
           "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",

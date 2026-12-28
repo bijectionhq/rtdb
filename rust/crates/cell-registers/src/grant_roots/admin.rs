@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use super::roots_step::{Activation, activation};
+use super::roots_step::{self, Activation};
 
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -79,31 +79,35 @@ impl<R: PolicyWrite> PolicyAdmin<R> {
     /// issuer remains fixed across restarts and concurrent starts.
     pub async fn genesis(&self, root: &AssignmentRoot) -> Result<Genesis> {
         let held = self.register.current().await?;
-        if held.value.version() != 0 {
+        if roots_step::is_published(held.value.version()) {
             return Ok(Genesis::Past);
         }
         let next = held.value.with_issuer(root);
         match self.register.publish(held.successor(next)?).await {
             Ok(()) => Ok(Genesis::Registered),
-            Err(error) if self.register.current().await?.value.version() == 0 => Err(error),
-            Err(_) => Ok(Genesis::Past),
+            Err(error) => {
+                let current = self.register.current().await?;
+                if roots_step::is_published(current.value.version()) { Ok(Genesis::Past) } else { Err(error) }
+            }
         }
     }
 
     /// Records `digest` as the cell's configured access policy unless it is already the latest revision. A concurrent
     /// recorder of the same digest settles the call.
     pub async fn record_policy(&self, digest: [u8; 32]) -> Result<()> {
+        let current = |set: &CellPolicySnapshot| {
+            roots_step::policy_current(set.configured_policy().map(|policy| *policy.digest()), digest)
+        };
         let held = self.register.current().await?;
-        if held.value.configured_policy().is_some_and(|policy| *policy.digest() == digest) {
+        if current(&held.value) {
             return Ok(());
         }
         let next = held.value.record_policy(digest);
         match self.register.publish(held.successor(next)?).await {
             Ok(()) => Ok(()),
-            Err(error) => match self.register.current().await?.value.configured_policy() {
-                Some(policy) if *policy.digest() == digest => Ok(()),
-                _ => Err(error),
-            },
+            Err(error) => {
+                if current(&self.register.current().await?.value) { Ok(()) } else { Err(error) }
+            }
         }
     }
 
@@ -129,7 +133,7 @@ impl<R: PolicyWrite> PolicyAdmin<R> {
                 return Ok(());
             };
             held = self.register.current().await?;
-            if held.value.version() == lost_to {
+            if !roots_step::retry_revocations(lost_to, held.value.version()) {
                 return Err(error);
             }
         }
@@ -144,18 +148,18 @@ impl<R: SignerRegisterWrite> PolicyAdmin<R> {
         &self, version: u64, custody: &impl SignerCustody, still_home: impl Future<Output = Result<()>> + Send,
     ) -> Result<()> {
         let held = self.register.current().await?;
-        match activation(held.value.as_ref().map(PoolSignerSlot::version), version) {
+        match roots_step::activation(held.value.as_ref().map(PoolSignerSlot::version), version) {
             Activation::Installed => return Ok(()),
             Activation::Refused => return Err(invalid_transition()),
             Activation::Next => {}
         }
         let staged = custody.stage(version).await?.slot();
         let opened = custody.open(version).await?.slot();
-        if staged != opened || opened.version() != version {
+        if !roots_step::reopened_signer(staged == opened, opened.version(), version) {
             return Err(Anomaly::from_code(rtdb_trust::errors::GRANT_ROOTS, "The staged signing key changed when opened from custody"));
         }
         still_home.await?;
-        if held.value.as_ref().is_some_and(|prior| prior.key() == opened.key()) {
+        if !roots_step::fresh_signer(held.value.as_ref().map(|prior| prior.key() == opened.key())) {
             return Err(invalid_transition());
         }
         let next = opened.checked().map(Some);
@@ -259,6 +263,33 @@ mod tests {
         let admin = PolicyAdmin::new(Roots(Mutex::default(), Mutex::new(Some(racing.clone()))));
         assert_eq!(admin.genesis(&assignment(1)).await.unwrap(), Genesis::Past);
         assert_eq!(admin.register.current().await.unwrap().value, racing);
+    }
+
+    #[tokio::test]
+    async fn only_a_matching_policy_settles_a_lost_publication() {
+        let digest = [3; 32];
+        let racing = CellPolicySnapshot::genesis().record_policy(digest).unwrap();
+        let admin = PolicyAdmin::new(Roots(Mutex::default(), Mutex::new(Some(racing.clone()))));
+        admin.record_policy(digest).await.unwrap();
+        admin.record_policy(digest).await.unwrap();
+        assert_eq!(admin.register.current().await.unwrap().value, racing);
+
+        let mut other = digest;
+        other[31] ^= 1;
+        let admin = PolicyAdmin::new(Roots(Mutex::default(), Mutex::new(Some(racing.clone()))));
+        assert!(admin.record_policy(other).await.is_err());
+        assert_eq!(admin.register.current().await.unwrap().value, racing);
+    }
+
+    #[test]
+    fn revocation_retry_requires_a_changed_snapshot() {
+        assert!(!roots_step::retry_revocations(7, 7));
+        assert!(roots_step::retry_revocations(7, 8));
+    }
+
+    #[test]
+    fn agreeing_custody_slots_must_name_the_requested_activation() {
+        assert!(!roots_step::reopened_signer(true, 2, 1));
     }
 
     #[tokio::test]

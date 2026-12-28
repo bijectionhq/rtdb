@@ -56,6 +56,34 @@
     "theorem": "link_installed_epoch"
   },
   {
+    "name": "grant_policy_accepts_another_digest_link",
+    "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+    "find": "ensures out == (configured == Some(digest))",
+    "replace": "ensures out == (configured != Some(digest))",
+    "theorem": "link_policy_current"
+  },
+  {
+    "name": "grant_revocations_retry_unchanged_link",
+    "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+    "find": "ensures out == (observed != attempted)",
+    "replace": "ensures out == (observed >= attempted)",
+    "theorem": "link_retry_revocations"
+  },
+  {
+    "name": "grant_signer_ignores_version_link",
+    "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+    "find": "ensures out == (same_slot && opened == requested)",
+    "replace": "ensures out == (same_slot)",
+    "theorem": "link_reopened_signer"
+  },
+  {
+    "name": "grant_signer_reuses_key_link",
+    "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+    "find": "Some(same_key) => !same_key,",
+    "replace": "Some(same_key) => same_key,",
+    "theorem": "link_fresh_signer"
+  },
+  {
     "name": "a_cut_has_no_successor_owner",
     "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
     "find": "witnessed && owners > 0 && sorted",

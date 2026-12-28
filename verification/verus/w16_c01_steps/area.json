@@ -63,6 +63,10 @@
     "proof::laws::a_smaller_batch_never_reaches_further": "verification/verus/w16_c01_steps/laws.rs",
     "proof::laws::a_held_slot_counts_in_its_class_alone": "verification/verus/w16_c01_steps/laws.rs",
     "proof::evidence_step::settled_root": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+    "proof::roots_step::policy_current": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+    "proof::roots_step::retry_revocations": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+    "proof::roots_step::reopened_signer": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+    "proof::roots_step::fresh_signer": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "proof::roots_step::activation": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "proof::laws::the_last_activation_has_no_successor": "verification/verus/w16_c01_steps/laws.rs"
   },
@@ -777,6 +781,74 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
           "function": "is_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grant_policy_accepts_another_digest": {
+      "defect": "Any configured policy settles a competing publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "    configured == Some(digest)\n",
+          "replace": "    configured.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "function": "policy_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grant_revocations_retry_unchanged": {
+      "defect": "A failed revocation write retries the unchanged version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "    observed != attempted\n",
+          "replace": "    observed >= attempted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "function": "retry_revocations",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grant_signer_ignores_version": {
+      "defect": "Matching custody slots suffice even for the wrong activation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "    same_slot && opened == requested\n",
+          "replace": "    same_slot\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "function": "reopened_signer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grant_signer_reuses_key": {
+      "defect": "A signer activation can reuse the previously installed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "    !matches!(prior_matches, Some(true))\n",
+          "replace": "    !matches!(prior_matches, Some(false))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "function": "fresh_signer",
           "category": "postcondition not satisfied"
         }
       ]

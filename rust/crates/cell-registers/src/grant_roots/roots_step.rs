@@ -32,6 +32,37 @@ pub(super) fn installed_epoch(held: Option<u128>, requested: u128) -> bool {
     }
 }
 
+/// A concurrent publication settles a policy write only for the requested digest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (configured == Some(digest))))]
+// lean-link: control_words = RTDB.Cell.PrincipalRevocations.policyCurrent
+pub(super) fn policy_current(configured: Option<[u8; 32]>, digest: [u8; 32]) -> bool {
+    configured == Some(digest)
+}
+
+/// Repeat a failed revocation write only over a different snapshot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (observed != attempted)))]
+// lean-link: control_words = RTDB.Cell.PrincipalRevocations.retryRevocations
+pub(super) fn retry_revocations(attempted: u64, observed: u64) -> bool {
+    observed != attempted
+}
+
+/// Custody must return the entire staged slot at the requested activation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_slot && opened == requested)))]
+// lean-link: control_words = RTDB.Cell.PrincipalRevocations.reopenedSigner
+pub(super) fn reopened_signer(same_slot: bool, opened: u64, requested: u64) -> bool {
+    same_slot && opened == requested
+}
+
+/// The first activation has no prior key to exclude.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match prior_matches {
+    None => true,
+    Some(same_key) => !same_key,
+}))]
+// lean-link: control_words = RTDB.Cell.PrincipalRevocations.freshSigner
+pub(super) fn fresh_signer(prior_matches: Option<bool>) -> bool {
+    !matches!(prior_matches, Some(true))
+}
+
 pub(super) enum Activation {
     /// The one that is installed already.
     Installed,
