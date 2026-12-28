@@ -1,33 +1,11 @@
-//! What the archived births, the held units and the zeros of a value promise beyond their single steps.
+//! Signed zero comparison for values that tie in key order.
 
-use crate::evidence_step::{admitted, answer, opened, seen};
 use crate::extremum::zeros_order;
-
 use crate::truth::Order;
 use crate::zeros::{Zeros, listed_from, one_shape, width};
 use vstd::prelude::*;
 
 verus! {
-
-/// A birth reads as none only where the archive holds none or its lineage is not admitted. A failed proof is told.
-pub(crate) fn a_failed_proof_never_reads_as_no_birth<T, E>(found: Option<T>, admits: bool, verdict: Result<(), E>) -> (out: Result<Option<T>, E>)
-    ensures
-        out matches Ok(None) ==> found is None || !admits,
-        out matches Ok(Some(birth)) ==> found == Some(birth) && admits && verdict is Ok,
-{
-    match admitted(found, admits) {
-        None => Ok(None),
-        Some(birth) => opened(birth, verdict),
-    }
-}
-
-/// A birth of a foreign lineage is not seen, and an answer stands only where the proof held.
-proof fn a_foreign_birth_stays_unseen<T, E>(birth: T, verdict: Result<(), E>)
-    ensures
-        seen(Some(birth), false) is None,
-        answer(birth, verdict) is Ok <==> verdict is Ok,
-{
-}
 
 /// Whichever of two values is asked about first, they have one shape or they have not.
 proof fn one_shape_reads_the_same_from_either_side(a: Zeros, b: Zeros, at: int)

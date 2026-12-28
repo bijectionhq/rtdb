@@ -9,12 +9,6 @@ mod extremum;
 #[path = "../../../rust/crates/storage-encoding/src/order/zeros.rs"]
 mod zeros;
 
-#[path = "../../../rust/crates/storage-encoding/src/format_tag.rs"]
-mod format_tag;
-
-#[path = "../../../rust/crates/fold-persisted/src/history/evidence_step.rs"]
-mod evidence_step;
-
 mod laws;
 
 fn main() {}

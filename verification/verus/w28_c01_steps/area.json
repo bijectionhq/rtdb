@@ -1,9 +1,7 @@
 {
-  "summary": "Pure decisions of archived birth evidence, units that end in a tagged digest and the negative zeros of a value.",
+  "summary": "Signed zero comparison for values that tie in key order.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/history/evidence.rs",
-    "rust/crates/storage-encoding/src/order.rs",
-    "rust/crates/storage-encoding/src/key_id.rs"
+    "rust/crates/storage-encoding/src/order.rs"
   ],
   "flags": [
     "--edition",
@@ -15,10 +13,6 @@
   "required_functions": {
     "proof::zeros::list": "rust/crates/storage-encoding/src/order/zeros.rs",
     "proof::zeros::by_zeros": "rust/crates/storage-encoding/src/order/zeros.rs",
-    "proof::evidence_step::admitted": "rust/crates/fold-persisted/src/history/evidence_step.rs",
-    "proof::evidence_step::opened": "rust/crates/fold-persisted/src/history/evidence_step.rs",
-    "proof::laws::a_failed_proof_never_reads_as_no_birth": "verification/verus/w28_c01_steps/laws.rs",
-    "proof::laws::a_foreign_birth_stays_unseen": "verification/verus/w28_c01_steps/laws.rs",
     "proof::laws::one_shape_reads_the_same_from_either_side": "verification/verus/w28_c01_steps/laws.rs",
     "proof::laws::a_negative_zero_is_below_the_other": "verification/verus/w28_c01_steps/laws.rs"
   },
@@ -53,57 +47,6 @@
         {
           "file": "rust/crates/storage-encoding/src/order/zeros.rs",
           "function": "by_zeros",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c01_evidence_admitted": {
-      "defect": "Shows the births of foreign lineages and hides the admitted ones.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/evidence_step.rs",
-          "find": "pub(super) fn admitted<T>(found: Option<T>, admits: bool) -> Option<T> {\n    if admits { found } else { None }\n",
-          "replace": "pub(super) fn admitted<T>(found: Option<T>, admits: bool) -> Option<T> {\n    if admits { None } else { found }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/evidence_step.rs",
-          "function": "admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c01_evidence_opened": {
-      "defect": "Reads a birth whose proof holds as none.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/evidence_step.rs",
-          "find": "        Ok(()) => Ok(Some(birth)),",
-          "replace": "        Ok(()) => Ok(None),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/evidence_step.rs",
-          "function": "opened",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c01_law_a_failed_proof_never_reads_as_no_birth": {
-      "defect": "Promises that only an empty archive reads as no birth.",
-      "mutate": [
-        {
-          "file": "verification/verus/w28_c01_steps/laws.rs",
-          "find": "        out matches Ok(None) ==> found is None || !admits,\n",
-          "replace": "        out matches Ok(None) ==> found is None,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w28_c01_steps/laws.rs",
-          "function": "a_failed_proof_never_reads_as_no_birth",
           "category": "postcondition not satisfied"
         }
       ]

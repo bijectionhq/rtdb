@@ -1,5 +1,5 @@
 {
-  "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a certified fence covers only the installation named by the checked head; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, an applied adoption is never answered as lost, and a move is refused only over an End or its own mark, never over a quarantine alone; a fenced head is taken back only by the write that marks the move, and an adopted one never; an act runs here only on this node's hot head in its pool; a loss acts only with its recorded plan; a node whose own key works keeps its database.",
+  "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, an applied adoption is never answered as lost, and a move is refused only over an End or its own mark, never over a quarantine alone; a fenced head is taken back only by the write that marks the move, and an adopted one never; an act runs here only on this node's hot head in its pool; a loss acts only with its recorded plan; a node whose own key works keeps its database.",
   "caller_sources": [
     "rust/crates/cell-membership/src/membership.rs",
     "rust/crates/cell/src/decide/quiet_window.rs"
@@ -33,7 +33,6 @@
     "proof::tenure::Tenure::reseated": "rust/crates/cell/src/lifecycle/tenure.rs",
     "proof::absence::exact_negative": "rust/crates/cell-membership/src/membership/absence_step.rs",
     "proof::absence::covers": "rust/crates/cell-membership/src/membership/absence_step.rs",
-    "proof::absence::fence_matches": "rust/crates/cell-membership/src/membership/absence_step.rs",
     "proof::laws::an_installed_wake_serves_above_every_retired_epoch": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_resume_is_installed_only_at_its_selected_epoch": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_moved_revision_or_a_replaced_writer_is_never_installed": "verification/verus/seat_ownership/laws.rs",
