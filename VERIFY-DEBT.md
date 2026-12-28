@@ -77,19 +77,13 @@ Compare only figures of one rule.
 
 ## Run first
 
-- [ ] **No pool process starts from the checked-in register policies.** Both files are older than the code that renders them, since 2026-12-14. Control may not create the `domain-media` record, and every pool process needs it. No release may ship them.
-  Do this from the repository root, and commit both files:
-  `cargo run --locked -p rtdb-cli --bin rtdb -- iam-policy cell > aws/terraform/rtdb-cell/registers-policy.generated.json.tftpl`
-  `cargo run --locked -p rtdb-cli --bin rtdb -- iam-policy pool > aws/terraform/rtdb-pool/registers-policy.json.tftpl`
-  Never edit the two files by hand.
-  Then `cargo test --locked -p rtdb-deploy iam`, whose `each_roots_terraform_template_is_its_rendered_policy` compares them with the code.
-  Then the size: `terraform -chdir=aws/terraform/rtdb-cell init -backend=false` and `terraform -chdir=aws/terraform/rtdb-cell test`, and the same for `aws/terraform/rtdb-pool`. `member_head_access_uses_the_cell_storage_domain` holds the registers bucket policy to the 20,480 bytes that S3 accepts.
-  A text estimate, not a run: with member accounts the policy has about 20,100 bytes today and would have about 22,300 after the render, which S3 refuses. `registers.tf` now lets member roles share a statement, which leaves about 18,200. With the longest names it has about 23,300 and the apply stops at a precondition. Without member accounts it stays below 9,000.
-  Look also at the inline policies of the control role and of a node role. IAM accepts 10,240 bytes for all of a role's together, and no test adds them up.
-  By reading, the files lack at least: `ControlPoolSelfWrite` and `ControlPoolList`; `WorkerReadPoolDomain`; the `domain-media` resource in `ReadPoolDomain`, `BindPoolDomain`, `BreakGlassDomainRebind`, `DenyForeignPoolDomainWrites` and `DenyPoolDomainSwap`; `DenyForeignReceiptWatermarkWrites` and `DenyReceiptWatermarkRemoval`; and the denials of the families `receipt-sweep`, `principal-receipt-birth-floor`, `region-import` and `pool-kek-order`.
-  The entry about `pool-kek-order` says that no rendered policy changes. That is wrong: a family that Control alone uses gets its own denials in the bucket policy.
-  The comparing test was silent because it did not run. In the last hosted run, on 2026-12-22, the job `Cargo workspace` stopped before it compiled anything: `cargo metadata` had no credentials for `https://github.com/bijectionhq/logkeeper.git`. That job also failed in the earlier hosted runs that were looked at, and since `51f3008581` a push to `main` starts no run.
-  By hand: a person renders the two files and commits them.
+- [ ] **Control's rights in Logkeeper's registers: the code grants them, and a Terraform test forbids them.** The five policy templates are what `rtdb-iam` renders since 2026-12-29, and `cargo test --locked -p rtdb-iam --lib` passed (56 tests).
+  The render gave Control `ControlHeadCensusRead`, `ControlHeadCensusList`, `ControlDestroyedStoresRead` and `ControlDestroyedStoresWrite` in Logkeeper's registers bucket, as `iam/src/register_access.rs` declares since `cc5583dffe`.
+  `members_receive_the_exported_log_register_grants` in `aws/terraform/rtdb-cell/tests/cell.tftest.hcl` says since `32d54e421d` that Control has no such grant.
+  For a person: either the assertion or the four statements have to go.
+  `terraform test` of `rtdb-cell` does not load at all: the assertion on the revisions in `contracts/` in `the_cell_uses_logkeeper_groups_and_regional_zone_ids` refers to no object of the configuration.
+  In a copy without that assertion 15 runs passed, 3 failed and 66 were skipped. The policy sizes held in the runs that planned. With the former templates two of the assertions fail as well: `DenyKeeperEvidenceSwap` in the registers bucket, and the wildcard pool scope of every cell-wide statement. The third failing run stops at the precondition of `aws_lb.ingress` on its subnets.
+  `terraform test` of `rtdb-pool` stops at `a_node_whose_key_policy_is_too_long_is_refused`, which expects a refusal that does not come. In a copy without that run the other 28 passed.
 
 - [ ] **An upload token and a scan fragment name their format.** Nothing was compiled, tested or proved, and `dev/check-static.sh` was not run.
   Each blob leaf mints its token under its own tag and opens it through `UploadToken::body`; the raw bytes have no accessor any more.
@@ -11199,7 +11193,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes the area `kept_stock` (3 functions, 3 laws, 5 controls) and the build and tests of `rtdb-writer`.
 - **Which rights a role has in the registers, how long a credential is used, and what a lost cell's history proves (deploy, 2026-12-25, by reading).** The table of `iam.rs` stands in `iam/right_step.rs` under contract. `aws_credentials/life_step.rs`, `providers/standing_step.rs` and `providers/recovery/read_step.rs` decide for the credential cache, the certificate that nobody renews, and the reads of a declared loss. Behaviour and rendered policies are meant to be the same.
   Owes the areas `register_rights` (11 functions, 13 controls), `credential_life` (7 functions, 8 controls), `fixed_certificate` (5 functions, 5 controls) and `declared_loss_read` (6 functions, 6 controls), the build and tests of `rtdb-deploy` with the comparison of its rendered policies, and the shells `authz-receipt-birth` and `terminal-principal-revocations`, each with one rule that reads `right_step.rs` now.
-  A role lists no class of the cell that it may not read (`may_list`), so a follower lists `cell-trust-create` no longer. No follower code lists it: only the writer that holds the epoch reads the revocations. Owes the two Terraform texts, written anew by `rtdb iam-policy cell` and `rtdb iam-policy pool`. Until then `each_roots_terraform_template_is_its_rendered_policy` fails.
+  A role lists no class of the cell that it may not read (`may_list`), so a follower lists `cell-trust-create` no longer. No follower code lists it: only the writer that holds the epoch reads the revocations.
 - **The functions of deploy that stay without a contract, and why (2026-12-25).**
   Rendering of policies and texts, compared with S3's rules and the Terraform files by tests: `role_statements`, `bucket_statements`, `register_access`, `sections`, `paths`, `arns`, `concrete`, `template` and `binding`. What the actions and conditions mean to S3 is a premise of `register_rights`. `session_policy` is a text too, with its own test.
   They compare or parse texts, paths and addresses, for which the proofs have no model: `Deployment::validate` and the `validate` of its parts, `provider_name`, `resolved`, `same_registers`, `KmsKeyArn`, `MetricNamespace`, `RetiredAt`, `validate_listener`, `validate_network`, `SecretRef`, `resolve_*`, `reject_secret_tags`, `ObjectToken::read`, `data_pool`. `own_buckets` refuses a document in which two roles name one bucket (test `no_two_roles_of_a_cell_share_a_bucket`, each pair).

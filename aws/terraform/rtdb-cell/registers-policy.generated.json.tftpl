@@ -24,9 +24,13 @@
     {"Sid": "ReadPoolDomain", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat(["${registers}/registers/rtdb/pool/*/pool-create/rtdb-identity-records/pool-domain/domain"], ["${registers}/registers/rtdb/domain/${domain}/domain-mutable/rtdb-identity-records/domain-media/names"]))}},
     {"Sid": "ControlPoolList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(["registers/rtdb/pool/"])}}}},
     {"Sid": "BindPoolDomain", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(concat(["${registers}/registers/rtdb/pool/*/pool-create/rtdb-identity-records/pool-domain/domain"], ["${registers}/registers/rtdb/domain/${domain}/domain-mutable/rtdb-identity-records/domain-media/names"]))}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
+    {"Sid": "ControlHeadCensusRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${log_registers}/head/*"])}},
+    {"Sid": "ControlDestroyedStoresRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${log_registers}/head-annex/${domain}/destroyed-stores/*"])}},
+    {"Sid": "ControlDestroyedStoresWrite", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${log_registers}/head-annex/${domain}/destroyed-stores/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
     {"Sid": "ControlKeeperEvidence", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/keepers/*/evidence/*"])}},
     {"Sid": "ControlKeeperEvidenceDelete", "Effect": "Allow", "Action": ["s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/keepers/*/evidence/*"])}, "Condition": {"Null": {"s3:if-match": "false"}, "StringNotEquals": {"s3:if-match": "*"}}},
     {"Sid": "ControlKeeperEvidenceList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(["registers/rtdb/keepers/*/evidence/*"])}}}},
+    {"Sid": "ControlHeadCensusList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([log_registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(["head/"])}}}},
     {"Sid": "ControlTerminalPrincipalRevocationList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(["registers/rtdb/cell/${cell}/cell-trust-create/rtdb-cell-records/terminal-principal-revocation/*"])}}}}
   ],
   "control_break_glass": [
