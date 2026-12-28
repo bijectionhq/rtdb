@@ -965,10 +965,6 @@
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/grpc/src/client.rs::a_grpc_call_crosses_a_one_byte_wire"
     },
-    "rust/crates/history/src/basis.rs::select_basis": {
-      "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/history/src/basis.rs::exact_basis_preserves_both_restore_endpoints_and_refuses_the_interior"
-    },
     "rust/crates/host/src/control.rs::start_control": {
       "model": "HostLifecycle",
       "test": "rust/crates/host/tests/cell.rs::a_created_database_reads_back_its_acknowledged_write_on_a_fresh_session"

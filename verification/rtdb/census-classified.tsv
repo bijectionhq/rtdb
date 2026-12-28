@@ -19679,35 +19679,34 @@ rust/crates/head-look/src/registers.rs	read_register	shell	Fetches the database 
 rust/crates/head-look/src/registers.rs	read_root	shell	Decodes a scoped record, passes its annex to annex_order and renders the order alongside head_end and the observed coordinates.
 rust/crates/head-look/src/registers.rs	root	shell	Awaits the register read and forwards its bytes to read_root.
 rust/crates/head-look/src/registers.rs	unread	shell	Renders fixed operator messages for register errors without printing store details.
-rust/crates/history/src/admission.rs	add	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	add_lazy	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	admissions	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	advertised	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
+rust/crates/history/src/admission.rs	add	shell	Registers the schema as an ordinary write through insert.
+rust/crates/history/src/admission.rs	add_lazy	shell	Registers the schema for admission at first write through insert.
+rust/crates/history/src/admission.rs	admissions	shell	Checks candidate readability and collects changed ordinary write schemas into an optional admission.
+rust/crates/history/src/admission.rs	advertised	shell	Copies each inventory family and its single write ID into the advertisement.
 rust/crates/history/src/admission.rs	apply	shell	require_reads decides for both sides; then the schemas are joined; open callees: require_reads (this file)
-rust/crates/history/src/admission.rs	decode_bytes	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	eligible	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	eligible_advertised	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	encode	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	eq	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
+rust/crates/history/src/admission.rs	decode_bytes	shell	Returns the default admission for an empty slice and wraps the decoded schema map otherwise.
+rust/crates/history/src/admission.rs	eligible	shell	Checks candidate readability and visits each unexpired member that reads the admitted schemas to check candidate writes.
+rust/crates/history/src/admission.rs	eligible_advertised	shell	Checks candidate readability and compares its ordinary writes with each qualifying member advertisement.
+rust/crates/history/src/admission.rs	encode	shell	Writes each admitted family name and schema ID as a nested pair of byte fields.
+rust/crates/history/src/admission.rs	eq	shell	Compares shared schema maps by pointer equality or map contents.
 rust/crates/history/src/admission.rs	fold	shell	decodes the section and passes it to apply
-rust/crates/history/src/admission.rs	from_single	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	including	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	insert	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	invalid	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	lazy_admissions_for	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	lazy_write_schemas	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	reads	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	reads_admitted	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	repeat_for_birth	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	require	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
+rust/crates/history/src/admission.rs	from_single	shell	Builds the admission map with the supplied family and ID.
+rust/crates/history/src/admission.rs	including	shell	Collects missing family and ID pairs and applies the additions to the current admission.
+rust/crates/history/src/admission.rs	insert	shell	Inserts the schema ID and lazy flag into a vacant family slot or reports a duplicate claim.
+rust/crates/history/src/admission.rs	invalid	shell	Builds the INVALID_ADMISSION anomaly with the given wording.
+rust/crates/history/src/admission.rs	lazy_admissions_for	shell	Checks candidate readability and collects changed lazy schemas used by the supplied write path.
+rust/crates/history/src/admission.rs	lazy_write_schemas	shell	Projects the family and ID of each lazy inventory entry.
+rust/crates/history/src/admission.rs	reads	shell	Looks up the family and checks the requested ID against its write ID or advertised IDs.
+rust/crates/history/src/admission.rs	reads_admitted	shell	Checks each admitted family and ID against the advertisement through reads.
+rust/crates/history/src/admission.rs	repeat_for_birth	shell	Copies the requested family IDs from the admission map or reports an absent inherited family.
+rust/crates/history/src/admission.rs	require	shell	Looks up the family and calls schema_id_matches before returning a behind-schema refusal.
 rust/crates/history/src/admission.rs	require_readable_by	shell	require_reads decides; open callees: require_reads (this file)
-rust/crates/history/src/admission.rs	require_reads	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
+rust/crates/history/src/admission.rs	require_reads	shell	Reports the first admitted family and ID that reads does not find.
 rust/crates/history/src/admission.rs	restore	shell	require_reads decides over the decoded section; open callees: require_reads (this file)
-rust/crates/history/src/admission.rs	section	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	snapshot	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
+rust/crates/history/src/admission.rs	section	shell	Forwards the admitted map to Framed::encode.
+rust/crates/history/src/admission.rs	snapshot	shell	Returns the admission section as the register snapshot.
 rust/crates/history/src/admission.rs	try_decode	shell	Reads the last family and schema fields, asks family_step to retain a nonempty name and inserts each fixed-width schema once.
-rust/crates/history/src/admission.rs	try_from	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	write_schemas	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
+rust/crates/history/src/admission.rs	write_schemas	shell	Projects the family and ID of each non-lazy inventory entry.
 rust/crates/history/src/archive.rs	append	shell	adds a segment to the last epoch; follows decides
 rust/crates/history/src/archive.rs	checkpoint	shell	compares the tip with the one that the caller read, and starts an epoch that repeats it
 rust/crates/history/src/archive.rs	checkpoint_tip	shell	reads the last segment of the last epoch
@@ -19740,7 +19739,6 @@ rust/crates/history/src/attachment/due.rs	sealed_lsn	shell	wraps each present se
 rust/crates/history/src/attachment/due.rs	serialize	shell	passes the scope job wire projection to Serde
 rust/crates/history/src/attachment/due.rs	try_from	shell	projects UUID inequality and cell presence into purpose::invitation and wraps its typed result
 rust/crates/history/src/attachment/errors.rs	not_held	shell	formats the fixed DATABASE_NOT_HELD refusal and adds the database name as context
-rust/crates/history/src/attachment/errors.rs	not_held	shell	renders DATABASE_NOT_HELD with the database name as context
 rust/crates/history/src/attachment/tenancy.rs	explicit_ceilings	shell	projects the stated ceilings; tenancy_w41_step::stated_or_nothing decides
 rust/crates/history/src/attachment/tenancy.rs	for_local	shell	restricts the access to the one local account that TenantSelectors::for_local names
 rust/crates/history/src/basis.rs	basis_ahead	shell	async/closure and Anomaly adapter delegating version/time selection to basis::{selection,time_search,time_span}
@@ -19749,9 +19747,10 @@ rust/crates/history/src/basis.rs	cut_retired	shell	async/closure and Anomaly ada
 rust/crates/history/src/basis.rs	finish	shell	check_time_floor decides; open callees: check_time_floor (this file)
 rust/crates/history/src/basis.rs	first_surviving_version_at_or_after	shell	async/closure and Anomaly adapter delegating version/time selection to basis::{selection,time_search,time_span}
 rust/crates/history/src/basis.rs	open_as_of	shell	async/closure and Anomaly adapter delegating version/time selection to basis::{selection,time_search,time_span}
-rust/crates/history/src/basis.rs	open_basis	shell	select_basis and finish decide around the caller's read; open callees: select_basis (this file), open (history/src/certificate.rs)
-rust/crates/history/src/basis.rs	open_basis_async	shell	select_basis and finish decide around the caller's read; open callees: select_basis (this file)
+rust/crates/history/src/basis.rs	open_basis	shell	Opens caller coverage for the cut from select_basis and passes it with the recorded time to finish.
+rust/crates/history/src/basis.rs	open_basis_async	shell	Reads the recorded time of the cut from select_basis and passes it with the supplied coverage to finish.
 rust/crates/history/src/basis.rs	retention_version_at	shell	async/closure and Anomaly adapter delegating version/time selection to basis::{selection,time_search,time_span}
+rust/crates/history/src/basis.rs	select_basis	shell	Resolves the requested version from the selector and translates History::selection into the corresponding cut or typed refusal.
 rust/crates/history/src/basis.rs	select_time	shell	async/closure and Anomaly adapter delegating version/time selection to basis::{selection,time_search,time_span}
 rust/crates/history/src/change_positions.rs	cover	shell	imbl::OrdMap and BinaryHeap posting wrapper delegating range cover to prefix::Prefix::widest
 rust/crates/history/src/change_positions.rs	insert	shell	posts the position at each prefix of the hash with the count of positions_step::posted
@@ -19762,12 +19761,6 @@ rust/crates/history/src/change_positions.rs	of	shell	one prefix for each level, 
 rust/crates/history/src/change_positions.rs	read	shell	imbl::OrdMap and BinaryHeap posting wrapper delegating range cover to prefix::Prefix::widest
 rust/crates/history/src/change_positions.rs	read_windows	shell	imbl::OrdMap and BinaryHeap posting wrapper delegating range cover to prefix::Prefix::widest
 rust/crates/history/src/change_positions.rs	remove	shell	takes one posting at each prefix of the hash and drops a position or prefix that positions_step::remaining leaves empty
-rust/crates/history/src/disposal.rs	admits	shell	reads the custody; disposal_step::admits decides
-rust/crates/history/src/disposal.rs	check_local_head	shell	compares the identities; disposal_step::answers_fence, has_required_parent and local_refusal decide
-rust/crates/history/src/disposal.rs	evidence	shell	one kind of evidence for each coverage of a statement
-rust/crates/history/src/disposal.rs	fence_told	shell	takes the fence that a family statement names
-rust/crates/history/src/disposal.rs	require_dropped	shell	compares the target of the statement with that of the order; a difference is the typed refusal
-rust/crates/history/src/disposal.rs	required_parent	shell	takes the parent that the end of a branch names
 rust/crates/history/src/entry.rs	all_in	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
 rust/crates/history/src/entry.rs	any_in	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
 rust/crates/history/src/entry.rs	decode_section	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
@@ -19856,16 +19849,16 @@ rust/crates/history/src/identity/restore.rs	both_stated	shell	Words the refusal 
 rust/crates/history/src/identity/restore.rs	check_marker_time	shell	Maps restore_step::marker_time to success or the typed invalid restore refusal.
 rust/crates/history/src/identity/restore.rs	check_scope	shell	Maps restore_step::advances_scope to success or malformed_scope.
 rust/crates/history/src/identity/restore.rs	decode_exact	shell	Hands digest, seal and frame of an exact cut to exact_cut.
-rust/crates/history/src/identity/restore.rs	decode_message	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
+rust/crates/history/src/identity/restore.rs	decode_message	shell	Maps scope framing errors to invalid and passes the decoded message to decode_scope.
 rust/crates/history/src/identity/restore.rs	decode_proof	shell	Maps each wire arm of a cut proof to the record arm of the same name.
 rust/crates/history/src/identity/restore.rs	decode_scope	shell	Takes the scope fields through whole_scope, check_scope, whole_identity and decode_proof.
-rust/crates/history/src/identity/restore.rs	encode	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
-rust/crates/history/src/identity/restore.rs	encode_message	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
-rust/crates/history/src/identity/restore.rs	encode_scope	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
+rust/crates/history/src/identity/restore.rs	encode	shell	Checks the predecessor and marker time, encodes the optional scope and serializes the record built by restored_message.
+rust/crates/history/src/identity/restore.rs	encode_message	shell	Serializes the message built by encode_scope.
+rust/crates/history/src/identity/restore.rs	encode_scope	shell	Checks the scope and presence of cut evidence, consults records_frame for exact cuts and packages the fields through scope_message.
 rust/crates/history/src/identity/restore.rs	exact_bytes	shell	Converts bytes to an array of the length that its type states.
 rust/crates/history/src/identity/restore.rs	invalid	shell	Attaches INVALID_RESTORE to the supplied wording.
 rust/crates/history/src/identity/restore.rs	malformed_scope	shell	Supplies the fixed wording for a malformed scope to invalid.
-rust/crates/history/src/identity/restore.rs	try_decode	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
+rust/crates/history/src/identity/restore.rs	try_decode	shell	Reads the restore record with proto::Restored and maps framing failures to invalid before converting the fields.
 rust/crates/history/src/identity/restore.rs	try_from	shell	Takes the stored fields in order, each pair through both_stated, and refuses an absent one by name.
 rust/crates/history/src/identity/statement_text.rs	from_slice	shell	hex and byte-slice parsing wrapper ending in verified BirthStatement::new
 rust/crates/history/src/identity/statement_text.rs	try_from	shell	hex and byte-slice parsing wrapper ending in verified BirthStatement::new

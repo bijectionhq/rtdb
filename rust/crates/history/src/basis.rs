@@ -109,7 +109,7 @@ impl History {
             BasisSelector::Exact(version) => version,
         };
         let cut = Cut { version, ..self.head };
-        match select(self.version_floor, self.head.version(), restores, version) {
+        match self.selection(version, restores) {
             Selection::Undone(link) => Err(Anomaly::cut_undone(
                 cut.database_id(), link.marker.0, link.cap.0, link.cap_time.map(|time| time.0),
             )),
