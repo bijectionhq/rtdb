@@ -24450,8 +24450,7 @@ rust/crates/maintenance/src/failure.rs	describe_state	shell	formats the removal 
 rust/crates/maintenance/src/failure.rs	evidence	shell	maps file_evidence to the storage evidence type
 rust/crates/maintenance/src/failure.rs	fmt	shell	formats the typed incident and its selected evidence
 rust/crates/maintenance/src/failure.rs	holding	shell	adds the unread row to a file description
-rust/crates/maintenance/src/failure.rs	late_publication	shell	Constructs the fixed JOB_LATE anomaly with its upload deadline message through Anomaly::from_code
-rust/crates/maintenance/src/failure.rs	late_publication	shell	constructs the typed JOB_LATE anomaly with its publication diagnostic
+rust/crates/maintenance/src/failure.rs	late_publication	shell	Constructs a JOB_LATE anomaly with the fixed upload claim expiry diagnostic.
 rust/crates/maintenance/src/failure.rs	name	shell	delegates to named
 rust/crates/maintenance/src/failure.rs	named	shell	parses the physical name and projects its history name
 rust/crates/maintenance/src/failure.rs	new	shell	packages diagnostic fields with validated labels, object names and row counts
@@ -24462,8 +24461,7 @@ rust/crates/maintenance/src/failure.rs	refused	shell	dispatches the refusal vari
 rust/crates/maintenance/src/failure.rs	refused_by	shell	reads typed refusal context from the anomaly
 rust/crates/maintenance/src/failure.rs	stopped	shell	selects the diagnostic text for the job variant
 rust/crates/maintenance/src/failure.rs	unjudged	shell	constructs the refusal of a held row
-rust/crates/maintenance/src/incidents.rs	failed	shell	Logs the failure and records its table, output key and anomaly under the fixed job failure metric.
-rust/crates/maintenance/src/incidents.rs	failed	shell	Logs the supplied compaction failure and records it under the fixed JOB_FAILED metric and code
+rust/crates/maintenance/src/incidents.rs	failed	shell	Forwards the failure to LoggingCompactionObserver and records its table, output key and anomaly code under JOB_FAILED_TOTAL.
 rust/crates/maintenance/src/incidents.rs	outside_bounds	shell	Records the reported bounds violation and database with the fixed OUTSIDE_BOUNDS code
 rust/crates/maintenance/src/incidents.rs	refused	shell	records one incident; the variant names its metric and code
 rust/crates/maintenance/src/incidents.rs	removal_behind	shell	Records the removal and database under the metric selected by RemovalState::throttled
@@ -24547,7 +24545,6 @@ rust/crates/maintenance/src/jobs.rs	derived	shell	packages a derived job request
 rust/crates/maintenance/src/jobs.rs	file_horizon	shell	projects the retry horizon from the file summary
 rust/crates/maintenance/src/jobs.rs	from_files	shell	passes file summaries to receipt planning
 rust/crates/maintenance/src/jobs.rs	held_files	shell	parses held keys into file sets
-rust/crates/maintenance/src/jobs.rs	home_job_owner	shell	decodes the optional Home owner and maps invalid owners to a serde error
 rust/crates/maintenance/src/jobs.rs	lost	shell	constructs the connection loss anomaly
 rust/crates/maintenance/src/jobs.rs	malformed	shell	constructs the malformed message anomaly
 rust/crates/maintenance/src/jobs.rs	names_derived	shell	matches the artefact fields through derived_match
@@ -24761,7 +24758,6 @@ rust/crates/maintenance/src/merge.rs	close	shell	ends the file that is being wri
 rust/crates/maintenance/src/merge.rs	dated_output	shell	opens one output with what the first one carries
 rust/crates/maintenance/src/merge.rs	dated_output_target	shell	reads the target of the policy, or the default one
 rust/crates/maintenance/src/merge.rs	deal_rows	shell	judge decides on each row; output_of names its output
-rust/crates/maintenance/src/merge.rs	default	shell	states the default settings
 rust/crates/maintenance/src/merge.rs	derived_keys	shell	leaves out the sections that an erase masks
 rust/crates/maintenance/src/merge.rs	event_reservation	shell	row_size decides; adds up the rows and reserves their bytes
 rust/crates/maintenance/src/merge.rs	execute	shell	pins the snapshot and its units and runs the job
@@ -24787,7 +24783,7 @@ rust/crates/maintenance/src/merge.rs	merge_task	shell	reads, deals and writes th
 rust/crates/maintenance/src/merge.rs	merge_tasks	shell	merges each task in turn and settles the account of the rows
 rust/crates/maintenance/src/merge.rs	merged_schema	shell	reads which columns the inputs have; keeps_retry_horizons decides on that of the receipts
 rust/crates/maintenance/src/merge.rs	names_its_input	shell	finds the input that holds the row that the error names
-rust/crates/maintenance/src/merge.rs	new	shell	limits_positive decides
+rust/crates/maintenance/src/merge.rs	new	shell	MergeConfig supplies defaults for the given scratch directory. SegmentCompactor wires its ports after merge_step::limits_positive checks both limits.
 rust/crates/maintenance/src/merge.rs	normalize_with_target	shell	spills_to_normalize and leaves_cold_form decide
 rust/crates/maintenance/src/merge.rs	note_erase_times	shell	charges one entry for the time of each erase
 rust/crates/maintenance/src/merge.rs	note_units	shell	notes the units of each row, or refuses the file by a row without readable ones
@@ -24917,21 +24913,17 @@ rust/crates/maintenance/src/typed_projections.rs	retiring_identities	shell	thin 
 rust/crates/maintenance/src/typed_projections.rs	router_section_key	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified typed_projections_step
 rust/crates/maintenance/src/typed_projections.rs	section_publication_moved	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified typed_projections_step
 rust/crates/maintenance/src/typed_projections.rs	whole_table	shell	names the key range of a whole table
-rust/crates/maintenance/src/unit_purge.rs	admitted_by_filter	shell	reads the Bloom filter of a file; one that is absent or unreadable rules nothing out
 rust/crates/maintenance/src/unit_purge.rs	admitted_due	shell	may_hold and earliest_due decide
 rust/crates/maintenance/src/unit_purge.rs	bring_forward	shell	earlier decides; keeps the deadline of one file
 rust/crates/maintenance/src/unit_purge.rs	closed_units	shell	copies each closed unit with its deadline
 rust/crates/maintenance/src/unit_purge.rs	earliest	shell	asks the index and the fail-safe evidence for the live files of each due unit
-rust/crates/maintenance/src/unit_purge.rs	file_hit	shell	held_by answers; reads the exact set only after a hit of the filter
 rust/crates/maintenance/src/unit_purge.rs	finish_within	shell	all_in_time decides over the rewrites in the order of their deadlines
 rust/crates/maintenance/src/unit_purge.rs	get	shell	looks one file up
-rust/crates/maintenance/src/unit_purge.rs	held_by	shell	earliest_due decides; asks the filter, then the exact set
 rust/crates/maintenance/src/unit_purge.rs	holds	shell	is_current decides for a file whose descriptor is another object
 rust/crates/maintenance/src/unit_purge.rs	judge	shell	earlier and owing decide; merges what each file owes into the hits
 rust/crates/maintenance/src/unit_purge.rs	judge_held	shell	holds answers for each file; judges those under the lock
 rust/crates/maintenance/src/unit_purge.rs	judge_read	shell	is_ahead decides which index takes the files; registers and judges them
 rust/crates/maintenance/src/unit_purge.rs	length_of	shell	reads the length that the descriptor states
-rust/crates/maintenance/src/unit_purge.rs	may_hold_units	shell	file_hit answers for the units without a deadline
 rust/crates/maintenance/src/unit_purge.rs	register	shell	files the evidence under the kind that it has
 rust/crates/maintenance/src/unit_purge.rs	retire_absent	shell	removes every file that is not live
 rust/crates/maintenance/src/unit_purge.rs	scan	shell	collected_in_window and keeps_table decide; scans the tables and drops the indexes that are gone
