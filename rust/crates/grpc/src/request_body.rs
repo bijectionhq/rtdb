@@ -13,6 +13,7 @@ mod request_body_step;
 use std::{pin::Pin, sync::{Arc, Mutex, PoisonError}, task::{Context, Poll}, time::Duration};
 
 use http_body::{Body as _, Frame, SizeHint};
+use request_body_step::{Charge, Fragment};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Anomaly;
 use rtdb_wire::grpc::anomaly;
@@ -118,25 +119,22 @@ impl Framing {
     fn advance(&mut self, mut data: &[u8]) -> bool {
         let mut completed = false;
         while !data.is_empty() {
-            let count = request_body_step::frame_take(self.partial, PREFIX, self.remaining, data.len());
+            let (count, part) = request_body_step::fragment(self.partial, PREFIX, self.remaining, data.len());
             let (taken, rest) = data.split_at(count);
-            if self.partial < PREFIX {
-                for (to, from) in self.prefix.iter_mut().skip(self.partial).zip(taken) {
-                    *to = *from;
+            match part {
+                Fragment::Prefix { ready } => {
+                    for (to, from) in self.prefix.iter_mut().skip(self.partial).zip(taken) {
+                        *to = *from;
+                    }
+                    if ready {
+                        let [_, length @ ..] = self.prefix;
+                        self.remaining = u32::from_be_bytes(length) as usize;
+                    }
                 }
-                if request_body_step::prefix_ready(self.partial, taken.len(), PREFIX) {
-                    let [_, length @ ..] = self.prefix;
-                    self.remaining = u32::from_be_bytes(length) as usize;
-                }
-            } else {
-                self.remaining = request_body_step::body_left(self.remaining, taken.len());
+                Fragment::Body { left } => self.remaining = left,
             }
-            self.partial = request_body_step::with_frame(self.partial, taken.len());
+            (self.partial, completed) = request_body_step::after_fragment(self.partial, count, PREFIX, self.remaining, completed);
             data = rest;
-            if request_body_step::message_complete(self.partial, PREFIX, self.remaining) {
-                self.partial = 0;
-                completed = true;
-            }
         }
         completed
     }
@@ -157,18 +155,15 @@ struct MeteredBody {
 
 impl MeteredBody {
     fn hold(&mut self, bytes: usize) -> Result<(), Status> {
-        if bytes == 0 {
-            self.charge = None;
-            return Ok(());
+        let exclusive = self.charge.as_mut().and_then(|(large, charge)| Arc::get_mut(charge).map(|held| (*large, held)));
+        match request_body_step::charge_for(bytes, SMALL, exclusive) {
+            Charge::Release => self.charge = None,
+            Charge::Settle(held) => return held.settle_to(bytes).map_err(anomaly),
+            Charge::Reserve(large) => {
+                let charge = self.memory.of_size(bytes).reserve(bytes).map_err(anomaly)?;
+                self.charge = Some((large, charge));
+            }
         }
-        let large = request_body_step::large_message(bytes, SMALL);
-        if let Some((was_large, charge)) = &mut self.charge && *was_large == large
-            && let Some(charge) = Arc::get_mut(charge)
-        {
-            return charge.settle_to(bytes).map_err(anomaly);
-        }
-        let charge = self.memory.of_size(bytes).reserve(bytes).map_err(anomaly)?;
-        self.charge = Some((large, charge));
         Ok(())
     }
 
@@ -275,6 +270,19 @@ mod tests {
 
     async fn next(body: &mut Body) -> Option<Result<Frame<Bytes>, Status>> {
         std::future::poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)).await
+    }
+
+    #[test]
+    fn a_completed_empty_message_counts_even_before_a_split_length() {
+        let mut framing = Framing::default();
+        let mut frame = message(0, 0);
+        frame.extend_from_slice(&[0, 0, 0]);
+        assert!(framing.advance(&frame));
+        assert_eq!((framing.partial, framing.remaining), (3, 0));
+        assert!(!framing.advance(&[0, 2, 7]));
+        assert_eq!((framing.partial, framing.remaining), (PREFIX + 1, 1));
+        assert!(framing.advance(&[7]));
+        assert_eq!((framing.partial, framing.remaining), (0, 0));
     }
 
     #[test]

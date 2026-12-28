@@ -52,6 +52,33 @@ pub(crate) fn large_message(bytes: usize, small: usize) -> bool {
     bytes > small
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Charge<T> {
+    Release,
+    Settle(T),
+    Reserve(bool),
+}
+
+/// Only an exclusive reservation in the same budget can follow the message as it grows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if bytes == 0 { Charge::Release } else {
+        match exclusive {
+            Some((was_large, held)) if was_large == (bytes > small) => Charge::Settle(held),
+            _ => Charge::Reserve(bytes > small),
+        }
+    },
+))]
+pub(super) fn charge_for<T>(bytes: usize, small: usize, exclusive: Option<(bool, T)>) -> Charge<T> {
+    if bytes == 0 {
+        return Charge::Release;
+    }
+    let large = large_message(bytes, small);
+    match exclusive {
+        Some((was_large, held)) if was_large == large => Charge::Settle(held),
+        _ => Charge::Reserve(large),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <= available,
         out == if partial < prefix {
@@ -79,6 +106,35 @@ pub(crate) fn body_left(remaining: usize, taken: usize) -> usize {
     remaining - taken
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Fragment {
+    Prefix { ready: bool },
+    Body { left: usize },
+}
+
+/// Stop at the next boundary even when the frame already contains the next message.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <= available,
+    available > 0 && (partial < prefix || remaining > 0) ==> out.0 > 0,
+    partial < prefix ==> (
+        partial + out.0 <= prefix && (out.0 == available || partial + out.0 == prefix)
+        && out.1 == (Fragment::Prefix { ready: partial + out.0 == prefix })
+    ),
+    partial >= prefix ==> (
+        out.0 <= remaining && (out.0 == available || out.0 == remaining)
+        && out.1 == (Fragment::Body { left: (remaining - out.0) as usize })
+    ),
+))]
+pub(super) fn fragment(partial: usize, prefix: usize, remaining: usize, available: usize) -> (usize, Fragment) {
+    let count = frame_take(partial, prefix, remaining, available);
+    let part = if partial < prefix {
+        Fragment::Prefix { ready: prefix_ready(partial, count, prefix) }
+    } else {
+        Fragment::Body { left: body_left(remaining, count) }
+    };
+    (count, part)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == charged(partial, received),
 ))]
@@ -91,6 +147,16 @@ pub(crate) fn with_frame(partial: usize, received: usize) -> usize {
 ))]
 pub(crate) fn message_complete(partial: usize, prefix: usize, remaining: usize) -> bool {
     partial >= prefix && remaining == 0
+}
+
+/// A later partial message in the same frame keeps the earlier completion.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == if partial + taken >= prefix && remaining == 0 { 0int } else { charged(partial, taken) },
+    out.1 <==> (completed || (partial + taken >= prefix && remaining == 0)),
+))]
+pub(super) fn after_fragment(partial: usize, taken: usize, prefix: usize, remaining: usize, completed: bool) -> (usize, bool) {
+    let size = with_frame(partial, taken);
+    if message_complete(size, prefix, remaining) { (0, true) } else { (size, completed) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -125,6 +191,17 @@ pub(crate) fn reset_timer(first: bool, completed: bool, size: usize, from: Optio
         None => false,
     };
     first || completed || grew
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_charge_can_only_be_settled_in_its_own_size_class() {
+    assert!(matches!(charge_for(0, 8, Some((false, 7))), Charge::Release));
+    assert!(matches!(charge_for(8, 8, Some((false, 7))), Charge::Settle(7)));
+    assert!(matches!(charge_for(9, 8, Some((false, 7))), Charge::Reserve(true)));
+    assert!(matches!(charge_for(8, 8, Some((true, 7))), Charge::Reserve(false)));
+    assert!(matches!(charge_for(9, 8, Some((true, 7))), Charge::Settle(7)));
+    assert!(matches!(charge_for::<u8>(8, 8, None), Charge::Reserve(false)));
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

@@ -54912,8 +54912,11 @@
         "rtdb_grpc::origin::origin_step::route_header": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::unique": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::relayed_call::Opening::takes": "rust/crates/grpc/src/relayed_call.rs",
+        "rtdb_grpc::request_body::request_body_step::after_fragment": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::body_left": "rust/crates/grpc/src/request_body_step.rs",
+        "rtdb_grpc::request_body::request_body_step::charge_for": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::first_bytes": "rust/crates/grpc/src/request_body_step.rs",
+        "rtdb_grpc::request_body::request_body_step::fragment": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::frame_take": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::large_budget": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::large_message": "rust/crates/grpc/src/request_body_step.rs",
@@ -54957,11 +54960,29 @@
           "find": "Some(parsed) => parsed,",
           "replace": "Some(None) => Some(interactive), Some(parsed) => parsed,"
         },
+        "grpc_after_fragment": {
+          "function": "rtdb_grpc::request_body::request_body_step::after_fragment",
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "else { (size, completed) }",
+          "replace": "else { (size, false) }"
+        },
+        "grpc_charge_for": {
+          "function": "rtdb_grpc::request_body::request_body_step::charge_for",
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "if was_large == large => Charge::Settle(held)",
+          "replace": "if was_large != large => Charge::Settle(held)"
+        },
         "grpc_cross_pool_writer": {
           "function": "rtdb_grpc::admission::admission_step::cross_pool_refused",
           "file": "rust/crates/grpc/src/admission_step.rs",
           "find": "Route::Writer | Route::Watch => cross_pool,",
           "replace": "Route::Watch => cross_pool,\n        Route::Writer => false,"
+        },
+        "grpc_fragment": {
+          "function": "rtdb_grpc::request_body::request_body_step::fragment",
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "Fragment::Body { left: body_left(remaining, count) }",
+          "replace": "Fragment::Body { left: remaining }"
         },
         "grpc_idle_after_end": {
           "function": "rtdb_grpc::egress::egress_step::waits_for_client",

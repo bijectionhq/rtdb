@@ -13,6 +13,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::request_body_step::charge_for": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::fragment": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::after_fragment": "rust/crates/grpc/src/request_body_step.rs",
     "proof::node_step::cache_limit": "rust/crates/host/src/config/node_step.rs",
     "proof::node_step::spill_limit": "rust/crates/host/src/config/node_step.rs",
     "proof::node_step::flight_available": "rust/crates/host/src/config/node_step.rs",
@@ -53,6 +56,57 @@
     "proof::laws::an_index_overrides_archive_sizing": "verification/verus/w20_c13_steps/laws.rs"
   },
   "controls": {
+    "grpc_charge_for": {
+      "defect": "Settles a reservation against the other size class.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "if was_large == large => Charge::Settle(held)",
+          "replace": "if was_large != large => Charge::Settle(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "charge_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_fragment": {
+      "defect": "Keeps already consumed body bytes outstanding.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "Fragment::Body { left: body_left(remaining, count) }",
+          "replace": "Fragment::Body { left: remaining }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "fragment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_after_fragment": {
+      "defect": "Forgets a completed message when the frame ends inside the next message.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "else { (size, completed) }",
+          "replace": "else { (size, false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "after_fragment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_c13_ended_copies_list_more": {
       "defect": "Starts another listing at the round bound.",
       "mutate": [
