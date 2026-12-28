@@ -118,6 +118,7 @@
   "fs2": ["read-tiers"],
   "libc": ["unit-store"],
   "mimalloc": [],
+  "rustix": ["blob"],
   "stacker": ["columnar", "eval", "plan", "query", "query-operators", "session", "sql", "sql-syntax"],
   "tempfile": ["embedded", "read-tiers", "scratch"]
  },

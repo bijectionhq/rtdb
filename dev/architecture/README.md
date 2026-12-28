@@ -370,7 +370,8 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
   It takes the evidence that a cell's region still answers from `rtdb-domain`, so nothing that checks a release links the log.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
-- `rtdb-keys-fs`, `rtdb-read-tiers`, `rtdb-store-fs`, `rtdb-local-log` and `rtdb-ffi-core` may use dependency-free `logkeeper-durable` for publication barriers.
+- `rtdb-keys-fs`, `rtdb-read-tiers`, `rtdb-store-fs` and `rtdb-ffi-core` use `rtdb-blob::durable` for file publication barriers.
+  On Apple targets `rtdb-blob` uses `rustix` for the explicit `fsync` policy.
 - `rtdb-typed-memory` owns the checksum and stamp of its local decision log.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
   It is the decision core of reclamation: key custody, the fork family and the ledger act on its verdicts, so it sits below all three and names none of them.
@@ -791,7 +792,7 @@ Tests of `rtdb-acceptance` and `rtdb-sim` may drive other artifacts except the C
   It passes typed regional failover orders to `rtdb_deploy::operator`, which constructs the wire request and reports the matching reply.
 - `rtdb-host` and `rtdb-ffi-core` may use `rtdb-engine`, and `rtdb-ffi-core` alone `rtdb-engine-memory`.
 - The C roots take only `rtdb-ffi-core`.
-  `rtdb-ffi-core` takes above the passive bands only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-client-api` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-trust` and `rtdb-session` for its ephemeral one.
+  `rtdb-ffi-core` takes above the passive bands only `rtdb-embedded`, `rtdb-blob`, `rtdb-adapter-api` and `rtdb-client-api` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-trust` and `rtdb-session` for its ephemeral one.
   It links no host, cell, account code, protocol server or network client, through any other crate either.
   `tools/crate-graph/ideal.py` holds `rtdb-ffi` and `rtdb-embedded` to their forbidden edges over everything that they link.
   No crate depends on it under any kind, because a C library is a leaf.
