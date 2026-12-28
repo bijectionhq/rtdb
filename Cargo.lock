@@ -5117,7 +5117,6 @@ dependencies = [
  "rtdb-fold-core",
  "rtdb-format",
  "rtdb-frame-evidence",
- "rtdb-geometry",
  "rtdb-history",
  "rtdb-index",
  "rtdb-ipc",

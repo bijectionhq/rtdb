@@ -70,9 +70,7 @@ fn vector_projection(declaration: &IndexDeclaration) -> Result<Kind> {
 fn spatial_projection(declaration: &IndexDeclaration) -> Result<Kind> {
     SpatialSpec::validate_partition_columns(&declaration.partition_columns)?;
     SpatialSpec::decode(&declaration.spec)?;
-    let [column] = declaration.columns.as_slice() else {
-        return Err(rtdb_geometry::spatial_read::invalid("A spatial index requires one geometry column"));
-    };
+    let [column] = declaration.columns.as_slice() else { return Err(invalid_record()); };
     Ok(Kind::Spatial { column: column.clone(), encoding: SpatialEncoding::SqlCover { spec: declaration.spec.clone() } })
 }
 
@@ -807,6 +805,24 @@ mod tests {
         assert!(SqlDerivation::at(&head, &snapshot, at(2).basis.version(), at(2).system_time, None).unwrap().maintains(&key));
         assert!(declarations_at(&head, at(1).basis.version()).is_empty());
         assert_eq!(declarations_at(&head, at(2).basis.version()), [activated]);
+    }
+
+    #[test]
+    fn spatial_projection_reports_invalid_records_for_wrong_column_counts() {
+        use rtdb_format::spatial_index_spec::TAGGED_WKB_V1;
+
+        for columns in [Vec::new(), vec!["first".into(), "second".into()]] {
+            let declaration = IndexDeclaration {
+                table: TableRef::new("public", "places"),
+                name: "by_location".into(),
+                kind: SPATIAL_KIND,
+                columns,
+                partition_columns: Vec::new(),
+                generation: 1,
+                spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
+            };
+            assert_eq!(spatial_projection(&declaration).err().unwrap().code, invalid_record().code);
+        }
     }
 
     #[test]

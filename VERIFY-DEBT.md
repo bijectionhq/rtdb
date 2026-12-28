@@ -12494,3 +12494,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] refactor(graph): move plaintext limits to domain and decouple Flight status (unverified)
   - [ ] `cargo test --locked -p rtdb-grpc-flight arrow`, `cargo test --locked -p rtdb-database last_seen`, `cargo check --locked -p rtdb-domain -p rtdb-reclaim -p rtdb-grpc -p rtdb-query -p rtdb-log -p rtdb-fold-persisted -p rtdb-cell`.
   - [ ] `python3 verification/rtdb/run_area.py plaintext_hold`, `python3 verification/rtdb/link/run.py --area plaintext_hold`, `lake build RTDB.Erase.PlaintextPlaces`. Recheck in-place coverage in domain and reclaim, the host-effects shell and census.
+
+- [ ] fix(fold-persisted): classify malformed spatial projections as invalid records (unverified)
+  - [ ] `cargo test --locked -p rtdb-fold-persisted spatial`. Check malformed stored declarations and verify the SQL projection shell with the new error kind.

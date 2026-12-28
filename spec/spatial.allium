@@ -25,6 +25,7 @@ use "./read.allium" as read
 
 -- A SQL spatial declaration indexes one stored geometry column and admits up to sixteen distinct stored partition columns.
 -- Reserved system columns are refused in both roles.
+-- A persisted spatial declaration with zero or multiple geometry columns is a corrupt index record.
 
 value SpatialDefinition {
     name: String
