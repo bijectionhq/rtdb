@@ -21,7 +21,7 @@ mod refusal;
 mod stream;
 mod writer;
 
-pub use admin::{Admin, Operator, OperatorError, SourceId, StoreId, destruction_message};
+pub use admin::{Admin, Operator, OperatorError, SourceId, StoreAdmin, StoreId, destruction_message};
 pub use frame::{AppendBatch, Frame, FRAME_HEADER_BYTES};
 pub use proof::{DurableRoot, LogCursor, LostCut, root_digest};
 pub use refusal::{MutationError, StorageRefusal};
@@ -165,7 +165,7 @@ impl RtdbLog for Adapter {
         CommitStream { source, reader: self.backend.commits(logkeeper::KeeperId(source.0)) }
     }
 
-    fn admin(&self) -> Admin { Admin(self.backend.admin()) }
+    fn admin(&self) -> Admin { Admin(Arc::clone(&self.backend)) }
 }
 
 impl Adapter {
@@ -216,8 +216,8 @@ impl ClusterConnection {
         Adapter::hosted(client, scope)
     }
 
-    pub async fn admin(&self) -> Result<Admin, StorageRefusal> {
-        logkeeper::Admin::connect(&self.bootstrap, self.credentials.clone()).await.map(Admin).map_err(connection_error)
+    pub async fn admin(&self) -> Result<StoreAdmin, StorageRefusal> {
+        logkeeper::Admin::connect(&self.bootstrap, self.credentials.clone()).await.map(StoreAdmin).map_err(connection_error)
     }
 }
 

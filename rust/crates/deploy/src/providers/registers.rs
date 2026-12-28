@@ -7,7 +7,7 @@ use registers_step as step;
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_log::{Admin, MutationError, Operator, OperatorError, SourceId, StorageRefusal, StoreId};
+use rtdb_log::{MutationError, Operator, OperatorError, SourceId, StorageRefusal, StoreAdmin, StoreId};
 use rtdb_crypto::{Signer, SigningKey};
 use crate::deployment::KeeperBounds;
 use rtdb_blob::StorageRoot;
@@ -33,7 +33,7 @@ pub async fn bind_pool_domain(deployment: &Deployment, name: &str, effects: &Eff
 
 /// Bind a one-operation signer to exactly the declaration the operator requested.
 pub async fn attest_destroyed_store(
-    admin: Admin, deployment: &Deployment, cell: &str, keeper: Uuid, store: Uuid, seed: &std::path::Path,
+    admin: StoreAdmin, deployment: &Deployment, cell: &str, keeper: Uuid, store: Uuid, seed: &std::path::Path,
 ) -> Result<()> {
     let cell = CellName::try_from(cell.to_owned())?;
     let domain = DomainName::try_from(deployment.domain().to_owned())?;

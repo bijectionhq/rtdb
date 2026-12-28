@@ -13023,3 +13023,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - Verify widening once, bound codec rejection, policy joins on replay, exact stamp assignment, deadline saturation/refusal, elapsed-time rounding and suspend-count failures in domain, frame evidence, cell, transaction and held-answer callers.
 - Recheck the Verus deadline, relay and idle-bound mounts against the RTDB arithmetic and validated policy types, including checked unsigned addition, holder rate doubling and all overflow cases.
 - Replay delivery, due-runner and time fault cases after the host probes and private frame fixtures have been converted. No tests or proof commands ran.
+
+## Scoped admin dispatch
+- Exercise the new writer trim refusal/retry case and local and hosted retirement, loss and scope erasure through the bound LogBackend.
+- Verify that only the separately connected operator handle can submit the signed destruction statement. Review the writer test dependency and lockfile using Cargo when execution is permitted.
+- Recheck the rebased embedded Tip birth and reply CommitRequirement proofs. The former private custody roster and its polling deadline are absent from this cutover.

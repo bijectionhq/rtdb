@@ -241,6 +241,8 @@ invariant NoAppendWhileQuarantined {
         writer.log.quarantined implies writer.fenced
 }
 
+-- Trim, retirement, scope erasure and loss declaration run on the scoped backend that issued the log handle.
+-- Only a separately connected operator handle accepts a signed store declaration.
 -- A store declaration uses an administrative client bound to the named cell and deployment domain.
 -- The operator supplies a separate signing seed matching the configured public key.
 -- The signing authority refuses every other cell, domain, keeper or store.

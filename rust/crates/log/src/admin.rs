@@ -64,13 +64,9 @@ impl logkeeper::StoreDestructionAuthority for Authority {
 }
 
 #[derive(Clone)]
-pub struct Admin(pub(crate) logkeeper::Admin);
+pub struct Admin(pub(crate) Arc<dyn logkeeper::LogBackend>);
 
 impl Admin {
-    pub fn with_operator(self, operator: Arc<dyn Operator>) -> Result<Self, StorageRefusal> {
-        self.0.with_operator(Arc::new(Authority(operator))).map(Self).map_err(Into::into)
-    }
-
     /// The caller must persist the image before handing over its digest.
     pub async fn trim(&self, cursor: &LogCursor, digest: [u8; 32]) -> Result<DurableRoot, MutationError> {
         self.0.trim(&cursor.0, digest).await.map(Into::into).map_err(Into::into)
@@ -87,6 +83,15 @@ impl Admin {
     pub async fn declare_loss(&self, database: DatabaseId) -> Result<LostCut, MutationError> {
         let lost = self.0.declare_loss(log_address::log_id(database.uuid())).await?;
         Ok(LostCut { cursor: LogCursor(lost.through_cursor), proof: portable(lost.proof) })
+    }
+}
+
+/// The deployment opens this handle with writer credentials for a specific cluster.
+pub struct StoreAdmin(pub(crate) logkeeper::Admin);
+
+impl StoreAdmin {
+    pub fn with_operator(self, operator: Arc<dyn Operator>) -> Result<Self, StorageRefusal> {
+        self.0.with_operator(Arc::new(Authority(operator))).map(Self).map_err(Into::into)
     }
 
     pub async fn declare_store_destroyed(

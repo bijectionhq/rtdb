@@ -112,7 +112,7 @@ pub async fn activate_due_signing_key(
 /// Open the scoped client before loading the operator seed.
 pub async fn log_admin(
     deployment: &Deployment, file: &Path, cell: &str, effects: &Effects,
-) -> Result<rtdb_log::Admin> {
+) -> Result<rtdb_log::StoreAdmin> {
     let bound = Bound::open(deployment, effects.clone()).await?;
     let (scope, connection) = providers::PoolConnection::open(&bound, file).await?;
     if scope.cell.as_str() != cell { return Err(rtdb_log::StorageRefusal::Unauthorized.anomaly()); }
@@ -121,7 +121,7 @@ pub async fn log_admin(
 
 /// Signs with the operator's key at `seed` that `store` of `keeper` was destroyed, and keeps that word for the nodes of `cell`.
 pub async fn attest_destroyed_store(
-    admin: rtdb_log::Admin, deployment: &Deployment, cell: &str, keeper: Uuid, store: Uuid, seed: &Path,
+    admin: rtdb_log::StoreAdmin, deployment: &Deployment, cell: &str, keeper: Uuid, store: Uuid, seed: &Path,
 ) -> Result<()> {
     providers::attest_destroyed_store(admin, deployment, cell, keeper, store, seed).await
 }
