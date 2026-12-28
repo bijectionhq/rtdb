@@ -167,11 +167,11 @@ fn temporal_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
 }
 
 fn float_type(precision: Option<u64>) -> Result<ScalarType> {
-    match precision {
-        None => Ok(ScalarType::F64),
-        Some(1..=24) => Ok(ScalarType::F32),
-        Some(25..=53) => Ok(ScalarType::F64),
-        Some(p) => Err(rtdb_value::error::Anomaly::from_code(
+    use sql_step::FloatWidth;
+    match sql_step::float_width(precision) {
+        Ok(FloatWidth::Single) => Ok(ScalarType::F32),
+        Ok(FloatWidth::Double) => Ok(ScalarType::F64),
+        Err(p) => Err(rtdb_value::error::Anomaly::from_code(
             rtdb_lang::errors::UNSUPPORTED_PRECISION,
             format!("Unsupported precision: {p}"),
         )),

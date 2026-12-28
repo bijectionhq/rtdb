@@ -137,6 +137,10 @@ pub(crate) const MAX_SQL_DECIMAL_PRECISION: u64 = 64;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const MAX_TEMPORAL_PRECISION: u64 = 9;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const MAX_SINGLE_PRECISION: u64 = 24;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const MAX_DOUBLE_PRECISION: u64 = 53;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const IN_LIST_INLINE_LIMIT: usize = 8;
 
 /// Pure temporal precision resolution (`Microsecond` for `0..=6`, `Nanosecond` for `7..=9`).
@@ -309,6 +313,28 @@ pub(crate) fn sql_decimal_spec(
     if s > i32::MAX as i64 { return Err(DecimalIssue::ScaleOverflow); }
     let bit_width: u16 = if p <= 32 { 128 } else { 256 };
     Ok((p as i32, s as i32, bit_width))
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum FloatWidth { Single, Double }
+
+/// FLOAT(p) takes the narrowest IEEE width with `p` binary digits, and a bare FLOAT is a double. The refused precision is
+/// returned as written.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Ok(FloatWidth::Single) <==> (precision matches Some(p) && 1 <= p && p <= MAX_SINGLE_PRECISION),
+    out == Ok(FloatWidth::Double) <==> (precision is None
+        || (precision matches Some(p) && MAX_SINGLE_PRECISION < p && p <= MAX_DOUBLE_PRECISION)),
+    out is Err <==> (precision matches Some(p) && (p == 0 || p > MAX_DOUBLE_PRECISION)),
+    out matches Err(p) ==> precision == Some(p),
+))]
+pub(crate) fn float_width(precision: Option<u64>) -> Result<FloatWidth, u64> {
+    match precision {
+        Some(p) if p == 0 || p > MAX_DOUBLE_PRECISION => Err(p),
+        Some(p) if p <= MAX_SINGLE_PRECISION => Ok(FloatWidth::Single),
+        _ => Ok(FloatWidth::Double),
+    }
 }
 
 #[derive(Clone, Copy)]

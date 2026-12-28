@@ -8,6 +8,7 @@
     "rust/crates/lang/src/value_ops.rs",
     "rust/crates/lang/src/catalog.rs",
     "rust/crates/sql/src/bind.rs",
+    "rust/crates/sql/src/types.rs",
     "rust/crates/query-operators/src/effect.rs",
     "rust/crates/query-operators/src/expression_execution.rs"
   ],

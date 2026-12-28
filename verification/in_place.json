@@ -105291,6 +105291,7 @@
         "rtdb_sql::sql_step::extended_batch_shape": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::extract_name": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::extraction": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::float_width": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::hex_literal_len_valid": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::subquery_step": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::in_list_item_step": "rust/crates/sql/src/sql_step.rs",
@@ -105600,6 +105601,20 @@
           "file": "rust/crates/sql/src/expression/lowering_step.rs",
           "find": "        None => true,",
           "replace": "        None => false,"
+        },
+        "sql_float_admits_zero_precision": {
+          "function": "rtdb_sql::sql_step::float_width",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(p) if p == 0 || p > MAX_DOUBLE_PRECISION => Err(p),",
+          "replace": "Some(p) if p > MAX_DOUBLE_PRECISION => Err(p),",
+          "defect": "FLOAT(0) is taken as a single."
+        },
+        "sql_float_narrows_25_digits": {
+          "function": "rtdb_sql::sql_step::float_width",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(p) if p <= MAX_SINGLE_PRECISION => Ok(FloatWidth::Single),",
+          "replace": "Some(p) if p <= MAX_SINGLE_PRECISION + 1 => Ok(FloatWidth::Single),",
+          "defect": "FLOAT(25) loses its last binary digit in a single."
         },
         "sql_decimal_spec_allows_negative_scale": {
           "function": "rtdb_sql::sql_step::sql_decimal_spec",

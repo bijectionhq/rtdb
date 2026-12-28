@@ -4,7 +4,7 @@
     "rust/crates/query-operators/src/vectorized_filter.rs",
     "rust/crates/query-operators/src/theta.rs",
     "rust/crates/query-scan/src/page_metadata.rs",
-    "rust/crates/sql/src/subquery.rs"
+    "rust/crates/sql/src/attachment.rs"
   ],
   "flags": [
     "--no-external-by-default"

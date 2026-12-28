@@ -27,6 +27,8 @@
     "rust/crates/sql/src/types.rs",
     "rust/crates/sql/src/period.rs",
     "rust/crates/sql/src/window.rs",
+    "rust/crates/sql/src/attachment.rs",
+    "rust/crates/sql/src/subquery.rs",
     "rust/crates/sql/src/expression.rs",
     "rust/crates/sql/src/json_access.rs",
     "rust/crates/sql/src/batch.rs",
@@ -124,6 +126,7 @@
     "proof::sql_step::sql_decimal_spec": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::custom_type": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::decimal_cast": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::float_width": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::declared_temporal": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::cast_precision_unit": "rust/crates/sql/src/sql_step.rs",
@@ -1840,6 +1843,40 @@
         {
           "file": "rust/crates/sql/src/sql_step.rs",
           "function": "sql_decimal_spec",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_float_admits_zero_precision": {
+      "defect": "FLOAT(0) is taken as a single.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(p) if p == 0 || p > MAX_DOUBLE_PRECISION => Err(p),",
+          "replace": "Some(p) if p > MAX_DOUBLE_PRECISION => Err(p),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "float_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_float_narrows_25_digits": {
+      "defect": "FLOAT(25) loses its last binary digit in a single.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(p) if p <= MAX_SINGLE_PRECISION => Ok(FloatWidth::Single),",
+          "replace": "Some(p) if p <= MAX_SINGLE_PRECISION + 1 => Ok(FloatWidth::Single),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "float_width",
           "category": "postcondition not satisfied"
         }
       ]
