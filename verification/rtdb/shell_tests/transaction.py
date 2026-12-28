@@ -415,7 +415,7 @@ class TransactionShellTests(ShellCase):
              "Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, name), key),",
              ("Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, Place::Home, key),",)),
             ("a declared row's cell is the placer's cell of its declared place",
-             "Some((name, _)) => cell_in(snapshot.lineage_keys(), table, declared_place(head, table, name), key),",
+             "Some((name, _)) => cell_in(snapshot.lineage_keys(), table, declared_place(head, table, &name), key),",
              ("Some((name, _)) => cell_in(snapshot.lineage_keys(), table, Place::Home, key),",)),
             ("a derived row's iid is its base row's first eight iid bytes then eight bytes of its own digest, so its cell is its base row's",
              "bytes[..8].copy_from_slice(&base.0[..8]);\n        bytes[8..].copy_from_slice(&digest[..8]);",
@@ -1658,14 +1658,14 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements("kept-total-erasure", law, original, (replacement,))
         self.check_rejected_replacements(
             "kept-total-erasure", "replaying a typed erase carries only the logical place into the kept total",
-            "let (place, _) = rtdb_value::place::split_key(key).ok_or_else(crate::errors::invalid_record)?;",
+            "let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(crate::errors::invalid_record)?;",
             ("let place = key.as_slice();",),
         )
         self.check_rejected_replacements(
             "kept-total-erasure", "replaying a typed erase carries only the logical place into the kept total",
-            "meta = meta.keep_total_count(table, place, projection, 1, floor)?;",
+            "meta = meta.keep_total_count(table, &place, projection, 1, floor)?;",
             ("", "meta = meta.keep_total_count(table, key, projection, 1, floor)?;",
-             "meta = meta.keep_total_count(table, place, projection, 2, floor)?;"),
+             "meta = meta.keep_total_count(table, &place, projection, 2, floor)?;"),
         )
         kept_reads = "if erased.covers_projection(&projection.partitions, group_by, &projection.filters, &projection.sums) {"
         self.check_rejected_replacements(

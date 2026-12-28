@@ -132,7 +132,7 @@
         "rust/crates/log/src/errors.rs"
       ],
       "require": {
-        "NOT_ENDED is declared NOT_ENDED with public detail public::NOT_ENDED": "pub\\s+const\\s+NOT_ENDED:\\s*Code\\s*=\\s*public::NOT_ENDED\\.named\\(\\s*crate::ended::NOT_ENDED,?\\s*\\);"
+        "NOT_ENDED is declared NOT_ENDED with public detail public::NOT_ENDED": "pub\\s+const\\s+NOT_ENDED:\\s*Code\\s*=\\s*public::NOT_ENDED\\.named\\(\\s*\"rtdb\\.multi/not-ended\",?\\s*\\);"
       }
     },
     {

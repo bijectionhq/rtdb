@@ -74,7 +74,7 @@
     {
       "paths": ["rust/crates/reclaim-ledger/src/collection.rs"],
       "require": {
-        "each retirement boundary uses a fresh witnessed deadline": "(?s)pub async fn witness_retirement\\(.*?let now = time\\.witness_scope\\(\\)\\.await\\?;\\s+let lease_deadline = rtdb_log::WitnessedDeadline::after_key_lease\\(now\\)\\?;\\s+let leases: Vec<_> = scopes\\.iter\\(\\)\\.copied\\(\\)\\.map\\(\\|scope\\| RetiredKeyLease \\{ scope, lease_deadline \\}\\)\\.collect\\(\\);\\s+self\\.record_retired_key_leases\\(database, &leases, Some\\(now\\)\\)\\.await"
+        "each retirement boundary uses a fresh witnessed deadline": "(?s)pub async fn witness_retirement\\(.*?let now = time\\.observe\\(\\)\\.await\\?;\\s+let lease_deadline = crate::deadline::Deadline::after_key_lease\\(now\\)\\?;\\s+let leases: Vec<_> = scopes\\.iter\\(\\)\\.copied\\(\\)\\.map\\(\\|scope\\| RetiredKeyLease \\{ scope, lease_deadline \\}\\)\\.collect\\(\\);\\s+self\\.record_retired_key_leases\\(database, &leases, Some\\(now\\)\\)\\.await"
       }
     },
     {

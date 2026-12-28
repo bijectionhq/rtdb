@@ -2032,7 +2032,7 @@ class WriterShellTests(ShellCase):
     def test_a_second_opening_of_a_birth_makes_the_checks_of_the_first(self):
         for law, original, mutant in (
             ("the first record of a continuing segment is its boundary cut or a fork's genesis",
-             "matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked { .. }))", "first.genesis.is_some()"),
+             "matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked))", "first.genesis.is_some()"),
             ("a birth's basis is checked at every open until its first record lands",
              "if through == opened {\n            self.check_root_basis", "if clean_cold {\n            self.check_root_basis"),
         ):

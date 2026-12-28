@@ -122,7 +122,8 @@ class ControlPlaneShellTests(ShellCase):
              "policy_floor: witness.policy_floor()", "policy_floor: witness.effective_bounds()"),
             ("node heads forward the requested minimum", "self.seats.fork_time(minimum)", "self.seats.fork_time(Default::default())"),
             ("the pool obtains a fresh witness for the requested minimum",
-             "witness_scope_for_policy(minimum.into_inner())", "witness_scope()"),
+             "ForkTimeWitness::from_window(witnessed, minimum)",
+             "ForkTimeWitness::from_window(witnessed, rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT)"),
         ):
             self.check_rejected_replacements("authz-receipt-birth", law, original, (replacement,))
 
@@ -3251,7 +3252,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the seated pass rechecks the root and tenure before settling", "passed.map(|_| progress)", "Ok(progress)"),
             ("the seated pass rechecks the root and tenure before settling",
              "seat.writer().apply_lineage_masks().await?;\n        seat.writer().flush().await?;", "seat.writer().flush().await?;"),
-            ("future horizons rearm above the pacing floor", "Left::Until(rtdb_cell::maintenance::pacing::pacing_millis(at_micros))", "Left::Until(at_micros / 1_000)"),
+            ("future horizons rearm above the pacing floor", "Left::Until(crate::maintenance::pacing::pacing_millis(at_micros))", "Left::Until(at_micros / 1_000)"),
             ("the maintenance fire reserves before dispatch and settles its successor",
              "timers.retime_fire(&claim.work, now, again_at, Attempt::Succeeded)", "timers.settle(&claim.work, now)"),
             ("a simultaneous rearm survives successful settlement",

@@ -1453,7 +1453,7 @@ class ReclamationShellTests(ShellCase):
             ("a disposing child leaves the family only on its settled receipt",
              "        if self.finish_disposal(child, retirement).await?.is_none() { return Ok(false); }\n", ""),
             ("a rootless issuer needs its own settled disposal past the lease",
-             "disposed.lease_deadline.judge(time.witness_scope().await?) == rtdb_log::DeadlineVerdict::Past", "true"),
+             "disposed.lease_deadline.judge(time.observe().await?) == rtdb_reclaim_ledger::deadline::Verdict::Past", "true"),
             ("a missing entry alone cannot settle a member review",
              "CollectionRecords::new(store).disposal_settled(issuer).await?", "records.disposal_settled(member).await?"),
         ):
@@ -1490,7 +1490,7 @@ class ReclamationShellTests(ShellCase):
                                          "commit(&path(lineage, name), Change::Keep).await?.held {\n            Held::Retired => return Ok(SwapClosure::Gone),", ("commit(&other, Change::Keep).await?.held {\n            Held::Retired => return Ok(SwapClosure::Gone),",))
         for original, replacements in (
             ("!evidence.settle_keyrings(self.storage.units(), turn).await?", ("false",)),
-            ("after_key_lease(self.time.witness_scope().await?)", ("after(now, L_KEY)",)),
+            ("after_key_lease(self.time.observe().await?)", ("after(now, L_KEY)",)),
         ):
             self.check_rejected_replacements(
                 "page-successors", "recovery fences all attempts before the regional walk and samples the reader deadline afterwards",
@@ -1590,7 +1590,7 @@ class ReclamationShellTests(ShellCase):
             (opening + "        let _ = self.segment_keys.get(&self.db, SegmentId(0)).await;\n",))
         self.check_rejected_replacements(
             "keyring-lease", "each retirement boundary uses a fresh witnessed deadline",
-            "let lease_deadline = rtdb_log::WitnessedDeadline::after_key_lease(now)?;",
+            "let lease_deadline = crate::deadline::Deadline::after_key_lease(now)?;",
             ("let lease_deadline = old;",),
         )
         for law, original, mutant in (
