@@ -10947,6 +10947,14 @@ rust/crates/embedded/src/engine.rs	storage_witness	shell	Reads the head metadata
 rust/crates/embedded/src/engine.rs	verdict	shell	Maps live_witness invalidation and stability to the reference result.
 rust/crates/embedded/src/engine.rs	verify	shell	Opens the claim through the storage token provider on the calling thread.
 rust/crates/embedded/src/engine.rs	watch	shell	Opens the query replay and checks its erasure and scope context before returning the live witness.
+rust/crates/embedded/src/feeds.rs	action	shell	Translates adapter edits into native actions, decoding put cells against the supplied definition.
+rust/crates/embedded/src/feeds.rs	change_page	shell	Reads the bounded window from scan_window, forwards restore and expiration markers and assembles receipts from complete adapter pages.
+rust/crates/embedded/src/feeds.rs	changes	shell	Drives the embedded change page on the calling thread.
+rust/crates/embedded/src/feeds.rs	collect	shell	Assigns receipt_index before cursor filtering and projection, stopping at the first event the budget cannot admit.
+rust/crates/embedded/src/feeds.rs	last_restore	shell	Copies the last known restore, leaving the marker absent for unread or empty restore history.
+rust/crates/embedded/src/feeds.rs	project	shell	Follows project_touch and named_touch, builds the admitted images and delegates selection to select_valid.
+rust/crates/embedded/src/feeds.rs	push	shell	Reserves the native delivery under continues_group and only constructs transition evidence admitted by transition_allowed.
+rust/crates/embedded/src/feeds.rs	stop_before	shell	Returns the preceding commit or clears partial-group transitions and resumes at its last receipt, refusing an oversized first change.
 rust/crates/embedded/src/inline.rs	fmt	shell	Writes the fixed diagnostic for an exhausted cooperative yield budget.
 rust/crates/embedded/src/inline.rs	run_inline	shell	Polls the unconstrained local operation up to 4096 times with a no-op waker and returns Suspended on exhaustion.
 rust/crates/embedded/src/maintenance.rs	default	shell	gives the first pause to a new worker

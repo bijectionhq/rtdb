@@ -22,14 +22,14 @@
   },
   {
     "name": "resume_skips_later_commits",
-    "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+    "file": "rust/crates/embedded/src/fold_step.rs",
     "find": "if commit == after { ordinal } else { 0 }",
     "replace": "if commit >= after { ordinal } else { 0 }",
     "theorem": "link_resume_skip"
   },
   {
     "name": "split_group_is_complete",
-    "file": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
+    "file": "rust/crates/embedded/src/fold_step.rs",
     "find": "previous == Some(incoming)",
     "replace": "previous != Some(incoming)",
     "theorem": "link_same_group"

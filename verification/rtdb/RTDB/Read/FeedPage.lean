@@ -152,6 +152,12 @@ theorem resume_owed {commit after : Nat} (window : after ≤ commit) (ordinal in
       owed commit after (some (decide (ordinal ≤ index))) := by
   by_cases same : commit = after <;> simp [resumeSkip, owed, same] <;> omega
 
+/-- An embedded page can offer a transition at a fresh commit, never in the
+suffix of the commit whose first events the cursor already consumed. -/
+theorem transition_after_resume (commit after ordinal : Nat) :
+    resumeSkip commit after ordinal = 0 ↔ ordinal = 0 ∨ commit ≠ after := by
+  by_cases same : commit = after <;> simp [resumeSkip, same]
+
 def sameGroup (previous : Option Nat) (incoming : Nat) : Prop :=
   previous = some incoming
 

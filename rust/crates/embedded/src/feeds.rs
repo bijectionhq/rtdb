@@ -1,5 +1,6 @@
 //! Convert the core change stream to native receipts at the embedded API boundary.
-use std::num::NonZeroU64;
+use std::{collections::BTreeMap, num::NonZeroU64};
+use crate::fold_step;
 
 use rtdb_adapter_feeds::{
     feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, MissedRestores,
@@ -13,16 +14,16 @@ use rtdb_typed_model::{
         ReceiptedChange, RowChange, Selected, page::{NativeBudget, change_bytes}, range_completeness},
     filter::ValidSelect, interest::Selection, model::{Defined, Row},
 };
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use crate::engine::{Engine, inline, invalid};
 
 fn project(
     touch: &AdapterTouch, selection: &Selection, defined: Option<&Defined>, at: i64,
 ) -> Result<Option<Selected>> {
-    if touch.withheld || (!touch.visible && touch.before.is_empty()) { return Ok(None); }
-    if defined.is_none() && matches!(touch.change,
+    let needs_schema = matches!(touch.change,
         AdapterChange::Put { .. } | AdapterChange::InstantSeries(_) | AdapterChange::Delete | AdapterChange::ErasedSample
-    ) {
+    );
+    if !fold_step::project_touch(touch.withheld, touch.visible, !touch.before.is_empty(), needs_schema, defined.is_some()) {
         return Ok(None);
     }
     let row = |valid, cells| rtdb_tx::typed::cells::row(defined.ok_or_else(invalid)?, &touch.key, valid, cells);
@@ -31,15 +32,8 @@ fn project(
     } else {
         Vec::new()
     };
-    let action = match &touch.change {
-        AdapterChange::InstantSeries(edit) => ChangeAction::InstantSeries(edit.clone()),
-        AdapterChange::Put { cells, valid } => ChangeAction::Put(row(*valid, cells)?),
-        AdapterChange::Delete => ChangeAction::Delete,
-        AdapterChange::Schema => ChangeAction::Schema,
-        AdapterChange::ErasedSample | AdapterChange::ErasedUnnamed => ChangeAction::ErasedAddress,
-        AdapterChange::Erase { .. } | AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => ChangeAction::Erased,
-    };
-    let (place, id) = if touch.key.is_empty() || matches!(touch.change, AdapterChange::Schema) {
+    let action = action(touch, defined)?;
+    let (place, id) = if !fold_step::named_touch(touch.key.is_empty(), matches!(touch.change, AdapterChange::Schema)) {
         (Vec::new(), Vec::new())
     } else {
         let (place, id) = rtdb_storage_encoding::row_key::split_key(&touch.key).ok_or_else(invalid)?;
@@ -47,6 +41,24 @@ fn project(
     };
     let change = RowChange { table: selection.table.clone(), place, id, action, before };
     change.select_valid(selection, ValidSelect::All, touch.visible, at, defined.map(|d| &d.def), touch.origin, std::convert::identity::<Row>)
+}
+
+fn action(touch: &AdapterTouch, defined: Option<&Defined>) -> Result<ChangeAction> {
+    Ok(match &touch.change {
+        AdapterChange::InstantSeries(edit) => ChangeAction::InstantSeries(edit.clone()),
+        AdapterChange::Put { cells, valid } => ChangeAction::Put(rtdb_tx::typed::cells::row(defined.ok_or_else(invalid)?, &touch.key, *valid, cells)?),
+        AdapterChange::Delete => ChangeAction::Delete,
+        AdapterChange::Schema => ChangeAction::Schema,
+        AdapterChange::ErasedSample | AdapterChange::ErasedUnnamed => ChangeAction::ErasedAddress,
+        AdapterChange::Erase { .. } | AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => ChangeAction::Erased,
+    })
+}
+
+fn last_restore(restores: MissedRestores) -> Option<LastRestore> {
+    match restores {
+        MissedRestores::Last(last) => Some(LastRestore { cap: Version(last.cap), at: Version(last.at), cap_time: last.cap_time }),
+        MissedRestores::Never | MissedRestores::Unread => None,
+    }
 }
 
 impl Engine {
@@ -63,12 +75,12 @@ impl Engine {
         let files = DatabaseFiles::from(self.buffers().clone());
         let inside = cursor.ordinal().is_some();
         let start = cursor.version().0;
-        let ceiling = through.unwrap_or(u64::MAX).min(self.cut().basis.position());
+        let (after, ceiling) = fold_step::scan_window(start, inside, through, self.cut().basis.position());
         let definition = read_feed_definition(&head, &files, &selection.table, (start, inside), ceiling).await?;
         if let Some(defined) = &definition.defined { selection.check_projection(&defined.def)?; }
         let request = AdapterChangesRequest {
             columns: None, table: selection.table.table_ref(), ranges: vec![(Vec::new(), None)], pinned_rows: Default::default(),
-            after: start.saturating_sub(u64::from(inside)), after_event: None, scan_events: None,
+            after, after_event: None, scan_events: None,
             through: Some(definition.through), scope: scope.clone(),
         };
         let page = read_adapter_changes_from_floor(&head, &files, &request, self.retained_floor().0).await?;
@@ -77,10 +89,7 @@ impl Engine {
                 cap: Version(past.cap()), at: Version(past.at()), cap_time,
             }),
             AdapterChanges::Expired { end, time, restores } => {
-                let last_restore = match restores {
-                    MissedRestores::Last(last) => Some(LastRestore { cap: Version(last.cap), at: Version(last.at), cap_time: last.cap_time }),
-                    MissedRestores::Never | MissedRestores::Unread => None,
-                };
+                let last_restore = last_restore(restores);
                 return Ok(Changes::Expired(ExpiredFeed { end, time, last_restore }));
             }
             AdapterChanges::Touches { through, touches, times, memory, through_event, .. } => {
@@ -88,41 +97,89 @@ impl Engine {
                 (through, touches, times, memory)
             }
         };
-        let mut next = ChangeCursor::Commit(Version(through));
-        let mut groups: Vec<ChangeGroup<ReceiptedChange>> = Vec::new();
-        let mut budget = NativeBudget::new(limits);
+        let mut page = PageBuilder {
+            cursor, selection, defined: definition.defined.as_ref(), next: ChangeCursor::Commit(Version(through)),
+            groups: Vec::new(), budget: NativeBudget::new(limits),
+        };
+        page.collect(self.id().0, touches, &times)?;
+        let next = page.next;
+        let ranges = range_completeness(selection, next.version(), next.ordinal().is_some()).collect();
+        Ok(Changes::Page { through: self.stamp(next.version()).await?, cursor: next, groups: page.groups, range_completeness: ranges })
+    }
+}
+
+struct PageBuilder<'a> {
+    cursor: ChangeCursor,
+    selection: &'a Selection,
+    defined: Option<&'a Defined>,
+    next: ChangeCursor,
+    groups: Vec<ChangeGroup<ReceiptedChange>>,
+    budget: NativeBudget,
+}
+
+impl PageBuilder<'_> {
+    fn collect(&mut self, database: [u8; 16], touches: Vec<AdapterTouch>, times: &BTreeMap<u64, Timestamp>) -> Result<()> {
         let mut previous = None;
         let mut index = 0;
         for touch in touches {
-            if previous != Some(touch.at) { previous = Some(touch.at); index = 0; }
-            index += 1;
+            index = fold_step::receipt_index(previous, touch.at, index).ok_or_else(invalid)?;
+            previous = Some(touch.at);
             let ordinal = NonZeroU64::new(index).ok_or_else(invalid)?;
-            let receipt = ChangeReceipt { commit: Cut::new(self.id().0, touch.at), ordinal };
-            if cursor.covers(receipt.cursor()) { continue; }
+            let receipt = ChangeReceipt { commit: Cut::new(database, touch.at), ordinal };
+            if self.cursor.covers(receipt.cursor()) { continue; }
             let time = times.get(&touch.at).ok_or_else(invalid)?;
-            let Some(Selected { change, replaced }) = project(&touch, selection, definition.defined.as_ref(), time.0)? else { continue };
-            let new_group = groups.last().is_none_or(|last| last.at.0 != touch.at);
-            if !budget.reserve(groups.len() + usize::from(new_group), change_bytes(&change)) {
-                let last = groups.last_mut().ok_or_else(|| Anomaly::overloaded(
-                    rtdb_value::error::Overload::ChangeFeedBytes, "A change exceeds the native page byte limit",
-                ))?;
-                next = if new_group {
-                    ChangeCursor::Commit(last.at)
-                } else {
-                    for event in &mut last.events { event.transition = None; }
-                    last.events.last().ok_or_else(invalid)?.receipt.cursor()
-                };
-                break;
-            }
-            if new_group { groups.push(ChangeGroup { at: Version(touch.at), events: vec![] }); }
-            let transition = touch.transition_cut.filter(|cut| {
-                *cut == receipt.commit && touch.visible && !touch.origin.masked() && !(inside && touch.at == start)
-            }).and_then(|_| {
-                change.transition(selection, ValidSelect::All, receipt.commit, 0, &ordinal.get().to_be_bytes())
-            });
-            groups.last_mut().ok_or_else(invalid)?.events.push(ReceiptedChange { receipt, transition, replaced, change });
+            let Some(selected) = project(&touch, self.selection, self.defined, time.0)? else { continue };
+            if !self.push(&touch, receipt, selected)? { break; }
         }
-        let ranges = range_completeness(selection, next.version(), next.ordinal().is_some()).collect();
-        Ok(Changes::Page { through: self.stamp(next.version()).await?, cursor: next, groups, range_completeness: ranges })
+        Ok(())
+    }
+
+    fn push(&mut self, touch: &AdapterTouch, receipt: ChangeReceipt, selected: Selected) -> Result<bool> {
+        let Selected { change, replaced } = selected;
+        let new_group = !fold_step::continues_group(self.groups.last().map(|last| last.at.0), touch.at);
+        if !self.budget.reserve(self.groups.len() + usize::from(new_group), change_bytes(&change)) {
+            self.stop_before(new_group)?;
+            return Ok(false);
+        }
+        if new_group { self.groups.push(ChangeGroup { at: Version(touch.at), events: vec![] }); }
+        let transition = touch.transition_cut.filter(|cut| fold_step::transition_allowed(
+            *cut == receipt.commit, touch.visible, touch.origin.masked(), touch.at,
+            self.cursor.version().0, self.cursor.ordinal().map_or(0, NonZeroU64::get),
+        )).and_then(|_| {
+            change.transition(self.selection, ValidSelect::All, receipt.commit, 0, &receipt.ordinal.get().to_be_bytes())
+        });
+        self.groups.last_mut().ok_or_else(invalid)?.events.push(ReceiptedChange { receipt, transition, replaced, change });
+        Ok(true)
+    }
+
+    fn stop_before(&mut self, new_group: bool) -> Result<()> {
+        let last = self.groups.last_mut().ok_or_else(|| Anomaly::overloaded(
+            rtdb_value::error::Overload::ChangeFeedBytes, "A change exceeds the native page byte limit",
+        ))?;
+        self.next = if new_group {
+            ChangeCursor::Commit(last.at)
+        } else {
+            for event in &mut last.events { event.transition = None; }
+            last.events.last().ok_or_else(invalid)?.receipt.cursor()
+        };
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fold_step;
+
+    #[test]
+    fn a_partial_commit_restarts_the_scan_without_reissuing_transitions() {
+        assert_eq!(fold_step::scan_window(5, true, Some(9), 7), (4, 7));
+        assert_eq!(fold_step::scan_window(0, true, None, 7), (0, 7));
+        assert_eq!(fold_step::receipt_index(Some(5), 5, 1), Some(2));
+        assert_eq!(fold_step::receipt_index(Some(5), 6, 2), Some(1));
+        assert!(!fold_step::transition_allowed(true, true, false, 5, 5, 1));
+        assert!(fold_step::transition_allowed(true, true, false, 6, 5, 1));
+        assert!(!fold_step::project_touch(true, true, true, false, true));
+        assert!(!fold_step::project_touch(false, true, false, true, false));
+        assert!(!fold_step::named_touch(false, true));
     }
 }

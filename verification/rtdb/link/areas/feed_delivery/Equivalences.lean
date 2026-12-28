@@ -68,6 +68,7 @@ theorem link_same_group (previous : Option Nat) (incoming : Nat) :
 #print axioms link_same_group
 #print axioms FeedPage.Assembly.keyed_first
 #print axioms FeedPage.Assembly.resume_owed
+#print axioms FeedPage.Assembly.transition_after_resume
 #print axioms FeedPage.Assembly.stopped_prefix
 
 theorem link_open_window (after through head count : Nat) :

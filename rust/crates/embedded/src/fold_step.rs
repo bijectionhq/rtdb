@@ -84,3 +84,56 @@ pub(crate) fn is_genesis(position: u64) -> bool {
 pub(crate) fn successor(position: u64) -> Option<u64> {
     position.checked_add(1)
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: feed_delivery = RTDB.Read.FeedPage.Assembly.sameGroup
+pub(crate) open spec fn same_group(previous: Option<u64>, incoming: u64) -> bool {
+    previous == Some(incoming)
+}
+
+// lean-link: feed_delivery = RTDB.Read.FeedPage.Assembly.resumeSkip
+pub(crate) open spec fn resume_skip(commit: u64, after: u64, ordinal: u64) -> u64 {
+    if commit == after { ordinal } else { 0 }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_group(prior, at)))]
+pub(crate) fn continues_group(prior: Option<u64>, at: u64) -> bool {
+    prior == Some(at)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same && visible && !masked && resume_skip(at, start, ordinal) == 0)))]
+pub(crate) fn transition_allowed(same: bool, visible: bool, masked: bool, at: u64, start: u64, ordinal: u64) -> bool {
+    same && visible && !masked && (ordinal == 0 || at != start)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!withheld && (visible || prior) && (needs_schema ==> defined))))]
+pub(crate) fn project_touch(withheld: bool, visible: bool, prior: bool, needs_schema: bool, defined: bool) -> bool {
+    !withheld && (visible || prior) && (!needs_schema || defined)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(empty || schema)))]
+pub(crate) fn named_touch(empty: bool, schema: bool) -> bool {
+    !empty && !schema
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 as int == (if inside && start > 0 { start - 1 } else { start as int }),
+    out.1 == match through { Some(stop) => if stop < head { stop } else { head }, None => head },
+))]
+pub(crate) fn scan_window(start: u64, inside: bool, through: Option<u64>, head: u64) -> (u64, u64) {
+    let after = if inside && start > 0 { start - 1 } else { start };
+    let end = match through { Some(stop) if stop < head => stop, _ => head };
+    (after, end)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is None) <==> (same_group(previous, at) && count == u64::MAX),
+    out matches Some(index) ==> index as int == (if same_group(previous, at) { count + 1 } else { 1 }),
+))]
+pub(crate) fn receipt_index(previous: Option<u64>, at: u64, count: u64) -> Option<u64> {
+    if continues_group(previous, at) { count.checked_add(1) } else { Some(1) }
+}

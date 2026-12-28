@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/embedded/src/checkpoint.rs",
     "rust/crates/embedded/src/engine.rs",
+    "rust/crates/embedded/src/feeds.rs",
     "rust/crates/embedded/src/reference.rs",
     "rust/crates/embedded/src/session.rs"
   ],
@@ -25,7 +26,13 @@
     "proof::fold_step::advances": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::scan_isolated": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::is_genesis": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::successor": "rust/crates/embedded/src/fold_step.rs"
+    "proof::fold_step::successor": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::continues_group": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::transition_allowed": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::project_touch": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::named_touch": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::scan_window": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::receipt_index": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
     "embedded_retained": {
@@ -228,6 +235,108 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_continues_group": {
+      "defect": "Starts a new group within a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    prior == Some(at)",
+          "replace": "    prior != Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "continues_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_transition_allowed": {
+      "defect": "Includes a transition for a commit resumed partway through.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    same && visible && !masked && (ordinal == 0 || at != start)",
+          "replace": "    same && visible && !masked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "transition_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_project_touch": {
+      "defect": "Discloses a withheld touch.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    !withheld && (visible || prior)",
+          "replace": "    (visible || prior)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "project_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_named_touch": {
+      "defect": "Treats a schema change as a row address.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    !empty && !schema",
+          "replace": "    !empty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "named_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_scan_window": {
+      "defect": "Starts after the unfinished commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    (after, end)\n",
+          "replace": "    (start, end)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "scan_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_receipt_index": {
+      "defect": "Starts a fresh commit at ordinal two.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "count.checked_add(1) } else { Some(1) }",
+          "replace": "count.checked_add(1) } else { Some(2) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "receipt_index",
           "category": "postcondition not satisfied"
         }
       ]
