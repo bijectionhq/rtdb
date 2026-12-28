@@ -222,6 +222,7 @@ class ProtocolsShellTests(ShellCase):
         identity = "A delete carries the exact database and compared revision"
         ruling = "The proof belongs to the requested database"
         read = "Absence supplies the default and present evidence goes through the full decoder"
+        project = "The adapter preserves the optional proof kind and bytes through decoding and verification at the signed cut"
         for law, original, mutant in (
             (write, "if *proof == CommitProof::default()", "if proof.links.is_empty()"),
             (write, "held.as_slice()", "&[]"),
@@ -231,7 +232,13 @@ class ProtocolsShellTests(ShellCase):
             (identity, "order.database_id.0.to_vec()", "Vec::new()"),
             (identity, "Some(order.expected_version)", "None"),
             (ruling, "&told.database_id, &order.database_id.0", "&told.database_id, &told.database_id"),
-            (read, "proof::path(wire.kind,", "proof::path(proof::COMMIT_PATH_V1,"),
+            (read, "proof::path(proof.kind,", "proof::path(rtdb_history::proof::COMMIT_PATH_V1,"),
+            (read, "let Some(proof) = proof else { return Ok(Self::default()) };",
+             "let Some(proof) = proof else { return Err(Invalid::Malformed) };"),
+            (project, "CommitProof::from_envelope(envelope(wire))", "CommitProof::from_envelope(None)"),
+            (project, "kind: wire.kind, bytes: &wire.bytes", "kind: wire.kind, bytes: &[]"),
+            (project, "commit::verify_at(verifier, envelope(wire),", "commit::verify_at(verifier, None,"),
+            (project, "Cut::new(database, version), header_digest", "Cut::new(database, 0), header_digest"),
             ("The serving log admits valid bounds and requires them on capability routes",
              "Some(bounds) if bounds.is_valid() =>", "Some(_) =>"),
         ):

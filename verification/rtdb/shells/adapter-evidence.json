@@ -75,7 +75,15 @@
       ],
       "require": {
         "Only an empty commit proof is omitted and all other proofs carry their four fields": "if \\*proof == CommitProof::default\\(\\) \\{ return None; \\}\\s+let \\(links, successor, seal, held\\) = proof\\.encode\\(\\);\\s+let parts = \\[successor\\.as_slice\\(\\), seal\\.as_slice\\(\\), held\\.as_slice\\(\\)\\];\\s+let bytes = proof::encode\\(parts\\.into_iter\\(\\)\\.chain\\(links\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\);\\s+Some\\(proto::CommitProof \\{ kind: proof::COMMIT_PATH_V1, bytes: bytes\\.into\\(\\) \\}\\)",
-        "Absence supplies the default and present evidence goes through the full decoder": "let Some\\(wire\\) = wire else \\{ return Ok\\(CommitProof::default\\(\\)\\) \\};\\s+let path = proof::path\\(wire\\.kind, \\&wire\\.bytes, rtdb_frame_evidence::commit_proof::MAX_LINKS\\)\\.ok_or\\(Invalid::Malformed\\)\\?;\\s+CommitProof::decode\\(\\&path\\.links, path\\.successor, path\\.seal, path\\.votes\\)"
+        "The adapter preserves the optional proof kind and bytes through decoding and verification at the signed cut": "pub fn from_wire\\(wire: Option<\\&proto::CommitProof>\\) \\-> Result<CommitProof, Invalid> \\{\\s+CommitProof::from_envelope\\(envelope\\(wire\\)\\)\\s+\\}\\s+fn envelope\\(wire: Option<\\&proto::CommitProof>\\) \\-> Option<CommitEnvelope<'_>> \\{\\s+wire\\.map\\(\\|wire\\| CommitEnvelope \\{ kind: wire\\.kind, bytes: \\&wire\\.bytes \\}\\)\\s+\\}\\s+pub\\(super\\) fn verify_at\\(\\s+verifier: \\&dyn ProofVerifier, wire: Option<\\&proto::CommitProof>, database: \\[u8; 16\\], version: u64, header_digest: Digest,\\s+\\) \\-> Result<CommitEvidence, Invalid> \\{\\s+commit::verify_at\\(verifier, envelope\\(wire\\), Cut::new\\(database, version\\), header_digest\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/frame-evidence/src/commit_proof.rs"
+      ],
+      "require": {
+        "Absence supplies the default and present evidence goes through the full decoder": "pub fn from_envelope\\(proof: Option<CommitEnvelope<'_>>\\) \\-> Result<Self, Invalid> \\{\\s+let Some\\(proof\\) = proof else \\{ return Ok\\(Self::default\\(\\)\\) \\};\\s+let path = rtdb_history::proof::path\\(proof\\.kind, proof\\.bytes, MAX_LINKS\\)\\.ok_or\\(Invalid::Malformed\\)\\?;\\s+Self::decode\\(\\&path\\.links, path\\.successor, path\\.seal, path\\.votes\\)\\s+\\}"
       }
     },
     {

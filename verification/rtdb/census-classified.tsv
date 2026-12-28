@@ -120,8 +120,10 @@ rust/crates/adapter-api/src/evidence/certificate.rs	verify_owner_pass_cut	shell	
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_read_page	shell	refuses another database and hands the page to the judge of its evidence
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_registry_comparison_base	shell	uses the cursor when no evidence is provided and otherwise projects registry_comparison_frame
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_wire	shell	version_agrees and core::verify_single_log_owner_cut decide; picks the decoder by the kind of read
-rust/crates/adapter-api/src/evidence/commit.rs	from_wire	shell	Uses the default only for absent evidence and delegates every present field to CommitProof::decode
+rust/crates/adapter-api/src/evidence/commit.rs	envelope	shell	Borrows the original kind and bytes without synthesizing absent evidence.
+rust/crates/adapter-api/src/evidence/commit.rs	from_wire	shell	Delegates absence and full path decoding to CommitProof::from_envelope.
 rust/crates/adapter-api/src/evidence/commit.rs	to_wire	shell	Omits the default proof and projects all four encoded CommitProof fields into CommitEvidence
+rust/crates/adapter-api/src/evidence/commit.rs	verify_at	shell	Passes the original envelope, database, version and header digest to commit::verify_at.
 rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	passes the required answer fields to signed_cut
 rust/crates/adapter-api/src/evidence/cut.rs	committed	shell	maps a refusal from committed_only to the downgrade anomaly
 rust/crates/adapter-api/src/evidence/cut.rs	erasure_certificate	shell	Opens the signed births in order and delegates ancestry to leads_to and certificate verification to verify_erasure.
