@@ -24,8 +24,8 @@ theorem link_advances_catalog (entry : RTDB.Read.EpochSlice.Entry) :
     advances_catalog (entryOf entry) ↔ RTDB.Read.EpochSlice.advancesCatalog entry = true := by
   cases entry <;> simp [advances_catalog, entryOf, RTDB.Read.EpochSlice.advancesCatalog]
 
-theorem link_advances_erasure (entry : RTDB.Read.EpochSlice.Entry) (gates : Bool) :
-    advances_erasure (entryOf entry) gates ↔ RTDB.Read.EpochSlice.advancesErasure gates entry = true := by
+theorem link_advances_erasure (entry : RTDB.Read.EpochSlice.Entry) :
+    advances_erasure (entryOf entry) ↔ RTDB.Read.EpochSlice.advancesErasure entry = true := by
   cases entry <;> simp [advances_erasure, entryOf, RTDB.Read.EpochSlice.advancesErasure]
 
 theorem link_advances_table (entry : RTDB.Read.EpochSlice.Entry) :

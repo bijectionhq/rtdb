@@ -138,7 +138,6 @@ structure Effect (T : Type) where
   table : Option T
   marks : Bool
   keyed : Bool
-  gates : Bool
 
 def Effect.entry (e : Effect T) : Entry := entryOf e.marks e.keyed e.kind
 
@@ -164,7 +163,7 @@ def Stages (kept : T → Bool) (e : Effect T) (s m : Stored T U R V D) : Prop :=
 table that it names, staging it leaves a table that keeps a version as it was. -/
 theorem told (kept : T → Bool) (e : Effect T) (s m : Stored T U R V D) (t : T)
     (step : Stages kept e s m) (keeps : kept t = true)
-    (catalog : advancesCatalog e.entry = false) (erasure : advancesErasure e.gates e.entry = false)
+    (catalog : advancesCatalog e.entry = false) (erasure : advancesErasure e.entry = false)
     (table : e.table = some t → advancesTable e.entry = false) : SameAt t s m := by
   unfold Effect.entry at catalog erasure table
   rcases step with (closes | places) | ⟨rows, closed, ledgers⟩
@@ -210,7 +209,7 @@ inductive StagesAll (kept : T → Bool) : List (Effect T) → Stored T U R V D �
 theorem stages_same (kept : T → Bool) {effects : List (Effect T)} {s f : Stored T U R V D}
     (run : StagesAll kept effects s f) (t : T) (keeps : kept t = true) :
     (∀ e ∈ effects, advancesCatalog e.entry = false) →
-      (∀ e ∈ effects, advancesErasure e.gates e.entry = false) →
+      (∀ e ∈ effects, advancesErasure e.entry = false) →
       (∀ e ∈ effects, e.table = some t → advancesTable e.entry = false) → SameAt t s f := by
   induction run with
   | nil s => intro _ _ _; exact SameAt.refl t s
@@ -238,7 +237,7 @@ structure State (T U R V D : Type) where
 
 def movesCatalog (r : Record T D) : Bool := !r.defines.isEmpty || r.effects.any fun e => advancesCatalog e.entry
 
-def movesErasure (r : Record T D) : Bool := r.effects.any fun e => advancesErasure e.gates e.entry
+def movesErasure (r : Record T D) : Bool := r.effects.any fun e => advancesErasure e.entry
 
 /-- A definition or a drop advances the table, and so does an effect that names it. -/
 def movesTable [DecidableEq T] (kept : T → Bool) (r : Record T D) (t : T) : Bool :=
@@ -313,9 +312,9 @@ theorem step_same (kept : T → Bool) (i : Item T D) (s e : State T U R V D) (t 
           exact Or.inr (List.any_eq_true.mpr ⟨x, mem, told⟩)
         rw [moved] at catalogQuiet
         exact Bool.noConfusion catalogQuiet
-    have erasureEach : ∀ x ∈ r.effects, advancesErasure x.gates x.entry = false := by
+    have erasureEach : ∀ x ∈ r.effects, advancesErasure x.entry = false := by
       intro x mem
-      cases told : advancesErasure x.gates x.entry with
+      cases told : advancesErasure x.entry with
       | false => rfl
       | true =>
         have moved : movesErasure r = true := List.any_eq_true.mpr ⟨x, mem, told⟩

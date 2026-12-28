@@ -15,7 +15,7 @@ pub fn a_written_row_moves_its_table() {
 
 /// A closed unit always advances the erasure version.
 pub fn a_closure_is_told() {
-    let told = moves_erasure(Entry::Closes, false);
+    let told = moves_erasure(Entry::Closes);
     assert(told);
 }
 

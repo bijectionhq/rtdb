@@ -7,6 +7,13 @@
     "theorem": "link_advances_table"
   },
   {
+    "name": "a_row_write_advances_erasure",
+    "file": "rust/crates/domain/src/table_versions/advance_step.rs",
+    "find": "        Entry::Row => false,\n        Entry::Unnamed => false,\n        Entry::Erases => true,",
+    "replace": "        Entry::Row => true,\n        Entry::Unnamed => false,\n        Entry::Erases => true,",
+    "theorem": "link_advances_erasure"
+  },
+  {
     "name": "an_owed_row_changes_no_epoch",
     "file": "rust/crates/tx/src/record_effect/kind.rs",
     "find": "        EffectKind::RowsOwed => Entry::Closes,",

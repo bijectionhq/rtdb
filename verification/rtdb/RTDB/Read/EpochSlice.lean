@@ -7,7 +7,7 @@ set_option autoImplicit false
 
 What a reader may conclude from the versions of a table and of erasure that stood still between two cuts
 (`spec/writer.allium` "Table versions"). An epoch here is such a version.
-`value/src/table_versions/advance_step.rs` decides what one entry of a record advances, for the persisted fold and for the
+`domain/src/table_versions/advance_step.rs` decides what one entry of a record advances, for the persisted fold and for the
 embedded engine, and the link area `epoch_step` binds it to `advancesCatalog`, `advancesErasure`, `advancesTable` and `raise`
 here.
 
@@ -34,23 +34,13 @@ def advancesCatalog : Entry → Bool
   | .defines | .places => true
   | .row | .unnamed | .erases | .closes | .keeps => false
 
-/-- `gates`: the rows of the table decide what an erase reaches. -/
-def advancesErasure (gates : Bool) : Entry → Bool
+/-- Only erasing a row or closing a unit advances erasure. -/
+def advancesErasure : Entry → Bool
   | .erases | .closes => true
-  | .row | .unnamed => gates
-  | .defines | .places | .keeps => false
+  | .defines | .places | .row | .unnamed | .keeps => false
 
-/-- All edits to holds and removals of bindings change the scope of erasure.
-A new live binding leaves the existing scope intact. -/
-def gatesErasure (hold : Bool) (binding : Option Bool) : Bool :=
-  hold || (binding == some false)
-
-theorem row_erasure_quiet (hold : Bool) (binding : Option Bool) :
-    advancesErasure (gatesErasure hold binding) .row = false ↔
-      hold = false ∧ binding ≠ some false := by
-  cases binding with
-  | none => simp [advancesErasure, gatesErasure]
-  | some live => cases live <;> simp [advancesErasure, gatesErasure]
+theorem row_erasure_quiet :
+    advancesErasure .row = false ∧ advancesErasure .unnamed = false := ⟨rfl, rfl⟩
 
 /-- A row version affects the version of its table and the local refund only once. -/
 def excludedFromPurge (owned touched closed : Bool) : Prop :=
@@ -186,7 +176,7 @@ def entryOf : Change K P → Entry
   | .keeps => .keeps
 
 /-- Erasure, of a table whose own rows gate no erase. -/
-def touchesErasure (c : Change K P) : Bool := advancesErasure false (entryOf c)
+def touchesErasure (c : Change K P) : Bool := advancesErasure (entryOf c)
 
 /-- The version of the table. -/
 def touchesWhole (c : Change K P) : Bool := advancesTable (entryOf c)

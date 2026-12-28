@@ -55,7 +55,7 @@ proof fn a_changed_row_is_told(kind: EffectKind, marks: bool, keyed: bool)
     requires change_of(kind) is Some,
     ensures ({
         let entry = entry_of(kind, marks, keyed);
-        advances_table(entry) || (kind is Put && marks && advances_erasure(entry, false))
+        advances_table(entry) || (kind is Put && marks && advances_erasure(entry))
     }),
 {
 }
@@ -64,7 +64,7 @@ proof fn a_changed_row_is_told(kind: EffectKind, marks: bool, keyed: bool)
 proof fn a_ledger_change_is_told(kind: EffectKind, marks: bool, keyed: bool)
     ensures ({
         let (part, entry) = (ledger_of(kind, marks), entry_of(kind, marks, keyed));
-        &&& (part is Closes || part is Versions) ==> advances_erasure(entry, false)
+        &&& (part is Closes || part is Versions) ==> advances_erasure(entry)
         &&& part is Places ==> advances_catalog(entry)
         &&& erasing(kind) ==> !(part is Keeps) || change_of(kind) == Some(RowChange::Row)
     }),
@@ -74,7 +74,7 @@ proof fn a_ledger_change_is_told(kind: EffectKind, marks: bool, keyed: bool)
 // Rows that an erase ends without a name are told to erasure, and a placement to the catalog.
 proof fn an_unnamed_end_is_told(kind: EffectKind, marks: bool, keyed: bool)
     ensures
-        erasing(kind) ==> advances_erasure(entry_of(kind, marks, keyed), false),
+        erasing(kind) ==> advances_erasure(entry_of(kind, marks, keyed)),
         kind is Place ==> advances_catalog(entry_of(kind, marks, keyed)),
 {
 }
