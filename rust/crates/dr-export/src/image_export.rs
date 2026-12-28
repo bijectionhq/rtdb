@@ -78,6 +78,17 @@ pub struct ExportedHistory {
 }
 
 impl ExportedHistory {
+    fn certified(self, at: ExportCut, cut_epoch: Option<WriterEpoch>) -> Result<Self> {
+        let (position, time) = self.through();
+        match certify(position, time.0, cut_epoch.map(|epoch| epoch.0), at.position.0, at.recorded_time.0, at.writer_epoch.0) {
+            Verdict::Exact => Ok(self),
+            Verdict::WrongEpoch => Err(Anomaly::from_code(
+                crate::errors::RECOVERY_WRITER_EPOCH, "The record at the recovery cut was written under another writer tenure",
+            )),
+            Verdict::Gap => Err(unreachable_cut(ScanError::Gap)),
+        }
+    }
+
     /// The keeper position and system time the export reaches.
     pub fn through(&self) -> (u64, Timestamp) {
         let last = self.suffix.iter().flat_map(|extent| extent.records.last()).last()
@@ -98,16 +109,25 @@ impl<'a, S: ReplaySource> Exporter<'a, S> {
         Self { source, storage: source.storage(), incidents }
     }
 
+    async fn replay_root(
+        &self, log: &DatabaseLog, at: Lsn, absent: &'static str, below: &'static str,
+    ) -> Result<rtdb_fold_persisted::durable_roots::RootRef> {
+        let (image, damaged) = newest_replay_base(self.storage.store, log.database(), Some(at)).await?.or_older();
+        let image = export_step::replay_base_step(image, damaged)
+            .map_err(|damage| damage.unwrap_or_else(|| unrooted(absent)))?;
+        self.source.check_replay_base(log, &image)?;
+        let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted(below)); };
+        Ok(root)
+    }
+
     /// Exports `log`'s database at exactly `at` from durable state, opening a reader seat at the checked `head`.
     pub async fn export_image(&self, log: DatabaseLog, head: Versioned<Head>, at: ExportCut) -> Result<ExportedHistory> {
         let database = log.database();
         // The reader below serves the records above an older root, or refuses.
-        let (image, damaged) = newest_replay_base(self.storage.store, database, Some(at.position)).await?.or_older();
-        let image = image.ok_or_else(|| damaged.unwrap_or_else(|| unrooted("The database has no root at or below the recovery cut")))?;
-        self.source.check_replay_base(&log, &image)?;
-        let ColdRoot::Root(root) = image.decode()? else {
-            return Err(unrooted("The recovery cut lies below the database's first root of its own"));
-        };
+        let root = self.replay_root(
+            &log, at.position, "The database has no root at or below the recovery cut",
+            "The recovery cut lies below the database's first root of its own",
+        ).await?;
         let publish = &root.root_publish;
         let reader = self.source.open_reader(log.clone(), head.clone()).await?;
         let db_log = reader.as_ref();
@@ -145,14 +165,7 @@ impl<'a, S: ReplaySource> Exporter<'a, S> {
         let base = self.export_base(database, &root, published, roots).await?;
         let (open_erases, open_erase) = self.export_open_erases(database, version).await?;
         let history = ExportedHistory { base, suffix: split(database, records), open_erases, open_erase, held_rows: HeldRows::NotKnown };
-        let (position, time) = history.through();
-        match certify(position, time.0, cut_epoch.map(|epoch| epoch.0), at.position.0, at.recorded_time.0, at.writer_epoch.0) {
-            Verdict::Exact => Ok(history),
-            Verdict::WrongEpoch => Err(Anomaly::from_code(
-                crate::errors::RECOVERY_WRITER_EPOCH, "The record at the recovery cut was written under another writer tenure",
-            )),
-            Verdict::Gap => Err(unreachable_cut(ScanError::Gap)),
-        }
+        history.certified(at, cut_epoch)
     }
 
     /// The exact Park root is already cut while the writer still owns its tenure and has stopped admitting appends.
@@ -210,17 +223,14 @@ impl<'a, S: ReplaySource> Exporter<'a, S> {
     /// position, the system time recorded there and the writer epoch of the record at that position, read through a
     /// reader seat of its own from durable state. An export at this cut then reaches it exactly.
     pub async fn committed_cut(&self, log: DatabaseLog, head: Versioned<Head>) -> Result<ExportCut> {
-        let database = log.database();
         let reader = self.source.open_reader(log.clone(), head).await?;
         let db_log = reader.as_ref();
         let committed = db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
         // The cut is the committed position whichever root answers, and the export reads the records above that root.
-        let (image, damaged) = newest_replay_base(self.storage.store, database, Some(committed)).await?.or_older();
-        let image = image.ok_or_else(|| damaged.unwrap_or_else(|| unrooted("The database has no root at or below its committed position")))?;
-        self.source.check_replay_base(&log, &image)?;
-        let ColdRoot::Root(root) = image.decode()? else {
-            return Err(unrooted("The committed position lies below the database's first root of its own"));
-        };
+        let root = self.replay_root(
+            &log, committed, "The database has no root at or below its committed position",
+            "The committed position lies below the database's first root of its own",
+        ).await?;
         let publish = &root.root_publish;
         let (mut recorded_time, mut writer_epoch) = (publish.t_through, None);
         let mut scan = db_log.records_for_replay(Lsn(export_step::scan_from(publish.through.0, committed.0))..=committed);
@@ -261,10 +271,7 @@ impl<'a, S: ReplaySource> Exporter<'a, S> {
                 manifests.extend(head.archived_manifests().map(|summary| (summary.manifest_key.clone(), summary.clone())));
             }
         }
-        for (key, summary) in manifests {
-            keys.extend(summary.open(&store, self.storage.memory).await?.referenced_objects()?);
-            keys.insert(key);
-        }
+        self.include_manifests(manifests, &mut keys).await?;
         let files = BoundedCatalog::reachable_files(base, std::sync::Arc::clone(&store), names, cache, self.storage.head_codec);
         futures::pin_mut!(files);
         while let Some(descriptor) = files.next().await {
@@ -272,6 +279,21 @@ impl<'a, S: ReplaySource> Exporter<'a, S> {
                 keys.insert(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
             }
         }
+        self.read_units(keys).await
+    }
+
+    async fn include_manifests(
+        &self, manifests: BTreeMap<ObjectKey, rtdb_catalog::ColdManifestSummary>, keys: &mut BTreeSet<ObjectKey>,
+    ) -> Result<()> {
+        for (key, summary) in manifests {
+            keys.extend(summary.open(self.storage.store, self.storage.memory).await?.referenced_objects()?);
+            keys.insert(key);
+        }
+        Ok(())
+    }
+
+    async fn read_units(&self, keys: BTreeSet<ObjectKey>) -> Result<Vec<ImageUnit>> {
+        let store = self.storage.store;
         let mut units = Vec::with_capacity(keys.len());
         for key in keys {
             let name = key.as_str().to_owned();

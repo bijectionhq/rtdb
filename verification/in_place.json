@@ -141210,6 +141210,7 @@
       "required": {
         "rtdb_dr_export::image_export::cut_step::certify": "rust/crates/dr-export/src/image_export/cut_step.rs",
         "rtdb_dr_export::image_export::cut_step::contribution": "rust/crates/dr-export/src/image_export/cut_step.rs",
+        "rtdb_dr_export::image_export::export_step::replay_base_step": "rust/crates/dr-export/src/image_export/export_step.rs",
         "rtdb_dr_export::image_export::export_step::is_committed": "rust/crates/dr-export/src/image_export/export_step.rs",
         "rtdb_dr_export::image_export::export_step::is_in_root": "rust/crates/dr-export/src/image_export/export_step.rs",
         "rtdb_dr_export::image_export::export_step::reaches": "rust/crates/dr-export/src/image_export/export_step.rs",
@@ -141219,6 +141220,13 @@
         "rtdb_dr_export::image_export::export_step::time_after": "rust/crates/dr-export/src/image_export/export_step.rs"
       },
       "controls": {
+        "missing_replay_damage": {
+          "function": "rtdb_dr_export::image_export::export_step::replay_base_step",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "find": "        None => Err(damaged),",
+          "replace": "        None => Err(None),",
+          "defect": "Lose the cause of an unreadable root when no older image opens."
+        },
         "export_failed_receipt_read": {
           "function": "rtdb_dr_export::image_export::export_step::receipt_status",
           "file": "rust/crates/dr-export/src/image_export/export_step.rs",

@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::export_step::replay_base_step": "rust/crates/dr-export/src/image_export/export_step.rs",
     "proof::export_step::receipt_status": "rust/crates/dr-export/src/image_export/export_step.rs",
     "proof::laws::only_a_published_receipt_settles_an_erase": "verification/verus/w19_c01_steps/laws.rs",
     "proof::image_cut::contribution": "rust/crates/dr-export/src/image_export/cut_step.rs",
@@ -59,6 +60,23 @@
     "proof::laws::an_entry_without_pages_is_never_read": "verification/verus/w19_c01_steps/laws.rs"
   },
   "controls": {
+    "missing_replay_damage": {
+      "defect": "Lose the cause of an unreadable root when no older image opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "find": "        None => Err(damaged),",
+          "replace": "        None => Err(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "function": "replay_base_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "export_missing_receipt": {
       "defect": "A missing receipt settles an erase.",
       "mutate": [

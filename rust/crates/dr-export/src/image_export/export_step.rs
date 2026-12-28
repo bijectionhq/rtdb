@@ -4,6 +4,18 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A readable older image takes precedence over damage to a newer root.
+/// With no image, preserve the difference between damage and absence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match image { Some(base) => Ok(base), None => Err(damaged) },
+))]
+pub(super) fn replay_base_step<T, E>(image: Option<T>, damaged: Option<E>) -> Result<T, Option<E>> {
+    match image {
+        Some(base) => Ok(base),
+        None => Err(damaged),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> requested <= committed))]
 pub(super) fn is_committed(committed: u64, requested: u64) -> bool {
     requested <= committed
