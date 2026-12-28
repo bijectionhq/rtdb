@@ -1,5 +1,5 @@
 # The serving VPC supplies private IPv6 subnets and the cell's trusted member ranges.
-# Logkeeper owns the hosts, their placement and their IAM statements.
+# Logkeeper owns keeper enrollment, placement and host permissions.
 module "keepers" {
   source = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=d622055cc0f20113fecd4c92452520caec03dea5"
 
@@ -18,14 +18,6 @@ module "keepers" {
     follower = aws_security_group.role["follower"].id
   }
   trusted_prefix_list_ids = toset([var.trusted_prefix_lists.ipv6])
-
-  ca_issuer_endpoint     = local.identity_url
-  ca_issuer_function_arn = local.issuer_arn
-  ca_issuer_region       = split(":", local.issuer_arn)[3]
-  ca_issuer_role_arn     = "arn:${local.partition}:iam::${local.account}:role/${var.name}-keeper"
-  ca_issuer_https_ca_pem = var.issuer_https_ca_pem
-  ca_pem                 = local.trust
-  retired_ca_pem         = var.retired_ca_pem
 
   metrics_config           = var.keepers.metrics == null ? null : merge(var.keepers.metrics, { agent_port = local.metrics_agent_port })
   retained_alarm_topic_arn = var.keepers.retained_alarm_topic_arn
@@ -47,8 +39,4 @@ module "keepers" {
     segment_expiry_secs = var.keepers.segment_expiry_secs
   }
   depends_on = [data.aws_ec2_managed_prefix_list.trusted]
-}
-
-locals {
-  keeper_zones = sort(keys(module.keepers.keeper_groups))
 }

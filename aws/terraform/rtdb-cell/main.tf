@@ -3,7 +3,7 @@
 #   registers.tf  the registers bucket, its policy and the control role
 #   control.tf    the control process, which registers the deployment's assignment root at the cell's genesis
 #   storage.tf    the storage domain: data bucket, key buckets, domain KMS key and its replica
-#   keepers.tf    the cell's Logkeeper fleet, placed by regional AZ ID
+#   keepers.tf    the Logkeeper cluster and its client network
 #   ingress.tf    the edge: the ingress service behind the internal network load balancer
 #   pools.tf      the pools, in the home account and in member accounts, and their retirement
 #   capacity.tf   the size of the control, ingress and keeper services
@@ -33,15 +33,14 @@ locals {
     Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }]
   })
 
-  # Keepers take Unix milliseconds. Preserve the same inclusive instant in
-  # RTDB's RFC 3339 field, including the fraction that timeadd omits.
+  # Preserve the inclusive millisecond cutoff in the RFC 3339 field, including the fraction that timeadd omits.
   retirement_times = {
     for ms in toset([for ca in var.retired_ca_pem : ca.retired_at_ms]) :
     tostring(ms) => format("%s.%03dZ", trimsuffix(timeadd("1970-01-01T00:00:00Z", format("%ds", floor(ms / 1000))), "Z"), ms % 1000)
   }
 
   # The cell's deployment, the same for every process of every pool: its trust anchors and identity, the registers
-  # bucket, Logkeeper's own registers bucket and key home, the keepers' zones, `q` and operator key, the storage domain's media, its recovery shipping and designated recovery pool
+  # bucket, Logkeeper's own registers bucket and key home, the writer silence `q` and operator key, the storage domain's media, its recovery shipping and designated recovery pool
   # and a partner Cell's source (recovery_node.tf), and the nodes' CloudWatch destination.
   # A node presents its own identity to clients: its certificate names `<pool>.<ingress hostname>` (identity.tf).
   deployment = <<-YAML
@@ -59,7 +58,6 @@ locals {
             kmsKeyArn: ${aws_kms_key.log.arn}
             replicaKmsKeyArn: ${aws_kms_replica_key.log.arn}
         keepers:
-          zones: [${join(", ", local.keeper_zones)}]
           quietMs: ${var.keepers.q_ms}
           %{if var.keepers.operator_key != null}operatorKey: ${jsonencode(var.keepers.operator_key)}
           %{endif}

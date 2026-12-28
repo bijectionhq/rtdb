@@ -120,7 +120,7 @@ Remove any old `!CloudWatch` entry from the engine settings when upgrading the i
 | `ca_bundle` | The PEM trust anchors that clients and operators verify the cell with.
 | `operator_endpoint` | Where RTDB's operator commands connect: the operator `port` of each Control replica and the issuer's `identity_url`.
 | `alert_rules` | The `rtdb` and `logkeeper` alert rules of this cell, as YAML text to load unchanged (<<_keeper_metrics>>).
-| `health_outputs` | The `pools` by full name with their state and retirement receipt position (<<retire>>), the required `keeper_zones` and the `keeper_endpoints` snapshot by UUID (<<_keepers>>).
+| `health_outputs` | The `pools` by full name with their state and retirement receipt position (<<retire>>) and Logkeeper's `keeper_endpoints` snapshot by UUID (<<_keepers>>).
 | `recovery_partner_endpoint` | A text that a commissioned partner cell takes unchanged as its `recovery_source`, or null without `recovery_partners`.
 |===
 
@@ -145,7 +145,9 @@ Each entry of `pools` is one pool in the home account.
 |===
 | Field | Meaning
 
-| the key | The pool's name: lowercase letters, digits or hyphens, neither `control`, `ingress` nor `keepers`, not of the form `m-<account>-…`, and short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
+| the key | Use 1–63 lowercase letters, digits or hyphens subject to the name restrictions in link:pools.tf[pools.tf].
+The service names `control` and `ingress` belong to the cell, and the form `m-<account>-…` belongs to member accounts.
+Keep `rtdb.<cell>.<pool>.follower` within the IAM role name limit.
 | `class` | The pool's class, a key of `pool_classes`, for the pool's life.
 | `limits` | A node's `quota_bytes`, `max_record_bytes` and `max_open_per_node`; each one not given is the class's.
 | `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`); each one not given is the class's. The node service's `max` is the pool's node bound.
@@ -409,10 +411,12 @@ When `identity` is null (the default), the module creates the cell's identity (`
 * an AWS Private CA in short-lived mode with an EC P-256 key: `ca.type = "ROOT"` (the default, self-signed, for preview cells) or `"SUBORDINATE"`, signed by `ca.parent_arn`, the regional root;
 * the issuance function, an AWS Lambda (`provided.al2023`, arm64) from `issuer.filename`, behind a function URL with `AWS_IAM` auth. Its own role may only issue and read certificates on that CA.
 
-The function maps the caller's task role to the certificate's `{cell, pool}` and the ECS task id to its node id, and issues for 24 hours; processes renew every 8 hours over the same key.
-The `control` role names the reserved pool `control`; no pool may be named `control` or `keepers`.
-Ingress obtains no certificate.
-Keepers enroll through the issuance function, which checks the EC2 role and the instance's actual zone.
+The function maps the caller's task role to the certificate's `{cell, pool}` and the ECS task ID to its node ID.
+Tasks renew their 24-hour certificates every 8 hours over the same key.
+Only the home account can obtain the `control` and `ingress` service identities.
+Ingress receives the wildcard client hostname, and each data pool receives its own hostname.
+Only data pool certificates carry a storage domain.
+Logkeeper manages keeper certificates separately (<<_keepers>>).
 A supplied `identity` must be in the cell's account, and its CA must have an EC key that signs with `SHA256WITHECDSA`.
 
 === Watch the issuer's first start in a cell
@@ -429,7 +433,7 @@ On failure:
 
 * The log group shows `Could not turn off core dumps: <error>`, and the Lambda reports that the runtime exited.
 * Every invocation of the function fails, because each new start stops at the same place. A retry does not help.
-* No certificate is issued. New tasks and new keepers do not start, and running processes lose their identity as their 24-hour certificates end.
+* New RTDB tasks cannot start, and running tasks lose their identity when their 24-hour certificates expire.
 
 In a new cell, stop there: nothing serves yet.
 In a cell that runs, put the previous `issuer.filename` back at once and apply. The running processes renew every 8 hours and need the issuer again before their certificates end.
@@ -440,7 +444,7 @@ Report the error text. Do not remove the call: a core dump of this process would
 
 A live anchor admits connections and verifies evidence.
 A retired anchor verifies retained evidence through its inclusive retirement time.
-Keep the historical list on every process and keeper while any checkpoint, fork, declared loss or directory rests on those signatures.
+Keep the historical list on every RTDB process while any checkpoint, fork, declared loss or directory rests on those signatures.
 
 A CA that the module created itself (`identity` is null) cannot be rotated in place: the module holds one CA and its certificate alone, so a replacement has no time at which both are trusted.
 A cell with data cannot leave that CA behind either, so when it moves to a supplied `identity`, set `identity.ca_trust_pem` to the module's CA certificate and the new one together.
@@ -449,16 +453,18 @@ While that change rolls out, processes with the old bundle refuse the certificat
 To bring in a new CA for a supplied `identity`:
 
 . Create the new CA, and an issuance function that signs with it.
-. Set `identity.ca_trust_pem` to the old and the new CA together, and apply. An RTDB process reads the bundle when it starts, so make sure that each has restarted. A keeper gets the bundle with its instance, and a restart does not change it: refresh the keepers one zone at a time, as for any launch-template change (<<_keepers>>). Go on only when no process and no keeper has the old bundle.
+. Set `identity.ca_trust_pem` to the old and the new CA together, and apply.
+Restart every RTDB process so it reads the new bundle.
 . Give the same bundle to clients and operators (`--trust`).
 . Run the `rotate_founder_trust` operation of Control with the old and the new roots in `roots_der`. Do this while Control still has a certificate of the old CA: only a Control that the recorded roots certify can replace them.
-. Set `identity.url`, `identity.function_arn` and `identity.ca_arn` to the new issuer, and apply. A certificate lives 24 hours. RTDB processes renew after about 8 hours and keepers after about 16.
+. Set `identity.url`, `identity.function_arn` and `identity.ca_arn` to the new issuer, and apply.
+RTDB processes renew after about 8 hours.
 . Stop issuance under the old CA and wait until all processes use new certificates and the old certificates expire.
 . Replace the founder trust with the new roots under the new Control identity.
 . Remove the former CA from live trust and add its PEM to `retired_ca_pem` in the same deployment.
 Use the final certificate's expiration second in Unix milliseconds plus 999 for the inclusive `retired_at_ms`.
 . Before replacing running nodes, open the rendered configuration with the new image to catch repeated keys, live overlap and invalid times.
-Refresh all processes and keeper instances with that configuration, and remove old live trust from clients and operators.
+Refresh all RTDB processes with that configuration, and remove old live trust from clients and operators.
 
 A process that meets evidence without a CA writes an error to its log once for each CA, `No configured CA certifies the signer of this evidence at its time`, with the name of the CA (`issuer`) and the time of the signature (`signed_at_ms`).
 Check the historical list and cutoff against the issuer records before restarting the affected processes.
@@ -495,15 +501,13 @@ The cell downloads Logkeeper's `deploy/terraform/logkeeper-cluster` directly fro
 Keep the source in link:keepers.tf[keepers.tf], the topology and telemetry contracts, and the keeper image on the same revision.
 The upstream module reads its IAM statements from Logkeeper's `contracts/iam.json`.
 The keeper role has no access to RTDB's registers.
-The fleet places one group per regional Availability Zone ID of `keepers.subnet_ids`, at least three.
-The deployment lists those IDs in `keepers.zones`.
-Every listed zone must run keepers.
+Logkeeper owns the keeper CA, instance enrollment, certificate renewal and zone placement.
+Supply at least three private subnets in distinct zones through `keepers.subnet_ids`.
+The cell passes those subnets to Logkeeper and omits zone hints from the RTDB deployment.
 After launch, `health_outputs.keeper_endpoints` maps each certified UUID to its `zone` and `addresses` such as `[2001:db8::1]:5448`.
 The module refuses to publish a partial group.
 Refresh the snapshot after replacement and verify each peer's certificate against its UUID before reading.
 The keeper uses the log registers bucket for build admission and clock evidence.
-Each keeper asks the RTDB issuer to certify its local key on first boot and at renewal, using its IMDSv2 credentials and AZ ID.
-An external `identity` provider must implement the same keeper issuance contract.
 Before a keeper drops a segment it checks the segment key's retirement metadata in both buckets of the log's key home.
 It has no KMS permission, and a keeper that cannot read both answers keeps the segment.
 A new pool needs no change to the running fleet.
@@ -589,7 +593,7 @@ A failed process does not show that the disk is lost: never empty or replace it 
 If the unit does not get ready again, reboot the host.
 The request memory of a keeper (`in_flight_memory_mib`) must be at least 96 MiB. The fleet does not set it, so Logkeeper's default of 256 MiB holds.
 Never start a copy of a keeper's data directory.
-Before you take an authority out of the keepers' trust, start every stopped keeper once (<<_rotate_the_cells_ca>>).
+Follow Logkeeper's operator guide for keeper CA rotation.
 The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
 Each keeper listens on IPv6 TCP port 5448.
 The fleet consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.
@@ -785,7 +789,7 @@ Home ingress serves bootstrap only.
 When the Cell enables member transit, its Store NLB and ingress tasks move to the trusted member VPC that supplies `serving_network`, alongside its Cell-owned pools and keepers.
 The member owner shares those serving and keeper subnets to the Cell account, and provisions their attachment and routes.
 Every client VPC, Home included, then reaches the Store through its own endpoint and the endpoint's local private zone.
-The Cell account retains the attested ingress and keeper roles.
+The Cell account retains the ingress role and hosts the keeper role managed by Logkeeper.
 The trusted IPv6 prefix list gives no access to the Store NLB.
 Cell-owned nodes accept the same-VPC edge's spliced client connections from the ingress security group on port 6432; other member nodes use the Cell's trusted IPv6 prefix list.
 Nodes accept peer requests on port 3001 from nodes, workers, followers, the control process and the edge, over mutual TLS.

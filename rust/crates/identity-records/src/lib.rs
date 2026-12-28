@@ -17,4 +17,4 @@ pub mod errors;
 pub mod subject;
 pub mod member;
 pub use pool_role::{PoolRole, ProcessKind};
-pub use subject::{CONTROL_POOL, INGRESS_POOL, KEEPERS_POOL, CertificatePlacement, Certified, ClientDomain, NodePool, NodeSubject, PoolAddress, SubjectCodec};
+pub use subject::{CONTROL_POOL, INGRESS_POOL, CertificatePlacement, Certified, ClientDomain, NodePool, NodeSubject, PoolAddress, SubjectCodec};

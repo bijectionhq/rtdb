@@ -87,44 +87,6 @@ pub fn member_account_admitted(home: bool, account_open: bool) -> bool {
     home || account_open
 }
 
-/// High-level attestation dispatch route for an AWS caller ARN.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum AttestRoute {
-    Keeper,
-    RejectNonKeeperZone,
-    Operator,
-    Task,
-}
-
-/// Routes an attested caller to keeper attestation, non-keeper zone refusal, operator attestation, or task attestation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Keeper <==> (has_keepers && is_home && role_is_keeper),
-        out is RejectNonKeeperZone <==> (!(has_keepers && is_home && role_is_keeper) && has_requested_zone),
-        out is Operator <==> (!(has_keepers && is_home && role_is_keeper) && !has_requested_zone && is_operator_prefix && !operator_is_task_kind),
-        out is Task <==> (!(has_keepers && is_home && role_is_keeper) && !has_requested_zone && !(is_operator_prefix && !operator_is_task_kind)),
-))]
-pub fn attest_route(
-    has_keepers: bool,
-    is_home: bool,
-    role_is_keeper: bool,
-    has_requested_zone: bool,
-    is_operator_prefix: bool,
-    operator_is_task_kind: bool,
-) -> AttestRoute {
-    if has_keepers && is_home && role_is_keeper {
-        AttestRoute::Keeper
-    } else if has_requested_zone {
-        AttestRoute::RejectNonKeeperZone
-    } else if is_operator_prefix && !operator_is_task_kind {
-        AttestRoute::Operator
-    } else {
-        AttestRoute::Task
-    }
-}
-
 /// Whether an operator caller is in the home account with a single-segment non-empty session name.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (is_home && session_non_empty && !session_has_slash),
@@ -135,22 +97,6 @@ pub fn operator_caller_admitted(
     session_has_slash: bool,
 ) -> bool {
     is_home && session_non_empty && !session_has_slash
-}
-
-/// Whether an EC2 instance ID hex suffix has a valid AWS length (`8` or `17` lowercase hex digits).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (suffix_len == 8 || suffix_len == 17),
-))]
-pub fn instance_id_len_valid(suffix_len: usize) -> bool {
-    suffix_len == 8 || suffix_len == 17
-}
-
-/// Whether `byte` is a lowercase hexadecimal ASCII digit (`0`..=`9` or `a`..=`f`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == ((b'0' <= byte && byte <= b'9') || (b'a' <= byte && byte <= b'f')),
-))]
-pub fn lower_hex_byte(byte: u8) -> bool {
-    (b'0' <= byte && byte <= b'9') || (b'a' <= byte && byte <= b'f')
 }
 
 /// Whether an ECS task session identifier has the exact 32-hex-digit UUID length.
@@ -176,19 +122,6 @@ pub fn issuance_http_status(ok: bool, is_forbidden: bool) -> u16 {
     } else {
         503
     }
-}
-
-/// Whether a `DescribeInstances` response binds the exact reservation count, instance count, owner account, and instance ID.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (reservation_count == 1 && instance_count == 1 && owner_matches && instance_matches),
-))]
-pub fn ec2_placement_matches(
-    reservation_count: usize,
-    instance_count: usize,
-    owner_matches: bool,
-    instance_matches: bool,
-) -> bool {
-    reservation_count == 1 && instance_count == 1 && owner_matches && instance_matches
 }
 
 /// Validation result for Private CA certificate leaf and chain parts.

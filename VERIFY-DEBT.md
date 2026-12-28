@@ -12872,3 +12872,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - refactor(query): opt hosted readers into snapshot execution and parquet (unverified)
   Run `cargo check --locked -p rtdb-query --no-default-features`, `cargo check --locked -p rtdb-query --features persisted`, `cargo test --locked -p rtdb-fold-persisted parquet` and `cargo test --locked -p rtdb-adapter-feeds adapter_changes`.
   Verify Cargo resolution and lockfile, both codec configurations, and the query and fold Verus and Link areas against the new feature boundary.
+
+- refactor(identity): retire keeper enrollment from the RTDB cell CA (Wave 40 Lane 1, source review only)
+  Reconcile the identity URN codec, issuance and evidence checks, identity-issuer bootstrap, cell peer and membership matches, pool validators, deploy and adapter-services callers with the three RTDB pool kinds.
+  Check the identity-aws manifest for unused quick-xml and sha2 dependencies after removing the EC2 client.
+  Exercise identity-records and identity-aws regressions, task and operator renewal, account and domain refusals, and rejection of instance roles and zone SANs before signing.
+  Remove the issuer EC2 grant, origin and environment in rtdb-cell/identity.tf and update variables.tf, deploy-config and deploy to consume the Logkeeper contract without zone hints.
+  The d622055 cluster module still requires issuer and CA inputs.
+  Verify the coordinated Logkeeper pin, client and server trust, independent renewal and endpoint discovery before running the cell Terraform tests.
+  Reconcile spec/trust.allium, the keeper-zone-issuance and keeper-certified-zones shells, census, persisted names and mutations, then recheck certificate_names, pool_role, w12_aigabw_steps and infra_small_crates.

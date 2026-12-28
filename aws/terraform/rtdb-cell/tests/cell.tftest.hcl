@@ -923,7 +923,6 @@ override_module {
   target          = module.keepers
   override_during = plan
   outputs = {
-    keeper_groups = { "eun1-az1" = "rtdb-test-a", "eun1-az2" = "rtdb-test-b", "eun1-az3" = "rtdb-test-c" }
     keeper_endpoints = {
       "00000000-0000-4000-8000-000000000001" = { zone = "eun1-az1", addresses = ["[2001:db8::1]:5448"] }
     }
@@ -1065,11 +1064,8 @@ run "the_cell_pins_aws_api_origins_for_tasks_and_the_issuer" {
       strcontains(local.pool_contract.process.launcher, "export RTDB_AWS_CREDENTIALS=ecs") &&
       aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_CREDENTIALS == "supplied" &&
       aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_HTTPS_CA_PEM == var.aws_https_ca_pem &&
-      aws_lambda_function.issuer[0].environment[0].variables.RTDB_ISSUER_KEEPER_ROLE == "${var.name}-keeper" &&
-      aws_lambda_function.issuer[0].environment[0].variables.RTDB_ISSUER_EC2_ENDPOINT == "https://ec2.eu-north-1.amazonaws.com" &&
       toset(split(" ", aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_HTTPS_ORIGINS)) == toset([
         "https://acm-pca.eu-north-1.amazonaws.com",
-        "https://ec2.eu-north-1.amazonaws.com",
         "https://s3.eu-north-1.amazonaws.com",
         "https://${aws_s3_bucket.registers.bucket}.s3.eu-north-1.amazonaws.com",
       ])
@@ -1118,7 +1114,7 @@ run "a_cell_without_configured_access_states_the_empty_policy_once" {
   }
 }
 
-run "the_cell_composes_logkeeper_by_zone" {
+run "the_cell_uses_logkeeper_endpoints" {
   command = apply
   assert {
     condition = alltrue([
@@ -1129,8 +1125,8 @@ run "the_cell_composes_logkeeper_by_zone" {
     error_message = "The cluster source and the topology and telemetry contracts must pin the same Logkeeper revision."
   }
   assert {
-    condition     = strcontains(local.pool_contract.process.deployment, "zones: [eun1-az1, eun1-az2, eun1-az3]")
-    error_message = "The deployment lists the regional AZ IDs of the composed keeper groups."
+    condition     = !contains(keys(yamldecode(local.pool_contract.process.deployment).deployment.cloud.keepers), "zones")
+    error_message = "Logkeeper owns placement. Pool deployment documents must omit zone hints."
   }
   assert {
     condition = (
@@ -1166,8 +1162,8 @@ run "the_cell_composes_logkeeper_by_zone" {
   }
   assert {
     condition = (
-      local.keeper_zones == tolist(["eun1-az1", "eun1-az2", "eun1-az3"]) &&
-      output.health_outputs.keeper_zones == local.keeper_zones && length(output.health_outputs.pools) == 0 &&
+      toset(keys(output.health_outputs)) == toset(["pools", "keeper_endpoints"]) &&
+      length(output.health_outputs.pools) == 0 &&
       output.health_outputs.keeper_endpoints == module.keepers.keeper_endpoints &&
       one(output.health_outputs.keeper_endpoints["00000000-0000-4000-8000-000000000001"].addresses) == "[2001:db8::1]:5448" &&
       output.operator_endpoint.port == 3006 && output.operator_endpoint.identity_url == local.identity_url &&
@@ -1176,7 +1172,7 @@ run "the_cell_composes_logkeeper_by_zone" {
       yamldecode(local.deployment).deployment.cloud.keepers.quietMs == 10000 &&
       !can(yamldecode(local.deployment).deployment.cloud.keepers.operatorKey)
     )
-    error_message = "The cell tells its keepers' zones and its operator port, and an operator finds the deployment document in the control task."
+    error_message = "Cell health exposes pools and Logkeeper endpoints. Control publishes the operator port and deployment document."
   }
 }
 
@@ -1255,7 +1251,7 @@ run "the_cell_name_must_also_be_a_cluster_name" {
   expect_failures = [var.cell]
 }
 
-run "the_cell_refuses_fewer_than_three_keeper_zones" {
+run "the_cell_requires_three_distinct_keeper_subnets" {
   command = plan
   variables {
     keepers = {
@@ -1739,20 +1735,25 @@ run "the_issuer_reads_home_membership_and_pool_domain_without_write_access" {
 
   assert {
     condition = (
+      toset([for name in keys(one(aws_lambda_function.issuer[0].environment).variables) : name if startswith(name, "RTDB_ISSUER_")]) == toset([
+        "RTDB_ISSUER_ACCOUNT", "RTDB_ISSUER_REGISTERS_BUCKET", "RTDB_ISSUER_CELL",
+        "RTDB_ISSUER_STORAGE_DOMAIN", "RTDB_ISSUER_CA_ARN", "RTDB_ISSUER_CLIENT_DOMAIN",
+      ]) &&
       one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_CLIENT_DOMAIN == "cell-a.example.com" &&
       one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_ACCOUNT == local.account &&
       one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_REGISTERS_BUCKET == aws_s3_bucket.registers.bucket &&
       one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_STORAGE_DOMAIN == var.storage.domain &&
       alltrue([
         for grant in jsondecode(one(aws_iam_role_policy.issuer).policy).Statement :
-        alltrue([for action in flatten([grant.Action]) : action == "s3:GetObject"])
-        if anytrue([for action in flatten([grant.Action]) : startswith(action, "s3:")])
+        alltrue([for action in flatten([grant.Action]) : contains([
+          "acm-pca:IssueCertificate", "acm-pca:GetCertificate", "logs:CreateLogStream", "logs:PutLogEvents", "s3:GetObject",
+        ], action)])
       ]) &&
       alltrue([for sid in ["ReadMemberAccount", "ReadIssuerPoolDomain"] :
         contains([for grant in jsondecode(one(aws_iam_role_policy.issuer).policy).Statement : grant.Sid], sid)
       ])
     )
-    error_message = "The Lambda bootstrap point-reads its admission records in the home bucket and holds no list grant to infer their absence."
+    error_message = "The issuer needs only cell identity settings, admission record reads, certificate issuance and logging."
   }
 }
 
@@ -1787,7 +1788,7 @@ run "retirement_keeps_the_inclusive_millisecond" {
   }
   assert {
     condition     = local.retirement_times["1772366400999"] == "2026-03-01T12:00:00.999Z"
-    error_message = "Keeper and RTDB historical cutoffs must agree through the last millisecond."
+    error_message = "The RTDB historical cutoff must preserve the inclusive millisecond."
   }
 }
 

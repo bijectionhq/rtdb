@@ -174,7 +174,6 @@ pub enum AwsService<'a> {
     Kms,
     CloudWatch,
     AcmPca,
-    Ec2,
     /// The recovery witness table's replica in one region.
     DynamoDb,
     /// The regional STS endpoint a declared-loss reader session is assumed through.
@@ -188,7 +187,6 @@ impl AwsService<'_> {
             Self::Kms => "kms",
             Self::CloudWatch => "monitoring",
             Self::AcmPca => "acm-pca",
-            Self::Ec2 => "ec2",
             Self::DynamoDb => "dynamodb",
             Self::Sts => "sts",
         }

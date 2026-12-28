@@ -19,7 +19,9 @@ Only the break-glass input `allow_domain_rebind` of the cell lets an operator bi
 | `cell` | The four contracts of the cell's `local.pool_contract`, passed unchanged: `identity`, `network`, `storage` and `process`.
 The type in `variables.tf` lists what a pool reads of each.
 The `configured_access` of `process` is every node's engine `authn`, the policy Control records, so no pool input sets a node's access policy.
-| `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control`, `ingress` nor `keepers`, short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
+| `pool` | Use 1–63 lowercase letters, digits or hyphens subject to the name restrictions in link:variables.tf[variables.tf].
+The cell reserves `control` and `ingress` for its services.
+Keep `rtdb.<cell>.<pool>.follower` within the IAM role name limit.
 | `cell_account_cluster_arn` | The ECS cluster that the cell created in the member account. Null for a home pool.
 | `cell_account_network` | The `network` output of the member network module, required alongside the member ECS cluster. Null for a home pool.
 | `cell_account_node_configuration_secret`, `cell_account_secrets_kms_key_arns` | Account-local engine settings and the optional keys for reading them. Supply a local secret if the home contract uses one. The secret states no `authn`.
@@ -77,7 +79,8 @@ Each joins its account's ECS cluster, security group and execution role for its 
 The issuance function maps each task role to the certificate's `{cell, pool}`.
 It certifies `.node` and `.worker` as members, whose certificates carry `urn:logkeeper:role:writer`.
 It certifies `.follower` as a follower and `.analytical` as an analytical reader, whose certificates carry `urn:logkeeper:role:reader` and their own RTDB role.
-Any other role name is refused, and a keeper takes no write under a certificate that does not say `writer`.
+The issuer refuses other data pool roles.
+Logkeeper manages its own keeper certificates and requires `writer` access for writes.
 A follower's `process` section names no role: a process runs only as its certificate names it, so a follower certificate starts only a follower, and a node's or worker's certificate never starts one.
 
 [[metrics]]

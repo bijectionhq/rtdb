@@ -4,12 +4,12 @@ use std::{fmt, ops::Deref, time::SystemTime};
 
 use rtdb_crypto::KeyDigest;
 use rtdb_value::{error::{Anomaly, Result}};
-use rtdb_domain::{names::{AvailabilityZoneId, CellName, DomainName, NodeId, PoolName}};
+use rtdb_domain::names::{CellName, DomainName, NodeId, PoolName};
 
 use crate::{
     names_step::{self, Admits},
     pool_role::{self, PoolKind, PoolRole},
-    subject_step::{self, HostnameMode, PlacementTag, PoolTag, RoleUriKind},
+    subject_step::{self, HostnameMode, PoolTag, RoleUriKind},
 };
 
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
@@ -17,15 +17,12 @@ use crate::{
 pub const CONTROL_POOL: &str = "control";
 /// The cell's HTTPS ingress relay, with no database or storage domain.
 pub const INGRESS_POOL: &str = "ingress";
-/// The cell's Logkeeper processes.
-pub const KEEPERS_POOL: &str = "keepers";
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum NodePool {
     Control,
     Ingress,
-    Keeper,
     Data(PoolName),
 }
 
@@ -34,7 +31,6 @@ impl NodePool {
         match self {
             Self::Control => PoolTag::Control,
             Self::Ingress => PoolTag::Ingress,
-            Self::Keeper => PoolTag::Keeper,
             Self::Data(_) => PoolTag::Data,
         }
     }
@@ -45,7 +41,6 @@ impl NodePool {
             Self::Data(_) => PoolKind::Data,
             Self::Control => PoolKind::Control,
             Self::Ingress => PoolKind::Ingress,
-            Self::Keeper => PoolKind::Keeper,
         }
     }
 
@@ -53,7 +48,6 @@ impl NodePool {
         match self {
             Self::Control => CONTROL_POOL,
             Self::Ingress => INGRESS_POOL,
-            Self::Keeper => KEEPERS_POOL,
             Self::Data(name) => name.as_str(),
         }
     }
@@ -63,14 +57,9 @@ impl TryFrom<String> for NodePool {
     type Error = Anomaly;
 
     fn try_from(name: String) -> Result<Self> {
-        match subject_step::pool_tag_from_name(
-            name == CONTROL_POOL,
-            name == INGRESS_POOL,
-            name == KEEPERS_POOL,
-        ) {
+        match subject_step::pool_tag_from_name(name == CONTROL_POOL, name == INGRESS_POOL) {
             PoolTag::Control => Ok(Self::Control),
             PoolTag::Ingress => Ok(Self::Ingress),
-            PoolTag::Keeper => Ok(Self::Keeper),
             PoolTag::Data => PoolName::try_from(name).map(Self::Data),
         }
     }
@@ -81,7 +70,6 @@ impl From<NodePool> for String {
         match pool {
             NodePool::Control => CONTROL_POOL.into(),
             NodePool::Ingress => INGRESS_POOL.into(),
-            NodePool::Keeper => KEEPERS_POOL.into(),
             NodePool::Data(name) => name.into(),
         }
     }
@@ -217,35 +205,12 @@ const ANALYTICAL_READER_ROLE: &str = "analytical-reader";
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CertificatePlacement {
     StorageDomain(DomainName),
-    KeeperZone(AvailabilityZoneId),
 }
 
 impl CertificatePlacement {
-    fn tag(&self) -> PlacementTag {
-        match self {
-            Self::StorageDomain(_) => PlacementTag::StorageDomain,
-            Self::KeeperZone(_) => PlacementTag::KeeperZone,
-        }
-    }
-
-    fn domain(&self) -> Option<&DomainName> {
-        if !subject_step::placement_is_domain(self.tag()) {
-            return None;
-        }
-        match self {
-            Self::StorageDomain(domain) => Some(domain),
-            Self::KeeperZone(_) => None,
-        }
-    }
-
-    fn zone(&self) -> Option<&AvailabilityZoneId> {
-        if !subject_step::placement_is_zone(self.tag()) {
-            return None;
-        }
-        match self {
-            Self::KeeperZone(zone) => Some(zone),
-            Self::StorageDomain(_) => None,
-        }
+    fn domain(&self) -> &DomainName {
+        let Self::StorageDomain(domain) = self;
+        domain
     }
 }
 
@@ -285,12 +250,6 @@ impl NodeSubject {
         Ok(Self { node, scope, role, placement: None })
     }
 
-    pub fn keeper(node: NodeId, cell: impl Into<String>, zone: AvailabilityZoneId) -> Result<Self> {
-        let scope = PoolAddress::new(cell, KEEPERS_POOL)?;
-        let placement = Some(CertificatePlacement::KeeperZone(zone));
-        Ok(Self { node, scope, role: PoolRole::Keeper, placement })
-    }
-
     pub fn with_domain(mut self, domain: DomainName) -> Result<Self> {
         if !subject_step::subject_domain_admitted(self.scope.is_data()) {
             return Err(invalid("Only a data-pool certificate names a storage domain"));
@@ -300,11 +259,7 @@ impl NodeSubject {
     }
 
     pub fn domain(&self) -> Option<&DomainName> {
-        self.placement.as_ref().and_then(CertificatePlacement::domain)
-    }
-
-    pub fn zone(&self) -> Option<&AvailabilityZoneId> {
-        self.placement.as_ref().and_then(CertificatePlacement::zone)
+        self.placement.as_ref().map(CertificatePlacement::domain)
     }
 }
 
@@ -323,7 +278,7 @@ pub struct Certified {
     pub role: PoolRole,
     pub placement: Option<CertificatePlacement>,
     pub not_after: SystemTime,
-    /// The peer's key digest: the identity key keepers record.
+    /// The digest of the peer's certified identity key.
     pub key: KeyDigest,
 }
 
@@ -334,11 +289,7 @@ impl Certified {
     }
 
     pub fn domain(&self) -> Option<&DomainName> {
-        self.placement.as_ref().and_then(CertificatePlacement::domain)
-    }
-
-    pub fn zone(&self) -> Option<&AvailabilityZoneId> {
-        self.placement.as_ref().and_then(CertificatePlacement::zone)
+        self.placement.as_ref().map(CertificatePlacement::domain)
     }
 
     /// Whether the peer is of the pool of `own` and of its storage domain. A certificate for another domain, from before the
@@ -369,4 +320,30 @@ pub fn same_cell(left: &CellName, right: &CellName) -> bool {
 
 pub fn invalid(message: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_CERTIFICATE, message.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::names_step::Placement;
+
+    #[test]
+    fn only_control_and_ingress_bypass_data_pool_admission() {
+        assert_eq!(NodePool::try_from(CONTROL_POOL.to_owned()).unwrap(), NodePool::Control);
+        assert_eq!(NodePool::try_from(INGRESS_POOL.to_owned()).unwrap(), NodePool::Ingress);
+        for name in ["keepers", "orders", "orders.1"] {
+            let expected = PoolName::try_from(name.to_owned()).ok().map(NodePool::Data);
+            assert_eq!(NodePool::try_from(name.to_owned()).ok(), expected);
+        }
+    }
+
+    #[test]
+    fn no_cell_pool_admits_a_zone_and_only_data_admits_a_domain() {
+        for pool in [PoolKind::Control, PoolKind::Ingress, PoolKind::Data] {
+            assert!(names_step::placement(pool, false, true).is_none());
+            assert!(names_step::placement(pool, true, true).is_none());
+            assert!(matches!(names_step::placement(pool, false, false), Some(Placement::Nothing)));
+            assert_eq!(matches!(names_step::placement(pool, true, false), Some(Placement::Domain)), matches!(pool, PoolKind::Data));
+        }
+    }
 }

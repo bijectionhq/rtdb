@@ -53,9 +53,10 @@ output "alert_rules" {
 
 output "health_outputs" {
   description = <<-EOT
-    What the cell runs. `pools` has every pool by its full name: `state` is `serving` or `retired`, and `position` that of
-    its retirement receipt, null while it serves. A pool that drains is `serving` here; RTDB's operator service tells a
-    drain. `keeper_zones` are the Availability Zone IDs that each have to have a live keeper.
+    `pools` maps each full pool name to its `state` and retirement receipt `position`.
+    A `retired` pool has a receipt position and a `serving` pool has a null position.
+    A draining pool appears as `serving` until retirement.
+    Check the operator service for drain progress.
     `keeper_endpoints` maps each keeper UUID to its zone and IPv6 addresses at the last refresh.
   EOT
   value = {
@@ -63,7 +64,6 @@ output "health_outputs" {
       { for name in local.serving_pools : name => { state = "serving", position = tonumber(null) } },
       { for name, receipt in var.retired_pools : name => { state = "retired", position = receipt.position } },
     )
-    keeper_zones     = local.keeper_zones
     keeper_endpoints = module.keepers.keeper_endpoints
   }
 }

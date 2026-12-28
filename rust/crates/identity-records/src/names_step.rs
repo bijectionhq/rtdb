@@ -75,7 +75,6 @@ pub enum Unread {
 pub enum Placement {
     Nothing,
     Domain,
-    Zone,
 }
 
 /// Whom a TLS configuration admits, by name.
@@ -442,21 +441,18 @@ pub fn reading_role(value: &[u8]) -> Option<PoolRole> {
     }
 }
 
-/// What places a process of a pool, given whether its certificate names a storage domain and a zone. A keeper names its zone
-/// and nothing else, a process of a data pool can name a domain, and one of another pool names neither.
+/// Only a data pool can name a storage domain. No cell certificate can name a zone.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == Some(Placement::Zone) <==> pool is Keeper && zone && !domain,
         out == Some(Placement::Domain) <==> pool is Data && domain && !zone,
-        out == Some(Placement::Nothing) <==> !(pool is Keeper) && !domain && !zone,
+        out == Some(Placement::Nothing) <==> !domain && !zone,
+        out is None <==> zone || (domain && !(pool is Data)),
 ))]
 pub fn placement(pool: PoolKind, domain: bool, zone: bool) -> Option<Placement> {
     match (pool, domain, zone) {
-        (PoolKind::Keeper, false, true) => Some(Placement::Zone),
-        (PoolKind::Keeper, _, _) => None,
         (PoolKind::Data, true, false) => Some(Placement::Domain),
         (_, false, false) => Some(Placement::Nothing),
-        _ => None,
+        (_, _, true) | (PoolKind::Control | PoolKind::Ingress, true, false) => None,
     }
 }
 

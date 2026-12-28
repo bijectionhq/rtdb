@@ -37,7 +37,6 @@ use rtdb_identity_records::{Certified, ClientDomain, PoolAddress, SubjectCodec};
 pub mod accounts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod aws_step;
-pub mod ec2;
 pub mod issuance;
 pub mod errors;
 pub mod network;
@@ -299,7 +298,6 @@ impl IdentityPort for FunctionUrlPort {
 mod tests {
     use super::*;
     use rtdb_identity_records::NodeSubject;
-    use rtdb_domain::names::AvailabilityZoneId;
 
     #[tokio::test]
     async fn issuance_posts_its_signed_request_over_pinned_https() {
@@ -385,7 +383,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_private_ca_uses_the_configured_codec_for_domain_and_zone_sans() {
+    async fn the_private_ca_uses_the_configured_codec_for_pool_and_domain_sans() {
         use rtdb_identity::UrnSubjectCodec;
 
         let clients = ClientDomain::new("cell.example.com").unwrap();
@@ -393,7 +391,6 @@ mod tests {
         let scope = PoolAddress::new("cell", "orders").unwrap();
         let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
         let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(Some(domain.clone()))));
-        let zone = AvailabilityZoneId::parse("euw1-az1").unwrap();
 
         let codec = UrnSubjectCodec::logkeeper();
         let member = NodeSubject::member(node, scope.clone());
@@ -419,13 +416,6 @@ mod tests {
             assert!(uris.clone().all(|uri| !uri.starts_with("urn:logkeeper:role:") && !uri.starts_with("urn:logkeeper:scope:")));
             assert_eq!(codec.decode(&mut uris).unwrap(), subject);
         }
-
-        let keeper = IssuableSubject::keeper(node, "cell", zone.clone()).unwrap();
-        let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &keeper).await.unwrap();
-        let mut uris = names.iter().filter_map(GeneralName::uniform_resource_identifier);
-        assert_eq!(uris.clone().count(), 4);
-        assert!(uris.clone().any(|uri| uri == "urn:logkeeper:zone:euw1-az1"));
-        assert_eq!(codec.decode(&mut uris).unwrap().zone(), Some(&zone));
     }
 
     #[tokio::test]
@@ -465,24 +455,5 @@ mod tests {
             assert_eq!(uris.len(), 3);
             assert_eq!(codec.decode(&mut uris.into_iter()).unwrap(), subject);
         }
-    }
-
-    #[tokio::test]
-    async fn private_ca_keeper_names_are_the_four_logkeeper_uris() {
-        let codec = rtdb_identity::UrnSubjectCodec::logkeeper();
-        let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
-        let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(None)));
-        let clients = ClientDomain::new("cell.example.com").unwrap();
-        let node = rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
-        let zone = AvailabilityZoneId::parse("euw1-az1").unwrap();
-        let keeper = IssuableSubject::keeper(node, "cell", zone).unwrap();
-        let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &keeper).await.unwrap();
-        assert_eq!(names.len(), 4);
-        assert_eq!(names.iter().filter_map(GeneralName::uniform_resource_identifier).collect::<Vec<_>>(), [
-            "urn:logkeeper:node:00000000-0000-0000-0000-000000000001",
-            "urn:logkeeper:cluster:cell",
-            "urn:logkeeper:role:keeper",
-            "urn:logkeeper:zone:euw1-az1",
-        ]);
     }
 }

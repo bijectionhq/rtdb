@@ -92,7 +92,6 @@ async fn every_service_scope_admits_only_its_own_regional_origins() {
     for (service, region) in [
         (AwsService::CloudWatch, REGION),
         (AwsService::AcmPca, REGION),
-        (AwsService::Ec2, REGION),
         (AwsService::DynamoDb, REGION),
         (AwsService::Sts, "eu-west-1"),
         (AwsService::S3 { bucket: "data" }, "eu-west-1"),

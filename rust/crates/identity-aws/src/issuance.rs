@@ -4,29 +4,15 @@ use base64::Engine;
 use rtdb_identity_records::issuer_records::accounts::CellAccountSource;
 use rtdb_domain::cell_account::{AccountId, CellAccountState};
 use rtdb_identity::{Certificate, issuance::{CertificateAuthority, IssuableSubject, Issuance, PlatformAttestation}};
-use rtdb_identity_records::{CONTROL_POOL, INGRESS_POOL, NodeSubject, PoolAddress, PoolRole, KEEPERS_POOL};
+use rtdb_identity_records::{CONTROL_POOL, INGRESS_POOL, NodeSubject, PoolAddress, PoolRole};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}};
 use rtdb_domain::{names::{AvailabilityZoneId, NodeId}};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub struct AwsAttestation {
     account: AccountId,
     members: Arc<dyn CellAccountSource>,
     cell: String,
-    keepers: Option<KeeperAttestation>,
-}
-
-/// Reads the EC2 control plane's placement for a home-account instance in the configured region.
-#[async_trait::async_trait]
-pub trait KeeperPlacement: Send + Sync {
-    async fn zone(&self, instance: &str) -> Result<Option<AvailabilityZoneId>>;
-}
-
-struct KeeperAttestation {
-    role: String,
-    region: String,
-    placement: Arc<dyn KeeperPlacement>,
 }
 
 fn parse_pool_role(kind: &str) -> Result<PoolRole> {
@@ -43,7 +29,7 @@ fn parse_task_role(home: bool, role_name: &str) -> Result<(&str, &str, PoolRole)
     match parts.as_slice() {
         ["rtdb", cell, "control"] if home => Ok((*cell, CONTROL_POOL, PoolRole::Control)),
         ["rtdb", cell, "ingress"] if home => Ok((*cell, INGRESS_POOL, PoolRole::Ingress)),
-        ["rtdb", cell, pool, kind] if !matches!(*pool, CONTROL_POOL | INGRESS_POOL | KEEPERS_POOL) => {
+        ["rtdb", cell, pool, kind] if !matches!(*pool, CONTROL_POOL | INGRESS_POOL) => {
             Ok((*cell, *pool, parse_pool_role(kind)?))
         }
         _ => Err(forbidden("The caller's role is not an RTDB task role")),
@@ -63,12 +49,7 @@ fn check_pool_owner(home: bool, account: &str, pool: &str) -> Result<()> {
 
 impl AwsAttestation {
     pub fn new(account: AccountId, members: Arc<dyn CellAccountSource>, cell: impl rtdb_value::error::Wording) -> Self {
-        Self { account, members, cell: cell.worded(), keepers: None }
-    }
-
-    pub fn with_keepers(mut self, role: String, region: String, placement: Arc<dyn KeeperPlacement>) -> Self {
-        self.keepers = Some(KeeperAttestation { role, region, placement });
-        self
+        Self { account, members, cell: cell.worded() }
     }
 
     async fn subject(&self, account: &str, role_name: &str, session: &str) -> Result<NodeSubject> {
@@ -116,37 +97,13 @@ impl PlatformAttestation for AwsAttestation {
 
     async fn attest(&self, caller_arn: &str, requested_zone: Option<&AvailabilityZoneId>) -> Result<IssuableSubject> {
         let (account, role, session) = caller_parts(caller_arn)?;
-        if let Some(keepers) = &self.keepers
-            && account == self.account.as_str()
-            && role == keepers.role
-        {
-            return self.attest_keeper(keepers, account, session, requested_zone).await;
-        }
         if requested_zone.is_some() {
-            return Err(forbidden("Only the keeper role can request a zone URI"));
+            return Err(forbidden("Cell certificates cannot request a zone URI"));
         }
         if let Some(operator) = self.try_attest_operator(account, role, session)? {
             return Ok(operator);
         }
         IssuableSubject::task(self.subject(account, role, session).await?)
-    }
-}
-
-impl AwsAttestation {
-    async fn attest_keeper(
-        &self,
-        keepers: &KeeperAttestation,
-        account: &str,
-        session: &str,
-        requested_zone: Option<&AvailabilityZoneId>,
-    ) -> Result<IssuableSubject> {
-        let zone = requested_zone.ok_or_else(|| forbidden("A keeper must request exactly one zone URI"))?;
-        let instance = instance_id(session)?;
-        let attested = keepers.placement.zone(instance).await?
-            .filter(|actual| actual == zone)
-            .ok_or_else(|| forbidden("The requested zone does not match the caller instance's placement"))?;
-        let node = keeper_node(account, &keepers.region, instance)?;
-        IssuableSubject::keeper(node, &self.cell, attested)
     }
 }
 
@@ -156,23 +113,6 @@ fn caller_parts(arn: &str) -> Result<(&str, &str, &str)> {
     let role = rest.strip_prefix("assumed-role/").ok_or_else(|| forbidden("The caller is not an assumed role"))?;
     let (name, session) = role.split_once('/').ok_or_else(|| forbidden("Malformed caller ARN"))?;
     Ok((account, name, session))
-}
-
-pub(crate) fn instance_id(session: &str) -> Result<&str> {
-    let suffix = session.strip_prefix("i-").ok_or_else(|| forbidden("The keeper's session is not an EC2 instance ID"))?;
-    if !crate::aws_step::instance_id_len_valid(suffix.len()) || !suffix.bytes().all(crate::aws_step::lower_hex_byte) {
-        return Err(forbidden("The keeper's session is not an EC2 instance ID"));
-    }
-    Ok(session)
-}
-
-fn keeper_node(account: &str, region: &str, instance: &str) -> Result<NodeId> {
-    let hash = Sha256::digest(format!("rtdb-ec2-keeper/v1\0{account}\0{region}\0{instance}"));
-    let mut id = [0; 16];
-    for (byte, hash_byte) in id.iter_mut().zip(hash) { *byte = hash_byte; }
-    id[6] = (id[6] & 0x0f) | 0x80;
-    id[8] = (id[8] & 0x3f) | 0x80;
-    NodeId::new(Uuid::from_bytes(id))
 }
 
 pub async fn handle(
@@ -358,8 +298,8 @@ mod tests {
     #[tokio::test]
     async fn no_pool_task_names_a_reserved_pool() {
         let (_, issuance) = attestation();
-        for pool in [CONTROL_POOL, "keepers"] {
-            for kind in ["node", "worker"] {
+        for pool in [CONTROL_POOL, INGRESS_POOL] {
+            for kind in ["node", "worker", "follower", "analytical"] {
                 let role = format!("rtdb.cell-a.{pool}.{kind}");
                 assert!(issued_task(&issuance, &caller(&role)).await.is_err(), "{role}");
             }
@@ -401,9 +341,6 @@ mod tests {
             "rtdb.cell-a.ingress.node",
             "rtdb.cell-a.ingress.follower",
             "rtdb.cell-b.ingress",
-            "rtdb.cell-a.keepers.node",
-            "rtdb.cell-a.keepers.worker",
-            "rtdb.cell-a.keepers.follower",
             "rtdb.cell-a.control.follower",
             "rtdb.cell-a.follower",
             "rtdb.cell-b.pool-1.follower",
@@ -428,17 +365,18 @@ mod tests {
         assert!(subject.scope.is_ingress());
         assert!(issued_task(&issuance, &caller_in("222233334444", "rtdb.cell-a.ingress")).await.is_err());
     }
+
+    struct UnusedCa;
+
+    #[async_trait::async_trait]
+    impl CertificateAuthority for UnusedCa {
+        async fn issue(&self, _: &[u8], _: &IssuableSubject, _: SystemTime) -> Result<Certificate> {
+            panic!("a refused request cannot reach the certificate authority");
+        }
+    }
+
     #[tokio::test]
     async fn iam_event_without_a_body_refuses_with_a_typed_error() {
-        struct UnusedCa;
-
-        #[async_trait::async_trait]
-        impl CertificateAuthority for UnusedCa {
-            async fn issue(&self, _: &[u8], _: &IssuableSubject, _: SystemTime) -> Result<Certificate> {
-                panic!("an event that lacks a CSR cannot reach the certificate authority");
-            }
-        }
-
         let (_, attestation) = attestation();
         let issuance = Issuance::new(attestation);
         let event = serde_json::json!({
@@ -448,24 +386,6 @@ mod tests {
         assert_eq!(response["statusCode"], 403);
         let body: serde_json::Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
         assert_eq!(body["code"], "rtdb.identity/issuance-refused");
-    }
-
-    const KEEPER: &str = "arn:aws:sts::111122223333:assumed-role/cell-a-keeper/i-0123456789abcdef0";
-
-    struct Placement(Option<AvailabilityZoneId>);
-
-    #[async_trait::async_trait]
-    impl KeeperPlacement for Placement {
-        async fn zone(&self, instance: &str) -> Result<Option<AvailabilityZoneId>> {
-            assert_eq!(instance, "i-0123456789abcdef0");
-            Ok(self.0.clone())
-        }
-    }
-
-    fn keeper_issuance(zone: Option<&str>) -> Issuance<AwsAttestation> {
-        let (_, attestation) = attestation();
-        Issuance::new(attestation.with_keepers("cell-a-keeper".into(), "eu-west-1".into(),
-            Arc::new(Placement(zone.map(|zone| AvailabilityZoneId::parse(zone).unwrap())))))
     }
 
     fn csr(key: &rcgen::KeyPair, uris: &[&str]) -> Vec<u8> {
@@ -481,71 +401,28 @@ mod tests {
         })
     }
 
-    struct Ca(std::sync::Mutex<Vec<Vec<String>>>);
-
-    #[async_trait::async_trait]
-    impl CertificateAuthority for Ca {
-        async fn issue(&self, _: &[u8], subject: &IssuableSubject, _: SystemTime) -> Result<Certificate> {
-            let uris = subject.uris(&rtdb_identity::UrnSubjectCodec::logkeeper());
-            let mut params = rcgen::CertificateParams::default();
-            params.subject_alt_names = uris.iter().map(|uri| rcgen::SanType::URI(uri.as_str().try_into().unwrap())).collect();
-            self.0.lock().unwrap().push(uris);
-            let leaf = params.self_signed(&rcgen::KeyPair::generate().unwrap()).unwrap();
-            Certificate::new(vec![leaf.der().clone()])
-        }
-    }
-
     #[tokio::test]
-    async fn a_keeper_issue_and_renewal_have_the_same_attested_zone_and_node() {
-        let issuer = keeper_issuance(Some("euw1-az1"));
-        let ca = Ca(Default::default());
+    async fn instance_roles_and_zone_requests_are_refused_before_signing() {
+        let (_, attestation) = attestation();
+        let issuer = Issuance::new(attestation);
         let key = rcgen::KeyPair::generate().unwrap();
-        let csr = csr(&key, &["urn:logkeeper:zone:euw1-az1", "urn:logkeeper:node:00000000-0000-0000-0000-000000000001"]);
-        let initial = SystemTime::UNIX_EPOCH;
-        for now in [initial, initial + std::time::Duration::from_secs(8 * 60 * 60)] {
-            assert_eq!(handle(&issuer, &ca, &event(KEEPER, &csr), bijection_effects::WallTime::from_system_time(now)).await["statusCode"], 200);
-        }
-        let names = ca.0.into_inner().unwrap();
-        assert_eq!(names[0], names[1]);
-        assert_eq!(names[0].len(), 4);
-        assert!(names[0].contains(&"urn:logkeeper:role:keeper".to_owned()));
-        assert!(names[0].contains(&"urn:logkeeper:cluster:cell-a".to_owned()));
-        assert!(names[0].contains(&"urn:logkeeper:zone:euw1-az1".to_owned()));
-        assert!(!names[0].contains(&"urn:logkeeper:node:00000000-0000-0000-0000-000000000001".to_owned()));
-    }
-
-    #[tokio::test]
-    async fn keeper_zone_cardinality_role_format_and_placement_fail_before_signing() {
-        let issuer = keeper_issuance(Some("euw1-az1"));
-        let ca = Ca(Default::default());
-        let key = rcgen::KeyPair::generate().unwrap();
-        let one = &["urn:logkeeper:zone:euw1-az1"];
-        for (arn, names) in [
-            (KEEPER, &[][..]),
-            (KEEPER, &[one[0], one[0]]),
-            (KEEPER, &[one[0], "urn:logkeeper:zone:euw1-az2"]),
-            (KEEPER, &["urn:logkeeper:zone:eu-west-1a"]),
-            (KEEPER, &["urn:logkeeper:zone:euw1-az2"]),
-            ("arn:aws:sts::222233334444:assumed-role/cell-a-keeper/i-0123456789abcdef0", one),
-            ("arn:aws:sts::111122223333:assumed-role/cell-a-keeper/not-an-instance", one),
-            (&caller("rtdb.cell-a.control"), one),
-            (&caller("rtdb.cell-a.ingress"), one),
-            (&caller("rtdb.cell-a.orders.node"), one),
-            (&caller("rtdb.cell-a.orders.worker"), one),
-            (&caller("rtdb.cell-a.orders.follower"), one),
+        let plain = csr(&key, &[]);
+        let zoned = csr(&key, &["urn:logkeeper:zone:euw1-az1"]);
+        let instance = "arn:aws:sts::111122223333:assumed-role/cell-a-keeper/i-0123456789abcdef0";
+        let task = caller("rtdb.cell-a.orders.node");
+        let mut corrupted = plain.clone();
+        *corrupted.last_mut().unwrap() ^= 1;
+        for (arn, csr) in [
+            (instance, plain.as_slice()),
+            (instance, zoned.as_slice()),
+            (task.as_str(), zoned.as_slice()),
+            (task.as_str(), corrupted.as_slice()),
         ] {
-            let response = handle(&issuer, &ca, &event(arn, &csr(&key, names)), bijection_effects::WallTime::UNIX_EPOCH).await;
-            assert_eq!(response["statusCode"], 403, "{arn}: {names:?}");
+            let response = handle(&issuer, &UnusedCa, &event(arn, csr), bijection_effects::WallTime::UNIX_EPOCH).await;
+            assert_eq!(response["statusCode"], 403, "{arn}");
             assert_eq!(response["body"], r#"{"code":"rtdb.identity/issuance-refused"}"#);
         }
-        let mut corrupted = csr(&key, one);
-        *corrupted.last_mut().unwrap() ^= 1;
-        assert_eq!(handle(&issuer, &ca, &event(KEEPER, &corrupted), bijection_effects::WallTime::UNIX_EPOCH).await["statusCode"], 403);
-        let missing = keeper_issuance(None);
-        assert_eq!(handle(&missing, &ca, &event(KEEPER, &csr(&key, one)), bijection_effects::WallTime::UNIX_EPOCH).await["statusCode"], 403);
-        assert!(ca.0.into_inner().unwrap().is_empty());
     }
-
 
     #[tokio::test]
     async fn issuance_follows_open_close_and_reopen_without_rebuilding_the_issuer() {
@@ -595,13 +472,11 @@ mod tests {
         }
 
         let issuance = Issuance::new(AwsAttestation::new(AccountId::parse("111122223333").unwrap(), Arc::new(Denied), "cell-a"));
-        let ca = Ca(Default::default());
         let arn = caller_in("222233334444", "rtdb.cell-a.m-222233334444-app.node");
-        let response = handle(&issuance, &ca, &event(&arn, &csr(&rcgen::KeyPair::generate().unwrap(), &[])),
+        let response = handle(&issuance, &UnusedCa, &event(&arn, &csr(&rcgen::KeyPair::generate().unwrap(), &[])),
             bijection_effects::WallTime::UNIX_EPOCH).await;
         assert_eq!(response["statusCode"], 403);
         assert_eq!(response["body"], r#"{"code":"rtdb.storage/permission-denied"}"#);
-        assert!(ca.0.into_inner().unwrap().is_empty());
     }
 
 }

@@ -17,7 +17,6 @@ use vstd::prelude::*;
 pub enum PoolTag {
     Control,
     Ingress,
-    Keeper,
     Data,
 }
 
@@ -41,30 +40,18 @@ pub enum RoleUriKind {
     None,
 }
 
-/// Pure discriminator of `CertificatePlacement` variants.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum PlacementTag {
-    StorageDomain,
-    KeeperZone,
-}
-
-/// Classifies a pool name into its reserved pool tag (`Control`, `Ingress`, `Keeper`) or `Data`.
+/// Classifies a pool name into its reserved pool tag (`Control`, `Ingress`) or `Data`.
 #[cfg_attr(verus_keep_ghost, verus_spec(tag =>
     ensures
         tag is Control <==> is_control,
         tag is Ingress <==> (!is_control && is_ingress),
-        tag is Keeper <==> (!is_control && !is_ingress && is_keeper),
-        tag is Data <==> (!is_control && !is_ingress && !is_keeper),
+        tag is Data <==> (!is_control && !is_ingress),
 ))]
-pub fn pool_tag_from_name(is_control: bool, is_ingress: bool, is_keeper: bool) -> PoolTag {
+pub fn pool_tag_from_name(is_control: bool, is_ingress: bool) -> PoolTag {
     if is_control {
         PoolTag::Control
     } else if is_ingress {
         PoolTag::Ingress
-    } else if is_keeper {
-        PoolTag::Keeper
     } else {
         PoolTag::Data
     }
@@ -88,17 +75,17 @@ pub fn pool_tag_is_ingress(tag: PoolTag) -> bool {
     matches!(tag, PoolTag::Ingress)
 }
 
-/// Determines the client-listener hostname mode for a pool: control and keeper pools have none,
+/// Determines the client-listener hostname mode for a pool: control has none,
 /// ingress uses a wildcard, and data pools use `<pool>.<domain>`.
 #[cfg_attr(verus_keep_ghost, verus_spec(mode =>
     ensures
-        mode is None <==> (tag is Control || tag is Keeper),
+        mode is None <==> (tag is Control),
         mode is Wildcard <==> (tag is Ingress),
         mode is PoolPrefixed <==> (tag is Data),
 ))]
 pub fn client_hostname_mode(tag: PoolTag) -> HostnameMode {
     match tag {
-        PoolTag::Control | PoolTag::Keeper => HostnameMode::None,
+        PoolTag::Control => HostnameMode::None,
         PoolTag::Ingress => HostnameMode::Wildcard,
         PoolTag::Data => HostnameMode::PoolPrefixed,
     }
@@ -119,24 +106,6 @@ pub fn role_uri_kind(is_follower: bool, is_analytical_reader: bool) -> RoleUriKi
     } else {
         RoleUriKind::None
     }
-}
-
-/// Whether a certificate placement names a storage domain.
-#[cfg_attr(verus_keep_ghost, verus_spec(has_dom =>
-    ensures
-        has_dom == (tag is StorageDomain),
-))]
-pub fn placement_is_domain(tag: PlacementTag) -> bool {
-    matches!(tag, PlacementTag::StorageDomain)
-}
-
-/// Whether a certificate placement names a keeper availability zone.
-#[cfg_attr(verus_keep_ghost, verus_spec(has_zone =>
-    ensures
-        has_zone == (tag is KeeperZone),
-))]
-pub fn placement_is_zone(tag: PlacementTag) -> bool {
-    matches!(tag, PlacementTag::KeeperZone)
 }
 
 /// Whether a `NodeSubject` may carry a storage domain placement: only data-pool subjects may.

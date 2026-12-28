@@ -18,7 +18,7 @@ use vstd::prelude::*;
 /// What a certificate's holder is to its pool. A member holds, moves or compacts its data pool's databases (a node or a
 /// worker, which no certificate tells apart); a read follower serves the reads its pool's nodes relay to it and writes
 /// nothing; an analytical reader serves cut views of its pool's databases to its own clients, writes nothing and
-/// sends no cell act. The processes of the three reserved pools are kinds of their own, so no check that admits a member
+/// sends no cell act. The processes of the two reserved pools are kinds of their own, so no check that admits a member
 /// admits one of them. The issuance function decides the role from the caller's platform identity, so a process never
 /// takes it from its own configuration.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize))]
@@ -31,24 +31,21 @@ pub enum PoolRole {
     AnalyticalReader,
     Control,
     Ingress,
-    Keeper,
 }
 
-/// A pool by what its processes are: a data pool, or one of the three reserved ones.
+/// A pool by what its processes are: a data pool, or one of the two reserved ones.
 #[derive(Clone, Copy)]
 pub enum PoolKind {
     Data,
     Control,
     Ingress,
-    Keeper,
 }
 
-/// What a certificate may do in Logkeeper: what a data pool's states, or that it is a keeper's.
+/// The access a data-pool certificate grants its holder in Logkeeper.
 #[derive(Clone, Copy)]
 pub enum Access {
     Writer,
     Reader,
-    Keeper,
 }
 
 /// What a process is started, or advertises itself, as.
@@ -71,7 +68,6 @@ pub open spec fn held(role: PoolRole, pool: PoolKind) -> bool {
         PoolRole::Member | PoolRole::Follower | PoolRole::AnalyticalReader => pool is Data,
         PoolRole::Control => pool is Control,
         PoolRole::Ingress => pool is Ingress,
-        PoolRole::Keeper => pool is Keeper,
     }
 }
 
@@ -80,7 +76,6 @@ pub open spec fn access_of(role: PoolRole) -> Option<Access> {
     match role {
         PoolRole::Member => Some(Access::Writer),
         PoolRole::Follower | PoolRole::AnalyticalReader => Some(Access::Reader),
-        PoolRole::Keeper => Some(Access::Keeper),
         PoolRole::Control | PoolRole::Ingress => None,
     }
 }
@@ -142,7 +137,6 @@ pub const fn of_pool(pool: PoolKind) -> PoolRole {
         PoolKind::Data => PoolRole::Member,
         PoolKind::Control => PoolRole::Control,
         PoolKind::Ingress => PoolRole::Ingress,
-        PoolKind::Keeper => PoolRole::Keeper,
     }
 }
 
@@ -153,7 +147,6 @@ pub const fn held_in(role: PoolRole, pool: PoolKind) -> bool {
         (PoolRole::Member | PoolRole::Follower | PoolRole::AnalyticalReader, PoolKind::Data) => true,
         (PoolRole::Control, PoolKind::Control) => true,
         (PoolRole::Ingress, PoolKind::Ingress) => true,
-        (PoolRole::Keeper, PoolKind::Keeper) => true,
         _ => false,
     }
 }
@@ -165,7 +158,6 @@ pub const fn access(role: PoolRole) -> Option<Access> {
     match role {
         PoolRole::Member => Some(Access::Writer),
         PoolRole::Follower | PoolRole::AnalyticalReader => Some(Access::Reader),
-        PoolRole::Keeper => Some(Access::Keeper),
         PoolRole::Control | PoolRole::Ingress => None,
     }
 }
@@ -184,7 +176,6 @@ pub const fn stated(pool: PoolKind, named: Option<PoolRole>, access: Option<Acce
         (PoolKind::Data, Some(PoolRole::AnalyticalReader), Some(Access::Reader)) => Some(PoolRole::AnalyticalReader),
         (PoolKind::Control, None, None) => Some(PoolRole::Control),
         (PoolKind::Ingress, None, None) => Some(PoolRole::Ingress),
-        (PoolKind::Keeper, None, Some(Access::Keeper)) => Some(PoolRole::Keeper),
         _ => None,
     }
 }
