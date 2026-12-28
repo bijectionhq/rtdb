@@ -7,11 +7,16 @@
 use vstd::prelude::*;
 
 /// An unmarked ledger needs masking even when its first entry is at position zero.
-/// See `RTDB.Erase.Receipts.needsMasking`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (newest_entry matches Some(entry)
-        && !(masked_through matches Some(mark) && entry <= mark)),
+    ensures out == (match newest_entry {
+        None => false,
+        Some(entry) => match masked_through {
+            None => true,
+            Some(mark) => mark < entry,
+        },
+    }),
 ))]
+// lean-link: reclaim_kernel_step = RTDB.Erase.Receipts.needsMasking
 pub fn needs_masking(newest_entry: Option<u64>, masked_through: Option<u64>) -> bool {
     match (newest_entry, masked_through) {
         (None, _) => false,

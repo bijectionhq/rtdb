@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_mark_at_the_entry_requires_another_pass",
+    "theorem": "link_needs_masking",
+    "file": "rust/crates/reclaim/src/physical_step.rs",
+    "find": "Some(mark) => mark < entry,",
+    "replace": "Some(mark) => mark <= entry,"
+  },
+  {
     "name": "hold_lapses_without_a_keeper_witness",
     "theorem": "link_hold_until",
     "file": "rust/crates/reclaim/src/kernel_step.rs",

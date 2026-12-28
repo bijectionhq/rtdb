@@ -1,4 +1,5 @@
 import RTDB.Link.Generated
+import RTDB.Erase.Receipts
 import RTDB.Reclaim.Kernel
 
 /-!
@@ -13,6 +14,11 @@ contract `disposal_of` restates `verdictWith` clause for clause.
 -/
 
 namespace RTDB.Link.reclaim_kernel_step
+
+/-- A ledger entry requires masking exactly when no mark covers its position. -/
+theorem link_needs_masking (newest masked : Option Nat) :
+    needs_masking newest masked ↔ RTDB.Erase.Receipts.needsMasking newest masked := by
+  cases newest <;> cases masked <;> simp [needs_masking, RTDB.Erase.Receipts.needsMasking]
 
 /-- `retention_hold_step` on the deadline `retention_hold_active` passes (only a drop's) and the keeper witness's floor
 is `retentionHoldActive`: its lapse, the kernel's `witness_passed` contract, is `Logkeeper.WitnessedTime`'s
