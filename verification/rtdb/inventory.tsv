@@ -5283,6 +5283,7 @@ rust/crates/identity/src/renewal_step.rs	renewal_step	verus	keep	r-w10-system	a 
 rust/crates/identity-records/src/subject.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
 rust/crates/identity-records/src/subject.rs	pool_role	verus	keep	r-w0-infra	certificate role: only a data pool's member states the writer's access, and a process runs only under its kind's role (X-23, no Lean statement)	design	active
 rust/crates/identity-records/src/subject.rs	w12_aigabw_steps	verus	keep	r-w1-core	W12E-AIGABW-1..9: pure Verus state machines for adapter-api (recovery_certificate), auth (oidc), identity (subject), geometry (relation, planar), blob (memory), (fired_dues), keys (recovery), and writer (directory) (w12_aigabw_steps)	inferred	active
+rust/crates/identity-records/src/subject_step.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
 rust/crates/identity-records/src/subject_step.rs	w12_aigabw_steps	verus	keep	r-w1-core	W12E-AIGABW-1..9: pure Verus state machines for adapter-api (recovery_certificate), auth (oidc), identity (subject), geometry (relation, planar), blob (memory), (fired_dues), keys (recovery), and writer (directory) (w12_aigabw_steps)	design	active
 rust/crates/identity/src/trust.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
 rust/crates/identity/src/trust.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	inferred	active
@@ -5290,6 +5291,7 @@ rust/crates/identity/src/trust/trust_step.rs	w21_c07_steps	verus	keep	r-w1-core	
 rust/crates/identity/src/urn.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	inferred	active
 rust/crates/identity/src/urn.rs	pool_role	verus	keep	r-w0-infra	certificate role: only a data pool's member states the writer's access, and a process runs only under its kind's role (X-23, no Lean statement)	inferred	active
 rust/crates/identity/src/urn.rs	w12_aigabw_steps	verus	keep	r-w1-core	W12E-AIGABW-1..9: pure Verus state machines for adapter-api (recovery_certificate), auth (oidc), identity (subject), geometry (relation, planar), blob (memory), (fired_dues), keys (recovery), and writer (directory) (w12_aigabw_steps)	inferred	active
+rust/crates/identity/src/urn/urn_step.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
 rust/crates/index-witness/src/count.rs	commit_walk	verus	keep	r-w4-query	COMMIT-WALK-1: an answer that the judge leaves standing has none of the written keys in its ranges	design	active
 rust/crates/index-witness/src/count.rs	footprint_cover	verus	keep	r-w1-core	What one signed entry adds to a sum over the keys of a footprint	design	active
 rust/crates/index-witness/src/count.rs	page_note	verus	keep	r-w4-query	PAGE-NOTE-1: a commit that takes away the first item that a page left, or changes an item before it, meets the note of the page	design	active

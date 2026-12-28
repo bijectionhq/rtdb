@@ -38,7 +38,12 @@
     "proof::names_step::all_readable": "rust/crates/identity-records/src/names_step.rs",
     "proof::laws::a_name_of_others_gives_a_client_nothing": "verification/verus/certificate_names/laws.rs",
     "proof::laws::names_of_others_lock_no_client_out": "verification/verus/certificate_names/laws.rs",
-    "proof::names_step::process_role": "rust/crates/identity-records/src/names_step.rs"
+    "proof::names_step::process_role": "rust/crates/identity-records/src/names_step.rs",
+    "proof::urn_step::issued_group": "rust/crates/identity/src/urn/urn_step.rs",
+    "proof::urn_step::outside_namespace": "rust/crates/identity/src/urn/urn_step.rs",
+    "proof::urn_step::peer_names": "rust/crates/identity/src/urn/urn_step.rs",
+    "proof::urn_step::certified_pool": "rust/crates/identity/src/urn/urn_step.rs",
+    "proof::urn_step::certified_placement": "rust/crates/identity/src/urn/urn_step.rs"
   },
   "controls": {
     "another_order_is_the_same_name": {
@@ -433,6 +438,91 @@
         {
           "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "process_role",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_keeper_states_a_group": {
+      "defect": "A keeper issues a group name alongside its keeper role.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "PoolKind::Keeper => None,",
+          "replace": "PoolKind::Keeper => Some(name),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "function": "issued_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unrelated_uri_passes_as_logkeepers": {
+      "defect": "A URI of the right length but with the wrong prefix escapes the process role reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "uri.len() < prefix.len() || !names_step::same(&uri[0..prefix.len()], prefix)",
+          "replace": "uri.len() < prefix.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "function": "outside_namespace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_key_names_a_peer": {
+      "defect": "An evidence certificate with a writer key identifies a peer.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "(Some(n), Some(c), true, false) => Ok((n, c)),",
+          "replace": "(Some(n), Some(c), true, _) => Ok((n, c)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "function": "peer_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_claims_the_keeper_pool": {
+      "defect": "A named group without keeper access claims the reserved keeper pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "if name == keepers { None } else { Some(name) }",
+          "replace": "Some(name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "function": "certified_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_data_peer_has_no_domain": {
+      "defect": "A data certificate with no storage domain is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "Err(PlacementFault::Unbound)",
+          "replace": "Ok(place)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "function": "certified_placement",
           "category": "postcondition not satisfied"
         }
       ]

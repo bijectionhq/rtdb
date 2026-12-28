@@ -1583,7 +1583,7 @@ class TrustShellTests(ShellCase):
              "(Role::Worker(_), Providers::Worker(_)) => ProcessKind::Worker,",
              "(Role::Worker(_), Providers::Worker(_)) => ProcessKind::Follower,"),
             ("a certificate's role is the one that its names state",
-             "pool_role::stated(scope.pool.kind(), named, access.map(role_access))",
+             "pool_role::stated(scope.pool.kind(), named, access)",
              "named.or(Some(PoolRole::of_pool(&scope.pool)))"),
             ("an issued certificate states the access of its role",
              "pool_role::access(subject.role).map(|access| San::Role(role_san(access))),", "Some(San::Role(RoleSan::Writer)),"),
