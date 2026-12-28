@@ -29991,13 +29991,13 @@ rust/crates/scalar/src/scalar_key.rs	write_duration	shell	writes the form byte a
 rust/crates/scalar/src/scalar_key.rs	write_escaped	shell	writes a mark in the place of each zero byte and one at the end; no proof covers the loop
 rust/crates/scalar/src/utf8.rs	append_java_utf8	shell	appends the character of each group
 rust/crates/scalar/src/utf8.rs	group	shell	takes the next byte while utf8_step::continues admits it; width, lead_bits, extended and whole decide the code
-rust/crates/schema-vocab/src/index_declaration.rs	deserialize	shell	reads the text or number through serde and hands it to the checked constructor
-rust/crates/schema-vocab/src/index_declaration.rs	fmt	shell	writes the held text or number
-rust/crates/schema-vocab/src/index_declaration.rs	from_str	shell	names::names_kind decides; words the refusal
+rust/crates/schema-vocab/src/index_declaration.rs	deserialize	shell	reads a string through serde and parses it with KindId::from_str
+rust/crates/schema-vocab/src/index_declaration.rs	fmt	shell	writes the kind name or the fixed diagnostic for an invalid kind
+rust/crates/schema-vocab/src/index_declaration.rs	from_str	shell	names::names_kind checks the bytes before KindId owns the name
 rust/crates/schema-vocab/src/index_declaration.rs	literal	shell	names::names_kind decides; asserts it when the constant is built
 rust/crates/schema-vocab/src/index_declaration.rs	same_definition	shell	gathers the equalities of the fields; index_declaration_step::same_address, same_columns and same_definition decide
-rust/crates/schema-vocab/src/index_declaration.rs	serialize	shell	writes the text or number of the value through serde
-rust/crates/schema-vocab/src/index_declaration.rs	validate_name	shell	names::names_index decides; words the refusal
+rust/crates/schema-vocab/src/index_declaration.rs	serialize	shell	passes the borrowed kind name to the serde string serializer
+rust/crates/schema-vocab/src/index_declaration.rs	validate_name	shell	names::names_index checks the bytes and the caller formats the invalid-name anomaly
 rust/crates/schema-vocab/src/relation_types.rs	absent_type	shell	asks whether any column has rows and leaves the type to LogicalType
 rust/crates/schema-vocab/src/relation_types.rs	add_declarations	shell	reads and stores each named type while relation_types_step::merge_declaration selects a first copy or an ordered join
 rust/crates/schema-vocab/src/relation_types.rs	declare_column_types	shell	joins each declared type into a copy of the row types
