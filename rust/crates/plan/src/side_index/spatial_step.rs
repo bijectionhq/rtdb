@@ -24,11 +24,11 @@ pub(super) fn distance_step(op: BinaryOp, fixed_left: bool, fixed_right: bool) -
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Probe { Direct, Named }
 
-/// A comparison admits only ST_Distance. Standalone predicates must themselves bound a region.
+/// A comparison admits only ST_Distance or two-argument SPATIAL_DISTANCE. Standalone predicates must themselves bound a region.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == Some(Probe::Named) <==> (!comparison && scalar is SpatialMatch && extra > 0),
     out == Some(Probe::Direct) <==> (
-        (comparison && scalar is StDistance && extra == 0)
+        (comparison && (scalar is StDistance || scalar is SpatialDistance) && extra == 0)
         || (!comparison && scalar is StDWithin && extra == 1 && fixed_radius)
         || (!comparison && extra == 0 && (scalar is StIntersects || scalar is StContains
             || scalar is StWithin || scalar is StCovers || scalar is StCoveredBy || scalar is StTouches
@@ -36,7 +36,7 @@ pub(super) enum Probe { Direct, Named }
 ))]
 pub(super) fn probe_step(scalar: ScalarId, comparison: bool, extra: usize, fixed_radius: bool) -> Option<Probe> {
     match (comparison, scalar, extra) {
-        (true, ScalarId::StDistance, 0)
+        (true, ScalarId::StDistance | ScalarId::SpatialDistance, 0)
         | (false, ScalarId::StIntersects | ScalarId::StContains | ScalarId::StWithin
             | ScalarId::StCovers | ScalarId::StCoveredBy | ScalarId::StTouches | ScalarId::StCrosses
             | ScalarId::StOverlaps | ScalarId::StEquals, 0) => Some(Probe::Direct),
@@ -91,6 +91,10 @@ fn distance_requires_a_fixed_radius_and_the_correct_comparison_direction() {
     assert!(matches!(distance_step(BinaryOp::GtEq, true, false), Some(DistanceSide::Right)));
     assert!(distance_step(BinaryOp::Lt, true, false).is_none());
     assert!(probe_step(ScalarId::StDistance, false, 0, false).is_none());
+    assert!(matches!(probe_step(ScalarId::StDistance, true, 0, false), Some(Probe::Direct)));
+    assert!(matches!(probe_step(ScalarId::SpatialDistance, true, 0, false), Some(Probe::Direct)));
+    assert!(probe_step(ScalarId::SpatialDistance, true, 1, true).is_none());
+    assert!(probe_step(ScalarId::SpatialDistance, false, 0, false).is_none());
     assert!(probe_step(ScalarId::StDWithin, false, 1, false).is_none());
     assert!(matches!(probe_step(ScalarId::StDWithin, false, 1, true), Some(Probe::Direct)));
     assert!(!region_step(ScalarId::StMakePoint, 2, true, false));
@@ -208,18 +212,19 @@ fn dependent_claims_preserve_join_kind_restrictions_and_cost_ties() {
     assert!(!cost_step(Some(4), 5));
 }
 
-/// Only an inner join allows a second attempt with the inputs reversed.
+/// An inner or right join may reverse so the preserved side drives the dependent lookup.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires kind is Inner ==> call_requires(probe, ()),
+    requires (kind is Inner || kind is Right) ==> call_requires(probe, ()),
     ensures
-        kind is Inner ==> call_ensures(probe, (), out),
-        !(kind is Inner) ==> out == Ok::<Option<T>, E>(None),
+        (kind is Inner || kind is Right) ==> call_ensures(probe, (), out),
+        !(kind is Inner || kind is Right) ==> out == Ok::<Option<T>, E>(None),
 ))]
 pub(super) fn reverse_step<T, E, F: FnOnce() -> Result<Option<T>, E>>(
     kind: crate::JoinKind, probe: F,
 ) -> Result<Option<T>, E> {
     match kind {
         crate::JoinKind::Inner => probe(),
+        crate::JoinKind::Right => probe(),
         _ => Ok(None),
     }
 }
@@ -228,6 +233,9 @@ pub(super) fn reverse_step<T, E, F: FnOnce() -> Result<Option<T>, E>>(
 #[test]
 fn reversal_preserves_refusals_and_never_probes_the_preserved_side() {
     assert_eq!(reverse_step(crate::JoinKind::Left, || -> Result<Option<u8>, u8> { panic!() }), Ok(None));
+    assert_eq!(reverse_step(crate::JoinKind::Full, || -> Result<Option<u8>, u8> { panic!() }), Ok(None));
     assert_eq!(reverse_step(crate::JoinKind::Inner, || Err::<Option<u8>, _>(7)), Err(7));
     assert_eq!(reverse_step(crate::JoinKind::Inner, || Ok::<_, u8>(Some(8))), Ok(Some(8)));
+    assert_eq!(reverse_step(crate::JoinKind::Right, || Err::<Option<u8>, _>(9)), Err(9));
+    assert_eq!(reverse_step(crate::JoinKind::Right, || Ok::<_, u8>(Some(10))), Ok(Some(10)));
 }

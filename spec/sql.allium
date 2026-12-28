@@ -71,10 +71,12 @@
 -- A same-named inner binding shadows the outer one in its body and a reference to a different definition cannot defer the outer scan.
 -- The definition of a shadowing binding can still read the outer binding, even when both definitions are structurally identical.
 -- EXPLAIN visits the claimed definition once and reports each reference without reopening the definition.
--- An inner or left join may bind left columns as parameters of a right spatial scan, including constructor operands and inline partition equalities.
--- When no right probe qualifies, an inner join may instead probe the left input and project its output back to the original column order.
+-- An inner or left join may bind left columns as parameters of a right spatial scan, including constructor operands, two-argument SPATIAL_DISTANCE upper bounds and inline partition equalities.
+-- When no right probe qualifies, an inner or right join may instead probe the left input and project its output back to the original column order, preserving unmatched right rows in a right join via a left Apply.
 -- A left join probes only the right input.
--- Only pairs for which the entire ON condition is true match, and each left row without a match produces one null extension in a left join.
+-- Only pairs for which the entire ON condition is true match, and each preserved row without a match produces one null extension in a left or right join.
+-- Two-argument SPATIAL_DISTANCE upper-bound comparisons claim spatial scan narrowing and cap ascending nearest-distance ordering on par with ST_Distance.
+-- A bounded ascending NULLS LAST sort over ST_Distance or SPATIAL_DISTANCE preserves its distance frontier across aliased sort projections and computed tie-breakers.
 -- Top-K reuses vacated source slots and charges survivor gathering during compaction and fallback.
 -- A sort that preserves semantic page boundaries reads to the end of its input before emitting its limited prefix, even when a remaining-order bound would let an ordinary Top-K heap stop early.
 -- Primitive joins link null build rows in the reserved ordinal array and follow them only under the join's null equality rule.

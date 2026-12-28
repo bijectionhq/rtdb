@@ -256,9 +256,12 @@ impl<F: Fn(&crate::Scan) -> bool> ClaimPlanner<'_, F> {
         let RelationNode::Join { left, right, kind, condition: Some(condition) } = planned.node() else {
             return Ok(planned);
         };
-        let probe = |outer, inner| spatial_join(outer, inner, *kind, condition, self.providers, self.declarations, self.eligible);
-        if let Some(direct) = probe(left, right)? { return Ok(direct); }
-        if let Some(reversed) = spatial_step::reverse_step(*kind, || probe(right, left))? {
+        let probe = |outer, inner, kind| {
+            spatial_join(outer, inner, kind, condition, self.providers, self.declarations, self.eligible)
+        };
+        if let Some(direct) = probe(left, right, *kind)? { return Ok(direct); }
+        let reversed_kind = if *kind == JoinKind::Right { JoinKind::Left } else { *kind };
+        if let Some(reversed) = spatial_step::reverse_step(*kind, || probe(right, left, reversed_kind))? {
             let outputs = planned.schema().fields().iter().map(|field| NamedExpr {
                 field: field.clone(), expr: field.expression(),
             }).collect();
@@ -803,15 +806,21 @@ mod tests {
         ] {
             let on = intersects(target.clone());
             assert_eq!(spatial_probe(on.clone(), 1), Some(on));
-            let d = Expr::call(ScalarId::StDistance, vec![column.clone(), target]).unwrap();
-            for (op, a, b) in [
-                (BinaryOp::Lt, &d, &y), (BinaryOp::LtEq, &d, &zero),
-                (BinaryOp::Gt, &y, &d), (BinaryOp::GtEq, &zero, &d),
-            ] {
-                let on = Expr::binary(op, a.clone(), b.clone());
-                assert_eq!(spatial_probe(on.clone(), 1), Some(on));
-                assert!(spatial_probe(Expr::binary(op, b.clone(), a.clone()), 1).is_none());
+            for scalar in [ScalarId::StDistance, ScalarId::SpatialDistance] {
+                let d = Expr::call(scalar, vec![column.clone(), target.clone()]).unwrap();
+                for (op, a, b) in [
+                    (BinaryOp::Lt, &d, &y), (BinaryOp::LtEq, &d, &zero),
+                    (BinaryOp::Gt, &y, &d), (BinaryOp::GtEq, &zero, &d),
+                ] {
+                    let on = Expr::binary(op, a.clone(), b.clone());
+                    assert_eq!(spatial_probe(on.clone(), 1), Some(on));
+                    assert!(spatial_probe(Expr::binary(op, b.clone(), a.clone()), 1).is_none());
+                }
             }
+            let metric = Expr::call(ScalarId::SpatialDistance, vec![
+                column.clone(), target, Expr::Literal(Value::Utf8("wgs84_geometry_m".into())),
+            ]).unwrap();
+            assert!(spatial_probe(Expr::binary(BinaryOp::LtEq, metric, zero.clone()), 1).is_none());
         }
         let varying = Expr::Column { id: ColumnId(9), data_type: LogicalType::Scalar(ScalarType::F64) };
         for probe in [point(y, zero), point(x, varying), parameter(0, ScalarType::Binary)] {
@@ -861,21 +870,63 @@ mod tests {
         let right = Arc::new(scan.project(vec![NamedExpr { field: alias.clone(), expr: stored.expression() }]).unwrap());
         let join = |kind, condition| Arc::new(Relation::join(Arc::clone(&left), Arc::clone(&right), kind, Some(condition)).unwrap());
         let on = Expr::call(ScalarId::StIntersects, vec![outer.expression(), alias.expression()]).unwrap();
-        for kind in [JoinKind::Inner, JoinKind::Left] {
+        for (kind, expected_apply) in [
+            (JoinKind::Inner, Some(ApplyKind::Inner)),
+            (JoinKind::Right, Some(ApplyKind::Left)),
+            (JoinKind::Left, None),
+            (JoinKind::Full, None),
+        ] {
             let reversed = Arc::new(Relation::join(Arc::clone(&right), Arc::clone(&left), kind, Some(on.clone())).unwrap());
             let plan = attach_claims(Arc::clone(&reversed), &[&provider], &declarations).unwrap();
             assert_eq!(plan.schema(), reversed.schema());
-            if kind == JoinKind::Left {
+            let Some(expected_apply) = expected_apply else {
                 assert!(matches!(plan.node(), RelationNode::Join { .. }));
                 continue;
-            }
+            };
             let RelationNode::Project { input, expressions } = plan.node() else { panic!() };
             assert_eq!(expressions.iter().map(|named| named.expr.clone()).collect::<Vec<_>>(),
-                       [alias.expression(), outer.expression()]);
-            let RelationNode::Apply { input, dependent, kind: ApplyKind::Inner, .. } = input.node() else { panic!() };
+                       reversed.schema().fields().iter().map(Field::expression).collect::<Vec<_>>());
+            let RelationNode::Apply { input, dependent, kind: actual, .. } = input.node() else { panic!() };
+            assert_eq!(*actual, expected_apply);
             assert!(Arc::ptr_eq(input, &left));
             assert_eq!(dependent.schema(), right.schema());
         }
+        // Non-nullable left & right fields with distinct qualifiers keep exact nullability and qualifiers on RIGHT JOIN reversal.
+        let strict_left = Field {
+            id: ColumnId(10), name: "shape".into(), data_type: LogicalType::Scalar(ScalarType::Binary),
+            qualifier: Some("b".into()), qualified_only: false, unnamed: false,
+        };
+        let strict_right = Field {
+            id: ColumnId(11), name: "shape".into(), data_type: LogicalType::Scalar(ScalarType::Binary),
+            qualifier: Some("a".into()), qualified_only: false, unnamed: false,
+        };
+        let strict_scan = Arc::new(Relation::scan(Scan {
+            table: TableBinding::new(
+                QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "places") },
+                None,
+                StructFields::from([("shape".into(), strict_left.data_type.clone())]),
+            ),
+            columns: vec![strict_left.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
+            clamp_valid_time: false, access: ScanAccess::default(), predicates: vec![],
+            nullness: Default::default(), includes_expired: false,
+        }).unwrap());
+        let strict_outer = Arc::new(Relation::empty(Schema::new(vec![strict_right.clone()]).unwrap()));
+        let strict_on = Expr::binary(
+            BinaryOp::LtEq,
+            Expr::call(ScalarId::SpatialDistance, vec![strict_left.expression(), strict_right.expression()]).unwrap(),
+            Expr::Literal(Value::I64(100)),
+        );
+        let strict_right_join = Arc::new(Relation::join(
+            Arc::clone(&strict_scan), Arc::clone(&strict_outer), JoinKind::Right, Some(strict_on),
+        ).unwrap());
+        let strict_plan = attach_claims(Arc::clone(&strict_right_join), &[&provider], &declarations).unwrap();
+        assert_eq!(strict_plan.schema(), strict_right_join.schema());
+        assert_eq!(strict_plan.schema().fields()[0].qualifier.as_deref(), Some("b"));
+        assert_eq!(strict_plan.schema().fields()[0].data_type, strict_left.data_type.clone().maybe());
+        assert_eq!(strict_plan.schema().fields()[1].qualifier.as_deref(), Some("a"));
+        assert_eq!(strict_plan.schema().fields()[1].data_type, strict_right.data_type);
+        let RelationNode::Project { input: strict_apply, .. } = strict_plan.node() else { panic!() };
+        assert!(matches!(strict_apply.node(), RelationNode::Apply { kind: ApplyKind::Left, .. }));
         let cheap = StaticProvider {
             kind: KindId::literal("ordered"),
             claim: Some(AccessClaim {

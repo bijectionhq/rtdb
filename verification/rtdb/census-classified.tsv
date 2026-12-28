@@ -25796,7 +25796,7 @@ rust/crates/plan/src/side_index.rs	orient_match	shell	Normalizes the distance ar
 rust/crates/plan/src/side_index.rs	partition_keys	shell	Pairs equality conjuncts with key_step slots and resolves the corresponding stored field names.
 rust/crates/plan/src/side_index.rs	plan_binding	shell	Walks the definition outside its own scope, restores the binding stack before propagating errors and applies reuse_let_step.
 rust/crates/plan/src/side_index.rs	plan_children	shell	Carries child_order, bounded_sort_step and filter_step through projections before considering a join.
-rust/crates/plan/src/side_index.rs	plan_join	shell	Tries the original orientation before reverse_step and restores the prepared schema for a reversed probe.
+rust/crates/plan/src/side_index.rs	plan_join	shell	Tries the original orientation before reverse_step (mapping right joins to left Apply) and restores the prepared schema for a reversed probe.
 rust/crates/plan/src/side_index.rs	plan_reference	shell	Checks only the nearest same-name binding through rebind_step before rewriting its reference.
 rust/crates/plan/src/side_index.rs	positional_base	shell	Collects positional projection layers in order until the first non-projection node.
 rust/crates/plan/src/side_index.rs	probe_call	shell	Selects the measured operand of a bounded comparison through distance_step or borrows a standalone call.
@@ -28046,7 +28046,7 @@ rust/crates/query/src/operators.rs	operator_template	shell	builds the template o
 rust/crates/query/src/operators.rs	pass	shell	charges and observes one filter and goes on to its input
 rust/crates/query/src/operators.rs	pass_all	shell	passes each filter directly below and lists its predicate
 rust/crates/query/src/operators.rs	probe_input	shell	gives an input that opens later, where its shape is known
-rust/crates/query/src/operators.rs	project_sort_keys	shell	adds a column for each key that is none; operators_step::greater_id decides
+rust/crates/query/src/operators.rs	project_sort_keys	shell	adds a column for each key that is none and preserves claimed distance frontiers; operators_step::greater_id decides
 rust/crates/query/src/operators.rs	projects_distance	shell	checks whether a plan preserves a spatial distance ordered claim
 rust/crates/query/src/operators.rs	reads_binding	shell	Visits same-name definitions in the enclosing scope and uses reference_step only for unshadowed readers.
 rust/crates/query/src/operators.rs	row_limit	shell	evaluates the bound of a limit; checked_row_count decides; words the refusal

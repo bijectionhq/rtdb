@@ -1483,7 +1483,7 @@ mod rendering_tests {
         let left = values(&part);
         let right = values(&ordered);
         let condition = Expr::binary(BinaryOp::Eq, part.expression(), ordered.expression());
-        let join = Arc::new(Relation::join(left, right, JoinKind::Inner, Some(condition)).unwrap());
+        let join = Arc::new(Relation::join(left, right, JoinKind::Inner, Some(condition.clone())).unwrap());
         let children = join.children().into_iter().map(|child| lower(Arc::clone(child))).collect();
         let physical = PhysicalNode::with_inputs(join, children, &|_| ScanPath::Full, Some(crate::JoinPlanEvidence {
             build_left: false, build_rows: Some(1), probe_rows: None, reason: crate::JoinBuildReason::KnownInput,
@@ -1515,6 +1515,31 @@ mod rendering_tests {
             assert!(descriptor.children.values[0].columns.values.contains_key(&drive.id));
             assert!(descriptor.children.values[1].columns.values.contains_key(&probe.id));
         }
+
+        let right_rel = Arc::new(Relation::join(
+            values(&part), values(&ordered), JoinKind::Right, Some(condition),
+        ).unwrap());
+        let right_children = right_rel.children().into_iter().map(|child| lower(Arc::clone(child))).collect();
+        let right_join = PhysicalNode::with_inputs(right_rel, right_children, &|_| ScanPath::Full, Some(crate::JoinPlanEvidence {
+            build_left: true, build_rows: Some(1), probe_rows: None, reason: crate::JoinBuildReason::KnownInput,
+        }));
+        let right_apply = Arc::new(Relation::new(
+            crate::ApplyKind::Left.result_schema(values(&ordered).schema(), values(&part).schema(), None).unwrap(),
+            RelationNode::Apply {
+                input: values(&ordered), dependent: values(&part), arguments: vec![],
+                kind: crate::ApplyKind::Left, output: None,
+            },
+        ).unwrap());
+        let right_access = lower(right_apply.project(right_join.schema().fields().iter().map(|field| crate::NamedExpr {
+            field: field.clone(), expr: field.expression(),
+        }).collect()).unwrap());
+        let descriptor = describe_access(&right_join, &right_access, &work).unwrap();
+        assert_eq!(descriptor.op, "apply-left-join");
+        let Value::Struct(attributes) = &descriptor.explanation.value else { panic!("Expected Apply attributes") };
+        assert!(attributes.get("join-evidence").is_none());
+        assert_eq!(attributes["condition"], fields["condition"]);
+        assert!(descriptor.children.values[0].columns.values.contains_key(&ordered.id));
+        assert!(descriptor.children.values[1].columns.values.contains_key(&part.id));
 
         let input = Arc::new(Relation::new(Schema::new(vec![part.clone(), ordered.clone()]).unwrap(),
             RelationNode::Values { rows: vec![vec![Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(2))]] }).unwrap());

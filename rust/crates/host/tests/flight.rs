@@ -235,17 +235,89 @@ mod spatial_sql {
         let (placed, mut session) = fixture().await;
         for (suffix, args, expected) in [
             ("WHERE ST_Intersects(shape, $1)", vec![point(0.)], "side-index"),
+            ("WHERE SPATIAL_DISTANCE(shape, $1) <= 1200", vec![point(0.)], "side-index"),
+            ("WHERE 1200 > SPATIAL_DISTANCE($1, shape)", vec![point(0.)], "side-index"),
             ("ORDER BY ST_Distance(shape, $1) LIMIT 2", vec![point(0.)], "side-index"),
             ("ORDER BY ST_Distance(shape, $1) LIMIT $2", vec![point(0.), Value::I64(2)], "side-index"),
+            ("ORDER BY SPATIAL_DISTANCE(shape, ST_MakePoint(0, 0)) ASC NULLS LAST LIMIT 2 OFFSET 1", vec![], "side-index"),
+            ("WHERE district = 1 ORDER BY SPATIAL_DISTANCE(shape, $1) LIMIT 2", vec![point(0.)], "side-index"),
+            ("WHERE _id > 10 ORDER BY ST_Distance(shape, $1) LIMIT 2", vec![point(0.)], "side-index"),
             ("WHERE _id = 10 AND ST_Intersects(shape, $1)", vec![point(0.)], "points"),
             ("WHERE _id = 10", vec![], "points"),
             ("ORDER BY ST_Distance(shape, $1)", vec![point(0.)], "table-scan"),
+            ("ORDER BY ST_Distance(shape, $1) DESC NULLS LAST LIMIT 2", vec![point(0.)], "table-scan"),
+            ("ORDER BY ST_Distance(shape, $1) ASC NULLS FIRST LIMIT 2", vec![point(0.)], "table-scan"),
         ] {
             paths(&mut session, &format!("SELECT _id FROM places {suffix}"), args, &[expected], None).await;
         }
         let sql = "SELECT _id FROM places ORDER BY ST_Distance(shape, $1), _id LIMIT $2";
         assert_eq!(rows(&mut session, sql, vec![point(0.), Value::I64(2)]).await,
                    [vec![Value::I64(10)], vec![Value::I64(14)]]);
+        assert_eq!(
+            rows(&mut session, "SELECT _id FROM places WHERE SPATIAL_DISTANCE(shape, $1) <= 1200 ORDER BY _id", vec![point(0.)]).await,
+            [10, 11, 14].map(|id| vec![Value::I64(id)]),
+        );
+        assert_eq!(
+            rows(&mut session, "SELECT _id FROM places WHERE 1200 > SPATIAL_DISTANCE($1, shape) ORDER BY _id", vec![point(0.)]).await,
+            [10, 11, 14].map(|id| vec![Value::I64(id)]),
+        );
+        assert_eq!(
+            rows(&mut session, "SELECT _id FROM places ORDER BY ST_Distance(shape, $1), _id LIMIT 2 OFFSET 1", vec![point(0.)]).await,
+            [14, 11].map(|id| vec![Value::I64(id)]),
+        );
+        assert_eq!(
+            rows(&mut session, "SELECT _id FROM places ORDER BY SPATIAL_DISTANCE(shape, ST_MakePoint(0, 0)), _id LIMIT 5", vec![]).await,
+            [10, 14, 11, 12, 13].map(|id| vec![Value::I64(id)]),
+        );
+        assert_eq!(
+            rows(&mut session, "SELECT _id FROM places WHERE district = 1 ORDER BY SPATIAL_DISTANCE(shape, $1), _id LIMIT 2", vec![point(0.)]).await,
+            [10, 11].map(|id| vec![Value::I64(id)]),
+        );
+        assert_eq!(
+            rows(&mut session, "SELECT _id FROM places WHERE _id > 10 ORDER BY ST_Distance(shape, $1), _id LIMIT 2", vec![point(0.)]).await,
+            [14, 11].map(|id| vec![Value::I64(id)]),
+        );
+        let aliased = "SELECT _id, ST_Distance(shape, $1) AS d FROM places ORDER BY d, _id + 1 LIMIT 2";
+        paths(&mut session, aliased, vec![point(0.)], &["side-index"], None).await;
+        assert_eq!(
+            rows(&mut session, aliased, vec![point(0.)]).await,
+            [vec![Value::I64(10), Value::F64(0.)], vec![Value::I64(14), Value::F64(0.)]],
+        );
+        assert_eq!(
+            rows(&mut session, "SELECT _id FROM places ORDER BY ST_Distance(shape, $1) ASC NULLS FIRST, _id LIMIT 2", vec![point(0.)]).await,
+            [12, 13].map(|id| vec![Value::I64(id)]),
+        );
+        assert_eq!(
+            rows(&mut session, "SELECT _id FROM places ORDER BY ST_Distance(shape, $1) DESC NULLS LAST, _id LIMIT 2", vec![point(0.)]).await,
+            [11, 10].map(|id| vec![Value::I64(id)]),
+        );
+        placed.stop().await;
+    }
+
+    #[tokio::test]
+    async fn malformed_geometry_still_errors_under_bounded_distance_order() {
+        let (placed, mut session) = fixture().await;
+        placed.put("rtdb", "places", vec![StructFields::from([
+            ("_id".into(), Value::I64(15)),
+            ("shape".into(), Value::Binary(vec![9])),
+            ("district".into(), Value::I64(1)),
+        ])]).await;
+        placed.flush("rtdb").await;
+        let sql = "SELECT _id FROM places ORDER BY ST_Distance(shape, $1) LIMIT 1";
+        let report = rows(&mut session, &format!("EXPLAIN {sql}"), vec![point(0.)]).await;
+        assert!(report.iter().any(|row| matches!(&row[2], Value::Struct(fields)
+            if matches!(fields.get("access-path"), Some(Value::Utf8(path)) if path == "side-index"))), "{report:?}");
+        let error = match session.query_sql(sql, vec![point(0.)]).await {
+            Err(error) => error,
+            Ok(mut cursor) => loop {
+                match cursor.next_batch().await {
+                    Err(error) => break error,
+                    Ok(Some(_)) => continue,
+                    Ok(None) => panic!("malformed stored geometry was skipped"),
+                }
+            },
+        };
+        assert_eq!(error.code.name, "rtdb.spatial/invalid");
         placed.stop().await;
     }
 
@@ -267,15 +339,25 @@ mod spatial_sql {
         let sql = "SELECT b._id AS place, a._id AS origin FROM places b INNER JOIN origins a
                    ON ST_Intersects(b.shape, a.shape) ORDER BY place";
         assert_eq!(rows(&mut session, sql, vec![]).await, [10, 14].map(|id| vec![Value::I64(id), Value::I64(1)]));
-        let report = rows(&mut session, &format!("EXPLAIN ANALYZE {sql}"), vec![]).await;
-        assert!(report.iter().any(|row| row[1] == Value::Keyword(Keyword::from_name("apply-cross-join"))), "{report:?}");
-        assert!(report.iter().any(|row| matches!(&row[2], Value::Struct(fields)
-            if matches!(fields.get("scan_access_path"), Some(Value::Utf8(path)) if path == "side-index"))), "{report:?}");
+        paths(&mut session, sql, vec![], &["table-scan", "side-index"], Some("apply-cross-join")).await;
         let left = sql.replace("INNER JOIN", "LEFT JOIN");
         paths(&mut session, &left, vec![], &["table-scan", "table-scan"], None).await;
         assert_eq!(rows(&mut session, &left, vec![]).await, [10, 11, 12, 13, 14].map(|id| {
             vec![Value::I64(id), if matches!(id, 10 | 14) { Value::I64(1) } else { Value::Null }]
         }));
+        for (on, ids) in [
+            ("ST_Intersects(b.shape, a.shape)", vec![10, 14]),
+            ("SPATIAL_DISTANCE(b.shape, a.shape) <= 1200 AND b.district = 1", vec![10, 11]),
+            ("1200 > SPATIAL_DISTANCE(a.shape, b.shape)", vec![10, 11, 14]),
+        ] {
+            let right = format!(
+                "SELECT b._id AS place, a._id AS origin FROM places b RIGHT JOIN origins a ON {on} ORDER BY origin, place"
+            );
+            paths(&mut session, &right, vec![], &["table-scan", "side-index"], Some("apply-left-join")).await;
+            let mut expected = ids.iter().map(|&id| vec![Value::I64(id), Value::I64(1)]).collect::<Vec<_>>();
+            expected.extend((2..=4).map(|id| vec![Value::Null, Value::I64(id)]));
+            assert_eq!(rows(&mut session, &right, vec![]).await, expected, "{right}");
+        }
         placed.stop().await;
     }
 
@@ -312,9 +394,12 @@ mod spatial_sql {
             ("ST_Intersects(a.shape, b.shape)", vec![], vec![10, 14]),
             ("ST_DWithin(a.shape, b.shape, $1)", vec![Value::I64(1200)], vec![10, 11, 14]),
             ("ST_Distance(a.shape, b.shape) <= 1200", vec![], vec![10, 11, 14]),
+            ("SPATIAL_DISTANCE(a.shape, b.shape) <= 1200", vec![], vec![10, 11, 14]),
             ("$1 > ST_Distance(b.shape, a.shape)", vec![Value::I64(1200)], vec![10, 11, 14]),
+            ("$1 > SPATIAL_DISTANCE(b.shape, a.shape)", vec![Value::I64(1200)], vec![10, 11, 14]),
             ("ST_Distance(b.shape, a.shape) < 0", vec![], vec![]),
             ("0 >= ST_Distance(ST_MakePoint(a.lon, a.lat), b.shape)", vec![], vec![10, 14]),
+            ("0 >= SPATIAL_DISTANCE(ST_MakePoint(a.lon, a.lat), b.shape)", vec![], vec![10, 14]),
             ("ST_Intersects(ST_MakePoint(a.lon, a.lat), b.shape)", vec![], vec![10, 14]),
             ("ST_Intersects(a.shape, b.shape) AND b.district = a.district", vec![], vec![10]),
             ("ST_Intersects(a.shape, b.shape) AND b.district = 2", vec![], vec![14]),

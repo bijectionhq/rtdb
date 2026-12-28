@@ -464,7 +464,7 @@ fn window_over(
 /// A window over computed keys. Each key is a column of its own first, which the output leaves out.
 fn open_computed_window(windows: Windows<'_>, input: BatchInput, schema: Schema, execution: Execution) -> Result<BoxBatchCursor> {
     let width = schema.len();
-    let (input, schema, order) = project_sort_keys(input.batches, schema, windows.order_by, &execution)?;
+    let (input, schema, order) = project_sort_keys(input.batches, schema, windows.order_by, false, &execution)?;
     let positions = (0..width).chain(schema.len()..schema.len() + windows.expressions.len()).collect();
     let memory = Arc::clone(&execution.context.memory);
     let window = window_over(windows, input, schema, order, execution, None)?;
@@ -535,7 +535,7 @@ async fn open_sort(
 ) -> Opened {
     let schema = runtime.child(0)?.schema().clone();
     let Some(input) = build_child(&runtime, 0, &execution, pushdowns.as_ref()).await? else { return Ok(None); };
-    sort_prefix(input, schema, order_by, execution, 0, i64::MAX as u64).map(Some)
+    sort_prefix(input, schema, order_by, false, execution, 0, i64::MAX as u64).map(Some)
 }
 
 /// `bounds` are the offset and the row count.
@@ -550,27 +550,29 @@ async fn open_sort_limit(
     if empty {
         execution.context = execution.context.for_scan_admission();
     }
-    let schema = runtime.child(0)?.schema().clone();
+    let child = runtime.child(0)?;
+    let preserve_distance = projects_distance(child.relation());
+    let schema = child.schema().clone();
     let Some(input) = build_child(&runtime, 0, &execution, pushdowns.as_ref()).await? else { return Ok(None); };
     if empty {
         return Ok(Some(Box::new(BatchLimit::new(input.batches, offset, count, execution.context))));
     }
-    sort_prefix(input, schema, order_by, execution, offset, sort_prefix_len(offset, count)).map(Some)
+    sort_prefix(input, schema, order_by, preserve_distance, execution, offset, sort_prefix_len(offset, count)).map(Some)
 }
 
 /// The rows of `input` from `offset` to `prefix` in the order `order_by`, or as they come where it names no key.
 fn sort_prefix(
-    input: BatchInput, schema: Schema, order_by: &[SortExpr], execution: Execution, offset: u64, prefix: u64,
+    input: BatchInput, schema: Schema, order_by: &[SortExpr], preserve_distance: bool, execution: Execution, offset: u64, prefix: u64,
 ) -> Result<BoxBatchCursor> {
     if order_by.is_empty() {
         return Ok(Box::new(BatchLimit::new(input.batches, offset, Some(step::rows_after(prefix, offset)), execution.context)));
     }
-    sort_batches(input, schema, order_by, execution, [offset, prefix], std::convert::identity)
+    sort_batches(input, schema, order_by, preserve_distance, execution, [offset, prefix], std::convert::identity)
 }
 
 /// Sorts `input`. Each computed key is a column of its own first, which the output leaves out. `pages` sets how the sort cuts its pages.
 fn sort_batches(
-    input: BatchInput, schema: Schema, order_by: &[SortExpr], execution: Execution, [offset, prefix]: [u64; 2],
+    input: BatchInput, schema: Schema, order_by: &[SortExpr], preserve_distance: bool, execution: Execution, [offset, prefix]: [u64; 2],
     pages: fn(BatchSort) -> BatchSort,
 ) -> Result<BoxBatchCursor> {
     let observation = execution.operator_observation();
@@ -580,7 +582,7 @@ fn sort_batches(
     }
     let positions = (0..schema.len()).collect();
     let memory = Arc::clone(&execution.context.memory);
-    let (input, schema, order) = project_sort_keys(input.batches, schema, order_by, &execution)?;
+    let (input, schema, order) = project_sort_keys(input.batches, schema, order_by, preserve_distance, &execution)?;
     let sort = BatchSort::new(input, schema, order, crate::sort::SortRuntime::new(execution), offset, prefix)?;
     Ok(Box::new(BatchProject::new(Box::new(pages(sort.observing(observation))), positions, memory)))
 }
@@ -605,7 +607,7 @@ async fn open_patch_order(order_by: &[SortExpr], sorted: &EmittedRelation, execu
     let schema = sorted.child(0)?.schema().clone();
     let Some(input) = build_child(sorted, 0, &execution, None).await? else { return Ok(None); };
     let batches = if order_by.is_empty() { input.batches } else {
-        sort_batches(input, schema, order_by, execution.clone(), [0, i64::MAX as u64], BatchSort::preserving_pages)?
+        sort_batches(input, schema, order_by, false, execution.clone(), [0, i64::MAX as u64], BatchSort::preserving_pages)?
     };
     let analysis = execution.analysis.clone();
     let batches = crate::analysis::wrap_batches(batches, analysis.clone(), &execution.context);
@@ -934,7 +936,7 @@ fn stacked_filters(predicate: &Expr, mut input: Arc<EmittedRelation>, schema: Ar
 
 /// `input` with a column more for each key of `order_by` that is no column, and the order over those columns.
 fn project_sort_keys(
-    input: BoxBatchCursor, schema: Schema, order_by: &[SortExpr], execution: &Execution,
+    input: BoxBatchCursor, schema: Schema, order_by: &[SortExpr], preserve_distance: bool, execution: &Execution,
 ) -> Result<(BatchInput, Schema, Vec<SortExpr>)> {
     let mut columns = schema.fields().iter().map(Field::expression).collect::<Vec<_>>();
     let mut fields = schema.fields().to_vec();
@@ -956,7 +958,7 @@ fn project_sort_keys(
     let output = Schema::new(fields)?;
     let input = Box::new(BatchExpressions::new(input, schema, columns, execution.expressions())?
         .validating_input(true)
-        .preserving_remaining(order_by.first().is_some_and(|key| distance_key(&key.expr))));
+        .preserving_remaining(preserve_distance || order_by.first().is_some_and(|key| distance_key(&key.expr))));
     Ok((BatchInput::projected(input), output, order))
 }
 

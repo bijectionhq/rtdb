@@ -456,8 +456,10 @@ impl SpatialClaimPayload {
                     BinaryOp::Gt | BinaryOp::GtEq => (right, left),
                     _ => return None,
                 };
-                let Expr::Call { dispatch, .. } = distance.as_ref() else { return None; };
-                if dispatch.scalar_id() != ScalarId::StDistance { return None; }
+                let Expr::Call { dispatch, args, .. } = distance.as_ref() else { return None; };
+                if !matches!(dispatch.scalar_id(), ScalarId::StDistance | ScalarId::SpatialDistance) || args.len() != 2 {
+                    return None;
+                }
                 let (id, region) = distance_probe(distance)?;
                 if context.column_name(id)? != column { return None; }
                 // A closed cover nominates the boundary for either comparison.
@@ -1089,32 +1091,38 @@ mod tests {
             ]).unwrap(),
         ];
         for target in [&probe, &wrapped].into_iter().chain(&constructed) {
-            for args in [vec![column.clone(), target.clone()], vec![target.clone(), column.clone()]] {
-                let d = Expr::call(ScalarId::StDistance, args).unwrap();
-                for (op, left, right) in [
-                    (BinaryOp::Lt, &d, &radius), (BinaryOp::LtEq, &d, &radius),
-                    (BinaryOp::Gt, &radius, &d), (BinaryOp::GtEq, &radius, &d),
-                ] {
-                    let comparison = Expr::binary(op, left.clone(), right.clone());
-                    let proposed = claims(&[zone.clone(), comparison.clone()], None, false);
-                    let [claim] = proposed.as_slice() else { panic!("no claim for {comparison:?}") };
-                    let payload = SpatialClaimPayload::decode(&claim.payload, 1).unwrap();
-                    assert_eq!(claim.shape, ClaimShape::Narrow);
-                    assert_eq!(payload.region, Region::of(target).unwrap());
-                    assert_eq!(payload.radius, Some(Radius::Comparison(Fixed::Parameter(ParameterIndex(2)))));
-                    assert_eq!(payload.operation, Fixed::Literal(SpatialLiteral::Text("within_distance".into())));
-                    assert_eq!(payload.filters, filters);
-                    assert!(claims(&[Expr::binary(op, right.clone(), left.clone())], None, false).is_empty());
-                    assert!(claims(&[Expr::binary(BinaryOp::Or, comparison, zone.clone())], None, false).is_empty());
+            for scalar in [ScalarId::StDistance, ScalarId::SpatialDistance] {
+                for args in [vec![column.clone(), target.clone()], vec![target.clone(), column.clone()]] {
+                    let d = Expr::call(scalar, args).unwrap();
+                    for (op, left, right) in [
+                        (BinaryOp::Lt, &d, &radius), (BinaryOp::LtEq, &d, &radius),
+                        (BinaryOp::Gt, &radius, &d), (BinaryOp::GtEq, &radius, &d),
+                    ] {
+                        let comparison = Expr::binary(op, left.clone(), right.clone());
+                        let proposed = claims(&[zone.clone(), comparison.clone()], None, false);
+                        let [claim] = proposed.as_slice() else { panic!("no claim for {comparison:?}") };
+                        let payload = SpatialClaimPayload::decode(&claim.payload, 1).unwrap();
+                        assert_eq!(claim.shape, ClaimShape::Narrow);
+                        assert_eq!(payload.region, Region::of(target).unwrap());
+                        assert_eq!(payload.radius, Some(Radius::Comparison(Fixed::Parameter(ParameterIndex(2)))));
+                        assert_eq!(payload.operation, Fixed::Literal(SpatialLiteral::Text("within_distance".into())));
+                        assert_eq!(payload.filters, filters);
+                        assert!(claims(&[Expr::binary(op, right.clone(), left.clone())], None, false).is_empty());
+                        assert!(claims(&[Expr::binary(BinaryOp::Or, comparison, zone.clone())], None, false).is_empty());
+                    }
+                    let varying = Expr::binary(BinaryOp::LtEq, d.clone(), columns[1].expression());
+                    assert!(claims(&[varying], None, false).is_empty());
+                    let strict = Expr::binary(BinaryOp::Lt, d, Expr::Literal(Value::I64(50)));
+                    let ordered = claims(&[strict], Some(&distance(target)), true);
+                    let [claim] = ordered.as_slice() else { panic!("expected capped nearest") };
+                    assert_eq!(claim.shape, ordered_shape(&distance(target)[0]));
+                    assert_eq!(SpatialClaimPayload::decode(&claim.payload, 1).unwrap().literal_bound(), 50.);
                 }
-                let varying = Expr::binary(BinaryOp::LtEq, d.clone(), columns[1].expression());
-                assert!(claims(&[varying], None, false).is_empty());
-                let strict = Expr::binary(BinaryOp::Lt, d, Expr::Literal(Value::I64(50)));
-                let ordered = claims(&[strict], Some(&distance(target)), true);
-                let [claim] = ordered.as_slice() else { panic!("expected capped nearest") };
-                assert_eq!(claim.shape, ordered_shape(&distance(target)[0]));
-                assert_eq!(SpatialClaimPayload::decode(&claim.payload, 1).unwrap().literal_bound(), 50.);
             }
+            let metric_distance = Expr::call(ScalarId::SpatialDistance, vec![
+                column.clone(), target.clone(), Expr::Literal(Value::Utf8("wgs84_geometry_m".into())),
+            ]).unwrap();
+            assert!(claims(&[Expr::binary(BinaryOp::LtEq, metric_distance, radius.clone())], None, false).is_empty());
         }
         let varying = Expr::call(ScalarId::StMakePoint, vec![columns[1].expression(), zero]).unwrap();
         assert!(Region::of(&varying).is_none());
