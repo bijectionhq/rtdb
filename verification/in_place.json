@@ -27455,7 +27455,9 @@
         "rtdb_domain::plaintext_hold::longest_hold_seconds": "rust/crates/domain/src/plaintext_hold.rs",
         "rtdb_domain::plaintext_hold::owner_fits": "rust/crates/domain/src/plaintext_hold.rs",
         "rtdb_domain::plaintext_hold::still_held": "rust/crates/domain/src/plaintext_hold.rs",
-        "rtdb_domain::plaintext_hold::within_micros": "rust/crates/domain/src/plaintext_hold.rs"
+        "rtdb_domain::plaintext_hold::within_micros": "rust/crates/domain/src/plaintext_hold.rs",
+        "rtdb_domain::feed_key::selection::valid": "rust/crates/domain/src/feed_key/selection.rs",
+        "rtdb_domain::feed_key::selection::own": "rust/crates/domain/src/feed_key/selection.rs"
       },
       "controls": {
         "a-reserve-is-spent": {
@@ -29339,6 +29341,18 @@
           "file": "rust/crates/domain/src/plaintext_hold.rs",
           "find": "Some(period) => fits_nanos(period, place)",
           "replace": "Some(_) => fits_nanos(hold_ns, place)"
+        },
+        "feed_accepts_reversed_intervals": {
+          "function": "rtdb_domain::feed_key::selection::valid",
+          "file": "rust/crates/domain/src/feed_key/selection.rs",
+          "find": "    bounds.is_proper()",
+          "replace": "    true"
+        },
+        "lose_the_stop_of_an_owned_interval": {
+          "function": "rtdb_domain::feed_key::selection::own",
+          "file": "rust/crates/domain/src/feed_key/selection.rs",
+          "find": "            Some(copy)\n        }",
+          "replace": "            None\n        }"
         }
       },
       "areas_only": [
@@ -68855,8 +68869,6 @@
         "rtdb_log::ends::SettledEnd::end": "rust/crates/log/src/ends.rs",
         "rtdb_log::ends::SettledEnd::segment": "rust/crates/log/src/ends.rs",
         "rtdb_log::ends::SettledEnd::settled": "rust/crates/log/src/ends.rs",
-        "rtdb_domain::feed_key::selection::own": "rust/crates/domain/src/feed_key/selection.rs",
-        "rtdb_domain::feed_key::selection::valid": "rust/crates/domain/src/feed_key/selection.rs",
         "rtdb_log::fresh::fresh_step::committed_cut": "rust/crates/log/src/fresh_step.rs",
         "rtdb_log::fresh::fresh_step::settled_cut": "rust/crates/log/src/fresh_step.rs",
         "rtdb_log::fresh::fresh_step::upgrade_probe": "rust/crates/log/src/fresh_step.rs",
@@ -69879,12 +69891,6 @@
           "find": "same_log && same_cut\n}",
           "replace": "same_cut\n}"
         },
-        "feed_accepts_reversed_intervals": {
-          "function": "rtdb_domain::feed_key::selection::valid",
-          "file": "rust/crates/domain/src/feed_key/selection.rs",
-          "find": "    bounds.is_proper()",
-          "replace": "    true"
-        },
         "first_position": {
           "function": "rtdb_log::segment_log::prepared::bind",
           "file": "rust/crates/log/src/segment_log/prepared.rs",
@@ -70260,12 +70266,6 @@
           "file": "rust/crates/log/src/database_scope/boundary_step.rs",
           "find": "    commit < at\n",
           "replace": "    commit <= at\n"
-        },
-        "lose_the_stop_of_an_owned_interval": {
-          "function": "rtdb_domain::feed_key::selection::own",
-          "file": "rust/crates/domain/src/feed_key/selection.rs",
-          "find": "            Some(copy)\n        }",
-          "replace": "            None\n        }"
         },
         "missing_genesis": {
           "function": "rtdb_log::writer_seal::codec::decode",
