@@ -14321,6 +14321,426 @@
           "find": "carries_units && predates\n",
           "replace": "carries_units\n",
           "defect": "Drops a sketch that was built after the erase."
+        },
+        "a_settled_source_adds_the_rows_it_read": {
+          "function": "rtdb_catalog::account::Accounted::settle",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "match self.kept.checked_add(tally.kept) {",
+          "replace": "match self.kept.checked_add(tally.read) {",
+          "defect": "Adds the rows read from a source to the kept rows, dropped ones included."
+        },
+        "an_output_with_other_rows_is_written": {
+          "function": "rtdb_catalog::account::Accounted::written",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "self.sources.len() != sources || self.kept != rows",
+          "replace": "self.sources.len() != sources",
+          "defect": "Accepts an output whose rows differ from the rows that its sources kept."
+        },
+        "either_grant_allows_a_level_zero_drop": {
+          "function": "rtdb_catalog::account::Grants::and",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "level_zero: self.level_zero && other.level_zero",
+          "replace": "level_zero: self.level_zero || other.level_zero",
+          "defect": "Lets a source lose overwritten rows although one of the two grants forbids it."
+        },
+        "a_kept_row_counts_as_read_again": {
+          "function": "rtdb_catalog::account::Tally::keeping",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "out.kept = more(out.kept);",
+          "replace": "out.read = more(out.read);",
+          "defect": "Counts a kept row as one more row read."
+        },
+        "an_expired_row_counts_as_capped": {
+          "function": "rtdb_catalog::account::Tally::leaving",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "Reason::Expired => out.expired = more(out.expired)",
+          "replace": "Reason::Expired => out.capped = more(out.capped)",
+          "defect": "Books an expired row under the cap of a fork."
+        },
+        "a_second_split_replaces_the_first": {
+          "function": "rtdb_catalog::account::Tally::parting",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "match out.split.checked_add(rows) { Some(sum) => sum,",
+          "replace": "match out.split.checked_add(rows) { Some(_) => rows,",
+          "defect": "Forgets the split rows that were counted before."
+        },
+        "a_second_batch_replaces_the_first": {
+          "function": "rtdb_catalog::account::Tally::reading",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "match out.read.checked_add(rows) { Some(sum) => sum,",
+          "replace": "match out.read.checked_add(rows) { Some(_) => rows,",
+          "defect": "Forgets the rows that were read before."
+        },
+        "a_flush_is_held_to_its_own_count": {
+          "function": "rtdb_catalog::account::Written::of_flush",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "Grants::none(), Some(frozen))",
+          "replace": "Grants::none(), Some(rows))",
+          "defect": "Compares the written rows of a flush with themselves and not with the frozen rows."
+        },
+        "an_unclaimed_record_is_refused": {
+          "function": "rtdb_catalog::account::Written::recorded",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "Some(database) => database.same(self.database), None => true }",
+          "replace": "Some(database) => database.same(self.database), None => false }",
+          "defect": "Refuses a record that claims no database."
+        },
+        "a_source_may_lose_more_rows_than_it_had": {
+          "function": "rtdb_catalog::account::adds_up",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "met == tally.kept as u128 + left",
+          "replace": "met <= tally.kept as u128 + left",
+          "defect": "Accepts counts whose fates exceed the rows met."
+        },
+        "a_source_of_unknown_size_never_agrees": {
+          "function": "rtdb_catalog::account::agrees",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "Some(rows) => rows == tally.read, None => true }",
+          "replace": "Some(rows) => rows == tally.read, None => false }",
+          "defect": "Refuses a tally whose source records no row count."
+        },
+        "a_record_above_the_kept_rows_closes": {
+          "function": "rtdb_catalog::account::closes",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "    kept == recorded\n",
+          "replace": "    kept <= recorded\n",
+          "defect": "Accepts a record of more rows than the sources kept."
+        },
+        "one_run_without_an_answer_is_passed_over": {
+          "function": "rtdb_catalog::cold_manifest::recorded_sections::every_run_answers",
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "find": "if !holds { return false; }",
+          "replace": "if !holds { return true; }",
+          "defect": "Reports that every run answers as soon as one does not."
+        },
+        "a_recorded_section_must_also_end_early": {
+          "function": "rtdb_catalog::cold_manifest::recorded_sections::manifest_answers",
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "find": "!reaches(through, generation) || recorded",
+          "replace": "!reaches(through, generation) && recorded",
+          "defect": "Refuses a manifest that has the section but reaches the generation."
+        },
+        "the_first_run_bounds_them_all": {
+          "function": "rtdb_catalog::cold_manifest::span::Span::of_all",
+          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "find": "        Some(all)\n    }",
+          "replace": "        Some(runs[0])\n    }",
+          "defect": "Takes the bounds of the first run for the bounds of all runs."
+        },
+        "a_floor_at_the_first_version_is_refused": {
+          "function": "rtdb_catalog::cold_manifest::standing::holds_none_below",
+          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "find": "    floor <= least_from\n",
+          "replace": "    floor < least_from\n",
+          "defect": "Reads a file whose first version starts exactly at the floor."
+        },
+        "a_refusal_that_did_not_ease_stands_alone": {
+          "function": "rtdb_catalog::erasure_stage_step::refused_alone",
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "find": "was_refused && eased && unread",
+          "replace": "was_refused && unread",
+          "defect": "Reports a refusal alone although the stage was not reprioritized."
+        },
+        "a_period_past_the_cap_is_kept_empty": {
+          "function": "rtdb_catalog::fork_cap::ForkCap::clip",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "                let end = if limit.0 == i64::MAX { i64::MAX } else { limit.0 + 1 };\n                let end = if upper < end { upper } else { end };\n                if lower < end {",
+          "replace": "                let end = if limit.0 == i64::MAX { i64::MAX } else { limit.0 + 1 };\n                let end = if upper < end { upper } else { end };\n                if lower <= end {",
+          "defect": "Keeps an empty period where the cap leaves nothing."
+        },
+        "any_position_at_the_cap_time_is_included": {
+          "function": "rtdb_catalog::fork_cap::ForkCap::includes",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "        let position = position.unwrap_or(0);\n        time.0 < self",
+          "replace": "        let position = position.unwrap_or(0);\n        time.0 <= self",
+          "defect": "Includes versions that lie past the position of the cap."
+        },
+        "a_fork_drops_its_erases": {
+          "function": "rtdb_catalog::fork_cap::ForkCap::leaves",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "        if erase {\n            Some((lower, upper))\n",
+          "replace": "        if erase {\n            None\n",
+          "defect": "Loses an erase at the cap of a fork."
+        },
+        "a_surviving_file_keeps_the_valid_time_cap": {
+          "function": "rtdb_catalog::fork_cap::ForkCap::of_file",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "if survives { Self::surviving(births, capped_at) }",
+          "replace": "if survives { Self::tightest(births, capped_at) }",
+          "defect": "Clips the valid time of a file that survives the fork."
+        },
+        "a_surviving_cap_loses_its_position": {
+          "function": "rtdb_catalog::fork_cap::ForkCap::surviving",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "                at: cap.at, position: cap.position, system_time: cap.system_time, valid_time: None,\n",
+          "replace": "                at: cap.at, position: 0, system_time: cap.system_time, valid_time: None,\n",
+          "defect": "Leaves out versions that share the system time of the cap."
+        },
+        "the_caps_of_a_file_are_never_found": {
+          "function": "rtdb_catalog::fork_cap::ForkCap::tightest",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "            i += 1;\n        }\n        found\n    }",
+          "replace": "            i += 1;\n        }\n        None\n    }",
+          "defect": "Reads a file as uncapped although a cap applies to it."
+        },
+        "the_later_valid_time_wins": {
+          "function": "rtdb_catalog::fork_cap::ForkCap::within",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "if b.0 < a.0 { Some(b) } else { Some(a) }",
+          "replace": "if b.0 > a.0 { Some(b) } else { Some(a) }",
+          "defect": "Takes the looser of two valid-time limits."
+        },
+        "a_page_name_repeats_its_space": {
+          "function": "rtdb_catalog::page_names::address::key",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
+          "find": "        fixed::append(&mut out, name);\n    }\n",
+          "replace": "        fixed::append(&mut out, space);\n    }\n",
+          "defect": "Ends the name of a page with the space and not with its digest."
+        },
+        "a_foreign_key_names_the_first_page": {
+          "function": "rtdb_catalog::page_names::address::listed",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
+          "find": "raw[72] != b'/' {\n        return None;",
+          "replace": "raw[72] != b'/' {\n        return Some(0);",
+          "defect": "Reads a sequence from a key that is not in the directory."
+        },
+        "a_foreign_key_resets_the_cursor": {
+          "function": "rtdb_catalog::page_names::address::observe",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
+          "find": "        None => next,\n",
+          "replace": "        None => 0,\n",
+          "defect": "Loses the cursor at a key that names no page."
+        },
+        "a_listing_starts_at_the_root": {
+          "function": "rtdb_catalog::page_names::address::prefix",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
+          "find": "    start(space, &mut buffer);\n",
+          "replace": "    buffer.clear();\n",
+          "defect": "Lists every space and not the one that was asked for."
+        },
+        "a_reservation_forgets_the_cursor": {
+          "function": "rtdb_catalog::page_names::address::reservation",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
+          "find": "(observe(directory, raw, state.0), ",
+          "replace": "(observe(directory, raw, 0), ",
+          "defect": "Lets the cursor fall behind the names that were seen before."
+        },
+        "a_sequence_is_spelled_with_one_digit_more": {
+          "function": "rtdb_catalog::page_names::address::sequence",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
+          "find": "    proof! { assert(digits@.take(16) =~= digits@); }\n}",
+          "replace": "    proof! { assert(digits@.take(16) =~= digits@); }\n    out.push('0');\n}",
+          "defect": "Spells a sequence with seventeen digits."
+        },
+        "a_census_is_named_after_its_space": {
+          "function": "rtdb_catalog::page_names::address::snapshot",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
+          "find": "    fixed::append(&mut out, name);\n    out\n",
+          "replace": "    fixed::append(&mut out, space);\n    out\n",
+          "defect": "Gives every census of a space the same name."
+        },
+        "a_directory_lacks_its_space": {
+          "function": "rtdb_catalog::page_names::address::start",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
+          "find": "    fixed::append(out, space);\n",
+          "replace": "    out.push('/');\n",
+          "defect": "Puts the pages of all spaces in one directory."
+        },
+        "masking_may_fall_behind_the_image": {
+          "function": "rtdb_catalog::page_names::readback::admits_masking",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "    own <= named && named <= through\n",
+          "replace": "    named <= through\n",
+          "defect": "Admits a masking position below the one that the image holds."
+        },
+        "a_top_page_is_a_child": {
+          "function": "rtdb_catalog::page_names::readback::child",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "seq >= LEAF_PAGE_SEQ && !top(seq) && (",
+          "replace": "seq >= LEAF_PAGE_SEQ && (",
+          "defect": "Takes the name of a top page for a child."
+        },
+        "an_image_at_the_frontier_is_uncovered": {
+          "function": "rtdb_catalog::page_names::readback::covered_head",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "    applied <= frontier && recorded == published\n",
+          "replace": "    applied < frontier && recorded == published\n",
+          "defect": "Refuses an image that ends exactly at the frontier."
+        },
+        "the_first_new_page_is_not_fresh": {
+          "function": "rtdb_catalog::page_names::readback::fresh",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "seq - LEAF_PAGE_SEQ >= base",
+          "replace": "seq - LEAF_PAGE_SEQ > base",
+          "defect": "Leaves the first page of a preparation where it was."
+        },
+        "a_seen_page_does_not_move_the_cursor": {
+          "function": "rtdb_catalog::page_names::readback::include",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "if spent > next { return spent; }",
+          "replace": "if spent > next { return next; }",
+          "defect": "Gives out again the name of a page that was seen."
+        },
+        "the_first_name_is_skipped": {
+          "function": "rtdb_catalog::page_names::readback::issue",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "    let seq = LEAF_PAGE_SEQ + *next;\n    *next += 1;\n",
+          "replace": "    *next += 1;\n    let seq = LEAF_PAGE_SEQ + *next;\n",
+          "defect": "Issues the name after the one that the cursor stands at."
+        },
+        "either_proof_names_the_publication": {
+          "function": "rtdb_catalog::page_names::readback::names_publication",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "== Some(through) && same_digest(stored, expected)",
+          "replace": "== Some(through) || same_digest(stored, expected)",
+          "defect": "Accepts a top page of the right position with another digest."
+        },
+        "a_top_page_may_be_the_parent": {
+          "function": "rtdb_catalog::page_names::readback::nested",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "child(parent, false, 0) && child(seq, false, 0) && (!same",
+          "replace": "child(seq, false, 0) && (!same",
+          "defect": "Accepts a parent that is not a child page."
+        },
+        "a_shift_by_the_whole_width_is_refused": {
+          "function": "rtdb_catalog::page_names::readback::published_shift",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "shift != 0 && shift < width",
+          "replace": "shift != 0 && shift <= width",
+          "defect": "Refuses the nearest interval that no longer overlaps."
+        },
+        "a_checkpoint_of_another_position_agrees": {
+          "function": "rtdb_catalog::page_names::readback::reference_agrees",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "names_root && own_through == through && cp_through == through\n",
+          "replace": "names_root && own_through == through\n",
+          "defect": "Accepts a reference whose checkpoint ends elsewhere."
+        },
+        "a_fresh_page_stays_in_place": {
+          "function": "rtdb_catalog::page_names::readback::relocate",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "{ Some(seq + shift) } else { Some(seq) }",
+          "replace": "{ Some(seq) } else { Some(seq) }",
+          "defect": "Keeps the old name of a page that the retry must move."
+        },
+        "a_shift_is_the_place_and_not_the_distance": {
+          "function": "rtdb_catalog::page_names::readback::replacement",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "    shifted(next, shift)?;\n    Some(shift)\n",
+          "replace": "    shifted(next, shift)?;\n    Some(start)\n",
+          "defect": "Returns where the new interval starts and not how far it moves."
+        },
+        "the_first_position_has_no_name": {
+          "function": "rtdb_catalog::page_names::readback::representable",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "TOP_PAGE_SEQ.checked_add(through).is_some()",
+          "replace": "TOP_PAGE_SEQ.checked_add(through).is_some() && through != 0",
+          "defect": "Refuses the image that ends at position zero."
+        },
+        "one_retry_spends_them_all": {
+          "function": "rtdb_catalog::page_names::readback::retry",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "    inventory.1 = left;\n",
+          "replace": "    inventory.1 = 0;\n",
+          "defect": "Leaves no attempt after the first retry."
+        },
+        "no_digest_equals_another": {
+          "function": "rtdb_catalog::page_names::readback::same_digest",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "    equal\n}",
+          "replace": "    false\n}",
+          "defect": "Refuses equal digests."
+        },
+        "one_equal_digest_makes_the_same_image": {
+          "function": "rtdb_catalog::page_names::readback::same_image",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "same_digest(observed_top, top) && same_digest(observed_fold, fold)",
+          "replace": "same_digest(observed_top, top) || same_digest(observed_fold, fold)",
+          "defect": "Accepts an image of which only one digest agrees."
+        },
+        "every_top_page_has_one_name": {
+          "function": "rtdb_catalog::page_names::readback::sequence",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "            requires seq == (TOP_PAGE_SEQ | through);\n    }\n    seq\n}",
+          "replace": "            requires seq == (TOP_PAGE_SEQ | through);\n    }\n    TOP_PAGE_SEQ\n}",
+          "defect": "Names the top page of every position alike."
+        },
+        "a_shifted_count_stays": {
+          "function": "rtdb_catalog::page_names::readback::shifted",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "if valid_count(end) { Some(end) }",
+          "replace": "if valid_count(end) { Some(next) }",
+          "defect": "Returns the count from before the shift."
+        },
+        "one_of_the_two_marks_makes_a_top_page": {
+          "function": "rtdb_catalog::page_names::readback::top",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
+          "find": "    seq & TOP_PAGE_SEQ == TOP_PAGE_SEQ\n}",
+          "replace": "    seq & TOP_PAGE_SEQ != 0\n}",
+          "defect": "Takes a child page for a top page."
+        },
+        "a_rebuild_closes_on_one_agreement": {
+          "function": "rtdb_catalog::rebuild_account::RebuildAccount::closes",
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "self.settled == self.sources && self.kept == rows",
+          "replace": "self.settled == self.sources || self.kept == rows",
+          "defect": "Closes a rebuild before every source is settled."
+        },
+        "a_rebuilt_source_adds_the_rows_it_read": {
+          "function": "rtdb_catalog::rebuild_account::RebuildAccount::settle",
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "self.kept.checked_add(tally.kept)",
+          "replace": "self.kept.checked_add(tally.read)",
+          "defect": "Counts rows that the rebuild left out as kept."
+        },
+        "a_kept_row_of_a_rebuild_counts_as_live": {
+          "function": "rtdb_catalog::rebuild_account::RebuildTally::keeping",
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "out.kept = count_up(out.kept);",
+          "replace": "out.live = count_up(out.live);",
+          "defect": "Books a kept row among the rows left out as live."
+        },
+        "a_masked_row_of_a_rebuild_counts_as_capped": {
+          "function": "rtdb_catalog::rebuild_account::RebuildTally::leaving",
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "RebuildReason::Masked => out.masked = count_up(out.masked)",
+          "replace": "RebuildReason::Masked => out.capped = count_up(out.capped)",
+          "defect": "Books a masked row under the cap of a fork."
+        },
+        "a_filtered_rebuild_must_select_every_row": {
+          "function": "rtdb_catalog::rebuild_account::accounts_for",
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "(tally.unselected == 0 || scope.filtered)",
+          "replace": "(tally.unselected == 0 && scope.filtered)",
+          "defect": "Refuses a rebuild that has no filter."
+        },
+        "the_highest_id_is_given_out_again": {
+          "function": "rtdb_catalog::registry::id_rule::next_id",
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "if next <= held {",
+          "replace": "if next < held {",
+          "defect": "Allocates the id that the newest entry holds."
+        },
+        "an_older_drop_lowers_the_cover": {
+          "function": "rtdb_catalog::registry::sketch_drop::covered_through",
+          "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
+          "find": "Some(last) if last >= through => last,",
+          "replace": "Some(last) => last,",
+          "defect": "Lets an older drop hide the later position that is covered."
+        },
+        "a_drop_at_the_marker_holds_nothing_undone": {
+          "function": "rtdb_catalog::registry::sketch_drop::holds_undone",
+          "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
+          "find": "(Some(marker), Some(at)) => at <= marker,",
+          "replace": "(Some(marker), Some(at)) => at < marker,",
+          "defect": "Keeps sketches taken from the marker of a restore on."
+        },
+        "the_first_erase_follows_itself": {
+          "function": "rtdb_catalog::taint::owed::OwedErase::apply",
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "find": "            None => None,\n        };\n        self.newest",
+          "replace": "            None => Some(at),\n        };\n        self.newest",
+          "defect": "Names an erase as its own predecessor."
         }
       }
     },
