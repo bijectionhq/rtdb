@@ -192,6 +192,29 @@ impl ControlFamily {
             | Self::PoolSegmentHold => WriteDiscipline::CasThenDelete,
         }
     }
+
+    /// The envelope format that readers and writers use for each family.
+    pub open spec fn required_format(self) -> u32 {
+        match self {
+            Self::RouteName | Self::PoolClass | Self::PoolClassBalance | Self::RoutePoolDrain
+            | Self::DeclaredLoss | Self::DropEvidence | Self::ControlMembers | Self::MembershipHistory(_)
+            | Self::DueReport | Self::DueTimeIndex | Self::DueBuckets | Self::DueItemState
+            | Self::ReceiptWatermark | Self::CensusFence | Self::NameIndex | Self::Quarantine
+            | Self::TerminalPrincipalRevocation | Self::AuthorityCut | Self::FounderTrust | Self::PoolSigner
+            | Self::StoreAdmission | Self::PoolSegmentHold | Self::EndedDatabase | Self::UnbornBirth
+            | Self::PoolKekOrder | Self::PoolClockStatement | Self::ServedLog | Self::ServedExit
+            | Self::ServedLogGivenUp => 1,
+            Self::RoutePoolClosure | Self::RoutePoolReference | Self::Name | Self::TerminalSealEvidence
+            | Self::QuarantineEvidence | Self::MembershipSummary | Self::Receipt | Self::ParkedSeal
+            | Self::ReservationLimits | Self::RegionImport => 2,
+            Self::GenesisDatabase | Self::Member | Self::ReceiptSweep | Self::FounderAuthority => 3,
+            Self::RouteJournal | Self::PrincipalReceiptBirthFloor => 4,
+            Self::LifecycleRetry => 5,
+            Self::Route | Self::RouteJournalBounds | Self::PrincipalReceiptBirth => 6,
+            Self::GrantRoots => 9,
+            Self::NameBinding => 12,
+        }
+    }
 }
 
 /// The control-plane family whose records are kept under `word`.
@@ -335,6 +358,7 @@ impl ControlFamily {
         out.holder().word() == "rtdb-cell-records"@,
         out.class() == self.required_grant(),
         out.discipline() == self.required_discipline(),
+        out.version() == self.required_format(),
         creates_only(out.class()) ==> out.discipline() is CreateOnly || out.discipline() is CreateThenDelete,
         out.version() > 0,
     ))]

@@ -20068,6 +20068,18 @@
           "find": "RegisterFamily::new(grant_class, write_discipline, OWNER, family, format)",
           "replace": "RegisterFamily::new(grant_class, write_discipline, rtdb_register_schema::register::Owner::__from_macro_segment(family), family, format)"
         },
+        "cell_records_created_family_resets_format": {
+          "function": "rtdb_cell_records::records::control_family::ControlFamily::create_only",
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "RegisterFamily::new(grant_class, write_discipline, OWNER, family, format)",
+          "replace": "RegisterFamily::new(grant_class, write_discipline, OWNER, family, 1)"
+        },
+        "cell_records_name_binding_uses_previous_format": {
+          "function": "rtdb_cell_records::records::control_family::ControlFamily::declaration",
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "\"name-binding\", 12)",
+          "replace": "\"name-binding\", 11)"
+        },
         "cell_records_authority_cut_changes_owner": {
           "function": "rtdb_cell_records::records::control_family::ControlFamily::declaration",
           "file": "rust/crates/cell-records/src/records/control_family.rs",
