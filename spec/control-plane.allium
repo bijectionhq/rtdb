@@ -2598,6 +2598,9 @@ rule ClaimDueInvitation {
     -- An absent subject already excludes any pending retime, since a retime requires an existing revision and no tag recurs.
     -- The claim carries the item's body (payload, segment subject, deadline) onto the successor, so the act reads the body from the successor, never from the retired generation, and an act that names its invitation to another process names the successor.
     -- While an act runs, its runner renews the claim every quarter of the escalation ceiling, re-timing the successor one ceiling ahead in a CAS that keeps the claim (its node, shard and re-arm) and the failure count, so the successor never comes due while a live act runs, even under wall-clock skew of up to three quarters of the ceiling.
+    -- The runner checks elapsed time including host suspend from the last confirmed send at least every five seconds of running time and before returning an outcome.
+    -- A watch before the renewal deadline sends no renewal.
+    -- An exhausted claim permits neither renewal nor settlement, even when the act is already ready.
     -- A renewal that finds the claim retired (the item was cleared or disposed), or renewals that keep failing until half the claim is left, stop the act, because the item is no longer the runner's to act on; nothing is settled.
     -- A renewal can move the successor's key before the act reads the body, so an act that finds no body answers not_yet and discharges nothing.
     -- A database whose place cannot be read is judged under the claim, so its due backs off and counts as failing.

@@ -1,6 +1,7 @@
 //! Orders each fired invitation under its renewing claim through settlement.
 
 use std::panic::AssertUnwindSafe;
+use rtdb_effects::HeldSince;
 
 use super::{*, limits::within_limits};
 use crate::maintenance::due_queue::Retimed;
@@ -11,6 +12,9 @@ use crate::maintenance::attempt_step::{Failing, Tried, Tries, failing_for, tries
 mod firing_step;
 
 use firing_step::{Refused, clocks_apart, time_left, whole_minutes};
+
+/// A host suspend can consume the whole claim without advancing the renewal timer.
+const CLAIM_WATCH: Duration = Duration::from_secs(5);
 
 impl DueRunner {
     pub async fn fire_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
@@ -54,20 +58,14 @@ impl DueRunner {
         &self,
         act: impl std::future::Future<Output = Result<FireOutcome>>,
         mut held: DueWork,
-        mut last_confirmed_send: bijection_effects::Tick,
-        mut last_confirmed_boot: Option<Duration>,
+        mut confirmed: HeldSince,
     ) -> Option<(FireOutcome, DueWork)> {
         let timers = self.registers.timers();
         let ceiling = self.config.escalation_ceiling;
         let bounds = self.config.clock_bounds;
-        let elapsed_since = |send_tick: bijection_effects::Tick, send_boot: Option<Duration>| {
-            rtdb_domain::lapse::held_for(
-                self.monotonic.now().saturating_duration_since(send_tick),
-                send_boot,
-                self.monotonic.through_suspend(),
-            )
-        };
-        if claim_monotonic_exhausted(elapsed_since(last_confirmed_send, last_confirmed_boot), ceiling, bounds) {
+        let clock = self.monotonic.as_ref();
+        let exhausted = |sent: HeldSince| claim_monotonic_exhausted(sent.elapsed(clock), ceiling, bounds);
+        if exhausted(confirmed) {
             tracing::warn!(key = %held.marker.key(), "A due item's initial claim exhausted its safe lease window before start; the act stops");
             return None;
         }
@@ -79,27 +77,30 @@ impl DueRunner {
         }));
         let act = within_limits(self.monotonic.as_ref(), held.marker.kind, &subject, act);
         tokio::pin!(act);
+        let mut next_renew = confirmed.tick().saturating_add(ceiling / 4);
         loop {
+            let watch = next_renew.min(clock.now().saturating_add(CLAIM_WATCH));
             tokio::select! {
                 biased;
                 result = &mut act => {
+                    if exhausted(confirmed) { return None; }
                     return Some((act_outcome(result.result, result.stopped_short), held));
                 }
-                () = self.claims.asked_back() => return Some((FireOutcome::GivenBack, held)),
-                () = self.monotonic.sleep(ceiling / 4) => {
-                    let send_tick = self.monotonic.now();
-                    let send_boot = self.monotonic.through_suspend();
+                () = self.claims.asked_back() => {
+                    if exhausted(confirmed) { return None; }
+                    return Some((FireOutcome::GivenBack, held));
+                }
+                () = clock.sleep_until(watch) => {
+                    if exhausted(confirmed) { return None; }
+                    let sent = HeldSince::now(clock);
+                    if sent.tick() < next_renew { continue; }
+                    next_renew = sent.tick().saturating_add(ceiling / 4);
                     let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
                     match timers.retime(&held, now, now.saturating_add(millis(ceiling)), Attempt::Renew).await {
                         Ok(Some(renewed)) => {
-                            last_confirmed_send = send_tick;
-                            last_confirmed_boot = send_boot;
+                            confirmed = sent;
                             held = renewed.work;
-                            if claim_monotonic_exhausted(
-                                elapsed_since(last_confirmed_send, last_confirmed_boot),
-                                ceiling,
-                                bounds,
-                            ) {
+                            if exhausted(confirmed) {
                                 tracing::warn!(key = %held.marker.key(), "A due item's delayed renewal exhausted its safe lease window; the act stops");
                                 return None;
                             }
@@ -110,7 +111,7 @@ impl DueRunner {
                         }
                         Err(error)
                             if claim_lease_exhausted(
-                                elapsed_since(last_confirmed_send, last_confirmed_boot),
+                                confirmed.elapsed(clock),
                                 ceiling,
                                 bounds,
                                 held.marker.at,
@@ -166,18 +167,17 @@ impl DueRunner {
         // A place that cannot be read is judged under the claim, where its failure backs off and is counted.
         let held = matches!(self.due_place(&work.marker).await, Ok(DuePlace::Held));
         // A blocked move read must not age the successor outside the measured lease.
-        let claim_send = self.monotonic.now();
-        let claim_boot = self.monotonic.through_suspend();
+        let claim_send = HeldSince::now(self.monotonic.as_ref());
         let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         if held {
             if let Some(waiting) = timers.retime(work, now, now.saturating_add(millis(ceiling)), Attempt::Wait).await? {
             }
             return Ok(());
         }
-        self.claim_and_fire(work, now, claim_send, claim_boot).await
+        self.claim_and_fire(work, now, claim_send).await
     }
 
-    async fn claim_and_fire(&self, work: &DueWork, now: Millis, claim_send: bijection_effects::Tick, claim_boot: Option<Duration>) -> Result<()> {
+    async fn claim_and_fire(&self, work: &DueWork, now: Millis, claim_send: HeldSince) -> Result<()> {
         let timers = self.registers.timers();
         let ceiling = self.config.escalation_ceiling;
         if rtdb_buggify::buggify!("cell_due.runner.yield_before_claim", 100_000) {
@@ -188,7 +188,7 @@ impl DueRunner {
             return Ok(());
         };
         let Some((outcome, held)) = self
-            .run_claimed(self.fire_marker(&work.marker, &claim.work.marker), claim.work.clone(), claim_send, claim_boot)
+            .run_claimed(self.fire_marker(&work.marker, &claim.work.marker), claim.work.clone(), claim_send)
             .await
         else {
             return Ok(());
@@ -555,6 +555,47 @@ mod tests {
     use super::*;
     use rtdb_log::ClockBounds;
     use rtdb_domain::lapse::held_for;
+
+    use rtdb_effects::deterministic::SuspendClock;
+
+    async fn claimed() -> (DueRunner, Arc<SuspendClock>, DueWork) {
+        let clock = Arc::new(SuspendClock::default());
+        let mut runner = super::super::tests::standard_runner();
+        runner.monotonic = clock.clone();
+        let pool = Pool::new("p");
+        let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(80)));
+        let timers = runner.registers.timers();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
+        let work = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
+        let claim = timers.retime(&work, 0, 60_000, Attempt::Claim { by: &runner.node }).await.unwrap().unwrap();
+        (runner, clock, claim.work)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_ready_act_cannot_settle_after_suspending_through_its_claim() {
+        let (runner, clock, work) = claimed().await;
+        let sent = HeldSince::now(clock.as_ref());
+        let act = async {
+            clock.suspend(runner.config.escalation_ceiling);
+            Ok(FireOutcome::Done)
+        };
+        assert!(runner.run_claimed(act, work, sent).await.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pending_act_loses_its_claim_on_the_first_watch_after_suspend() {
+        let (runner, clock, work) = claimed().await;
+        let sent = HeldSince::now(clock.as_ref());
+        assert!(CLAIM_WATCH * 2 < runner.config.escalation_ceiling / 4);
+        let running = runner.run_claimed(std::future::pending(), work, sent);
+        tokio::pin!(running);
+        assert!(futures::poll!(&mut running).is_pending());
+        tokio::time::advance(CLAIM_WATCH).await;
+        assert!(futures::poll!(&mut running).is_pending());
+        clock.suspend(runner.config.escalation_ceiling);
+        tokio::time::advance(CLAIM_WATCH).await;
+        assert!(matches!(futures::poll!(&mut running), std::task::Poll::Ready(None)));
+    }
 
     #[test]
     fn a_backwards_wall_clock_jump_cannot_extend_an_expired_due_claim() {

@@ -63,6 +63,10 @@ fn runner_with(exec: Arc<MockExecutor>, config: DueRunnerConfig, owner: Arc<Owne
     (registers, runner)
 }
 
+pub(super) fn standard_runner() -> DueRunner {
+    runner(Arc::new(MockExecutor::default())).1
+}
+
 fn runner(exec: Arc<MockExecutor>) -> (DueStore, DueRunner) {
     runner_with(exec, DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(), Arc::new(Owner(Mutex::new(true))))
 }

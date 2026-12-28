@@ -2144,3 +2144,35 @@ mod tests {
         );
     }
 }
+
+/// Test clock whose timers follow paused Tokio time and whose boot reading also counts explicit host suspends.
+#[cfg(any(test, feature = "deterministic"))]
+pub struct SuspendClock {
+    origin: tokio::time::Instant,
+    suspended: Mutex<Duration>,
+}
+
+#[cfg(any(test, feature = "deterministic"))]
+impl Default for SuspendClock {
+    fn default() -> Self {
+        Self { origin: tokio::time::Instant::now(), suspended: Default::default() }
+    }
+}
+
+#[cfg(any(test, feature = "deterministic"))]
+impl SuspendClock {
+    pub fn suspend(&self, span: Duration) {
+        *self.suspended.lock().unwrap_or_else(std::sync::PoisonError::into_inner) += span;
+    }
+}
+
+#[cfg(any(test, feature = "deterministic"))]
+impl Monotonic for SuspendClock {
+    fn now(&self) -> Tick { Tick::from_std(tokio::time::Instant::now().into_std()) }
+    fn through_suspend(&self) -> Option<Duration> { Some(self.origin.elapsed() + *self.suspended.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) }
+    fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
+        Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
+    }
+    fn yield_now(&self) -> Pause<'_> { Box::pin(tokio::task::yield_now()) }
+    fn cooperate(&self) -> Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+}

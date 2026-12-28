@@ -12859,3 +12859,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - fix(adapter-services): admit transaction status before statement dispatch (unverified)
   Run `cargo test --locked -p rtdb-adapter-services tx_status_rejects_an_unsupported_requirement` and qualify v1 keyed refusal metadata through the native listener.
   Recheck the transaction admission proof and handler coverage in the final formal pass.
+
+- fix(cell): watch due claims through suspend and recheck settlement (unverified)
+  Run `cargo test --locked -p rtdb-cell maintenance::due_runner` and recheck the control-plane claim and lease proofs, including delayed renewal, drain and simultaneous completion.
