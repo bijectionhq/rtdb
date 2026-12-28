@@ -482,6 +482,8 @@ class SystemShellTests(ShellCase):
              "Some((bound(lower), bound(upper)))", "Some((bound(upper), bound(lower)))"),
             ("the lower edge excludes and the upper edge includes", "Bound::Excluded(key)", "Bound::Included(key)"),
             ("the lower edge excludes and the upper edge includes", "Bound::Included(key)", "Bound::Excluded(key)"),
+            ("an owned key is lent and stored unchanged", "fn into_stored(self) -> T { self }", "fn into_stored(self) -> T { loop {} }"),
+            ("an owned key is lent and stored unchanged", "{ f(self) }", "{ loop {} }"),
             ("the first passing entry is sought in ascending order",
              "first_in_bounds(bounds(after, through)", "first_in_bounds(bounds(through, after)"),
             ("the first passing entry is sought in ascending order",
