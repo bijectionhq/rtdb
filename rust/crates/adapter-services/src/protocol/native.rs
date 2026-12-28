@@ -1,6 +1,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod native_step;
 mod operation;
+mod erasure;
+mod typed_rights;
 
 use rtdb_adapter_api::carried;
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
@@ -238,18 +240,21 @@ impl DecodedSubmit {
     }
 
     pub fn required_rights(&self) -> RightSet {
-        self.order.as_ref()
-            .and_then(|order| order.transaction.as_ref().ok())
-            .map_or_else(|| RightSet::only(Right::Write), submit_rights)
+        let plan = self.order.as_ref().and_then(|order| order.transaction.as_ref().ok());
+        typed_rights::required(plan.map(submit_use))
     }
 }
 
 pub(crate) fn submit_rights(plan: &WritePlan) -> RightSet {
-    RightSet::of_write(WritePath::Typed, WriteUse {
-        erases: plan.ops.iter().any(|op| matches!(op, tx::Mutation::Erase(_))),
-        writes: !rtdb_typed_engine::submit::erases_only(&plan.ops),
-        reads: !plan.guards.is_empty() || tx::reads_rows(&plan.ops),
-    })
+    typed_rights::required(Some(submit_use(plan)))
+}
+
+fn submit_use(plan: &WritePlan) -> WriteUse {
+    typed_rights::typed_use(
+        erasure::any_erase(&plan.ops),
+        rtdb_typed_engine::submit::erases_only(&plan.ops),
+        plan.guards.is_empty().then(|| tx::reads_rows(&plan.ops)),
+    )
 }
 
 fn lower_common_guards(request: &rtdb_adapter_api::v1::TransactRequest) -> Result<Vec<tx::Guard>, Status> {

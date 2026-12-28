@@ -83,7 +83,6 @@ verification/verus/effect_kind/proof.rs	ordered::StructFields	carrier	crate	The 
 verification/verus/effect_kind/proof.rs	submit::ExpiredEvent	carrier	crate	The recorded effect keeps this payload opaque. Only its enclosing variant determines the kind and suspension decision.
 verification/verus/effect_kind/proof.rs	time::Interval	carrier	crate	The recorded effect keeps this payload opaque. Only its enclosing variant determines the kind and suspension decision.
 verification/verus/effect_kind/proof.rs	value::Value	carrier	crate	The recorded effect keeps this payload opaque. Only its enclosing variant determines the kind and suspension decision.
-verification/verus/erase_only/proof.rs	Condition	model	crate	The real type has more conditions. The mounted code treats every other one as `Other`
 verification/verus/erase_only/proof.rs	Mutation	model	crate	The real type has more mutations. The mounted code treats every other one as `Other`
 verification/verus/error_codes/carried.rs	carried::Value	carrier	crate	Context values are only carried through the map. No JSON operation is used.
 verification/verus/exact_sum/wide.rs	wide::Wide	model	law	`BigUint` is a number without a bound

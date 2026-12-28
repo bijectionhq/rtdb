@@ -19,5 +19,12 @@
     "find": "writes: first.writes || second.writes }",
     "replace": "writes: first.writes }",
     "theorem": "link_joined"
+  },
+  {
+    "name": "guarded_submit_skips_read",
+    "file": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
+    "find": "reads: guarded || reads_rows",
+    "replace": "reads: reads_rows",
+    "theorem": "link_typed_use_spec"
   }
 ]

@@ -1,5 +1,5 @@
 {
-  "summary": "An erasure request has at least one operation and every operation erases.",
+  "summary": "An erasure request has at least one operation and every operation erases. The adapter asks for Erase if any operation erases.",
   "caller_sources": [
     "rust/crates/typed-model/src/submit.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
@@ -14,7 +14,8 @@
   ],
   "required_functions": {
     "proof::erase_only::every": "rust/crates/typed-engine/src/submit/erase_only.rs",
-    "proof::erase_only::erases_only": "rust/crates/typed-engine/src/submit/erase_only.rs"
+    "proof::erase_only::erases_only": "rust/crates/typed-engine/src/submit/erase_only.rs",
+    "proof::erasure::any_erase": "rust/crates/adapter-services/src/protocol/native/erasure.rs"
   },
   "controls": {
     "empty": {
@@ -64,6 +65,23 @@
         {
           "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
           "function": "every",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_later_erase": {
+      "defect": "Stop at the first non-erasure and miss an erase later in the plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/erasure.rs",
+          "find": "        at += 1;",
+          "replace": "        return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/erasure.rs",
+          "function": "any_erase",
           "category": "postcondition not satisfied"
         }
       ]

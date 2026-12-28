@@ -2635,9 +2635,11 @@ rust/crates/adapter-services/src/protocol/native.rs	permit	shell	converts betwee
 rust/crates/adapter-services/src/protocol/native.rs	reason	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	receipt_submit	shell	Projects receipt and validation decisions to wire replies and reads recorded decisions through Evidence::recorded.
 rust/crates/adapter-services/src/protocol/native.rs	refused_submit	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-services/src/protocol/native.rs	required_rights	shell	collects access requirements for both branches and the common guards
+rust/crates/adapter-services/src/protocol/native.rs	required_rights	shell	Passes the decoded plan, if available, through submit_use to typed_rights::required.
 rust/crates/adapter-services/src/protocol/native.rs	scope_keys	shell	Checks the supplied count with unit_limit and the collected set size with distinct_entries.
 rust/crates/adapter-services/src/protocol/native.rs	submit	shell	decodes the wire envelope and preserves its typed budget errors
+rust/crates/adapter-services/src/protocol/native.rs	submit_rights	shell	Sends a present plan through submit_use to the same typed_rights::required as the decoded request.
+rust/crates/adapter-services/src/protocol/native.rs	submit_use	shell	Supplies any_erase and erases_only for the same operations and calls reads_rows only when there are no guards.
 rust/crates/adapter-services/src/protocol/pages.rs	aligned_read_page	shell	refuses a columnar answer and passes any other on to the aligned page
 rust/crates/adapter-services/src/protocol/pages.rs	answer_to_wire	shell	picks the columnar or the row encoder
 rust/crates/adapter-services/src/protocol/pages.rs	answers_section_rows	shell	matches the variant of the answer

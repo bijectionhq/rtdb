@@ -1,5 +1,5 @@
 {
-  "summary": "Which rights a write needs, from what it does and the path that it takes. Native Transact, a session's submission and opening, and typed Submit all take their rights from it. What the effects of both branches of a native write do is counted effect by effect, so no effect goes without its right. Premise: each path says truly whether its write reads stored rows that its caller did not supply, and each effect is told as an erase or another write. A configured grant admits the rights of a request together or not at all, and none to a request that names no right. A write that opens before its statements are known asks for every right but that of an erase. The set that a write asks for is held by exactly the grants that hold each of its rights. What a set of rights holds is stated by right: each right has a bit of its own.",
+  "summary": "Which rights a write needs, from what it does and the path that it takes. Typed plans ask for Read on guards or stored-row dependencies and omit Write only on pure erasure. An undecoded submission asks for Write alone. Native Transact, a session's submission and opening, and typed Submit all take their rights from it. What the effects of both branches of a native write do is counted effect by effect, so no effect goes without its right. Premise: each path says truly whether its write reads stored rows that its caller did not supply, and each effect is told as an erase or another write. A configured grant admits the rights of a request together or not at all, and none to a request that names no right. A write that opens before its statements are known asks for every right but that of an erase. The set that a write asks for is held by exactly the grants that hold each of its rights. What a set of rights holds is stated by right: each right has a bit of its own.",
   "caller_sources": [
     "rust/crates/trust/src/rights.rs",
     "rust/crates/session/src/admission.rs",
@@ -39,7 +39,9 @@
     "proof::laws::a_grant_admits_what_the_write_needs": "verification/verus/write_rights/laws.rs",
     "proof::laws::a_right_alone_admits_its_own_work": "verification/verus/write_rights/laws.rs",
     "proof::laws::a_grant_grows_by_what_is_named": "verification/verus/write_rights/laws.rs",
-    "proof::laws::a_counted_effect_is_asked": "verification/verus/write_rights/laws.rs"
+    "proof::laws::a_counted_effect_is_asked": "verification/verus/write_rights/laws.rs",
+    "proof::typed_rights::typed_use": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
+    "proof::typed_rights::required": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs"
   },
   "controls": {
     "a_nonreader_is_told_as_read_only": {
@@ -379,6 +381,74 @@
           "file": "verification/verus/write_rights/laws.rs",
           "function": "a_grant_admits_what_the_write_needs",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "guard_without_read": {
+      "defect": "Omit Read when a guard made the row scan unnecessary.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
+          "find": "reads: !matches!(row_reads, Some(false))",
+          "replace": "reads: matches!(row_reads, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
+          "function": "typed_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mixed_without_write": {
+      "defect": "Treat any erase as sufficient to drop Write on a mixed plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
+          "find": "WriteUse { erases, writes: !only_erases,",
+          "replace": "WriteUse { erases, writes: !erases,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
+          "function": "typed_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unplanned_erase": {
+      "defect": "Admit an undecoded submission under Erase alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
+          "find": "None => RightSet::only(Right::Write)",
+          "replace": "None => RightSet::only(Right::Erase)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
+          "function": "required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_as_session": {
+      "defect": "Ask for Write on an erase-only plan by using the session path.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
+          "find": "RightSet::of_write(WritePath::Typed, plan)",
+          "replace": "RightSet::of_write(WritePath::Session, plan)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
+          "function": "required",
+          "category": "postcondition not satisfied"
         }
       ]
     }

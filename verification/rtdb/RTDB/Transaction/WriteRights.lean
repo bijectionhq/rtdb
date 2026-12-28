@@ -35,6 +35,18 @@ def needs (path : WritePath) (used : WriteUse) : WriteNeeds where
   write := used.writes || path == .session
   read := used.reads || (path == .native && !used.erases && !used.writes)
 
+/-- The adapter classifies the operations with the writer's erasure rule.
+A guard alone requires Read, independent of any dependency of the operations. -/
+def typedUse (erases onlyErases guarded readsRows : Bool) : WriteUse where
+  erases := erases
+  writes := !onlyErases
+  reads := guarded || readsRows
+
+theorem typed_rights (erases onlyErases guarded readsRows : Bool) :
+    needs .typed (typedUse erases onlyErases guarded readsRows) =
+      ⟨erases, !onlyErases, guarded || readsRows⟩ := by
+  cases onlyErases <;> cases guarded <;> cases readsRows <;> rfl
+
 /-- No path asks less than what the write does. -/
 theorem every_effect_is_asked (path : WritePath) (used : WriteUse) :
     (used.erases = true → (needs path used).erase = true) ∧
@@ -140,6 +152,7 @@ theorem a_branch_counts_no_more_than_it_has (writes : Bool) (effects : List Does
     obtain ⟨does, named, same⟩ := List.any_eq_true.mp counted
     exact eq_of_beq same ▸ named
 
+#print axioms typed_rights
 #print axioms every_effect_is_asked
 #print axioms each_effect_of_either_branch_is_asked
 #print axioms a_branch_counts_no_more_than_it_has

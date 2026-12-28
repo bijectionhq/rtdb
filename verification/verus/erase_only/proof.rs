@@ -10,10 +10,10 @@ pub enum Mutation { Erase(u64), Other(u64) }
 
 #[path = "../../../rust/crates/typed-engine/src/submit/erase_only.rs"]
 pub mod erase_only;
+#[path = "../../../rust/crates/adapter-services/src/protocol/native/erasure.rs"]
+mod erasure;
 
 pub(crate) mod submit {
-    pub(crate) use crate::Alternative;
-    pub(crate) use crate::Condition;
     pub(crate) use crate::Mutation;
 }
 

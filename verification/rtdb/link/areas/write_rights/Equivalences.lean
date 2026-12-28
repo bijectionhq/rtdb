@@ -27,6 +27,17 @@ theorem link_needs (path : WritePath) (used : WriteUse) :
     (dsimp only [needs, RTDB.Transaction.WriteRights.needs, writeNeedsOf, writeUseOf, writePathOf];
      simp [BEq.beq])
 
+theorem link_typed_use_spec (erases onlyErases guarded readsRows : Bool) :
+    writeUseOf (typed_use_spec erases onlyErases guarded readsRows) =
+      RTDB.Transaction.WriteRights.typedUse erases onlyErases guarded readsRows := by
+  cases erases <;> cases onlyErases <;> cases guarded <;> cases readsRows <;> rfl
+
+theorem typed_plan_rights (erases onlyErases guarded readsRows : Bool) :
+    writeNeedsOf (needs .Typed (typed_use_spec erases onlyErases guarded readsRows)) =
+      ⟨erases, !onlyErases, guarded || readsRows⟩ := by
+  rw [link_needs, link_typed_use_spec]
+  exact RTDB.Transaction.WriteRights.typed_rights erases onlyErases guarded readsRows
+
 /-- The mirror of a generated `Does`. -/
 def doesOf : Does → RTDB.Transaction.WriteRights.Does
   | .Erases => .erases
@@ -51,6 +62,8 @@ theorem link_joined (first second : EffectUse) :
   cases erases <;> cases writes <;> cases others <;> cases more <;> rfl
 
 #print axioms link_needs
+#print axioms link_typed_use_spec
+#print axioms typed_plan_rights
 #print axioms link_grown
 #print axioms link_joined
 
