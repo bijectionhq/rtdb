@@ -1,4 +1,5 @@
 {
+  "summary": "Ledger boundary pruning and projection modes, filter and keyset admission, and the commit judge’s submission, overlay and counter decisions.",
   "caller_sources": [
     "rust/crates/fold-core/src/erasure/mask.rs",
     "rust/crates/typed-model/src/filter.rs",
