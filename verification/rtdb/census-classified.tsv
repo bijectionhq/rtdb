@@ -13929,7 +13929,7 @@ rust/crates/fold-persisted/src/catalog/roots.rs	put_page	shell	stores one page a
 rust/crates/fold-persisted/src/catalog/roots.rs	require_certified	shell	hands what the catalog and the certificate say to `is_certified`
 rust/crates/fold-persisted/src/catalog/roots.rs	require_projected_cut	shell	compares the cut of a projection with its record by `census_fits` and `is_met`
 rust/crates/fold-persisted/src/catalog/roots.rs	require_whole_reads	shell	refuses the page that `beyond` finds
-rust/crates/fold-persisted/src/catalog/roots.rs	rewrite_root	shell	writes a published root again
+rust/crates/fold-persisted/src/catalog/roots.rs	rewrite_root	shell	Returns no root for a published name only when may_skip_name permits it, and propagates other write failures.
 rust/crates/fold-persisted/src/catalog/roots.rs	rootless	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/roots.rs	schemas	shell	gives back what `head_codec`, `inventory` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/roots.rs	stand	shell	builds the head of a birth from its catalog and fold
@@ -13938,7 +13938,7 @@ rust/crates/fold-persisted/src/catalog/roots.rs	succeed_loss	shell	carries the l
 rust/crates/fold-persisted/src/catalog/roots.rs	witnessed_head	shell	carries a witnessed time over where there is one
 rust/crates/fold-persisted/src/catalog/roots.rs	write_candidate	shell	writes the pages of a delta as `writing` says
 rust/crates/fold-persisted/src/catalog/roots.rs	write_root	shell	draws a salt and writes the root
-rust/crates/fold-persisted/src/catalog/roots.rs	write_salted	shell	passes each spent page name with the shift that `readback::retry` answers
+rust/crates/fold-persisted/src/catalog/roots.rs	write_salted	shell	Retries a fresh name only when may_skip_name permits it, using the shift returned by readback::retry.
 rust/crates/fold-persisted/src/census.rs	four	shell	hands the four numbers on in their order
 rust/crates/fold-persisted/src/census.rs	includes	shell	hands two comparisons to `counts_table`
 rust/crates/fold-persisted/src/census.rs	index_bytes	shell	sums each index by `entries_with`

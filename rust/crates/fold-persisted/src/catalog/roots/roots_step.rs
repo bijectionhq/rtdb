@@ -16,6 +16,13 @@ pub(super) enum Request {
     Head,
 }
 
+/// Only a fresh root can choose another page name after a collision.
+#[derive(Clone, Copy)]
+pub(super) enum RootWrite {
+    Fresh,
+    Published,
+}
+
 /// What a delta writes.
 #[derive(Clone, Copy)]
 pub(super) enum Writing {
@@ -134,6 +141,18 @@ pub(super) fn is_certified(image: Imported) -> bool {
 /// Whether the lineage records how an import came to its successor: only through losses, with a reference to the root.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !through_losses || !referred))]
 pub(super) fn records_path(through_losses: bool, referred: bool) -> bool { through_losses && referred }
+
+/// Retirement rules out the name on either path. A collision on a published page must reach the caller.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    write is Fresh ==> (out <==> (retired || conflict)),
+    write is Published ==> (out <==> retired),
+))]
+pub(super) fn may_skip_name(write: RootWrite, retired: bool, conflict: bool) -> bool {
+    match write {
+        RootWrite::Fresh => retired || conflict,
+        RootWrite::Published => retired,
+    }
+}
 
 /// What a delta writes. `published` says whether its root is the published one, or is `None` where none is named.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

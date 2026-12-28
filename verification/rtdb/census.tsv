@@ -1906,9 +1906,9 @@ rust/crates/fold-persisted/src/catalog/placed.rs	rust/crates/fold-persisted	kern
 rust/crates/fold-persisted/src/catalog/placed_step.rs	rust/crates/fold-persisted	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w27_c17_steps
 rust/crates/fold-persisted/src/catalog/retirement.rs	rust/crates/fold-persisted	kernel	4	0	0	1	0	0	0	3	0	0	0	0	-
 rust/crates/fold-persisted/src/catalog/retirement_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w27_c12_steps
-rust/crates/fold-persisted/src/catalog/roots.rs	rust/crates/fold-persisted	kernel+test	79	0	0	3	0	0	0	34	42	0	0	0	-
+rust/crates/fold-persisted/src/catalog/roots.rs	rust/crates/fold-persisted	kernel+test	80	0	0	3	0	0	0	34	43	0	0	0	-
 rust/crates/fold-persisted/src/catalog/roots/page_limit.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w17_c04_steps
-rust/crates/fold-persisted/src/catalog/roots/roots_step.rs	rust/crates/fold-persisted	kernel	14	11	0	0	0	0	0	0	0	3	11	0	w17_c04_steps
+rust/crates/fold-persisted/src/catalog/roots/roots_step.rs	rust/crates/fold-persisted	kernel	16	12	0	0	0	0	0	0	0	4	12	0	w17_c04_steps
 rust/crates/fold-persisted/src/census.rs	rust/crates/fold-persisted	kernel	18	0	0	3	0	0	0	15	0	0	0	0	-
 rust/crates/fold-persisted/src/census/census_step.rs	rust/crates/fold-persisted	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w17_c05_steps
 rust/crates/fold-persisted/src/census/change.rs	rust/crates/fold-persisted	kernel	2	0	0	0	0	0	0	1	0	1	0	0	-

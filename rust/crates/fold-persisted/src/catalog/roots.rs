@@ -29,7 +29,7 @@ use uuid::Uuid;
 
 use rtdb_catalog::page_names::database_id;
 use crate::catalog::PageCache;
-use roots_step::{Imported, Owner, Request, Writing};
+use roots_step::{Imported, Owner, Request, RootWrite, Writing};
 use rtdb_catalog::Successors;
 use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_unit_store::unit_name::UnitName;
@@ -575,7 +575,7 @@ pub async fn rewrite_root(
     catalog.require_delta(since, published.through)?;
     catalog.require_openable()?;
     match write_candidate(catalog, since, published.through, store, Some(published.root)).await {
-        Err(error) if error.code == rtdb_unit_store::retirement::ADMISSION_CLOSED => Ok(None),
+        Err(error) if may_skip_name(RootWrite::Published, &error) => Ok(None),
         written => written,
     }
 }
@@ -589,7 +589,7 @@ async fn write_salted(
     let mut inventory = None;
     loop {
         let refusal = match write_candidate(&candidate, since, through, store, None).await {
-            Err(error) if is_spent_name(&error) => error,
+            Err(error) if may_skip_name(RootWrite::Fresh, &error) => error,
             written => return written?.ok_or_else(rootless),
         };
         // One scan, only after a permanent refusal. Include the whole previous
@@ -608,9 +608,12 @@ async fn write_salted(
     }
 }
 
-/// Whether the refusal says that a name never takes these bytes: it is retired, or it holds others.
-fn is_spent_name(refusal: &Anomaly) -> bool {
-    refusal.code.is_one_of(&[rtdb_unit_store::retirement::ADMISSION_CLOSED, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT])
+fn may_skip_name(write: RootWrite, refusal: &Anomaly) -> bool {
+    roots_step::may_skip_name(
+        write,
+        refusal.code.is(&rtdb_unit_store::retirement::ADMISSION_CLOSED),
+        refusal.code.is(&rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT),
+    )
 }
 
 /// `None`, with nothing of the delta stored, where `published` is given and the delta ends in another root.
@@ -658,6 +661,18 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn a_published_root_cannot_move_past_an_occupied_page() {
+        let retired = Anomaly::from_code(rtdb_unit_store::retirement::ADMISSION_CLOSED, "retired");
+        let occupied = Anomaly::from_code(rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT, "occupied");
+        for write in [RootWrite::Fresh, RootWrite::Published] {
+            assert!(may_skip_name(write, &retired));
+            assert!(!may_skip_name(write, &rootless()));
+        }
+        assert!(may_skip_name(RootWrite::Fresh, &occupied));
+        assert!(!may_skip_name(RootWrite::Published, &occupied));
+    }
 
     #[test]
     fn base_inventory_registers_the_build_schema_families() {

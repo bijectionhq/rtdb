@@ -58,6 +58,7 @@
     "proof::roots_step::owner_of": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
     "proof::roots_step::is_certified": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
     "proof::roots_step::records_path": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::may_skip_name": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
     "proof::roots_step::writing": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
     "proof::page_metadata_step::leaves_rows": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
     "proof::page_metadata_step::tested_side": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
@@ -784,6 +785,74 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
           "function": "records_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fresh_root_loses_conflict_retry": {
+      "defect": "A fresh root cannot advance past a conflicting page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "RootWrite::Fresh => retired || conflict,",
+          "replace": "RootWrite::Fresh => retired,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "may_skip_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fresh_root_retries_unrelated_failure": {
+      "defect": "A transient failure consumes a fresh name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "RootWrite::Fresh => retired || conflict,",
+          "replace": "RootWrite::Fresh => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "may_skip_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "published_root_hides_conflict": {
+      "defect": "A collision on a published root is reported as retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "RootWrite::Published => retired,",
+          "replace": "RootWrite::Published => retired || conflict,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "may_skip_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "published_root_rejects_retirement": {
+      "defect": "A retired root cannot be reported as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "RootWrite::Published => retired,",
+          "replace": "RootWrite::Published => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "may_skip_name",
           "category": "postcondition not satisfied"
         }
       ]

@@ -35720,6 +35720,7 @@
         "rtdb_fold_persisted::catalog::roots::roots_step::owner_of": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
         "rtdb_fold_persisted::catalog::roots::roots_step::records_path": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
         "rtdb_fold_persisted::catalog::roots::roots_step::request": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+        "rtdb_fold_persisted::catalog::roots::roots_step::may_skip_name": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
         "rtdb_fold_persisted::catalog::roots::roots_step::writing": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
         "rtdb_fold_persisted::census::census_step::counts_table": "rust/crates/fold-persisted/src/census/census_step.rs",
         "rtdb_fold_persisted::census::census_step::enters_index": "rust/crates/fold-persisted/src/census/census_step.rs",
@@ -41148,6 +41149,34 @@
           "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
           "find": "        (None, Some(time)) => Request::AsOf(time),\n        (None, None) => Request::Head,\n    }\n}",
           "replace": "        (None, Some(_)) => Request::Head,\n        (None, None) => Request::Head,\n    }\n}"
+        },
+        "fresh_root_loses_conflict_retry": {
+          "function": "rtdb_fold_persisted::catalog::roots::roots_step::may_skip_name",
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "RootWrite::Fresh => retired || conflict,",
+          "replace": "RootWrite::Fresh => retired,",
+          "defect": "A fresh root cannot advance past a conflicting page."
+        },
+        "fresh_root_retries_unrelated_failure": {
+          "function": "rtdb_fold_persisted::catalog::roots::roots_step::may_skip_name",
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "RootWrite::Fresh => retired || conflict,",
+          "replace": "RootWrite::Fresh => true,",
+          "defect": "A transient failure consumes a fresh name."
+        },
+        "published_root_hides_conflict": {
+          "function": "rtdb_fold_persisted::catalog::roots::roots_step::may_skip_name",
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "RootWrite::Published => retired,",
+          "replace": "RootWrite::Published => retired || conflict,",
+          "defect": "A collision on a published root is reported as retirement."
+        },
+        "published_root_rejects_retirement": {
+          "function": "rtdb_fold_persisted::catalog::roots::roots_step::may_skip_name",
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "RootWrite::Published => retired,",
+          "replace": "RootWrite::Published => false,",
+          "defect": "A retired root cannot be reported as absent."
         },
         "w17_c04_roots_writing": {
           "function": "rtdb_fold_persisted::catalog::roots::roots_step::writing",
