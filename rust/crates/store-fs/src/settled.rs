@@ -279,6 +279,22 @@ pub(crate) fn decode_change_count(bytes: &[u8]) -> Option<u64> {
     Some(v)
 }
 
+/// A read outside the root lock can reuse a sync only on positive evidence of an unchanged count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match read {
+        Err(_) => false,
+        Ok(bytes) => (bytes@.len() == 0 && remembered == 0)
+            || (bytes@.len() == 8 && remembered as int == be_u64_spec(bytes@)),
+    },
+))]
+pub(crate) fn count_still_current<E>(remembered: u64, read: Result<&[u8], E>) -> bool {
+    let Ok(bytes) = read else { return false };
+    match decode_change_count(bytes) {
+        Some(count) => !is_changed(remembered, count),
+        None => false,
+    }
+}
+
 /// Packs a 16-byte generation UUID and 32-byte SHA-256 digest into the 48-byte xattr/stream payload.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out@.subrange(0, 16) == generation@,

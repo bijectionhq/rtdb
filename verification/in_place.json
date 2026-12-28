@@ -108361,6 +108361,7 @@
         "rtdb_store_fs::settled::child_interrupted": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::child_listing_ended": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::child_page_limit": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::count_still_current": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::decode_change_count": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::fork_candidate": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::inspect_path_step": "rust/crates/store-fs/src/settled.rs",
@@ -108605,6 +108606,12 @@
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "        Some((false, _)) => TagState::Conflict,",
           "replace": "        Some((false, _)) => TagState::Missing,"
+        },
+        "torn_counter_preserves_cached_sync": {
+          "function": "rtdb_store_fs::settled::count_still_current",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "        Some(count) => !is_changed(remembered, count),\n        None => false,",
+          "replace": "        Some(count) => !is_changed(remembered, count),\n        None => true,"
         },
         "unpack_object_metadata_loses_digest": {
           "function": "rtdb_store_fs::settled::unpack_object_metadata",

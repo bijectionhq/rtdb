@@ -25,7 +25,7 @@ use rtdb_blob::{
 use crate::{
     durability::{AppleSync, Publication, sync_entries},
     member_directory, object_metadata,
-    settled::{Flush, Refused, Step, Unsettled, is_changed, raised},
+    settled::{Flush, Refused, Step, Unsettled, count_still_current, decode_change_count, is_changed, raised},
 };
 
 /// The file under a storage root whose OS lock serializes every compare-and-set on that root. It holds the count of the
@@ -127,14 +127,8 @@ impl RootLock {
     fn is_durable(&self, directory: &Path) -> bool {
         let names = self.names.lock();
         names.directories.contains(directory)
-            && fs::read(self.root.join(CAS_LOCK)).ok().and_then(|bytes| count_of(&bytes))
-                .is_some_and(|count| !is_changed(names.count, count))
+            && count_still_current(names.count, fs::read(self.root.join(CAS_LOCK)).as_deref())
     }
-}
-
-/// The count of changes in the lock file, which is created empty before the first one. `None`: these bytes are no count.
-fn count_of(bytes: &[u8]) -> Option<u64> {
-    crate::settled::decode_change_count(bytes)
 }
 
 fn directory_of(root: &Path, key: &ObjectKey) -> Result<PathBuf> {
@@ -170,7 +164,7 @@ impl RootGuard<'_> {
         let mut bytes = Vec::new();
         self.file.rewind().map_err(failed)?;
         self.file.read_to_end(&mut bytes).map_err(failed)?;
-        let count = count_of(&bytes).ok_or_else(|| {
+        let count = decode_change_count(&bytes).ok_or_else(|| {
             failed(std::io::Error::new(std::io::ErrorKind::InvalidData, "the lock file holds no count of changes"))
         })?;
         let mut names = self.names.lock();
@@ -347,6 +341,24 @@ mod tests {
         assert_eq!(read, (true, false), "it neither syncs nor takes the lock that this thread holds");
         writer.announce(&disk.path().join("a")).unwrap();
         assert!(!lock.is_durable(&disk.path().join("a")), "an announced change ends that");
+    }
+
+    #[test]
+    fn a_cached_sync_requires_a_readable_complete_matching_count() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let lock = RootLock::open(root, FSYNC).unwrap();
+        let counter = root.join(CAS_LOCK);
+        assert!(!lock.is_durable(root));
+        lock.lock(Custody::Durable).unwrap().settle(root, Unsettled::new((), true, Step::Before)).unwrap();
+        assert!(lock.is_durable(root));
+        fs::write(&counter, [0; 7]).unwrap();
+        assert!(!lock.is_durable(root));
+        fs::write(&counter, 1u64.to_be_bytes()).unwrap();
+        assert!(!lock.is_durable(root));
+        fs::write(&counter, 0u64.to_be_bytes()).unwrap();
+        assert!(lock.is_durable(root));
+        assert!(!count_still_current(0, Err(std::io::ErrorKind::PermissionDenied)));
     }
 
     #[test]

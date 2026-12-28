@@ -1,5 +1,5 @@
 {
-  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects. A read without the lock looks before it compares the count, and a writer stores the count before it changes a name. The file system shows the eight bytes of a count, written in one call, as a whole. Local buckets reserve hidden and object-suffixed components and store log identifiers as lowercase byte pairs. A matching generation supplies completion metadata, while deletion distinguishes a different generation from absence. Inventory visits stop at the lookahead bound and retain the directory containing the cursor. A child cursor remembers read failures across pages.",
+  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects. A read without the lock looks before it compares the count, and a writer stores the count before it changes a name. The file system shows the eight bytes of a count, written in one call, as a whole. Local buckets reserve hidden and object-suffixed components and store log identifiers as lowercase byte pairs. A matching generation supplies completion metadata, while deletion distinguishes a different generation from absence. Inventory visits stop at the lookahead bound and retain the directory containing the cursor. A child cursor remembers read failures across pages. A read without the root lock can reuse a remembered sync only when the counter read succeeds and decodes to the remembered value.",
   "caller_sources": [
     "rust/crates/store-fs/src/blob_store.rs",
     "rust/crates/store-fs/src/bucket.rs",
@@ -60,7 +60,8 @@
     "proof::settled::TagState::matching": "rust/crates/store-fs/src/settled.rs",
     "proof::settled::fork_candidate": "rust/crates/store-fs/src/settled.rs",
     "proof::settled::child_interrupted": "rust/crates/store-fs/src/settled.rs",
-    "proof::settled::inventory_visit": "rust/crates/store-fs/src/settled.rs"
+    "proof::settled::inventory_visit": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::count_still_current": "rust/crates/store-fs/src/settled.rs"
   },
   "controls": {
     "an_answer_follows_a_failed_sync": {
@@ -221,7 +222,7 @@
       "mutate": [
         {
           "file": "verification/verus/settled_names/laws.rs",
-          "find": "    !is_changed(held, count)",
+          "find": "    count_still_current(held, read)",
           "replace": "    true"
         }
       ],
@@ -858,6 +859,23 @@
         {
           "file": "rust/crates/store-fs/src/settled.rs",
           "function": "inventory_visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "torn_counter_preserves_cached_sync": {
+      "defect": "An incomplete counter read leaves an earlier directory sync usable.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "        Some(count) => !is_changed(remembered, count),\n        None => false,",
+          "replace": "        Some(count) => !is_changed(remembered, count),\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "count_still_current",
           "category": "postcondition not satisfied"
         }
       ]

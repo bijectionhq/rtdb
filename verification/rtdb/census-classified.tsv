@@ -32368,7 +32368,7 @@ rust/crates/store-fs/src/names.rs	directory_of	shell	computes parent directory p
 rust/crates/store-fs/src/names.rs	drop	shell	releases the OS file lock on RootGuard drop
 rust/crates/store-fs/src/names.rs	find	shell	opens regular file and settles directory durability via settled::Unsettled::settled
 rust/crates/store-fs/src/names.rs	held	shell	takes shared holder lock and opens the CAS lock file
-rust/crates/store-fs/src/names.rs	is_durable	shell	reads lock-file count via settled::decode_change_count and checks settled::is_changed
+rust/crates/store-fs/src/names.rs	is_durable	shell	checks membership in the synced set and passes the lock-file read result to settled::count_still_current
 rust/crates/store-fs/src/names.rs	is_missing	shell	checks whether an I/O error has ErrorKind::NotFound
 rust/crates/store-fs/src/names.rs	lock	shell	acquires mutex and exclusive OS lock on CAS_LOCK and calls recount for durable custody
 rust/crates/store-fs/src/names.rs	lock_file	shell	opens or creates a lock file under root
