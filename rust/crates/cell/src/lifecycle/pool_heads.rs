@@ -155,10 +155,6 @@ fn head_moved(db: Db, detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved: {detail}"))
 }
 
-fn fork_conflict() -> Anomaly {
-    Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation")
-}
-
 fn not_parked(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_history::attachment::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it before it ends"))
 }
