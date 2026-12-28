@@ -1,6 +1,7 @@
 //! Passive access to one installed writer.
 //!
-//! The handle borrows the installation. It owns no queue, clock, lease, retry loop or recovery state.
+//! The handle borrows the writer and its evidence readers.
+//! It owns no queue, clock, lease, retry loop or recovery state.
 //! The caller keeps a claim before awaiting a submission and can settle it after replacing the writer.
 //! A cursor denotes the next frame, including controls that leave the database version unchanged.
 
@@ -20,7 +21,7 @@ use crate::{DatabaseLog, log_anomaly, segment_log::{SealedRecord, commitment::St
 mod proof;
 pub use proof::CommitProof;
 
-/// An opaque next-frame token scoped to one installation.
+/// An opaque next-frame token scoped to one database and segment.
 /// A roll starts a new stream at the new writer's opening.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct LogCursor {
@@ -32,7 +33,7 @@ pub struct LogCursor {
 impl LogCursor {
     pub fn database(self) -> DatabaseId { self.database }
 
-    pub(crate) fn installation(self) -> SegmentId { self.segment }
+    pub(crate) fn segment_id(self) -> SegmentId { self.segment }
 
     fn first(segment: &SegmentRef) -> Self {
         Self {
@@ -44,7 +45,7 @@ impl LogCursor {
 }
 
 impl crate::seat::Stand {
-    /// Pin the current installation before the first recovery operation.
+    /// Pin the current segment before the first recovery operation.
     pub fn cursor(&self) -> LogCursor { LogCursor::first(&self.segment) }
 }
 
@@ -282,7 +283,7 @@ impl AppendBatch {
     }
 }
 
-/// One caller-owned installation, with the same contract for a hosted and a local log.
+/// A caller-owned writer with the same contract for hosted and local logs.
 /// Submission claims immediately. Keep the claim if the wait is cancellable.
 /// Pull verifies the original signed opening and the writer's commit covering it.
 #[async_trait::async_trait]
@@ -319,7 +320,7 @@ impl DatabaseLog {
 }
 
 impl<'a> WriterPort<'a> {
-    /// Bind an embedded installation and its local record decoder at the storage boundary.
+    /// Bind the embedded writer and its local record decoder at the storage boundary.
     #[cfg(feature = "local")]
     pub fn local(
         writer: &'a dyn Writer, verifier: &'a Arc<dyn EvidenceVerifier>, heads: &'a dyn HeadReads,

@@ -4,7 +4,7 @@ rtdb-fold-persisted installation 2
 rtdb-history custody 2
 rtdb-history installation 2
 rtdb-index custody 1
-rtdb-log custody 11
+rtdb-log custody 10
 rtdb-log installation 11
 rtdb-query custody 4
 rtdb-query installation 1

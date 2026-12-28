@@ -241,7 +241,7 @@ It opens no storage and takes no `async-trait`, lock or Arrow kernel.
 `tools/crate-graph/ideal.py` forbids an edge from either the model or the client interface to `rtdb-query`.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values for pgwire; no crate of the query engine links it.
 Its `transit` module owns the passive Transit codec of the XTDB drivers, which only pgwire uses.
-Both read a period or a duration through `rtdb_value::temporal_text::iso_interval`, and each gives its refusal a kind of its own wire.
+Both read a period or a duration through `rtdb_storage_encoding::temporal_text::iso_interval`, and each gives its refusal a kind of its own wire.
 `rtdb-tx-contract` owns what a caller states of a transaction and what it is told: requests and submissions, valid time, adapter submit options, the premises of a fresh decision, retry keys, receipts, outcomes and refusals.
 It reads no stored row and decides nothing. `rtdb-tx` decides over its values, and session and the protocol servers take them without the write path.
 `rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1.Basis`, `rtdb.admin.v1` and `rtdb.peer.v1`.

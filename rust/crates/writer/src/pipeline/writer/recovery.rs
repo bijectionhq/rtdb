@@ -120,7 +120,7 @@ pub(in crate::pipeline) async fn resolve_claims(
     }
 }
 
-/// The writer and the installation observed when recovery began.
+/// The writer and the segment observed when recovery began.
 struct RecoveryTarget {
     seat: SeatedLog,
     opening: Arc<rtdb_log::seat::Stand>,
@@ -593,8 +593,8 @@ impl Writes<'_> {
             rtdb_log::seat::Recovered::Rolled { end } => (end, Settled::Rolled {
                 recorded: seat.stand().rolled_end(opening.segment.id).map(|recorded| recorded.0), end: end.end(),
             }),
-            // A quorum held every batch sent: the writer stays on the original installation, and the fresh head it reads must
-            // reach the end it resumed through.
+            // A quorum held every batch sent.
+            // The writer stays on the same segment and its fresh head must reach the end it resumed through.
             rtdb_log::seat::Recovered::Resumed { through } => {
                 (through, Settled::Resumed { same_segment: seat.stand().cursor() == opening.cursor() })
             }

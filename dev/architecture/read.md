@@ -1369,7 +1369,7 @@ A search first needs a statement of what it promises, since an approximate index
 
 ### The first slice
 
-[`key_walk`](../../rust/crates/typed-model/src/key_walk.rs) decides which ranges may follow each other, which key a source may report next, how an id condition narrows a range, which staged rows a page includes, when a page is the last and what a continuation still owes.
+[`key_walk`](../../rust/crates/query/src/sections/key_walk.rs) decides which ranges may follow each other, which key a source may report next, how an id condition narrows a range, which staged rows a page includes, when a page is the last and what a continuation still owes.
 [`key_bound`](../../rust/crates/format/src/key_bound.rs) decides which pages may hold a key of the range, the order in which they are read, when a key is settled across unread pages and live keys, and which step a seek takes next.
 The laws carry these decisions through every step of a seek: one that stops has reported every stored key up to its last, and one that drains has reported them all.
 An exact point read gives the same report by another route: it derives the row's IID and reads its history unless every page is passed over.

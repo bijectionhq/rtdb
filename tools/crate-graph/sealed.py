@@ -13,7 +13,7 @@ This check closes that escape hatch in production code:
 Test code (`#[cfg(test)]`, `tests/`/`benches/`/`examples/`, and test-only features) is exempt.
 
 usage:
-  sealed.py [--check]      # scan the workspace; exit 1 on any violation
+  sealed.py [--meta META] [--check]      # scan the workspace; exit 1 on any violation
   sealed.py --selftest     # run mutant and positive-control checks without cargo metadata
 """
 import argparse, os, re, sys, tempfile
@@ -213,7 +213,7 @@ def selftest():
 
 def main(argv=None, loaded=None):
     ap = argparse.ArgumentParser(description='Guard OpenedProvider::open_units and UnitSpace write methods.')
-    ap.add_argument('meta', nargs='?', help='path to cargo metadata JSON')
+    ap.add_argument('--meta', help='path to cargo metadata JSON')
     ap.add_argument('--check', action='store_true', help='exit 1 on any production violation')
     ap.add_argument('--selftest', action='store_true', help='run built-in mutant and control checks')
     args = ap.parse_args(argv)

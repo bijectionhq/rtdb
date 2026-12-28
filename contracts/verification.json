@@ -592,6 +592,10 @@
       "status": "unproved"
     },
     {
+      "id": "lean/RTDB.Log.Contract",
+      "status": "unproved"
+    },
+    {
       "id": "lean/RTDB.Log.Cursor",
       "status": "unproved"
     },
@@ -3864,10 +3868,6 @@
       "status": "unproved"
     },
     {
-      "id": "link/join_mode",
-      "status": "unproved"
-    },
-    {
       "id": "link/join_push",
       "status": "unproved"
     },
@@ -3977,10 +3977,6 @@
     },
     {
       "id": "link/log_relief",
-      "status": "unproved"
-    },
-    {
-      "id": "link/logkeeper_law",
       "status": "unproved"
     },
     {
@@ -4249,10 +4245,6 @@
     },
     {
       "id": "link/router_erase",
-      "status": "unproved"
-    },
-    {
-      "id": "link/row_image",
       "status": "unproved"
     },
     {
@@ -5737,6 +5729,10 @@
     },
     {
       "id": "verus/element_place",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/embedded_feed",
       "status": "unproved"
     },
     {

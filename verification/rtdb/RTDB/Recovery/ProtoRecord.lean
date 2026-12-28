@@ -6,8 +6,8 @@ set_option autoImplicit false
 
 A field is a minimal varint, a ZigZag varint, or bytes after their varint length, of any or of one fixed width.
 A slot puts a one-byte key before a field, and says whether the field may be absent. A message is its slots in the
-order of their keys and nothing after them. The Rust fields are in `rust/crates/value/src/proto_field.rs`, and the
-messages of `contracts/records/` instantiate these laws.
+order of their keys and nothing after them.
+The history codecs in `rust/crates/history/src/proto.rs` use the fields in `rust/crates/storage-encoding/src/proto_field.rs`.
 
 `decode_iff` states both halves of the codec: the decoder accepts exactly the images, and gives back the message that
 was written. So a decoder that also takes unknown, repeated or reordered fields, as protobuf permits, is another one.

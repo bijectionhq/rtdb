@@ -47,7 +47,7 @@ Both commits have the same author, and the names of the shared traits and types 
 Every Rust file of both crates was compared with the Rust files under `crates/` in that tree, on lines of 25 characters or more.
 Only derives, attributes, imports, common signatures and similar single lines match, and at most six in one file.
 
-`rust/crates/value/data/tzdb` holds OpenJDK data with its own `LICENSE`, `ADDITIONAL_LICENSE_INFO` and `ASSEMBLY_EXCEPTION`.
+`rust/crates/storage-encoding/data/tzdb` holds OpenJDK data with its own `LICENSE`, `ADDITIONAL_LICENSE_INFO` and `ASSEMBLY_EXCEPTION`.
 The license expression of `rtdb-value` has never named it.
 
 ## Outside the four crates

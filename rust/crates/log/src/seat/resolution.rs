@@ -1,5 +1,6 @@
-//! Single operations on an exclusive installation.
-//! Each operation consumes its authority. Dropping it leaves the original claims in custody.
+//! Individual recovery operations under the exclusive writer lock.
+//! Each operation consumes its authority.
+//! The stand retains the original claims if the caller drops the operation.
 //! Only the writer drives these operations to completion.
 
 use super::{
@@ -9,7 +10,7 @@ use super::{
 use crate::{LogCursor, retry::Backoff, segment_log::SeatedLog};
 use rtdb_storage_encoding::coord::WriterEpoch;
 
-/// A pending operation keeps the installation fixed until the caller consumes or drops it.
+/// A pending operation keeps the writer fixed until the caller consumes or drops it.
 /// A live decision needs fresh authority. A roll needs every claim checked against its installed cut.
 #[must_use]
 pub enum Resolution<'a> {
@@ -33,12 +34,12 @@ pub struct ResealRound<'a>(Exclusive<'a>, Backoff);
 pub struct HeadRound<'a>(Exclusive<'a>, Backoff);
 
 impl SeatedLog {
-    /// Start settlement against the installation observed when the writer stopped.
+    /// Start settlement against the segment observed when the writer stopped.
     pub async fn resolution(&self, from: LogCursor, epoch: WriterEpoch) -> Result<Resolution<'_>, RecoveryError> {
         if self.epoch != epoch || from.database() != self.database_id() {
             return Err(Cause::Fenced.into());
         }
-        self.writer.begin_resolution(&self.log, from.installation(), epoch.0).await
+        self.writer.begin_resolution(&self.log, from.segment_id(), epoch.0).await
     }
 }
 

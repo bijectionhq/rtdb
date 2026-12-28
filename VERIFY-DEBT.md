@@ -926,6 +926,13 @@ Bisect skip list for the final pass: these commits do not compile on their own.
     Run `python3 tools/crate-graph/ideal.py`, `dev/check-static.sh` and `python3 verification/verify_queue.py --emit-commands`.
     Complete deferred build, feature, type, lockfile, lint, code generation, inventory, Verus, Lean, TLA+, link, mutation and shell checks for the log, local barrier and restore paths.
 
+- [ ] fix(gates): align manifest checks and current verification records (unverified)
+  - [ ] Run `cargo check --locked -p rtdb-identity -p rtdb-identity-records`, `cargo test --locked -p rtdb-identity network_caps`, `cargo test --locked -p rtdb-adapter-api` and `cargo test --locked -p rtdb-query sections`.
+    Qualify the v1 statement, changes, plan and cursor cutovers from ecd7f576248, including generated client bindings.
+  - [ ] Run `python3 verification/verify_queue.py --emit-commands` and qualify the affected Lean, Verus, link and mutation checks at the same revision.
+    The manifest scan does not resolve external crates or prove the mounted inputs.
+  - [ ] Run `cargo test --locked -p rtdb-log seat` and `cargo test --locked -p rtdb-writer recovery` to check the segment cursor used by live settlement and reseal.
+
 - [ ] fix(features): separate owned value helpers from Arrow (unverified)
   - [ ] Run `cargo test --locked -p rtdb-storage-encoding --no-default-features --features owned attachments_require_a_list_of_binaries`, `cargo test --locked -p rtdb-domain --no-default-features --features owned scope_labels_require_nonempty_binary_cells` and `cargo test --locked -p rtdb-storage-encoding --features arrow key_id::`.
   - [ ] Run `cargo check --locked -p rtdb-keys -p rtdb-host -p rtdb-sim --all-targets`, `cargo test --locked -p rtdb-keys --test identity`, `cargo check --locked -p rtdb-adapter-feeds -p rtdb-database -p rtdb-fold-persisted -p rtdb-tx` and `cargo check --locked -p rtdb-cell-custody -p rtdb-keys-fs --features verus`.

@@ -216,7 +216,7 @@ pub(super) fn public_submit_allowed(sweep: bool, expiry: bool, reclaim: bool, se
     !(sweep || expiry || reclaim || seed)
 }
 
-/// Followed answers must use the installed custody for their witnesses whenever it is bound.
+/// Followed answers use the installed witness holds when available, otherwise the local holds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     installed matches Some(holds) ==> out == holds,
     installed is None ==> out == local,

@@ -11,7 +11,7 @@ the list only names what is there. Test code may name the code that it expects.
 Reads sources and manifests alone, and starts no process.
 
 usage:
-  error_codes.py [--repo REPO] (--check | --print)
+  error_codes.py [--meta META | --repo REPO] (--check | --print)
   error_codes.py --selftest
 """
 import argparse
@@ -49,6 +49,8 @@ VOCABULARY = {
         'the identity of the database that a head names'),
     'rtdb-history': (('rtdb-frame-evidence',),
         'the refusals of a history that evidence from a log fails to extend'),
+    'rtdb-identity-records': (('rtdb-identity',),
+        'the INVALID_CERTIFICATE refusal shared by certificate records and their validation'),
     'rtdb-index': (('rtdb-text-epochs',),
         'the sections that text statistics decode'),
     'rtdb-ipc': (('rtdb-format',),
@@ -170,7 +172,9 @@ def selftest():
 
 def main(argv=None, loaded=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--repo', default=REPO)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--repo', default=REPO)
+    source.add_argument('--meta', help='workspace metadata file, or - for stdin')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--check', action='store_true', help='exit 1 on a read that the rule refuses')
     mode.add_argument('--print', action='store_true', help='print each pair of one band that reads codes')
@@ -180,7 +184,7 @@ def main(argv=None, loaded=None):
         return selftest()
     if loaded is None:
         from pathlib import Path
-        _, root, crates = cg.load(meta_from_manifests.metadata(Path(args.repo)))
+        _, root, crates = cg.load(args.meta or meta_from_manifests.metadata(Path(args.repo)))
     else:
         root, crates = loaded
     violations, used = scan(root, crates)

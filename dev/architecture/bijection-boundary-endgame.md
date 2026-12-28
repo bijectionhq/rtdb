@@ -170,7 +170,7 @@ Not every word that sounds like Bijection is Bijection's. These stay.
 
 | Name | What it is |
 | --- | --- |
-| `rtdb_value::held::Held` | One SQL value as Verus contracts see it. It has nothing to do with a hold. |
+| `rtdb_storage_encoding::held::Held` | One SQL value as Verus contracts see it. It has nothing to do with a hold. |
 | `CellAccount` | An AWS account in which RTDB may run pools, with the revision that guards its certificate issuance. It is no tenant and no installation. No RPC of its own reads or edits it: it is an administration request of the operator (built, unverified). The record goes once the issuer takes the accounts from the deployment, where `member_accounts` states them already. |
 | `bound`, `fence` | Escrowed limits and actor fences. Each has to be judged in the commit, and none names an application concept. |
 | `owner_counter` | A commit-local counter that the storage still holds. No request reaches it, and it leaves with the next reset of the stored forms. |

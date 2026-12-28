@@ -9,11 +9,12 @@ The baseline only falls. A change that removes a term lowers its row in the same
 names an application concept in storage, and belongs in the caller.
 
 usage:
-  kernel_vocabulary.py [--check]   # exit 1 where a count exceeds its baseline
+  kernel_vocabulary.py [--meta META] [--check]   # exit 1 where a count exceeds its baseline
   kernel_vocabulary.py --print     # the counts in the form of the baseline
   kernel_vocabulary.py --selftest
 """
 import argparse
+import json
 from pathlib import Path
 import re
 import sys
@@ -110,6 +111,7 @@ def selftest():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='kernel_vocabulary.py')
+    parser.add_argument('--meta', type=Path, help='read the workspace root from this metadata file')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true')
     mode.add_argument('--print', action='store_true')
@@ -117,11 +119,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.selftest:
         return selftest()
+    repo = Path(json.loads(args.meta.read_text())['workspace_root']) if args.meta else REPO
     if args.print:
-        for (crate, term), lines in sorted(count(REPO).items()):
+        for (crate, term), lines in sorted(count(repo).items()):
             print(crate, term, lines)
         return 0
-    return check()
+    return check(repo)
 
 
 if __name__ == '__main__':

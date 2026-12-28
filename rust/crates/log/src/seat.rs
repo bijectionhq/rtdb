@@ -198,7 +198,7 @@ pub enum RecoveryError {
     Equivocated(crate::CommitConflict),
 }
 
-/// What the installation knows after a failed roll or live round.
+/// What the writer knows after a failed roll or live round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryRefusal {
     Unknown,
