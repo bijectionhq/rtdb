@@ -4,18 +4,18 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, exact_sum_model))]
 use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound}, arithmetic::power2::{lemma2_to64, lemma2_to64_rest, lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_strictly_increases, lemma_pow2_unfold, pow2}, prelude::*};
 
 use super::{nearest::{nearest, Rest}, wide::{at_least, bits, of_halves, quotient, remainder, shifted, Wide}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, exact_sum_model))]
 use super::{nearest::{normal, rounds, steps}, state::place_is_a_power, wide::number};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, exact_sum_model))]
 use crate::float_bits::{scale, scale_pow2};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, exact_sum_model))]
 use crate::limbs::{base, low, place};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, exact_sum_model))]
 verus! {
 
 /// `a - b`, or zero.
@@ -178,14 +178,14 @@ proof fn one_more_limb_in_halves(halves: Seq<u32>, limbs: Seq<u64>, n: nat)
 }
 
 /// The number in limbs, the lowest first.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, exact_sum_model), verus_spec(out =>
     requires N <= 0x1000,
     ensures number(out) == low(limbs@, N as nat),
 ))]
 pub(super) fn of_limbs<const N: usize>(limbs: &[u64; N]) -> Wide {
     let mut halves: Vec<u32> = Vec::with_capacity(2 * N);
     let mut at: usize = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, exact_sum_model), verus_spec(
         invariant
             N <= 0x1000, at <= N, halves@.len() == 2 * at,
             low_halves(halves@, (2 * at) as nat) == low(limbs@, at as nat),
@@ -193,11 +193,11 @@ pub(super) fn of_limbs<const N: usize>(limbs: &[u64; N]) -> Wide {
     ))]
     while at < N {
         let limb = limbs[at];
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, exact_sum_model))]
         proof_decl! { let ghost before = halves@; }
         halves.push((limb % 0x1_0000_0000) as u32);
         halves.push((limb / 0x1_0000_0000) as u32);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, exact_sum_model))]
         proof! {
             low_halves_reads_its_digits(before, halves@, (2 * at) as nat);
             one_more_limb_in_halves(halves@, limbs@, at as nat);
@@ -208,14 +208,14 @@ pub(super) fn of_limbs<const N: usize>(limbs: &[u64; N]) -> Wide {
 }
 
 /// The quotient, and the rest against half of the divisor.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, exact_sum_model), verus_spec(out =>
     requires number(*by) > 0, number(*n) < number(*by) * base(),
     ensures steps(number(*n) as int, number(*by) as int, out.0 as int, 0, out.1),
 ))]
 fn divided(n: &Wide, by: &Wide) -> (u64, Rest) {
     let kept = quotient(n, by);
     let twice = shifted(&remainder(n, by), 1);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, exact_sum_model))]
     proof! {
         let (whole, divisor) = (number(*n) as int, number(*by) as int);
         lemma_fundamental_div_mod(whole, divisor);
@@ -232,7 +232,7 @@ fn divided(n: &Wide, by: &Wide) -> (u64, Rest) {
 }
 
 /// `numerator * 2^up / denominator` units rounded once to binary64 with ties to even.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, exact_sum_model), verus_spec(out =>
     requires 0 < number(*numerator) < pow2(2240), 0 < number(*denominator) < pow2(2240), up <= 1074,
     ensures out <= super::nearest::INFINITE, rounds((number(*numerator) * pow2(up as nat)) as int, number(*denominator) as int, out),
 ))]
@@ -240,12 +240,12 @@ pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u6
     let (n_bits, d_bits) = (bits(numerator), bits(denominator));
     let (less, over) = (if d_bits > n_bits { d_bits - n_bits } else { 0 }, if n_bits > d_bits { n_bits - d_bits } else { 0 });
     let reaches = at_least(&shifted(numerator, less), &shifted(denominator, over));
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, exact_sum_model))]
     proof_decl! {
         let ghost n = number(*numerator) as int;
         let ghost d = number(*denominator) as int;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, exact_sum_model))]
     proof! {
         ratio_lies(n, d, n_bits as nat, d_bits as nat);
         if n_bits > 2240 {
@@ -256,7 +256,7 @@ pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u6
     let top = n_bits + up as u64 + if reaches { 1 } else { 0 };
     let high = if top > d_bits { top - d_bits } else { 0 };
     let place = if high > 53 { high - 53 } else { 0 };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, exact_sum_model))]
     proof! {
         units_lie(n, d, n_bits as nat, d_bits as nat, up as nat, reaches, high as nat);
         lemma2_to64(); lemma2_to64_rest();
@@ -273,7 +273,7 @@ pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u6
     }
     let (kept, rest) = if place <= up as u64 {
         let left = up as u64 - place;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, exact_sum_model))]
         proof! {
             lemma_pow2_adds(left as nat, place as nat);
             assert(left as nat + place as nat == up as nat);
@@ -285,14 +285,14 @@ pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u6
                 requires pow2(up as nat) == pow2(left as nat) * pow2(place as nat);
         }
         let (kept, rest) = divided(&shifted(numerator, left), denominator);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, exact_sum_model))]
         proof! {
             scaled_steps(n * pow2(left as nat), d, kept as int, rest, pow2(place as nat) as int, n * pow2(up as nat), d, place as nat);
         }
         (kept, rest)
     } else {
         let down = place - up as u64;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, exact_sum_model))]
         proof! {
             lemma_pow2_pos(down as nat);
             lemma_pow2_adds(down as nat, up as nat);
@@ -305,13 +305,13 @@ pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u6
                 requires scale(place as nat) == pow2(down as nat) * pow2(up as nat);
         }
         let (kept, rest) = divided(numerator, &shifted(denominator, down));
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, exact_sum_model))]
         proof! {
             scaled_steps(n, d * pow2(down as nat), kept as int, rest, pow2(up as nat) as int, n * pow2(up as nat), d, place as nat);
         }
         (kept, rest)
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, exact_sum_model))]
     proof! {
         assert(n * pow2(up as nat) >= 0) by (nonlinear_arith) requires n > 0, pow2(up as nat) > 0;
         kept_bits(n * pow2(up as nat), d, kept as int, rest, place as nat, high as nat);
