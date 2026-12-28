@@ -1,5 +1,5 @@
 {
-  "summary": "Where the merge of files of one date ends. Four files become one only while none has reached the target size and none has more than twice the bytes of another, so a merged file stays below four targets. A merge that deals rows out by date ends an output at the target, at most one task past it. A full cold file is rewritten alone only if an erase patched it.",
+  "summary": "The planner and writer use the configured target for dated files, or the default without a policy. Four files become one only while none has reached the target size and none has more than twice the bytes of another, so a merged file stays below four targets. A merge that deals rows out by date ends an output at the target, at most one task past it. A full cold file is rewritten alone only if an erase patched it.",
   "caller_sources": [
     "rust/crates/maintenance/src/job.rs",
     "rust/crates/maintenance/src/merge.rs"
@@ -14,12 +14,47 @@
     "proof::laws::a_full_file_is_left_alone": "verification/verus/merge_target/laws.rs",
     "proof::laws::small_neighbours_merge": "verification/verus/merge_target/laws.rs",
     "proof::laws::no_patched_file_waits_because_it_is_full": "verification/verus/merge_target/laws.rs",
+    "proof::neighbour_step::target_bytes": "rust/crates/maintenance/src/compact/neighbour_step.rs",
     "proof::neighbour_step::takes_another_task": "rust/crates/maintenance/src/compact/neighbour_step.rs",
     "proof::laws::an_erase_elsewhere_rewrites_no_file": "verification/verus/merge_target/laws.rs",
     "proof::laws::an_output_passes_the_target_by_one_task_at_most": "verification/verus/merge_target/laws.rs",
     "proof::laws::a_new_output_takes_its_task": "verification/verus/merge_target/laws.rs"
   },
   "controls": {
+    "a_configured_merge_target_is_ignored": {
+      "defect": "The writer and planner ignore the configured size of a dated output.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "find": "Some(bytes) => bytes,",
+          "replace": "Some(_) => default_bytes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "function": "target_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_merge_policy_forces_single_task_outputs": {
+      "defect": "Without a cold policy every nonempty dated output closes after its first task.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "find": "None => default_bytes,",
+          "replace": "None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "function": "target_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_full_file_merges_again": {
       "defect": "Neighbours merge again and again, until one file holds all rows of its date.",
       "mutate": [

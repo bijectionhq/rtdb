@@ -1339,7 +1339,7 @@ The table says what is registered. A run record says what passed.
 | [`memory_cut`](../verus/memory_cut/area.json) | 14 | 14 | `rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs` |
 | [`memory_evidence`](../verus/memory_evidence/area.json) | 7 | 7 | `rust/crates/typed-memory/src/memory/evidence_step.rs` |
 | [`memory_reservation`](../verus/memory_reservation/area.json) | 30 | 35 | `rust/crates/budget/src/memory/held.rs`, `rust/crates/budget/src/memory/memory_step.rs`, `rust/crates/budget/src/memory/room.rs`, `rust/crates/budget/src/memory/transfer.rs`, `rust/crates/storage-encoding/src/budget/limits.rs`, `rust/crates/storage-encoding/src/container_bytes.rs` |
-| [`merge_target`](../verus/merge_target/area.json) | 10 | 15 | `rust/crates/maintenance/src/compact/neighbour_step.rs` |
+| [`merge_target`](../verus/merge_target/area.json) | 11 | 17 | `rust/crates/maintenance/src/compact/neighbour_step.rs` |
 | [`message_frame`](../verus/message_frame/area.json) | 7 | 7 | `rust/crates/columnar/src/ipc/message_frame.rs` |
 | [`message_place`](../verus/message_place/area.json) | 24 | 18 | `rust/crates/columnar/src/ipc/message_place.rs` |
 | [`metric_stepping`](../verus/metric_stepping/area.json) | 2 | 4 | `rust/crates/telemetry/src/metric_export/stepping.rs` |

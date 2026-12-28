@@ -18,7 +18,7 @@ use rtdb_fold_core::erasure::LineageErasures;
 
 use crate::compact::cold_tier::{ColdTierPolicy, DEFAULT_TARGET_COLD_FILE_BYTES, partition_ceiling};
 use crate::compact::archive_step::cold_eligible;
-use crate::compact::neighbour_step::{merge_together, rewritten_alone};
+use crate::compact::neighbour_step::{merge_together, rewritten_alone, target_bytes};
 use crate::job_plan_step;
 use crate::job_step::{Met, first_of, in_turn, may_be_rewritten, place_beside};
 use crate::unit_purge::UnitHits;
@@ -539,7 +539,7 @@ pub(crate) async fn plan_catalog_tables<'a>(
     let ancestors = meta.as_ref().map_or(&[][..], DbHead::ancestors);
     let pruning = meta.as_ref().and_then(DbHead::raised_floor)
         .filter(|floor| horizon.is_some_and(|horizon| floor.time <= horizon)).map(|floor| floor.time);
-    let target = cold.map_or(DEFAULT_TARGET_COLD_FILE_BYTES, |(policy, _)| policy.target_cold_file_bytes);
+    let target = target_bytes(cold.map(|(policy, _)| policy.target_cold_file_bytes), DEFAULT_TARGET_COLD_FILE_BYTES);
     let tables: Vec<&TableRef> = tables.collect();
     let first = collect_uncaps_first(&tables, meta.as_ref());
     let (meta, mask, idle) = (&meta, &mask, &idle);

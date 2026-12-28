@@ -23836,7 +23836,7 @@ rust/crates/maintenance/src/job.rs	oldest_tainted	shell	Compaction job planning 
 rust/crates/maintenance/src/job.rs	plan	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	plan_apart_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	plan_base_table_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	plan_catalog_tables	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
+rust/crates/maintenance/src/job.rs	plan_catalog_tables	shell	Reads the catalog image, passes the configured size to target_bytes and collects jobs and failures per table through the walk.
 rust/crates/maintenance/src/job.rs	plan_cold_graduation_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	plan_compaction_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	plan_current_splits	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
@@ -24093,7 +24093,6 @@ rust/crates/maintenance/src/lib.rs	invalid	shell	Renders the detail and supplies
 rust/crates/maintenance/src/merge.rs	any_has	shell	looks for one column in the schemas of the inputs
 rust/crates/maintenance/src/merge.rs	close	shell	ends the file that is being written
 rust/crates/maintenance/src/merge.rs	dated_output	shell	opens one output with what the first one carries
-rust/crates/maintenance/src/merge.rs	dated_output_target	shell	reads the target of the policy, or the default one
 rust/crates/maintenance/src/merge.rs	deal_rows	shell	judge decides on each row; output_of names its output
 rust/crates/maintenance/src/merge.rs	derived_keys	shell	leaves out the sections that an erase masks
 rust/crates/maintenance/src/merge.rs	event_reservation	shell	row_size decides; adds up the rows and reserves their bytes

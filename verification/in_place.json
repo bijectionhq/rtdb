@@ -71203,6 +71203,7 @@
         "rtdb_maintenance::compact::kept_date::kept": "rust/crates/maintenance/src/compact/kept_date.rs",
         "rtdb_maintenance::compact::neighbour_step::merge_together": "rust/crates/maintenance/src/compact/neighbour_step.rs",
         "rtdb_maintenance::compact::neighbour_step::rewritten_alone": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+        "rtdb_maintenance::compact::neighbour_step::target_bytes": "rust/crates/maintenance/src/compact/neighbour_step.rs",
         "rtdb_maintenance::compact::neighbour_step::takes_another_task": "rust/crates/maintenance/src/compact/neighbour_step.rs",
         "rtdb_maintenance::compact::offload_step::answers_for": "rust/crates/maintenance/src/compact/offload_step.rs",
         "rtdb_maintenance::compact::offload_step::may_leave": "rust/crates/maintenance/src/compact/offload_step.rs",
@@ -71610,6 +71611,18 @@
           "file": "rust/crates/maintenance/src/jobs/section_step.rs",
           "find": "Step::Row => true, Step::Reading | Step::Rows => false",
           "replace": "Step::Row | Step::Rows => true, Step::Reading => false"
+        },
+        "a_configured_merge_target_is_ignored": {
+          "function": "rtdb_maintenance::compact::neighbour_step::target_bytes",
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "find": "Some(bytes) => bytes,",
+          "replace": "Some(_) => default_bytes,"
+        },
+        "a_missing_merge_policy_forces_single_task_outputs": {
+          "function": "rtdb_maintenance::compact::neighbour_step::target_bytes",
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "find": "None => default_bytes,",
+          "replace": "None => 0,"
         },
         "a_file_at_the_target_merges": {
           "function": "rtdb_maintenance::compact::neighbour_step::merge_together",

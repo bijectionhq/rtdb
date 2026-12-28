@@ -2687,6 +2687,17 @@ async fn a_merge_of_an_input_unlike_its_record_writes_nothing_and_tells_which_fi
     Ok(())
 }
 
+#[test]
+fn dated_output_uses_the_configured_limit_even_without_a_promotion_time() {
+    let config = MergeConfig::new(std::env::temp_dir());
+    assert_eq!(config.dated_output_target(), crate::DEFAULT_TARGET_COLD_FILE_BYTES);
+    let policy = crate::ColdTierPolicy {
+        target_cold_file_bytes: crate::MAX_TARGET_COLD_FILE_BYTES,
+        ..Default::default()
+    };
+    assert_eq!(config.with_cold_tier(Some(policy)).dated_output_target(), crate::MAX_TARGET_COLD_FILE_BYTES);
+}
+
 #[tokio::test]
 async fn a_date_with_more_rows_than_the_target_gets_several_files_and_no_row_is_cut_in_two() -> Result<()> {
     use rtdb_catalog::{TableCatalog, TrieCatalog};

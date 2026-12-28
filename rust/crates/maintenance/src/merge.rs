@@ -117,7 +117,10 @@ impl MergeConfig {
 
     /// The bytes at which a merge ends a dated output and begins the next one of that date.
     pub fn dated_output_target(&self) -> u64 {
-        self.cold_tier.map_or(crate::compact::cold_tier::DEFAULT_TARGET_COLD_FILE_BYTES, |policy| policy.target_cold_file_bytes)
+        crate::compact::neighbour_step::target_bytes(
+            self.cold_tier.map(|policy| policy.target_cold_file_bytes),
+            crate::compact::cold_tier::DEFAULT_TARGET_COLD_FILE_BYTES,
+        )
     }
 
     /// Resolves the physical output format and Row Group size for one published [`rtdb_format_keys::table_keys::TrieKey`].

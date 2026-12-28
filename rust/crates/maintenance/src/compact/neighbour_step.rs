@@ -23,6 +23,18 @@ pub(crate) open spec fn alike_and_not_full(sizes: Seq<u64>, target: u64) -> bool
 
 }
 
+/// The planner and writer use the same size limit even before a promotion time is available.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    configured matches Some(bytes) ==> out == bytes,
+    configured is None ==> out == default_bytes,
+))]
+pub(crate) fn target_bytes(configured: Option<u64>, default_bytes: u64) -> u64 {
+    match configured {
+        Some(bytes) => bytes,
+        None => default_bytes,
+    }
+}
+
 /// Whether neighbours whose data files have `sizes` bytes become one file. Files of unlike size do not, because a growing file
 /// would be written again with every small one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == alike_and_not_full(sizes@, target)))]
