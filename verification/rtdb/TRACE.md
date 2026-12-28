@@ -840,7 +840,7 @@ The table says what is registered. A run record says what passed.
 | [`audience_step`](../verus/audience_step/area.json) | 1 | 4 | `rust/crates/domain/src/audience_step.rs` |
 | [`audit_bound`](../verus/audit_bound/area.json) | 17 | 14 | `rust/crates/frame-evidence/src/audit/bound_step.rs`, `rust/crates/frame-evidence/src/audit/row.rs` |
 | [`audit_verdict`](../verus/audit_verdict/area.json) | 11 | 9 | `rust/crates/erasure/src/passes/erasure/audit/verdict.rs` |
-| [`auth_db_engine_steps`](../verus/auth_db_engine_steps/area.json) | 106 | 73 | `rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs`, `rust/crates/auth/src/auth_step.rs`, `rust/crates/auth/src/policy_cache/cache_step.rs`, `rust/crates/auth/src/token/token_step.rs`, `rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs`, `rust/crates/keys/src/keyrings/keyrings_step.rs`, `rust/crates/trust/src/principal/principal_step.rs` |
+| [`auth_db_engine_steps`](../verus/auth_db_engine_steps/area.json) | 106 | 78 | `rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs`, `rust/crates/auth/src/auth_step.rs`, `rust/crates/auth/src/policy_cache/cache_step.rs`, `rust/crates/auth/src/token/token_step.rs`, `rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs`, `rust/crates/keys/src/keyrings/keyrings_step.rs`, `rust/crates/trust/src/principal/principal_step.rs` |
 | [`authority_cut`](../verus/authority_cut/area.json) | 5 | 4 | `rust/crates/cell-registers/src/records/cut_step.rs` |
 | [`backfill_span`](../verus/backfill_span/area.json) | 9 | 10 | `rust/crates/plan/src/backfill_span.rs` |
 | [`balance_rest`](../verus/balance_rest/area.json) | 6 | 6 | `rust/crates/cell/src/control/balancer/balance_rest.rs` |

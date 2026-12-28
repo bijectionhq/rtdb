@@ -128,6 +128,91 @@
     "proof::principal_step::has_subject": "rust/crates/trust/src/principal/principal_step.rs"
   },
   "controls": {
+    "auth_disabled_supplies_owner": {
+      "defect": "Supply a passwordless owner when authentication is disabled.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "matches!(mode, AuthModeKind::InsecureLocalRoot)",
+          "replace": "matches!(mode, AuthModeKind::InsecureLocalRoot | AuthModeKind::Disabled)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "embedded_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "auth_plain_client_secret": {
+      "defect": "Allow client credentials on a plaintext listener.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    password || client_credentials\n}",
+          "replace": "    password\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "needs_secret_transport",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "auth_empty_list_is_exclusive": {
+      "defect": "Classify an empty user list as one password account.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "=> count == 1 && !trust,",
+          "replace": "=> count <= 1 && !trust,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "one_password_account",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "auth_client_selects_user_rule": {
+      "defect": "Let a client identifier select a rule for a named user.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    if client_credentials { None } else { asked }\n}",
+          "replace": "    asked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "rule_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "auth_explicit_name_becomes_root": {
+      "defect": "Replace an explicitly typed name with the development owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "Some(name) => Some(name),",
+          "replace": "Some(_) => Some(root),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "trusted_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "auth_invalid_access_unrestricted": {
       "defect": "Read a rejected nonzero access mask as unrestricted access.",
       "mutate": [
