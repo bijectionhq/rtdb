@@ -12,8 +12,11 @@ pub struct ResumeEvidence {
     pub retry_key: Vec<u8>,
     pub suspension: SuspensionCut,
     pub cut: SuspensionCut,
-    pub fence_sealed: Option<crate::standing::KeptSeal>,
-    pub sealed: Option<crate::standing::KeptSeal>,
+    /// The committed packets that end at `suspension` and at `cut`. Absent only at position zero.
+    #[serde(with = "crate::byte_text")]
+    pub fence_sealed: Option<rtdb_log::CommittedPacket>,
+    #[serde(with = "crate::byte_text")]
+    pub sealed: Option<rtdb_log::CommittedPacket>,
 }
 
 /// Cell-owned sealed lifecycle outcome persisted directly in receipts (Pass C §3.5, I09-48).
@@ -51,8 +54,9 @@ pub enum LifecycleOutcome {
     Suspended {
         identity: SuspensionId,
         cut: SuspensionCut,
-        /// The exact seal of the batch holding `cut` with the frame there, as the standing keeps it. Absent only at position zero.
-        sealed: Option<crate::standing::KeptSeal>,
+        /// The committed packet that ends at `cut`, whose proof the standing names. Absent only at position zero.
+        #[serde(with = "crate::byte_text")]
+        sealed: Option<rtdb_log::CommittedPacket>,
     },
     Resumed {
         identity: SuspensionId,

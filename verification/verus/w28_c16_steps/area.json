@@ -28,7 +28,7 @@
     "proof::next_step::dispatch": "rust/crates/cell-registers/src/standing/next_step.rs",
     "proof::next_step::finish_suspend": "rust/crates/cell-registers/src/standing/next_step.rs",
     "proof::next_step::first_mark": "rust/crates/cell-registers/src/standing/next_step.rs",
-    "proof::next_step::completion": "rust/crates/cell-registers/src/standing/next_step.rs"
+    "proof::next_step::completes": "rust/crates/cell-registers/src/standing/next_step.rs"
   },
   "controls": {
     "w28_c16_matching_places": {
@@ -218,19 +218,19 @@
         }
       ]
     },
-    "resume_skips_revision_check": {
-      "defect": "The selected successor completes a resume even on an unrelated revision.",
+    "an_older_writer_completes_a_resume": {
+      "defect": "A writer that opened before the least epoch of the successor completes the Resume.",
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/standing/next_step.rs",
-          "find": "else if following {\n        Completion::Complete",
-          "replace": "else if successor == selected {\n        Completion::Complete"
+          "find": "{ from <= successor }",
+          "replace": "{ true }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell-registers/src/standing/next_step.rs",
-          "function": "completion",
+          "function": "completes",
           "category": "postcondition not satisfied"
         }
       ]

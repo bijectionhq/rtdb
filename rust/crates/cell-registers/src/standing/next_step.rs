@@ -261,20 +261,6 @@ pub(super) fn first_mark<Q>(existing: Option<Q>, reported: Q) -> Q {
     match existing { Some(held) => held, None => reported }
 }
 
-pub(super) enum Completion { Complete, OtherSuccessor, OtherRevision }
-
-/// Report a different seat before judging the completion revision.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Complete <==> successor == selected && following,
-    out is OtherSuccessor <==> successor != selected,
-    out is OtherRevision <==> successor == selected && !following,
-))]
-pub(super) fn completion(successor: u64, selected: u64, following: bool) -> Completion {
-    if successor != selected {
-        Completion::OtherSuccessor
-    } else if following {
-        Completion::Complete
-    } else {
-        Completion::OtherRevision
-    }
-}
+/// Whether the writer that opened at `successor` completes a Resume whose successor opens at `from` or later.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> from <= successor))]
+pub(super) fn completes(successor: u64, from: u64) -> bool { from <= successor }

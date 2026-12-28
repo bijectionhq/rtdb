@@ -29,6 +29,12 @@ impl ByteText for EvidenceDigest {
     fn from_text(text: Option<String>) -> Option<Self> { <[u8; 32]>::from_text(text).map(Self::stored) }
 }
 
+/// The packet's own encoding, which names its database and its positions.
+impl ByteText for rtdb_log::CommittedPacket {
+    fn to_text(&self) -> Option<String> { self.encode().ok().map(|bytes| URL_SAFE_NO_PAD.encode(bytes)) }
+    fn from_text(text: Option<String>) -> Option<Self> { Self::decode(Vec::from_text(text)?.into()).ok() }
+}
+
 impl<T: ByteText> ByteText for Option<T> {
     fn to_text(&self) -> Option<String> { self.as_ref().and_then(T::to_text) }
     fn from_text(text: Option<String>) -> Option<Self> {

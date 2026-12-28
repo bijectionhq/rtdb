@@ -41,7 +41,6 @@ mod standing_w43_step;
 
 use bytes::Bytes;
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_storage_encoding::counter::follows;
 use rtdb_storage_encoding::coord::{Lsn, SuspensionFence, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, HeldScope, Result};
 use rtdb_store::register::ScopeRef;
@@ -52,7 +51,7 @@ use crate::records::{life_step::{ResumeNumbers, resume_holds_together, suspensio
     witness_step::{HeadPlace, fence_covers, resume_covers, suspension_holds}};
 use carried_step::{Carried, carries};
 use lawful_step::{Place, Stand, annex_keeps, may_follow};
-use next_step::{Change, Completion, Fence, Marking, Parking, Resumption};
+use next_step::{Change, Fence, Marking, Parking, Resumption};
 use parked_step::{EraseStep, Erasures, ParkedHead, ResumeStep, erase_step, resume_step};
 use rtdb_log::{CommitProof, LogCursor, ProofKind, RtdbLog, VerifiedAppend};
 use sha2::{Digest, Sha256};
@@ -193,7 +192,7 @@ impl ParkedCut {
 pub struct SuspensionCut {
     /// The last record of the log. No caller is told this number.
     pub head_position: u64,
-    /// The version of the head register.
+    /// The revision of the standing that recorded this cut.
     pub head_version: u64,
     /// The version of the record at `head_position`, which is what callers are told and what they name.
     pub cut_version: Version,
@@ -210,31 +209,42 @@ impl EvidenceDigest {
     pub fn bytes(&self) -> &[u8; 32] { &self.0 }
 }
 
-/// An opaque receipt for the packet that ended at a suspension fence.
+/// The receipt of the packet that ends at a cut: where the packet begins, and the proof of its commit.
 /// Opening verifies the evidence with the same scoped backend that issued it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeptSeal(CommitProof);
+pub struct KeptSeal {
+    first: Lsn,
+    proof: CommitProof,
+}
 
 impl KeptSeal {
-    pub fn of(cut: &VerifiedAppend) -> Self { Self(cut.proof().clone()) }
+    pub fn of(cut: &VerifiedAppend) -> Self { Self { first: cut.at(), proof: cut.proof().clone() } }
 
-    pub fn encode(&self) -> Bytes { self.0.bytes.clone() }
+    /// Where the packet begins. Only [`rtdb_log::CommittedPacket::verify`] proves it, together with the frames.
+    pub fn first(&self) -> Lsn { self.first }
+    pub fn proof(&self) -> &CommitProof { &self.proof }
+
+    pub fn encode(&self) -> Bytes { [&self.first.0.to_be_bytes()[..], &self.proof.bytes].concat().into() }
 
     pub fn decode(body: &[u8]) -> Result<Self> {
-        CommitProof::from_wire(ProofKind::Append as u32, Bytes::copy_from_slice(body)).map(Self)
-            .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "Empty suspension receipt"))
+        body.split_first_chunk().map(|(first, proof)| (Lsn(u64::from_be_bytes(*first)), proof))
+            .filter(|(first, _)| *first > Lsn(0))
+            .and_then(|(first, proof)| {
+                CommitProof::from_wire(ProofKind::Append as u32, Bytes::copy_from_slice(proof)).map(|proof| Self { first, proof })
+            })
+            .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "Malformed suspension receipt"))
     }
 
     pub fn digest(&self) -> EvidenceDigest {
         let mut digest = Sha256::new();
         digest.update(b"rtdb/fence-proof/v1\0");
-        digest.update(&self.0.bytes);
+        digest.update(self.encode());
         EvidenceDigest::stored(digest.finalize().into())
     }
 
     pub fn opened(&self, log: &dyn RtdbLog, database: Db, fence: Lsn) -> Result<LogCursor> {
         let id = rtdb_storage_encoding::coord::DatabaseId(database.0.into_bytes());
-        let cursor = log.verify_commit_proof(id, &self.0).map_err(rtdb_log::StorageRefusal::anomaly)?;
+        let cursor = log.verify_commit_proof(id, &self.proof).map_err(rtdb_log::StorageRefusal::anomaly)?;
         if cursor.through() != fence {
             return Err(Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "Suspension receipt names a different position"));
         }
@@ -244,7 +254,7 @@ impl KeptSeal {
 
 impl Serialize for KeptSeal {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        crate::byte_text::serialize(&self.0.bytes.to_vec(), serializer)
+        crate::byte_text::serialize(&self.encode().to_vec(), serializer)
     }
 }
 
@@ -343,7 +353,8 @@ pub struct ResumeSelection {
     pub fence: SuspensionCut,
     pub cut: SuspensionCut,
     pub verified_through: u64,
-    pub successor_epoch: u64,
+    /// The least epoch at which the successor may open. The log gives the epoch, and gives a later one to every opening.
+    pub successor_from: u64,
     /// Names the [`KeptSeal`] of the batch that holds `fence`, and `sealed` the one of the batch that holds `cut`.
     #[serde(with = "crate::byte_text")]
     pub fence_sealed: Option<EvidenceDigest>,
@@ -357,7 +368,7 @@ impl ResumeSelection {
         let resume = ResumeNumbers {
             fence_version: self.fence.head_version, fence_position: self.fence.head_position,
             cut_version: self.cut.head_version, cut_position: self.cut.head_position,
-            verified_through: self.verified_through, successor_epoch: self.successor_epoch,
+            verified_through: self.verified_through, successor_from: self.successor_from,
         };
         resume_holds_together(resume, identity.writer_epoch, retired)
     }
@@ -385,6 +396,9 @@ impl ResumeSelection {
 pub struct CompletedResume {
     pub identity: SuspensionId,
     pub selected: ResumeSelection,
+    /// The epoch at which the successor opened.
+    pub successor_epoch: u64,
+    /// The revision of the standing that seated the successor and completed the Resume.
     pub completion_version: u64,
 }
 
@@ -712,9 +726,7 @@ impl Service {
 
     fn marked(&self) -> Self {
         match self {
-            Self::Resuming { selected, .. } => Self::Serving {
-                retired_through: selected.successor_epoch, resumed: None,
-            },
+            Self::Resuming { retired_through, .. } => Self::Serving { retired_through: *retired_through, resumed: None },
             service => service.clone(),
         }
     }
@@ -772,7 +784,7 @@ impl Live<'_> {
             selected.cut.head_position, expected_head.position, selected.verified_through, *verified_through,
         );
         let step = resume_step(
-            cut.parked(), held, expected_head.parked(), selects, retire_through, identity.writer_epoch, selected.successor_epoch,
+            cut.parked(), held, expected_head.parked(), selects, retire_through, identity.writer_epoch, selected.successor_from,
         );
         let retired_through = selected.retirement(step, cut, identity)?;
         selected.require_ordered(identity, retired_through, *fence_sealed)?;
@@ -790,7 +802,7 @@ impl ResumeSelection {
                 suspension_identity: identity.clone(),
             }),
             ResumeStep::Retired(retired_through) => {
-                Err(StandingRefusal::EpochRetired { retired_through, attempted: self.successor_epoch })
+                Err(StandingRefusal::EpochRetired { retired_through, attempted: self.successor_from })
             }
             ResumeStep::After(retired_through) => Ok(retired_through),
         }
@@ -811,19 +823,13 @@ impl Live<'_> {
         let Service::Resuming { identity, retired_through, selected } = self.service else {
             return Err(StandingRefusal::InvalidState { expected: "resuming" });
         };
-        match next_step::completion(successor_epoch, selected.successor_epoch, follows(completion_version, successor_epoch)) {
-            Completion::OtherSuccessor => {
-                return Err(StandingRefusal::InvalidState { expected: "the selected Resume successor" });
-            }
-            Completion::OtherRevision => {
-                return Err(StandingRefusal::InvalidState { expected: "the revision after the Resume seat" });
-            }
-            Completion::Complete => {}
+        if !next_step::completes(successor_epoch, selected.successor_from) {
+            return Err(StandingRefusal::EpochRetired { retired_through: *retired_through, attempted: successor_epoch });
         }
         Ok(Service::Serving {
             retired_through: *retired_through,
             resumed: Some(Box::new(CompletedResume {
-                identity: identity.clone(), selected: (**selected).clone(), completion_version,
+                identity: identity.clone(), selected: (**selected).clone(), successor_epoch, completion_version,
             })),
         })
     }
@@ -1161,12 +1167,12 @@ impl Standing {
             Self::Live { service: Service::Serving { resumed: Some(done), retired_through }, .. } =>
                 standing_step::decoded_completed_resume_valid(
                     done.selected.ordered(&done.identity, *retired_through),
-                    follows(done.completion_version, done.selected.successor_epoch),
+                    next_step::completes(done.successor_epoch, done.selected.successor_from),
                 ),
             _ => true,
         };
         if !ordered {
-            return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The Resume revisions are discontinuous"));
+            return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The parts of the Resume do not belong together"));
         }
         Ok(standing)
     }
@@ -1214,12 +1220,15 @@ mod tests {
         }
     }
 
-    /// Unrun.
     #[test]
-    fn parsing_a_receipt_never_authenticates_its_bytes() {
-        assert!(KeptSeal::decode(&[]).is_err());
-        let proof = KeptSeal::decode(&[1, 2, 3]).unwrap();
-        assert_ne!(proof.digest(), KeptSeal::decode(&[1, 2]).unwrap().digest());
+    fn a_receipt_names_the_start_of_its_packet_and_nothing_shorter_parses() {
+        let receipt = |first: u64, proof: &[u8]| KeptSeal::decode(&[&first.to_be_bytes()[..], proof].concat());
+        let kept = receipt(7, &[1, 2]).unwrap();
+        assert_eq!((kept.first(), KeptSeal::decode(&kept.encode()).unwrap()), (Lsn(7), kept.clone()));
+        for other in [receipt(7, &[1]).unwrap(), receipt(8, &[1, 2]).unwrap()] { assert_ne!(other.digest(), kept.digest()); }
+        assert!(receipt(0, &[1]).is_err(), "no packet begins at position zero");
+        assert!(receipt(7, &[]).is_err(), "a receipt has a proof");
+        assert!(KeptSeal::decode(&[0; 7]).is_err());
     }
 
     #[test]
@@ -1298,7 +1307,7 @@ mod tests {
             },
             pool: rtdb_store::register::Pool::new("pool"),
             fence: cut(10, 5), cut: cut(11, 8), verified_through: 11,
-            successor_epoch: 10, fence_sealed: Some(kept(5)), sealed: Some(kept(11)), due: rtdb_history::attachment::due::DueSet::empty(),
+            successor_from: 10, fence_sealed: Some(kept(5)), sealed: Some(kept(11)), due: rtdb_history::attachment::due::DueSet::empty(),
         });
         assert_eq!(
             erased.step(StandingEvent::BeginResume {
@@ -1319,19 +1328,18 @@ mod tests {
         }).unwrap();
         assert_eq!(
             resuming.step(StandingEvent::CompleteResume { successor_epoch: 8, completion_version: 11 }),
-            Err(StandingRefusal::InvalidState { expected: "the selected Resume successor" }),
+            Err(StandingRefusal::EpochRetired { retired_through: 8, attempted: 8 }),
         );
-        assert!(resuming.step(StandingEvent::CompleteResume { successor_epoch: 10, completion_version: 12 }).is_err());
-        let serving = resuming.step(StandingEvent::CompleteResume { successor_epoch: 10, completion_version: 11 }).unwrap();
+        let serving = resuming.step(StandingEvent::CompleteResume { successor_epoch: 14, completion_version: 11 }).unwrap();
         assert_eq!(Standing::decode(&serving.encode().unwrap()).unwrap(), serving);
         let mut skipped = serving.clone();
         let Standing::Live { service: Service::Serving { resumed: Some(done), .. }, .. } = &mut skipped else { unreachable!() };
-        done.selected.cut.head_version -= 1;
+        done.selected.verified_through = 10;
         assert!(Standing::decode(&skipped.encode().unwrap()).is_err());
-        let mut late = serving.clone();
-        let Standing::Live { service: Service::Serving { resumed: Some(done), .. }, .. } = &mut late else { unreachable!() };
-        done.completion_version += 1;
-        assert!(Standing::decode(&late.encode().unwrap()).is_err());
+        let mut older = serving.clone();
+        let Standing::Live { service: Service::Serving { resumed: Some(done), .. }, .. } = &mut older else { unreachable!() };
+        done.successor_epoch = 9;
+        assert!(Standing::decode(&older.encode().unwrap()).is_err());
         assert!(matches!(serving, Standing::Live { service: Service::Serving { retired_through: 8, resumed: Some(_) }, quarantine: None, .. }));
     }
 
@@ -1346,7 +1354,7 @@ mod tests {
             },
             pool: rtdb_store::register::Pool::new("pool"),
             fence: parked_cut, cut: cut(10, 7), verified_through: 10,
-            successor_epoch: 9, fence_sealed: Some(kept(5)), sealed: Some(kept(5)), due: rtdb_history::attachment::due::DueSet::empty(),
+            successor_from: 9, fence_sealed: Some(kept(5)), sealed: Some(kept(5)), due: rtdb_history::attachment::due::DueSet::empty(),
         };
         let resuming = suspended.step(StandingEvent::BeginResume {
             expected_head: ExpectedHead { position: 10, version: 7 },
@@ -1388,7 +1396,7 @@ mod tests {
 
         let quarantined = resuming.step(StandingEvent::RecordQuarantine(mark)).unwrap();
         assert_eq!(quarantined, Standing::Live {
-            service: Service::Serving { retired_through: 9, resumed: None }, quarantine: Some(mark),
+            service: Service::Serving { retired_through: 5, resumed: None }, quarantine: Some(mark),
             retired_move: None, unbound: false,
         });
         assert_eq!(Standing::decode(&quarantined.encode().unwrap()).unwrap(), quarantined);
@@ -1401,7 +1409,7 @@ mod tests {
         );
         let verified = quarantined.step(StandingEvent::VerifyQuarantine { verified_through: 12 }).unwrap();
         assert!(matches!(&verified, Standing::Live {
-            service: Service::Serving { retired_through: 9, resumed: None },
+            service: Service::Serving { retired_through: 5, resumed: None },
             quarantine: Some(Quarantine { verified_through: Some(12), .. }),
             ..
         }));

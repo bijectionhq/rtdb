@@ -187,8 +187,21 @@ impl StandingRecord {
     /// replaces a newer one.
     fn seated(&self, seat: SeatedWriter) -> Result<Option<Self>> {
         if self.seat.as_ref() == Some(&seat) { return Ok(None); }
+        if self.standing()?.is_resuming() {
+            return Err(StandingRefusal::InvalidState { expected: "a completed Resume" }.into_anomaly());
+        }
         PendingMove::require_writer(self.database, self.moving.as_ref(), false)?;
         self.with_writer(seat).map(Some)
+    }
+
+    /// The record with the writer that a pending Resume waited for. One write seats it and completes the Resume, so the
+    /// database never has a writer under an unfinished one.
+    fn resumed(&self, seat: SeatedWriter) -> Result<Self> {
+        PendingMove::require_writer(self.database, self.moving.as_ref(), false)?;
+        let next = self.with_writer(seat.clone())?;
+        let completed = StandingEvent::CompleteResume { successor_epoch: seat.epoch(), completion_version: next.revision };
+        let standing = self.standing()?.step(completed).map_err(StandingRefusal::into_anomaly)?;
+        Ok(Self { body: standing.encode()?.to_vec(), ..next })
     }
 
     fn with_writer(&self, seat: SeatedWriter) -> Result<Self> {
@@ -420,11 +433,27 @@ impl ControlRecords {
         self.record(cell, prior, prior.value.seated(seat)?).await
     }
 
+    /// Records the writer that opened for the pending Resume, and completes the Resume. Only its holder may call this.
+    pub async fn seat_resumed(&self, cell: &Cell, prior: &Tagged<StandingRecord>, seat: SeatedWriter) -> Result<Recorded> {
+        self.record(cell, prior, Some(prior.value.resumed(seat)?)).await
+    }
+
     /// Records that the writer that opened at `parked` parked the log at `end`. The record of a later writer stands.
     pub async fn vacate_writer(
         &self, cell: &Cell, prior: &Tagged<StandingRecord>, parked: WriterEpoch, end: ParkedEnd,
     ) -> Result<Recorded> {
         self.record(cell, prior, prior.value.vacated(parked, end)?).await
+    }
+
+    /// [`Self::vacate_writer`] in one write with `next`, the suspension at the parked end. [`CasOutcome::Conflict`] where the
+    /// record names another writer or none.
+    pub async fn vacate_standing(
+        &self, cell: &Cell, prior: &Tagged<StandingRecord>, parked: WriterEpoch, end: ParkedEnd, next: &Standing,
+    ) -> Result<CasOutcome> {
+        let Some(vacated) = prior.value.vacated(parked, end)? else { return Ok(CasOutcome::Conflict) };
+        let next = StandingRecord { revision: vacated.revision, ..vacated.restanding(next)? };
+        let key = key(cell, prior.value.database)?;
+        self.standings().cas(Expected::at(&key, Some(&prior.tag))?, &next).await
     }
 
     /// Records that `next` holds the parked database. The caller read `prior` first and then the log, which was parked. So a
@@ -573,6 +602,51 @@ mod tests {
         assert!(record.seated(seat(4)).is_err());
         let later = record.seated(seat(6)).unwrap().unwrap();
         assert_eq!((later.last_epoch(), later.parked_at(Lsn(9))), (6, None));
+    }
+
+    #[tokio::test]
+    async fn one_write_parks_and_suspends_and_one_write_seats_and_resumes() {
+        use crate::standing::{ReceiptKey, ResumeOrder, ResumeSelection, SuspensionCut, SuspensionId, SuspensionParty, ExpectedHead};
+        let records = Registers::in_memory().control_records();
+        let (db, cell) = (Db(Uuid::from_u128(1)), Cell::new("one"));
+        records.create_standing(&cell, db, None, &Standing::default()).await.unwrap();
+        let read = || async { records.read_standing(&cell, db).await.unwrap().unwrap() };
+        let seat = |epoch| SeatedWriter::new(NodeId::new("n1"), [1; 32], WriterEpoch(epoch), Lsn(9));
+        records.seat_writer(&cell, &read().await, seat(5)).await.unwrap();
+        let serving = read().await;
+        let end = ParkedEnd { through: 9, version: Version(4), time_micros: Some(7), last_masking: 3 };
+        let cut = SuspensionCut {
+            head_position: 9, head_version: serving.value.revision() + 1, cut_version: Version(4), time_micros: Some(7), frame_digest: None,
+        };
+        let identity = SuspensionId { database_id: db.0, writer_epoch: 5, retry_key: b"s".to_vec(), began_by: SuspensionParty::caller("owner") };
+        let suspended = serving.value.standing().unwrap().suspend_at(identity, cut, None).unwrap();
+        let other = records.vacate_standing(&cell, &serving, WriterEpoch(4), end, &suspended).await.unwrap();
+        assert_eq!(other, CasOutcome::Conflict, "another tenure parks nothing");
+        assert!(records.vacate_standing(&cell, &serving, WriterEpoch(5), end, &suspended).await.unwrap().applied().is_some());
+        let parked = read().await;
+        assert_eq!((parked.value.revision(), parked.value.seat(), parked.value.parked_at(Lsn(9))), (cut.head_version, None, Some(&end)));
+
+        let selected = ResumeSelection {
+            order: ResumeOrder {
+                key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [2; 32], retry_key: vec![3; 16],
+            },
+            pool: rtdb_store::register::Pool::new("a"), fence: cut, cut, verified_through: 9, successor_from: 6,
+            fence_sealed: None, sealed: None, due: rtdb_history::attachment::due::DueSet::empty(),
+        };
+        let resuming = parked.value.standing().unwrap().step(StandingEvent::BeginResume {
+            expected_head: ExpectedHead { position: 9, version: cut.head_version }, retire_through: 5, selected: Box::new(selected),
+        }).unwrap();
+        records.replace_standing(&cell, &parked, &resuming).await.unwrap();
+        let pending = read().await;
+        assert!(records.seat_writer(&cell, &pending, seat(8)).await.is_err(), "no writer serves under an unfinished Resume");
+        assert!(records.seat_resumed(&cell, &pending, seat(5)).await.is_err());
+        records.seat_resumed(&cell, &pending, seat(8)).await.unwrap();
+        let resumed = read().await;
+        assert_eq!((resumed.value.seat(), resumed.value.revision()), (Some(&seat(8)), pending.value.revision() + 1));
+        let Standing::Live { service: crate::standing::Service::Serving { resumed: Some(done), .. }, .. } = resumed.value.standing().unwrap() else {
+            panic!("the Resume is complete")
+        };
+        assert_eq!((done.successor_epoch, done.completion_version), (8, resumed.value.revision()));
     }
 
     #[tokio::test]

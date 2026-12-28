@@ -25656,7 +25656,7 @@
         "rtdb_cell_registers::standing::lawful_step::may_follow": "rust/crates/cell-registers/src/standing/lawful_step.rs",
         "rtdb_cell_registers::standing::lawful_step::retires": "rust/crates/cell-registers/src/standing/lawful_step.rs",
         "rtdb_cell_registers::standing::lawful_step::same": "rust/crates/cell-registers/src/standing/lawful_step.rs",
-        "rtdb_cell_registers::standing::next_step::completion": "rust/crates/cell-registers/src/standing/next_step.rs",
+        "rtdb_cell_registers::standing::next_step::completes": "rust/crates/cell-registers/src/standing/next_step.rs",
         "rtdb_cell_registers::standing::next_step::dispatch": "rust/crates/cell-registers/src/standing/next_step.rs",
         "rtdb_cell_registers::standing::next_step::finish_suspend": "rust/crates/cell-registers/src/standing/next_step.rs",
         "rtdb_cell_registers::standing::next_step::first_mark": "rust/crates/cell-registers/src/standing/next_step.rs",
@@ -26051,10 +26051,10 @@
           "replace": "    match how {"
         },
         "an_unrelated_successor_completes_resume": {
-          "function": "rtdb_cell_registers::standing::next_step::completion",
+          "function": "rtdb_cell_registers::standing::next_step::completes",
           "file": "rust/crates/cell-registers/src/standing/next_step.rs",
-          "find": "    if successor != selected {",
-          "replace": "    if successor == selected {"
+          "find": "{ from <= successor }",
+          "replace": "{ successor <= from }"
         },
         "another_caller_resumes": {
           "function": "rtdb_cell_registers::records::restore_step::lifts",
@@ -26557,7 +26557,7 @@
         "w11_std_decoded_completed_ignores_follows": {
           "function": "rtdb_cell_registers::standing::standing_step::decoded_completed_resume_valid",
           "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
-          "find": "    ordered && follows_successor\n}",
+          "find": "    ordered && completes\n}",
           "replace": "    ordered\n}"
         },
         "w11_std_decoded_resuming_allows_quarantine": {

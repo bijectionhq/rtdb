@@ -7,6 +7,25 @@ use std::sync::Arc;
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 
 #[test]
+fn a_suspension_receipt_keeps_its_packet_and_refuses_a_damaged_one() {
+    use rtdb_log::{CommitProof, CommittedPacket, ProofKind};
+    use rtdb_storage_encoding::coord::{Cut, Lsn, WriterEpoch};
+    let frame = rtdb_log::Frame { cut: Cut::new([1; 16], 4), epoch: WriterEpoch(3), body: bytes::Bytes::from_static(b"body") };
+    let proof = CommitProof { kind: ProofKind::Append, bytes: bytes::Bytes::from_static(b"proof") };
+    let cut = crate::standing::SuspensionCut {
+        head_position: 7, head_version: 4, cut_version: Version(4), frame_digest: Some([5; 32]), time_micros: Some(6),
+    };
+    let evidence = crate::records::ResumeEvidence {
+        pool: Pool::new("pool"), retry_key: vec![1], suspension: cut, cut,
+        fence_sealed: Some(CommittedPacket::new(Lsn(7), vec![frame], proof).unwrap()), sealed: None,
+    };
+    let mut written = serde_json::to_value(&evidence).unwrap();
+    assert_eq!(serde_json::from_value::<crate::records::ResumeEvidence>(written.clone()).unwrap(), evidence);
+    written["fence_sealed"] = serde_json::json!("AAAA");
+    assert!(serde_json::from_value::<crate::records::ResumeEvidence>(written).is_err());
+}
+
+#[test]
 fn caller_chosen_birth_uses_the_public_reservation_horizon() {
     let first_millis = 23_456;
     let held = Provisioned::held_from(first_millis);
@@ -786,7 +805,7 @@ async fn a_later_park_replaces_the_kept_seal_and_old_format_is_refused() {
     let cell = Cell::new("cell");
     let db1 = Db(Uuid::from_u128(1));
     assert_eq!(records.parked_seal(&cell, db1).await.unwrap(), None);
-    let kept = |writer_epoch, byte| ParkedSeal { writer_epoch, sealed: KeptSeal::decode(&[byte]).unwrap() };
+    let kept = |writer_epoch, byte| ParkedSeal { writer_epoch, sealed: KeptSeal::decode(&[0, 0, 0, 0, 0, 0, 0, 7, byte]).unwrap() };
     let (older, newer) = (kept(1, 1), kept(2, 2));
     for seal in [&older, &newer] {
         let put = records.keep_parked_seal(&cell, db1, seal).await.unwrap();

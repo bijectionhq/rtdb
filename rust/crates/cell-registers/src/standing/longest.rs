@@ -4,7 +4,7 @@ use rtdb_history::attachment::due::{DuePurpose, DueSet};
 
 use super::*;
 
-/// The epoch of the writer that a Resume seats. A Resume leaves one number above it, for the head that completes it.
+/// The least epoch of the writer that a Resume seats.
 const SUCCESSOR: u64 = u64::MAX - 1;
 
 /// The longest principal is the one of an operator: the longest cell name and the longest operator name.
@@ -36,7 +36,7 @@ fn selection() -> ResumeSelection {
     let at_micros = i64::MIN;
     ResumeSelection {
         order: ResumeOrder { key: receipt_key(), fingerprint: [255; 32], retry_key: vec![255; 64] },
-        pool: pool(), fence: cut(), cut: cut(), verified_through: u64::MAX, successor_epoch: SUCCESSOR,
+        pool: pool(), fence: cut(), cut: cut(), verified_through: u64::MAX, successor_from: SUCCESSOR,
         fence_sealed: kept, sealed: kept,
         due: DueSet::from_iter([
             DuePurpose::Erase { due_at_micros: Some(at_micros) }, DuePurpose::Collect { due_at_micros: Some(at_micros) },
@@ -66,6 +66,6 @@ pub fn resuming() -> Standing {
 
 /// The longest standing of all. A database that serves again keeps its last Resume, and can be quarantined after it.
 pub fn resumed() -> Standing {
-    let resumed = CompletedResume { identity: identity(), selected: selection(), completion_version: u64::MAX };
+    let resumed = CompletedResume { identity: identity(), selected: selection(), successor_epoch: u64::MAX, completion_version: u64::MAX };
     live(Service::Serving { retired_through: SUCCESSOR - 1, resumed: Some(Box::new(resumed)) }, mark())
 }

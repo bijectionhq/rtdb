@@ -153,10 +153,10 @@ pub fn decoded_resuming_valid(is_quarantined: bool, ordered: bool) -> bool {
     !is_quarantined && ordered
 }
 
-/// Whether a decoded `Service::Serving` with `CompletedResume` satisfies ordering and continuity.
+/// Whether a decoded `Service::Serving` with `CompletedResume` belongs together: its selection does, and its successor opened late enough.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (ordered && follows_successor),
+    ensures out <==> (ordered && completes),
 ))]
-pub fn decoded_completed_resume_valid(ordered: bool, follows_successor: bool) -> bool {
-    ordered && follows_successor
+pub fn decoded_completed_resume_valid(ordered: bool, completes: bool) -> bool {
+    ordered && completes
 }

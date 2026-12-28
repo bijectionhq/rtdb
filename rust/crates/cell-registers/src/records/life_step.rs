@@ -25,21 +25,20 @@ pub(crate) struct ResumeNumbers {
     pub(crate) cut_version: u64,
     pub(crate) cut_position: u64,
     pub(crate) verified_through: u64,
-    pub(crate) successor_epoch: u64,
+    pub(crate) successor_from: u64,
 }
 
-/// Whether the parts of a stored Resume belong together: the head only went on under the fence, all of it was verified, and the
-/// successor has the epoch after the seating, above every epoch that was retired.
+/// Whether the parts of a stored Resume belong together: the log only went on under the fence, all of it was verified, and the
+/// least epoch of the successor lies above every epoch that was retired.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> resume.fence_version <= resume.cut_version && resume.fence_position <= resume.cut_position
-        && resume.cut_position <= resume.verified_through && resume.cut_version + 2 == resume.successor_epoch
-        && resume.successor_epoch < u64::MAX && frozen_epoch <= retired_through && retired_through < resume.successor_epoch,
+        && resume.cut_position <= resume.verified_through
+        && frozen_epoch <= retired_through && retired_through < resume.successor_from,
 ))]
 pub(crate) fn resume_holds_together(resume: ResumeNumbers, frozen_epoch: u64, retired_through: u64) -> bool {
     resume.fence_version <= resume.cut_version && resume.fence_position <= resume.cut_position
         && resume.cut_position <= resume.verified_through
-        && resume.successor_epoch >= 2 && resume.successor_epoch - 2 == resume.cut_version
-        && resume.successor_epoch < u64::MAX && frozen_epoch <= retired_through && retired_through < resume.successor_epoch
+        && frozen_epoch <= retired_through && retired_through < resume.successor_from
 }
 
 /// When a suspension began, by the time of the last commit under its fence and by the time in its retry key. A time in the

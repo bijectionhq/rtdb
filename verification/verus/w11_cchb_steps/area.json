@@ -1404,7 +1404,7 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
-          "find": "    ordered && follows_successor\n}",
+          "find": "    ordered && completes\n}",
           "replace": "    ordered\n}"
         }
       ],
