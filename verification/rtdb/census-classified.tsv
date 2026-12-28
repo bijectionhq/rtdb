@@ -9768,7 +9768,7 @@ rust/crates/conformance/src/adapter.rs	database_id	shell	Projects the requested 
 rust/crates/conformance/src/adapter.rs	decode_page	shell	Uses same_table to locate the schema and carries the decoded answer, witness and recipe to the runner.
 rust/crates/conformance/src/adapter.rs	deliver	shell	Applies registered_interest and projection_for to the page and records range_progress and events in_window until reached.
 rust/crates/conformance/src/adapter.rs	feed	shell	Supplies observed state to follow, records its actions and sends the unregister command at the bound.
-rust/crates/conformance/src/adapter.rs	fork	shell	Looks up the exact parent receipt, sends a fresh fork request and attaches its target.
+rust/crates/conformance/src/adapter.rs	fork	shell	Looks up the parent receipt, sends a request with fork_retry_millis and fork_retry_key and attaches the fresh target.
 rust/crates/conformance/src/adapter.rs	interest_events	shell	Encodes selection or held bytes and requests event positions from feed.
 rust/crates/conformance/src/adapter.rs	new	shell	Installs channel clients, metadata, feature names and empty observation maps for the target.
 rust/crates/conformance/src/adapter.rs	notice	shell	Projects transport outcomes and their ids, cuts or pages for follow.
@@ -9806,10 +9806,10 @@ rust/crates/conformance/src/adapter/read_limits.rs	byte_budgeted_selectors	shell
 rust/crates/conformance/src/adapter/read_limits.rs	count_selectors	shell	Sends the big-endian ordinal to selector_place and attaches the resulting places to a count query.
 rust/crates/conformance/src/adapter/read_limits.rs	read_refusal	shell	Extracts a typed read refusal from a response or transport status.
 rust/crates/conformance/src/adapter/read_limits.rs	read_request_bytes	shell	Builds the query with selector_count, checks request_crossing on its encodings and compares the refusal effect and byte_refusal with the read budget.
-rust/crates/conformance/src/adapter/submit.rs	applied_receipt	shell	Uses receipt for publication agreement, saves the original seal prefix and projects the add results.
+rust/crates/conformance/src/adapter/submit.rs	applied_receipt	shell	Checks publication agreement with receipt, saves original_seal for replay and projects the add results.
 rust/crates/conformance/src/adapter/submit.rs	capacity	shell	Checks capacity_payload and reconstructs the table, scope, contributors and crossing from the disclosure.
 rust/crates/conformance/src/adapter/submit.rs	cause	shell	Uses the typed submission decoder with the fixture-specific regression head, capacity and unsupported cases.
-rust/crates/conformance/src/adapter/submit.rs	record_definitions	shell	Applies the definition and drop operations of an accepted batch to the decoding catalogue.
+rust/crates/conformance/src/adapter/submit.rs	record_definitions	shell	Applies each catalogue_edit of the accepted batch in operation order.
 rust/crates/conformance/src/adapter/submit.rs	refused	shell	Wraps the decoded cause as a refused decision.
 rust/crates/conformance/src/adapter/submit.rs	submit_batch	shell	Encodes the batch with its fence lineage and the identity from retry_key and dispatches the terminal outcome.
 rust/crates/conformance/src/adapter/submit.rs	submit_terminal	shell	Sends Transact, decodes the generation, checks the position with publication and compares the reply database with the fixture.

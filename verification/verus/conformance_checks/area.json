@@ -61,7 +61,11 @@
     "proof::rules::retry_key": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::selector_count": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::selector_place": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::single_recipe": "rust/crates/conformance/src/adapter/rules.rs"
+    "proof::rules::single_recipe": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::fork_retry_millis": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::fork_retry_key": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::original_seal": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::catalogue_edit": "rust/crates/conformance/src/adapter/rules.rs"
   },
   "controls": {
     "conformance_checks_writes_fence": {
@@ -910,6 +914,74 @@
         {
           "file": "rust/crates/conformance/src/adapter/rules.rs",
           "function": "single_recipe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_fork_retry_millis": {
+      "defect": "Backdates the fork retry by only one millisecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "micros / 1000 - 1000",
+          "replace": "micros / 1000 - 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "fork_retry_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_fork_retry_key": {
+      "defect": "Drops the last reserved byte of the fork retry identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "key.extend_from_slice(&[0; 8]);",
+          "replace": "key.extend_from_slice(&[0; 7]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "fork_retry_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_original_seal": {
+      "defect": "Rejects a seal containing exactly the immutable batch prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "bytes.len() < ORIGINAL_BYTES",
+          "replace": "bytes.len() <= ORIGINAL_BYTES"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "original_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_catalogue_edit": {
+      "defect": "Retains a dropped table in the decoding catalogue.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "=> CatalogueEdit::Remove(table),",
+          "replace": "=> CatalogueEdit::Unchanged,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "catalogue_edit",
           "category": "postcondition not satisfied"
         }
       ]

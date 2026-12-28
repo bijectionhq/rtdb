@@ -18,7 +18,12 @@ pub mod fence {
         FencesUnenrolled { payload: u64 },
     }
 }
+pub mod model {
+    pub struct TableDef(pub u64);
+    pub struct TableName(pub u64);
+}
 pub mod submit {
+    use super::model::{TableDef, TableName};
     pub enum Refusal {
         OutsideWindow(u64),
         NotAfterPredecessor { payload: u64 },
@@ -60,7 +65,14 @@ pub mod submit {
         GlobalChangedAt { payload: u64 },
         IncarnationChanged,
     }
-    pub enum Mutation { Fence(u64), Other(u64) }
+    pub enum Mutation {
+        Fence(u64),
+        Define(TableDef),
+        DefineGoverned { def: TableDef, visibility: u64 },
+        DefineWithCoverage { def: TableDef, visibility: u64, uncovered_fields: u64 },
+        DropTable { table: TableName, permit: u64 },
+        Other(u64),
+    }
 }
 pub mod changes {
     pub enum ChangeAction { InstantSeries(u64), Put(u64), Touched, Delete, Erased, ErasedAddress, Schema }

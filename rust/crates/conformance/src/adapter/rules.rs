@@ -3,7 +3,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use rtdb_adapter_api::v1::tables::Reason;
-use rtdb_typed_model::interest::ChangeProjection;
+use rtdb_typed_model::{interest::ChangeProjection, model::{TableDef, TableName}, submit::Mutation};
 use crate::ReadAnswer;
 
 /// Each retry ordinal names one operation within a fixture's UUID.
@@ -17,6 +17,64 @@ pub(super) fn retry_key(scope: &[u8; 16], ordinal: u8) -> Vec<u8> {
     proof! { assert(key@ =~= scope@); }
     key.push(ordinal);
     key
+}
+
+/// Date the fork retry one second before the fixture clock, in whole milliseconds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.is_some() <==> micros >= 0,
+        out matches Some(ms) ==> ms + 1000 == micros / 1000,
+))]
+pub(super) fn fork_retry_millis(micros: i64) -> Option<i64> {
+    if micros < 0 { None } else { Some(micros / 1000 - 1000) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ =~= timestamp@ + id@ + seq![0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8],
+))]
+pub(super) fn fork_retry_key(timestamp: [u8; 8], id: &[u8; 16]) -> Vec<u8> {
+    let mut key = Vec::with_capacity(32);
+    key.extend_from_slice(&timestamp);
+    key.extend_from_slice(id);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(key@ =~= timestamp@ + id@); }
+    key.extend_from_slice(&[0; 8]);
+    key
+}
+
+const ORIGINAL_BYTES: usize = 112;
+
+/// Re-signing changes the commit and signature, leaving the span, chain and root intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.is_some() <==> bytes@.len() >= 112,
+        out matches Some(prefix) ==> prefix@ == bytes@.subrange(0, 112),
+))]
+pub(super) fn original_seal(bytes: &[u8]) -> Option<&[u8]> {
+    if bytes.len() < ORIGINAL_BYTES { None } else { Some(bytes.split_at(ORIGINAL_BYTES).0) }
+}
+
+pub(super) enum CatalogueEdit<'a> {
+    Install(&'a TableDef),
+    Remove(&'a TableName),
+    Unchanged,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match *op {
+        Mutation::Define(schema) | Mutation::DefineGoverned { def: schema, .. }
+        | Mutation::DefineWithCoverage { def: schema, .. } =>
+            out matches CatalogueEdit::Install(actual) && *actual == schema,
+        Mutation::DropTable { table, .. } =>
+            out matches CatalogueEdit::Remove(actual) && *actual == table,
+        _ => out is Unchanged,
+    },
+))]
+pub(super) fn catalogue_edit(op: &Mutation) -> CatalogueEdit<'_> {
+    match op {
+        Mutation::Define(def) | Mutation::DefineGoverned { def, .. }
+        | Mutation::DefineWithCoverage { def, .. } => CatalogueEdit::Install(def),
+        Mutation::DropTable { table, .. } => CatalogueEdit::Remove(table),
+        _ => CatalogueEdit::Unchanged,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

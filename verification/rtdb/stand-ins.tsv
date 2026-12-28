@@ -11,8 +11,10 @@ verification/verus/conformance_checks/proof.rs	ReadAnswer	carrier	crate	The four
 verification/verus/conformance_checks/proof.rs	changes::ChangeAction	carrier	crate	Put and instant series carry opaque payloads. Every action tag is retained.
 verification/verus/conformance_checks/proof.rs	fence::FenceRefusal	carrier	crate	All three fence failures retain their tags with opaque payloads.
 verification/verus/conformance_checks/proof.rs	interest::ChangeProjection	carrier	crate	Full and Ids are the implicit projection choices. Explicit column sets retain their own tag with opaque contents.
+verification/verus/conformance_checks/proof.rs	model::TableDef	carrier	crate	Catalogue installation borrows the entire schema without inspecting its fields.
+verification/verus/conformance_checks/proof.rs	model::TableName	carrier	crate	Catalogue removal borrows the dropped table name unchanged.
 verification/verus/conformance_checks/proof.rs	query::Shape	carrier	crate	Only the six row-producing fixture shapes are distinguished. Other queries cannot pass the shape check.
-verification/verus/conformance_checks/proof.rs	submit::Mutation	carrier	crate	Only a fence write selects the fixture lineage. Other operations share one opaque carrier.
+verification/verus/conformance_checks/proof.rs	submit::Mutation	carrier	crate	Fence, the three definition forms and table drop retain distinct tags. The remaining operations neither select a lineage nor edit the catalogue.
 verification/verus/conformance_checks/proof.rs	submit::Refusal	carrier	crate	All refusal tags are distinct. Only fence failures are inspected beyond the tag.
 verification/verus/conformance_checks/proof.rs	v1::tables::Reason	carrier	crate	The recipe probe distinguishes append envelope and limit refusals. Other reasons and all payloads are opaque.
 verification/verus/conformance_vectors/proof.rs	Batch	carrier	crate	The submitted batch is an opaque payload whose identity the operation must preserve.

@@ -521,9 +521,8 @@ impl Runner for Adapter {
             .ok_or("fork requires an exact receipt")?;
         let id = Uuid::new_v4();
         let name = format!("conformance-{}", id.simple());
-        let mut key = (now().0 / 1000 - 1_000).to_be_bytes().to_vec();
-        key.extend_from_slice(id.as_bytes());
-        key.extend_from_slice(&[0; 8]);
+        let millis = rules::fork_retry_millis(now().0).expect("system time since the Unix epoch");
+        let key = rules::fork_retry_key(millis.to_be_bytes(), id.as_bytes());
         let request = self.request(rtdb_wire::admin::v1::ForkDatabaseRequest {
             retry_key: key,
             parent_database_id: cut.database_id.to_vec(),

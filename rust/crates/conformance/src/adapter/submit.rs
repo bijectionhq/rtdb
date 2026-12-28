@@ -12,9 +12,6 @@ use tonic::Status;
 use super::{Adapter, Reason, rules, status_reason};
 use crate::{Batch, Decision, Receipt, Result};
 
-/// The part of an encoded batch seal that signing it again keeps: everything before its commit and signature.
-const SEAL_ORIGINAL_BYTES: usize = 112;
-
 pub(super) enum SubmitTerminal {
     RefusalStatus(Status),
     Reply(wire::SubmitReply, Option<u64>),
@@ -80,9 +77,8 @@ impl Adapter {
         }
         let position = cut.told().map_err(|refused| refused.to_string())?.position;
         let time = cut.time_micros.map(Timestamp);
-        // The writer signs one batch again as its commit advances. The span, chain and root never change.
         let [id, genesis, seal_bytes] = seal.batch_fields().ok_or("malformed commit proof")?;
-        let sealed_batch = seal_bytes.get(..SEAL_ORIGINAL_BYTES).ok_or("truncated batch")?;
+        let sealed_batch = rules::original_seal(seal_bytes).ok_or("truncated batch")?;
         let original = wire::SealEvidence {
             proof: Some(wire::CommitProof::batch(id, genesis, sealed_batch)), kind: seal.kind,
         };
@@ -102,14 +98,14 @@ impl Adapter {
 
     fn record_definitions(&mut self, ops: &[Mutation]) {
         for op in ops {
-            match op {
-                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
+            match rules::catalogue_edit(op) {
+                rules::CatalogueEdit::Install(def) => {
                     self.definitions.insert(def.table.clone(), Defined::fresh(def.clone()));
                 }
-                Mutation::DropTable { table, .. } => {
+                rules::CatalogueEdit::Remove(table) => {
                     self.definitions.remove(table);
                 }
-                _ => {}
+                rules::CatalogueEdit::Unchanged => {}
             }
         }
     }
