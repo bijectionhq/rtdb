@@ -1,5 +1,5 @@
 {
-  "summary": "The microsecond that holds a tick of any unit, before the epoch too. It is the last one that is not after the tick, and it is refused only if it is out of range. Rounding keeps the order of two instants of any units, so a valid interval with ordered ends never becomes reversed, though it may become empty.",
+  "summary": "The microsecond that holds a tick of any unit, before the epoch too. It is the last one that is not after the tick, and it is refused only if it is out of range. Rounding keeps the order of two instants of any units, so a valid interval with ordered ends never becomes reversed, though it may become empty. Precision changes truncate toward zero, zone lookups use the containing second, and midnight and offset arithmetic reject unrepresentable counts.",
   "caller_sources": [
     "rust/crates/storage-encoding/src/logical/time_unit.rs",
     "rust/crates/storage-encoding/src/logical.rs",
@@ -11,12 +11,84 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::time_unit::rescale": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+    "proof::time_unit::midnight": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+    "proof::time_unit::containing_second": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+    "proof::time_unit::shifted": "rust/crates/storage-encoding/src/logical/time_unit.rs",
     "proof::time_unit::per_second": "rust/crates/storage-encoding/src/logical/time_unit.rs",
     "proof::time_unit::floor_micros": "rust/crates/storage-encoding/src/logical/time_unit.rs",
     "proof::laws::rounding_keeps_order": "verification/verus/timestamp_floor/laws.rs",
     "proof::laws::one_microsecond_holds_a_tick": "verification/verus/timestamp_floor/laws.rs"
   },
   "controls": {
+    "rescale_loses_sign": {
+      "defect": "A negative count changes sign when precision changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "find": "-((-numerator).checked_div_euclid(divisor)?)",
+          "replace": "(-numerator).checked_div_euclid(divisor)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "function": "rescale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "midnight_short_day": {
+      "defect": "Each epoch day loses one second.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "find": "epoch_day.checked_mul(86_400 * per_second(unit))",
+          "replace": "epoch_day.checked_mul(86_399 * per_second(unit))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "function": "midnight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zone_lookup_truncates": {
+      "defect": "A negative fractional second selects the following transition.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "find": "ticks.checked_div_euclid(per_second(unit))",
+          "replace": "ticks.checked_div(per_second(unit))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "function": "containing_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zone_offset_reversed": {
+      "defect": "Eastward offsets move the local clock backward.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "find": "ticks.checked_add((east as i64) * rate)",
+          "replace": "ticks.checked_sub((east as i64) * rate)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "function": "shifted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_tick_before_the_epoch_rounds_up": {
       "defect": "A valid time before 1970 starts a microsecond late.",
       "mutate": [

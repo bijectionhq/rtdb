@@ -31606,21 +31606,21 @@ rust/crates/storage-encoding/src/logical.rs	join_composite	shell	Traverses logic
 rust/crates/storage-encoding/src/logical.rs	join_iter	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/storage-encoding/src/logical.rs	joins_nullable_scalar	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/storage-encoding/src/logical.rs	legs	shell	Traverses logical types and assembles ordered legs around logical_step
-rust/crates/storage-encoding/src/logical.rs	local_ticks	shell	Traverses logical types and assembles ordered legs around logical_step
+rust/crates/storage-encoding/src/logical.rs	local_ticks	shell	Passes the containing second to the zone and its offset to shifted, preserving an absent zone and propagating lookup failures.
 rust/crates/storage-encoding/src/logical.rs	maybe	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/storage-encoding/src/logical.rs	merge_list	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/storage-encoding/src/logical.rs	merge_structs	shell	Traverses logical types and assembles ordered legs around logical_step
-rust/crates/storage-encoding/src/logical.rs	midnight_ticks	shell	Traverses logical types and assembles ordered legs around logical_step
+rust/crates/storage-encoding/src/logical.rs	midnight_ticks	shell	Maps an unrepresentable midnight from time_unit::midnight to tick_overflow.
 rust/crates/storage-encoding/src/logical.rs	nullable	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/storage-encoding/src/logical.rs	only_null_legs	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/storage-encoding/src/logical.rs	promote_prefix	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/storage-encoding/src/logical.rs	push	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/storage-encoding/src/logical.rs	push_value	shell	Traverses logical types and assembles ordered legs around logical_step
-rust/crates/storage-encoding/src/logical.rs	rescale_ticks	shell	Traverses logical types and assembles ordered legs around logical_step
+rust/crates/storage-encoding/src/logical.rs	rescale_ticks	shell	Maps an unrepresentable count from time_unit::rescale to tick_overflow.
 rust/crates/storage-encoding/src/logical.rs	retained_bytes	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/storage-encoding/src/logical.rs	run_end_encoded	shell	Traverses logical types and assembles ordered legs around logical_step
-rust/crates/storage-encoding/src/logical.rs	tick_overflow	shell	Traverses logical types and assembles ordered legs around logical_step
-rust/crates/storage-encoding/src/logical.rs	timestamp_micros	shell	Traverses logical types and assembles ordered legs around logical_step
+rust/crates/storage-encoding/src/logical.rs	tick_overflow	shell	Builds the typed overflow refusal for tick conversion.
+rust/crates/storage-encoding/src/logical.rs	timestamp_micros	shell	Wraps the result of time_unit::floor_micros as a timestamp or reports tick_overflow.
 rust/crates/storage-encoding/src/logical.rs	unencoded	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/storage-encoding/src/logical.rs	union_storage	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/storage-encoding/src/logical.rs	validate	shell	Traverses logical types and assembles ordered legs around logical_step

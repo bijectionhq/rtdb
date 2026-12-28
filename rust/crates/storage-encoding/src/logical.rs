@@ -20,8 +20,7 @@ pub use time_unit::units;
 
 impl TimeUnit {
     pub fn rescale_ticks(self, value: i64, target: Self) -> Result<i64> {
-        i64::try_from(i128::from(value) * i128::from(target.units_per_second()) / i128::from(self.units_per_second()))
-            .map_err(|_| tick_overflow())
+        time_unit::rescale(self, value, target).ok_or_else(tick_overflow)
     }
 
     /// Rounds timestamp ticks down to the containing microsecond, including before the epoch.
@@ -30,14 +29,14 @@ impl TimeUnit {
     }
 
     pub fn midnight_ticks(self, epoch_day: i64) -> Result<i64> {
-        epoch_day.checked_mul(86_400).and_then(|seconds| seconds.checked_mul(self.units_per_second())).ok_or_else(tick_overflow)
+        time_unit::midnight(self, epoch_day).ok_or_else(tick_overflow)
     }
 
     pub fn local_ticks(self, value: i64, zone: Option<&crate::zone::ZoneId>) -> Result<i64> {
         let Some(zone) = zone else { return Ok(value); };
-        let per_second = self.units_per_second();
-        let offset = i64::from(zone.offset_at(value.div_euclid(per_second))?.seconds());
-        value.checked_add(offset.checked_mul(per_second).ok_or_else(tick_overflow)?).ok_or_else(tick_overflow)
+        let second = time_unit::containing_second(self, value).ok_or_else(tick_overflow)?;
+        let offset = zone.offset_at(second)?;
+        time_unit::shifted(self, value, offset.seconds()).ok_or_else(tick_overflow)
     }
 
     pub fn nanos(self, ticks: i64) -> i128 { time_unit::nanos(self, ticks) }

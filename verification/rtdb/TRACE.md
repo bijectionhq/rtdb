@@ -1814,7 +1814,7 @@ The table says what is registered. A run record says what passed.
 | [`timeline_overwrite`](../verus/timeline_overwrite/area.json) | 13 | 7 | `rust/crates/fold-persisted/src/census/overwrite.rs`, `rust/crates/fold-persisted/src/census/restated.rs` |
 | [`timeline_scan`](../verus/timeline_scan/area.json) | 11 | 14 | `rust/crates/typed-model/src/bound/timeline/scan.rs` |
 | [`timeline_tree`](../verus/timeline_tree/area.json) | 52 | 54 | `rust/crates/typed-model/src/bound/timeline/node_bytes.rs`, `rust/crates/typed-model/src/bound/timeline/place.rs`, `rust/crates/typed-model/src/bound/timeline/tree.rs` |
-| [`timestamp_floor`](../verus/timestamp_floor/area.json) | 4 | 3 | `rust/crates/value/src/logical/time_unit.rs` |
+| [`timestamp_floor`](../verus/timestamp_floor/area.json) | 8 | 7 | `rust/crates/storage-encoding/src/logical/time_unit.rs` |
 | [`token_of_statement`](../verus/token_of_statement/area.json) | 5 | 5 | `rust/crates/session/src/statement_settings/token_step.rs` |
 | [`token_place`](../verus/token_place/area.json) | 7 | 6 | `rust/crates/read-token/src/token_place.rs` |
 | [`token_reader`](../verus/token_reader/area.json) | 7 | 8 | `rust/crates/sql-syntax/src/token_reader.rs` |

@@ -98295,6 +98295,10 @@
         "rust/crates/storage-encoding/src/tree.rs": 2
       },
       "required": {
+        "rtdb_storage_encoding::logical::time_unit::rescale": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+        "rtdb_storage_encoding::logical::time_unit::midnight": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+        "rtdb_storage_encoding::logical::time_unit::containing_second": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+        "rtdb_storage_encoding::logical::time_unit::shifted": "rust/crates/storage-encoding/src/logical/time_unit.rs",
         "rtdb_storage_encoding::algebra::cut::a_cut_descends": "rust/crates/storage-encoding/src/algebra/cut.rs",
         "rtdb_storage_encoding::hll::registers::Unsound::reason": "rust/crates/storage-encoding/src/hll/registers.rs",
         "rtdb_storage_encoding::id::placement_rule::ClassFault::text": "rust/crates/storage-encoding/src/id/placement_rule.rs",
@@ -99670,6 +99674,30 @@
         "rtdb_storage_encoding::zone::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs"
       },
       "controls": {
+        "rescale_loses_sign": {
+          "function": "rtdb_storage_encoding::logical::time_unit::rescale",
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "find": "-((-numerator).checked_div_euclid(divisor)?)",
+          "replace": "(-numerator).checked_div_euclid(divisor)?"
+        },
+        "midnight_short_day": {
+          "function": "rtdb_storage_encoding::logical::time_unit::midnight",
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "find": "epoch_day.checked_mul(86_400 * per_second(unit))",
+          "replace": "epoch_day.checked_mul(86_399 * per_second(unit))"
+        },
+        "zone_lookup_truncates": {
+          "function": "rtdb_storage_encoding::logical::time_unit::containing_second",
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "find": "ticks.checked_div_euclid(per_second(unit))",
+          "replace": "ticks.checked_div(per_second(unit))"
+        },
+        "zone_offset_reversed": {
+          "function": "rtdb_storage_encoding::logical::time_unit::shifted",
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "find": "ticks.checked_add((east as i64) * rate)",
+          "replace": "ticks.checked_sub((east as i64) * rate)"
+        },
         "relist_skips_single_group": {
           "function": "rtdb_storage_encoding::keyed_index::relist",
           "file": "rust/crates/storage-encoding/src/keyed_index.rs",

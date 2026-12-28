@@ -29,6 +29,18 @@ pub open spec fn holds_tick(unit: TimeUnit, ticks: int, micros: int) -> bool {
     micros * units(unit) <= ticks * 1_000_000 < (micros + 1) * units(unit)
 }
 
+pub open spec fn rescaled(unit: TimeUnit, ticks: int, target: TimeUnit) -> int {
+    let numerator = ticks * units(target);
+    if numerator < 0 { -((-numerator) / units(unit)) } else { numerator / units(unit) }
+}
+
+pub open spec fn fits_ticks(count: int, out: Option<i64>) -> bool {
+    match out {
+        Some(value) => value == count,
+        None => count < i64::MIN || count > i64::MAX,
+    }
+}
+
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == units(unit)))]
@@ -39,6 +51,59 @@ pub(super) fn per_second(unit: TimeUnit) -> i64 {
         TimeUnit::Microsecond => 1_000_000,
         TimeUnit::Nanosecond => 1_000_000_000,
     }
+}
+
+/// A change of precision truncates toward zero, including before the epoch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    fits_ticks(rescaled(unit, ticks as int, target), out),
+))]
+pub(super) fn rescale(unit: TimeUnit, ticks: i64, target: TimeUnit) -> Option<i64> {
+    let multiplier = per_second(target) as i128;
+    let divisor = per_second(unit) as i128;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(1 <= divisor && 1 <= multiplier <= 1_000_000_000);
+        assert(i128::MIN < ticks * multiplier <= i128::MAX) by (nonlinear_arith)
+            requires i64::MIN <= ticks <= i64::MAX, 1 <= multiplier <= 1_000_000_000;
+    }
+    let numerator = (ticks as i128) * multiplier;
+    let count = if numerator < 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! { vstd::arithmetic::div_mod::lemma_div_pos_is_pos(-(numerator as int), divisor as int); }
+        -((-numerator).checked_div_euclid(divisor)?)
+    } else {
+        numerator.checked_div_euclid(divisor)?
+    };
+    if count < i64::MIN as i128 || count > i64::MAX as i128 { None } else { Some(count as i64) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    fits_ticks(epoch_day * (86_400 * units(unit)), out),
+))]
+pub(super) fn midnight(unit: TimeUnit, epoch_day: i64) -> Option<i64> {
+    epoch_day.checked_mul(86_400 * per_second(unit))
+}
+
+/// A zone transition is looked up at the containing second, even for a negative fraction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(second) && second == (ticks as int) / units(unit),
+))]
+pub(super) fn containing_second(unit: TimeUnit, ticks: i64) -> Option<i64> {
+    ticks.checked_div_euclid(per_second(unit))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    fits_ticks(ticks + east * units(unit), out),
+))]
+pub(super) fn shifted(unit: TimeUnit, ticks: i64, east: i32) -> Option<i64> {
+    let rate = per_second(unit);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(1 <= rate <= 1_000_000_000);
+        assert(i64::MIN <= east * rate <= i64::MAX) by (nonlinear_arith)
+            requires i32::MIN <= east <= i32::MAX, 1 <= rate <= 1_000_000_000;
+    }
+    ticks.checked_add((east as i64) * rate)
 }
 
 /// The microsecond that holds a tick, before the epoch too, or nothing if it is out of range.
@@ -72,6 +137,20 @@ pub(super) fn nanos(unit: TimeUnit, ticks: i64) -> i128 {
         assert((ticks * each) * units(unit) == ticks * (each * units(unit))) by (nonlinear_arith);
     }
     (ticks as i128) * each
+}
+
+#[cfg(test)]
+#[test]
+fn tick_precision_and_zone_lookups_round_negative_fractions_differently() {
+    use TimeUnit::{Millisecond, Nanosecond, Second};
+    assert_eq!(rescale(Millisecond, -999, Second), Some(0));
+    assert_eq!(containing_second(Millisecond, -999), Some(-1));
+    assert_eq!(rescale(Nanosecond, i64::MIN, Nanosecond), Some(i64::MIN));
+    assert_eq!(rescale(Second, i64::MAX, Millisecond), None);
+    assert_eq!(midnight(Millisecond, -1), Some(-86_400_000));
+    assert_eq!(midnight(Nanosecond, 106_752), None);
+    assert_eq!(shifted(Millisecond, -999, 1), Some(1));
+    assert_eq!(shifted(Second, i64::MIN, -1), None);
 }
 
 #[cfg(test)]
