@@ -116,9 +116,99 @@
     "proof::submissions_step::spent_turn": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::source_step::take_read_turn": "rust/crates/typed-memory/src/memory/source_step.rs",
     "proof::source_step::series_candidate": "rust/crates/typed-memory/src/memory/source_step.rs",
-    "proof::retention_step::pin_expiry": "rust/crates/typed-memory/src/memory/retention_step.rs"
+    "proof::retention_step::pin_expiry": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::model_step::column_name_admitted": "rust/crates/typed-model/src/model/model_step.rs",
+    "proof::model_step::primary_shape_step": "rust/crates/typed-model/src/model/model_step.rs",
+    "proof::model_step::primary_column_step": "rust/crates/typed-model/src/model/model_step.rs",
+    "proof::model_step::primary_part_step": "rust/crates/typed-model/src/model/model_step.rs",
+    "proof::model_step::primary_suffix_step": "rust/crates/typed-model/src/model/model_step.rs"
   },
   "controls": {
+    "primary_key_wrong_sentinel": {
+      "defect": "Changes the id of a key without any trailing fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "if out.is_empty() { out.push(0u8); }",
+          "replace": "if out.is_empty() { out.push(1u8); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "function": "primary_suffix_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "primary_key_misroutes_second": {
+      "defect": "Routes the second component into the prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "if index == 0 { PrimaryPart::Prefix }",
+          "replace": "if index <= 1 { PrimaryPart::Prefix }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "function": "primary_part_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "primary_key_repeats_column": {
+      "defect": "Accepts a repeated primary key column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "fresh && !nullable && ordered,",
+          "replace": "!nullable && ordered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "function": "primary_column_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "primary_key_accepts_empty": {
+      "defect": "Treats the missing key as the implicit id.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "if count == 0 { PrimaryShape::Empty } else { PrimaryShape::Columns }",
+          "replace": "if count == 0 { PrimaryShape::Implicit } else { PrimaryShape::Columns }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "function": "primary_shape_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "column_accepts_reserved_name": {
+      "defect": "Admits a system column with a valid identifier after its underscore.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "&& !reserved && length <= limit",
+          "replace": "&& length <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "function": "column_name_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "capture_despite_forked_ancestry": {
       "defect": "A proposal that lost its parent may capture a pin settlement.",
       "mutate": [

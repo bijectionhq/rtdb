@@ -83,6 +83,23 @@
     "proof::laws::a_flat_position_is_measured_in_each_frame": "verification/verus/w17_c10_steps/laws.rs"
   },
   "controls": {
+    "w17_c10_select_membership_bytes": {
+      "defect": "Retains the upper registry bound without charging its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "find": "let bounds = together(lower, upper);",
+          "replace": "let bounds = lower;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "function": "membership_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "comparison_empty_prefix": {
       "defect": "Report a skipped prefix when comparison starts at the opening.",
       "mutate": [

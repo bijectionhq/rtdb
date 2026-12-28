@@ -71,9 +71,63 @@
     "proof::laws::a_full_view_stays_full": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::a_malformed_refusal_says_no_size": "verification/verus/w39_c01_steps/laws.rs",
     "proof::series_catalog_step::buffer_bytes": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::directory_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs"
+    "proof::series_catalog_step::directory_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::join_read_step::answer_bounds_step": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::window_width_step": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::rank_step": "rust/crates/typed-model/src/query/join_read/join_read_step.rs"
   },
   "controls": {
+    "join_rank_uncharged": {
+      "defect": "Appends a rank without charging its stored value.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+          "find": "if ranked { Some((rank, value_bytes)) } else { None }",
+          "replace": "if ranked { Some((rank, 0u64)) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+          "function": "rank_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_omits_rank_column": {
+      "defect": "Adds a column for deduplication and omits the rank column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+          "find": "if ranked && columns < usize::MAX { columns + 1 } else { columns }",
+          "replace": "if !ranked && columns < usize::MAX { columns + 1 } else { columns }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+          "function": "window_width_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_bad_rows_blame_width": {
+      "defect": "Reports a width error when the requested page length is invalid.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+          "find": "if !is_bounded(rows, max_rows) { return Err(AnswerBound::Rows); }",
+          "replace": "if !is_bounded(rows, max_rows) { return Err(AnswerBound::Columns); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+          "function": "answer_bounds_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_partial_prefix_keeps_the_suffix": {
       "defect": "A partial prefix keeps the low bits of its last byte.",
       "mutate": [
