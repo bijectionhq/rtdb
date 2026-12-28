@@ -7,11 +7,11 @@
     "theorem": "link_read_page_fits"
   },
   {
-    "name": "join_accepts_other_queries",
+    "name": "payload_credit_is_not_deducted",
     "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-    "find": "out == (queries == 0 && unwitnessed",
-    "replace": "out == (queries >= 0 && unwitnessed",
-    "theorem": "link_join_read"
+    "find": "credit <= frame && charged + credit == frame",
+    "replace": "credit <= frame && charged == frame",
+    "theorem": "link_payload_bytes_spec"
   },
   {
     "name": "untimed_cursor_for_wrong_second_tag",

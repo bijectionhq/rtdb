@@ -35,8 +35,19 @@ pub(super) fn section_credit(token: usize, maximum: usize, database: Option<usiz
     matches!(database, Some(16)) && token != 0 && token <= maximum
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.payloadCharge
+pub(super) open spec fn payload_bytes_spec(frame: usize, credit: usize, charged: usize) -> bool {
+    (credit <= frame && charged + credit == frame) || (credit > frame && charged == 0)
+}
+
+}
+
 /// Count bytes against the original receive length, including fields discarded by decoding.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    payload_bytes_spec(frame, credit, out),
     credit <= frame ==> out + credit == frame,
     credit > frame ==> out == 0,
     out <= frame,

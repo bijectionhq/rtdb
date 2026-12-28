@@ -161,8 +161,24 @@ theorem link_section_credit (token maximum : Nat) (database : Option Nat) :
     section_credit token maximum database ↔ sectionCredit token maximum database := by
   simp [section_credit, sectionCredit, and_assoc]
 
+theorem link_payload_bytes_spec (frame credit charged : Nat) :
+    payload_bytes_spec frame credit charged ↔ payloadCharge frame credit charged := by
+  unfold payload_bytes_spec payloadCharge
+  omega
+
+theorem admitted_section {token maximum frame credit charged envelope allowance : Nat} {database : Option Nat}
+    (eligible : credit = 0 ∨ section_credit token maximum database)
+    (accounted : payload_bytes_spec frame credit charged)
+    (fits : charged ≤ envelope) (bounded : credit ≤ allowance) (extra : envelope < frame) :
+    database = some 16 ∧ 0 < token ∧ token ≤ maximum ∧ frame ≤ envelope + allowance :=
+  charged_section_budget (eligible.imp_right (link_section_credit _ _ _).mp)
+    ((link_payload_bytes_spec _ _ _).mp accounted) fits bounded extra
+
 #print axioms link_section_credit
+#print axioms link_payload_bytes_spec
 #print axioms section_budget
+#print axioms charged_section_budget
+#print axioms admitted_section
 
 theorem link_answer_spec (witnessed : Bool) (bytes : Option Nat) (resume metadata : Bool) :
     answer_spec witnessed bytes resume metadata ↔ witnessedPayload witnessed bytes resume metadata := by
@@ -349,13 +365,5 @@ theorem admitted_occurrence {left over : Bool} {frame memory width remaining chi
 
 #print axioms link_next_exceeds
 #print axioms admitted_occurrence
-
-theorem link_join_read (queries : Nat) (unwitnessed report pageLimit speculative : Bool) :
-    join_read queries unwitnessed report pageLimit speculative ↔
-      joinRead queries unwitnessed report pageLimit speculative := by
-  cases unwitnessed <;> cases report <;> cases pageLimit <;> cases speculative <;>
-    simp [join_read, joinRead, and_assoc]
-
-#print axioms link_join_read
 
 end RTDB.Link.wire_evidence

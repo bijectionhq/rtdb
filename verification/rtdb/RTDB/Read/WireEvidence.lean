@@ -110,6 +110,9 @@ theorem read_page_obligations {asked strictScan hasWindow complete : Bool} {posi
 def sectionCredit (token maximum : Nat) (database : Option Nat) : Prop :=
   0 < token ∧ token ≤ maximum ∧ database = some 16
 
+def payloadCharge (frame credit charged : Nat) : Prop :=
+  charged = frame - credit
+
 theorem section_budget {token maximum frame credit envelope allowance : Nat} {database : Option Nat}
     (eligible : credit = 0 ∨ sectionCredit token maximum database)
     (charged : frame - credit ≤ envelope) (bounded : credit ≤ allowance)
@@ -117,6 +120,15 @@ theorem section_budget {token maximum frame credit envelope allowance : Nat} {da
     database = some 16 ∧ 0 < token ∧ token ≤ maximum ∧ frame ≤ envelope + allowance := by
   have valid := eligible.resolve_left (by omega)
   exact ⟨valid.2.2, valid.1, valid.2.1, by omega⟩
+
+theorem charged_section_budget {token maximum frame credit charged envelope allowance : Nat} {database : Option Nat}
+    (eligible : credit = 0 ∨ sectionCredit token maximum database)
+    (accounted : payloadCharge frame credit charged)
+    (fits : charged ≤ envelope) (bounded : credit ≤ allowance) (extra : envelope < frame) :
+    database = some 16 ∧ 0 < token ∧ token ≤ maximum ∧ frame ≤ envelope + allowance := by
+  unfold payloadCharge at accounted
+  rw [accounted] at fits
+  exact section_budget eligible fits bounded extra
 
 def addressed (received requested : List UInt8) : Prop :=
   requested.length = 16 ∧ received = requested
@@ -420,13 +432,5 @@ theorem exact_pins (same : Bool) (p q : Nat) :
 
 #print axioms complete_pair
 #print axioms exact_pins
-
-def joinRead (queries : Nat) (unwitnessed report pageLimit speculative : Bool) : Prop :=
-  queries = 0 ∧ unwitnessed = true ∧ report = false ∧ pageLimit = false ∧ speculative = false
-
-theorem join_excludes_records {queries : Nat} {unwitnessed report pageLimit speculative recorded : Bool}
-    (join : joinRead queries unwitnessed report pageLimit speculative)
-    (mode : permitted unwitnessed recorded) : recorded = false :=
-  mode join.2.1
 
 end RTDB.Read.WireEvidence
