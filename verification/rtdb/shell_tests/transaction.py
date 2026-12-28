@@ -4275,14 +4275,13 @@ class TransactionShellTests(ShellCase):
     def test_typed_decisions_refuse_unreadable_versions(self):
         for law, original, replacement in (
             ("typed guards and read-modify-write require the same effective visibility",
-             "self.require_visible(&predicate.table, row)?;", "if !predicate.matches(row) { return Ok(false); } self.require_visible(&predicate.table, row)?;"),
+             "self.require_read()?;\n            let tests = tests.as_ref()", "let tests = tests.as_ref()"),
             ("typed guards and read-modify-write require the same effective visibility",
-             "self.require_label(self.view.label_column(table), row)", "Ok(())"),
+             "self.visibility.require_read().map_err(|_| Refusal::ProtectedRowUnreadable)", "Ok(())"),
             ("typed guards and read-modify-write require the same effective visibility",
-             "self.require_label(self.view.label_column(table), row)", "self.require_label(None, row)"),
+             "if row.is_some() { self.require_read()?; }", ""),
             ("typed guards and read-modify-write require the same effective visibility",
-             "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
-             "self.visibility.get(table).map(String::as_str)"),
+             "judged.require_write()?;\n        judged.require_read()?;\n        let row =", "judged.require_write()?;\n        let row ="),
             ("a typed submit places the admitted principal scope on the writer decision",
              "visibility, work, options, fences, write_admission, self.descendant_reader.clone(), &self.cancellation",
              "ScopeFilter::Unrestricted.for_decision(), work, options, fences, write_admission, self.descendant_reader.clone(), &self.cancellation"),
