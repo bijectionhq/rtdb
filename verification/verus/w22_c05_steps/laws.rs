@@ -1,7 +1,7 @@
 //! Laws over the bounds of spatial joins, ended uploads, spatial requests, moved bounds and operator names.
 
 use crate::{movement, operator_step, unrooted_step};
-use crate::spatial_join_step::{LeftPage, LeftRank, Scope, join_fault, nearest_fault, nearest_page};
+use crate::spatial_join_step::{LeftPage, LeftRank, Scope, distance_is_sound, join_fault, nearest_fault, nearest_page};
 use crate::selection::{Predicate, rankable, within_radius};
 use crate::spatial_read_step::{DistanceKind, distance_request};
 use vstd::prelude::*;
@@ -10,7 +10,7 @@ verus! {
 
 /// A request cannot rely on the index default, even if its default happens to be exact.
 fn an_admitted_left_rank_is_explicit(
-    rank: LeftRank, limit: u32, embedded: bool, rows: u32, per: u32, cap: u32, radius: u64,
+    rank: LeftRank, limit: u32, embedded: bool, rows: u32, per: u32, cap: u32, radius: Option<u64>,
     scope: Scope, cursor: Option<(u32, bool)>,
 ) {
     let source = nearest_page(rank, limit, embedded);
@@ -24,7 +24,7 @@ fn an_admitted_left_rank_is_explicit(
 
 /// An admitted nearest request supplies an exact left page and admits a complete response of equal lengths.
 fn a_sound_nearest_read_has_a_left_page(
-    left: LeftPage, rows: u32, per: u32, cap: u32, radius: u64, scope: Scope, cursor: Option<(u32, bool)>, hits: usize,
+    left: LeftPage, rows: u32, per: u32, cap: u32, radius: Option<u64>, scope: Scope, cursor: Option<(u32, bool)>, hits: usize,
 ) {
     let issue = nearest_fault(left, rows, per, cap, radius, scope, cursor);
     if let None = issue {
@@ -32,11 +32,20 @@ fn a_sound_nearest_read_has_a_left_page(
         assert(cursor is None || cursor == Some((0u32, false)));
         assert(left is Ranked);
         if let LeftPage::Ranked(limit) = left {
-            let valid = crate::admission::valid_distance(radius);
+            let valid = distance_is_sound(radius);
             let accepted = crate::admission::admits_nearest_join_bounds(true, limit, rows, per, cap, valid, hits, hits);
             assert(accepted);
         }
     }
+}
+
+/// Without a radius, the nearest count alone bounds each complete probe.
+fn a_nearest_read_needs_no_radius(limit: u32, rows: u32, per: u32, cap: u32)
+    requires 0 < limit <= rows, 0 < per <= cap,
+{
+    let scope = Scope { section_cursor: false, left_membership: false, right_membership: false };
+    let issue = nearest_fault(LeftPage::Ranked(limit), rows, per, cap, None, scope, None);
+    assert(issue is None);
 }
 
 /// Widening the pair ceiling leaves all the other checks and the position in the left page unchanged.

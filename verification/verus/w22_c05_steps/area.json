@@ -60,6 +60,7 @@
     "proof::movement::is_abandoned": "rust/crates/query/src/judge/bounds/movement.rs",
     "proof::movement::generation": "rust/crates/query/src/judge/bounds/movement.rs",
     "proof::laws::a_sound_nearest_read_has_a_left_page": "verification/verus/w22_c05_steps/laws.rs",
+    "proof::laws::a_nearest_read_needs_no_radius": "verification/verus/w22_c05_steps/laws.rs",
     "proof::laws::a_wider_ceiling_keeps_a_sound_join": "verification/verus/w22_c05_steps/laws.rs",
     "proof::laws::an_ended_epoch_stays_ended": "verification/verus/w22_c05_steps/laws.rs",
     "proof::laws::the_next_look_ignores_the_order_of_uploads": "verification/verus/w22_c05_steps/laws.rs",
