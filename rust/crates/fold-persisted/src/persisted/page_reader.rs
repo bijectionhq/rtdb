@@ -289,30 +289,30 @@ pub struct ZoneMapPruningStats {
 
 impl ZoneMapPruningStats {
     pub fn record_decision(&mut self, decision: ZoneMapDecision) {
-        self.pages_considered = self.pages_considered.saturating_add(1);
+        self.pages_considered = reader_step::count_page(self.pages_considered);
         match decision {
             ZoneMapDecision::MayMatch => {}
             ZoneMapDecision::SkipEmpty => {
-                self.pages_skipped = self.pages_skipped.saturating_add(1);
-                self.pages_skipped_empty = self.pages_skipped_empty.saturating_add(1);
+                self.pages_skipped = reader_step::count_page(self.pages_skipped);
+                self.pages_skipped_empty = reader_step::count_page(self.pages_skipped_empty);
             }
             ZoneMapDecision::SkipOutOfScope => {
-                self.pages_skipped = self.pages_skipped.saturating_add(1);
-                self.pages_skipped_label = self.pages_skipped_label.saturating_add(1);
+                self.pages_skipped = reader_step::count_page(self.pages_skipped);
+                self.pages_skipped_label = reader_step::count_page(self.pages_skipped_label);
             }
             ZoneMapDecision::SkipValidTime => {
-                self.pages_skipped = self.pages_skipped.saturating_add(1);
-                self.pages_skipped_valid_time = self.pages_skipped_valid_time.saturating_add(1);
+                self.pages_skipped = reader_step::count_page(self.pages_skipped);
+                self.pages_skipped_valid_time = reader_step::count_page(self.pages_skipped_valid_time);
             }
             ZoneMapDecision::SkipAllErased => {
-                self.pages_skipped = self.pages_skipped.saturating_add(1);
-                self.pages_skipped_erased = self.pages_skipped_erased.saturating_add(1);
+                self.pages_skipped = reader_step::count_page(self.pages_skipped);
+                self.pages_skipped_erased = reader_step::count_page(self.pages_skipped_erased);
             }
         }
     }
 
     pub fn record_decoded(&mut self) {
-        self.pages_decoded = self.pages_decoded.saturating_add(1);
+        self.pages_decoded = reader_step::count_page(self.pages_decoded);
     }
 }
 
@@ -367,12 +367,8 @@ impl PageReader {
 
     /// Estimated wire/in-flight byte size of `page` used for lookahead prefetch backpressure.
     pub(crate) fn estimated_page_bytes(&self, page: usize) -> usize {
-        self.opened
-            .as_ref()
-            .and_then(|opened| opened.layout.decoder.page_range(page).ok())
-            .and_then(|range| usize::try_from(range.end.saturating_sub(range.start)).ok())
-            .unwrap_or(64 << 10)
-            .max(1)
+        let range = self.opened.as_ref().and_then(|opened| opened.layout.decoder.page_range(page).ok());
+        reader_step::wire_estimate(range.map(|range| (range.start, range.end)))
     }
 
     pub fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
@@ -964,10 +960,9 @@ fn decode_with_projection(
 }
 
 fn decoded_page_size_bytes(batch: &arrow_array::RecordBatch) -> usize {
-    unique_batch_memory_size(batch)
-        .max(1)
-        .saturating_add(std::mem::size_of::<ResidentPage>())
-        .saturating_add(std::mem::size_of::<EventBatch>())
+    reader_step::decoded_charge(
+        unique_batch_memory_size(batch), std::mem::size_of::<ResidentPage>(), std::mem::size_of::<EventBatch>(),
+    )
 }
 
 fn build_cached_event_page(batch: arrow_array::RecordBatch, rows_only: bool) -> Arc<CachedEventPage> {
@@ -1009,7 +1004,9 @@ pub(super) async fn next_prefetched<F: std::future::Future>(
 }
 
 /// What a scan may still take of `memory`. Its reservations check the shared limits themselves.
-pub(super) fn memory_left(memory: &MemoryBudget) -> usize { memory.limit_bytes().saturating_sub(memory.used_bytes()) }
+pub(super) fn memory_left(memory: &MemoryBudget) -> usize {
+    reader_step::prefetch_room(memory.limit_bytes(), memory.used_bytes())
+}
 
 /// Bounded async parallel lookahead prefetcher over an already-opened [`PageReader`].
 ///
@@ -1492,12 +1489,15 @@ impl MembershipReader {
         range: &std::ops::Range<u64>, digest: [u8; 32], fp: u64,
     ) -> Result<Option<bool>> {
         let Some(cached) = storage.get_decoded::<ResidentMembershipBlock>(&self.key, page, fp, |cached| {
-            cached.lease.admits(storage, &self.key) && cached.object_digest == digest && cached.range == *range
+            reader_step::membership_hit(
+                cached.lease.admits(storage, &self.key), cached.object_digest == digest,
+                (cached.range.start, cached.range.end), (range.start, range.end),
+            )
         }) else {
             return Ok(None);
         };
         storage.record_decoded_hit();
-        let _charge = memory.reserve(cached.keys.len().saturating_mul(16))?;
+        let _charge = memory.reserve(reader_step::membership_bytes(cached.keys.len()))?;
         Ok(Some(cached.intersects(keys)))
     }
 
@@ -1522,10 +1522,10 @@ impl MembershipReader {
         digest: [u8; 32], lease: CacheLease, decoded_lease: rtdb_unit_store::cache::DecodedLease,
     ) {
         let (chunks, tail) = lease.as_slice().as_chunks::<16>();
-        if !tail.is_empty() { return; }
+        if !reader_step::complete_membership(tail.len()) { return; }
         let owned: Arc<[[u8; 16]]> = Arc::from(chunks);
         let size_bytes = reader_step::metadata_charge_bytes(
-            owned.len().saturating_mul(16), 1, std::mem::size_of::<ResidentMembershipBlock>(),
+            reader_step::membership_bytes(owned.len()), 1, std::mem::size_of::<ResidentMembershipBlock>(),
         );
         drop(lease);
         decoded_lease.publish(storage, &self.key, || {
@@ -2798,6 +2798,35 @@ impl CachedLayout {
 #[cfg(test)]
 pub(in crate::persisted) mod zone_map_tests {
     use super::*;
+
+    #[test]
+    fn page_charges_preserve_minimums_and_saturate_at_the_machine_limit() {
+        use reader_step::{count_page, decoded_charge, membership_bytes, prefetch_room, wire_estimate};
+        assert_eq!(wire_estimate(None), 65536);
+        assert_eq!(wire_estimate(Some((9, 8))), 1);
+        assert_eq!(wire_estimate(Some((8, 8))), 1);
+        assert_eq!(wire_estimate(Some((8, 31))), 23);
+        assert_eq!(prefetch_room(21, 12), 9);
+        assert_eq!(prefetch_room(21, 22), 0);
+        assert_eq!(decoded_charge(0, 5, 6), 12);
+        assert_eq!(decoded_charge(usize::MAX - 2, 1, 2), usize::MAX);
+        assert_eq!(membership_bytes(3), 48);
+        assert_eq!(membership_bytes(usize::MAX), usize::MAX);
+        assert_eq!(count_page(u64::MAX), u64::MAX);
+    }
+
+    #[test]
+    fn membership_reuse_requires_the_lease_object_and_both_endpoints() {
+        use reader_step::{complete_membership, membership_hit};
+        let extent = (3, 19);
+        assert!(membership_hit(true, true, extent, extent));
+        assert!(!membership_hit(false, true, extent, extent));
+        assert!(!membership_hit(true, false, extent, extent));
+        assert!(!membership_hit(true, true, extent, (2, 19)));
+        assert!(!membership_hit(true, true, extent, (3, 20)));
+        assert!(complete_membership(0));
+        assert!(!complete_membership(1));
+    }
 
     #[test]
     fn feed_pruning_needs_a_bounded_request_and_evidence_from_every_leaf() {

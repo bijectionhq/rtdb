@@ -37,6 +37,13 @@
     "proof::reader_step::feed_scratch": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::reader_step::include_leaf": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::reader_step::keep_feed_page": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::wire_estimate": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::prefetch_room": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::decoded_charge": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::membership_bytes": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::membership_hit": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::complete_membership": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::count_page": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::reader_step::normalized_lookahead": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::reader_step::trie_inferred_arrow": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::reader_step::format_probe_action": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
@@ -114,6 +121,125 @@
     "proof::laws::unflushed_custody_is_monotone": "verification/verus/fold_tx_engine_steps/laws.rs"
   },
   "controls": {
+    "prefetch_free_empty_extent": {
+      "defect": "An empty extent consumes no in-flight capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "if end <= start { return 1; }",
+          "replace": "if end <= start { return 0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "wire_estimate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefetch_reuses_spent_bytes": {
+      "defect": "Spent memory increases the available prefetch allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "limit.saturating_sub(used)",
+          "replace": "limit.saturating_add(used)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "prefetch_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decoded_page_omits_event_wrapper": {
+      "defect": "Only half the event wrapper is funded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "metadata_charge_bytes(buffers, 1, resident).saturating_add(events)",
+          "replace": "metadata_charge_bytes(buffers, 1, resident).saturating_add(events / 2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "decoded_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "membership_counts_half_iids": {
+      "defect": "Reserve only the first eight bytes per IID.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "keys.saturating_mul(16)",
+          "replace": "keys.saturating_mul(8)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "membership_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "membership_ignores_range_end": {
+      "defect": "A shorter cached block answers for the full requested extent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "cached.1 == requested.1",
+          "replace": "cached.1 <= requested.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "membership_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "membership_accepts_truncated_iid": {
+      "defect": "An incomplete final IID is silently discarded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    trailing == 0\n",
+          "replace": "    trailing <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "complete_membership",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zone_map_counts_twice": {
+      "defect": "One page advances the pruning counter twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "count.saturating_add(1)",
+          "replace": "count.saturating_add(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "count_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "feed_prunes_without_pages": {
       "defect": "An empty page set still requests key metadata.",
       "mutate": [

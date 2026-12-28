@@ -36720,6 +36720,13 @@
         "rtdb_fold_persisted::persisted::page_reader::reader_step::feed_scratch": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
         "rtdb_fold_persisted::persisted::page_reader::reader_step::include_leaf": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
         "rtdb_fold_persisted::persisted::page_reader::reader_step::keep_feed_page": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::wire_estimate": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::prefetch_room": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::decoded_charge": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::membership_bytes": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::membership_hit": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::complete_membership": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::count_page": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
         "rtdb_fold_persisted::persisted::page_reader::reader_step::normalized_lookahead": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
         "rtdb_fold_persisted::persisted::page_reader::reader_step::page_cache_reusable": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
         "rtdb_fold_persisted::persisted::page_reader::reader_step::page_is_puts_only": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
@@ -37378,6 +37385,55 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "prefetch_free_empty_extent": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::wire_estimate",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "if end <= start { return 1; }",
+          "replace": "if end <= start { return 0; }",
+          "defect": "An empty extent consumes no in-flight capacity."
+        },
+        "prefetch_reuses_spent_bytes": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::prefetch_room",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "limit.saturating_sub(used)",
+          "replace": "limit.saturating_add(used)",
+          "defect": "Spent memory increases the available prefetch allowance."
+        },
+        "decoded_page_omits_event_wrapper": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::decoded_charge",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "metadata_charge_bytes(buffers, 1, resident).saturating_add(events)",
+          "replace": "metadata_charge_bytes(buffers, 1, resident).saturating_add(events / 2)",
+          "defect": "Only half the event wrapper is funded."
+        },
+        "membership_counts_half_iids": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::membership_bytes",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "keys.saturating_mul(16)",
+          "replace": "keys.saturating_mul(8)",
+          "defect": "Reserve only the first eight bytes per IID."
+        },
+        "membership_ignores_range_end": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::membership_hit",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "cached.1 == requested.1",
+          "replace": "cached.1 <= requested.1",
+          "defect": "A shorter cached block answers for the full requested extent."
+        },
+        "membership_accepts_truncated_iid": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::complete_membership",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    trailing == 0\n",
+          "replace": "    trailing <= 1\n",
+          "defect": "An incomplete final IID is silently discarded."
+        },
+        "zone_map_counts_twice": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::count_page",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "count.saturating_add(1)",
+          "replace": "count.saturating_add(2)",
+          "defect": "One page advances the pruning counter twice."
+        },
         "feed_prunes_without_pages": {
           "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::skip_feed_keys",
           "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",

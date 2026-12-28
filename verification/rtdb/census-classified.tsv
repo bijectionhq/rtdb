@@ -16006,7 +16006,7 @@ rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_parquet_page	shel
 rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_projected_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_scan_page	shell	gives back what `load_scan_page` answers and names its error; adds no argument
 rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_with_projection	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
-rust/crates/fold-persisted/src/persisted/page_reader.rs	decoded_page_size_bytes	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decoded_page_size_bytes	shell	Supplies the unique batch footprint and both wrapper sizes to decoded_charge.
 rust/crates/fold-persisted/src/persisted/page_reader.rs	default	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	deliver_routed_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	detect_format	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
@@ -16015,7 +16015,7 @@ rust/crates/fold-persisted/src/persisted/page_reader.rs	emptied_versions_of	shel
 rust/crates/fold-persisted/src/persisted/page_reader.rs	ensure_open	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	ensure_parquet	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	erased_pages_of	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
-rust/crates/fold-persisted/src/persisted/page_reader.rs	estimated_page_bytes	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	estimated_page_bytes	shell	Passes the optional decoder range to wire_estimate or forwards to the file reader.
 rust/crates/fold-persisted/src/persisted/page_reader.rs	evaluate_compiled_zone_map_query	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	evaluate_zone_map	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	event_batch_iids_sorted	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
@@ -16048,14 +16048,14 @@ rust/crates/fold-persisted/src/persisted/page_reader.rs	load_index	shell	thin or
 rust/crates/fold-persisted/src/persisted/page_reader.rs	load_point_directory	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	load_scan_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	load_where_it_fits	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
-rust/crates/fold-persisted/src/persisted/page_reader.rs	lookup_cached_membership	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	lookup_cached_membership	shell	Checks membership_hit on the lease, object digest and both endpoints, then reserves membership_bytes before intersecting keys.
 rust/crates/fold-persisted/src/persisted/page_reader.rs	lookup_cached_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	lookup_point_directory	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	lost	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	may_take	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	membership_cache_fingerprint	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	membership_matches_selection	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
-rust/crates/fold-persisted/src/persisted/page_reader.rs	memory_left	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	memory_left	shell	Reads the memory limit and current usage for prefetch_room.
 rust/crates/fold-persisted/src/persisted/page_reader.rs	metadata_cache_fingerprint	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	metadata_told	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	new	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
@@ -16088,7 +16088,7 @@ rust/crates/fold-persisted/src/persisted/page_reader.rs	projection_fingerprint	s
 rust/crates/fold-persisted/src/persisted/page_reader.rs	prune_by_zone_map	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	publish_cached_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	publish_keyed_metadata	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
-rust/crates/fold-persisted/src/persisted/page_reader.rs	publish_membership_block	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	publish_membership_block	shell	Publishes whole IID chunks under complete_membership with membership_bytes and metadata_charge_bytes covering resident storage.
 rust/crates/fold-persisted/src/persisted/page_reader.rs	published_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	read_index	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	read_index_lease	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
@@ -16100,8 +16100,8 @@ rust/crates/fold-persisted/src/persisted/page_reader.rs	read_parquet_routed_batc
 rust/crates/fold-persisted/src/persisted/page_reader.rs	read_point_directory	shell	gives back what `load_point_directory` answers and names its error; adds no argument
 rust/crates/fold-persisted/src/persisted/page_reader.rs	read_point_prefix_bytes	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	read_range	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
-rust/crates/fold-persisted/src/persisted/page_reader.rs	record_decision	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
-rust/crates/fold-persisted/src/persisted/page_reader.rs	record_decoded	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	record_decision	shell	Applies count_page to the considered counter and to the skipped counters named by the zone map decision.
+rust/crates/fold-persisted/src/persisted/page_reader.rs	record_decoded	shell	Updates the decode counter with count_page.
 rust/crates/fold-persisted/src/persisted/page_reader.rs	record_unique_buffer	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	refuse_uncleared	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	require_every_row	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules

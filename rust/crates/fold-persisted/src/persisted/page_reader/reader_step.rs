@@ -66,6 +66,74 @@ pub(super) fn keep_feed_page(observed: Option<bool>) -> bool {
     }
 }
 
+/// Without a representable wire length prefetch budgets a 64 KiB page.
+/// A known empty or reversed range still occupies one byte of the window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out > 0,
+        match range {
+            None => out == 65536,
+            Some((start, end)) => if end <= start { out == 1 }
+                else if end - start > usize::MAX { out == 65536 }
+                else { out == end - start },
+        },
+))]
+pub(super) fn wire_estimate(range: Option<(u64, u64)>) -> usize {
+    let Some((start, end)) = range else { return 64 << 10; };
+    if end <= start { return 1; }
+    let bytes = end - start;
+    if bytes > usize::MAX as u64 { 64 << 10 } else { bytes as usize }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= limit, used >= limit ==> out == 0, used < limit ==> out + used == limit,
+))]
+pub(super) fn prefetch_room(limit: usize, used: usize) -> usize {
+    limit.saturating_sub(used)
+}
+
+/// The unique buffers cost at least one byte, in addition to both resident wrappers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures ({
+        let charge = (if buffers == 0 { 1int } else { buffers as int }) + resident + events;
+        out == if charge <= usize::MAX { charge } else { usize::MAX as int }
+    }),
+))]
+pub(super) fn decoded_charge(buffers: usize, resident: usize, events: usize) -> usize {
+    metadata_charge_bytes(buffers, 1, resident).saturating_add(events)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        16 * keys <= usize::MAX ==> out == 16 * keys,
+        16 * keys > usize::MAX ==> out == usize::MAX,
+))]
+pub(super) fn membership_bytes(keys: usize) -> usize {
+    keys.saturating_mul(16)
+}
+
+/// A cache hit needs the current lease and the exact authenticated extent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> leased && same_object && cached == requested,
+))]
+pub(super) fn membership_hit(leased: bool, same_object: bool, cached: (u64, u64), requested: (u64, u64)) -> bool {
+    leased && same_object && cached.0 == requested.0 && cached.1 == requested.1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> trailing == 0,
+))]
+pub(super) fn complete_membership(trailing: usize) -> bool {
+    trailing == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if count == u64::MAX { count as int } else { count + 1 },
+))]
+pub(super) fn count_page(count: u64) -> u64 {
+    count.saturating_add(1)
+}
+
 /// Normalizes prefetch lookahead to at least 1 concurrent page.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
