@@ -95234,12 +95234,15 @@
         "rtdb_sql_indexes::spatial::spatial_step::may_equal": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::membership_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::names_radius": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::nearest_probe_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::nearest_target_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::option_verdict": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::posting_id_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::posting_atom_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::posting_kind": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::read_whole": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::registered_scalar": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::ring_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::vector::read::read_step::asks_routers": "rust/crates/sql-indexes/src/vector/read/read_step.rs",
         "rtdb_sql_indexes::vector::read::read_step::components_end": "rust/crates/sql-indexes/src/vector/read/read_step.rs",
         "rtdb_sql_indexes::vector::read::read_step::exceptions_first": "rust/crates/sql-indexes/src/vector/read/read_step.rs",
@@ -95258,6 +95261,27 @@
         "rtdb_sql_indexes::vector::vector_step::vector_column": "rust/crates/sql-indexes/src/vector_step.rs"
       },
       "controls": {
+        "spatial_nearest_probe_step_defect": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::nearest_probe_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    same_probe && nearest\n}",
+          "replace": "    nearest\n}",
+          "defect": "Orders by a probe different from the one in the claim."
+        },
+        "spatial_nearest_target_step_defect": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::nearest_target_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    prepared || !wkb\n}",
+          "replace": "    prepared || wkb\n}",
+          "defect": "Accepts raw WKB without preparing its geometry."
+        },
+        "spatial_ring_step_defect": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::ring_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "Some(true) | None => Some(radius),",
+          "replace": "Some(true) | None => None,",
+          "defect": "Stops before reaching the radius cap or draining an uncapped search."
+        },
         "spatial_claim_header_step_defect": {
           "function": "rtdb_sql_indexes::spatial::spatial_step::claim_header_step",
           "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",

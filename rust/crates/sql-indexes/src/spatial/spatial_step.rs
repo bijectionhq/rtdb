@@ -217,3 +217,33 @@ pub(super) fn posting_id_step(same: bool, trailing: usize) -> bool {
 pub(super) fn posting_atom_step(stored_null: bool, bound_null: bool, same_family: bool, bound: bool, equal: bool) -> bool {
     may_equal(stored_null || bound_null, same_family && bound, equal)
 }
+
+/// An ordered claim has to repeat both the order expression's probe and the nearest operation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_probe && nearest)))]
+pub(super) fn nearest_probe_step(same_probe: bool, nearest: bool) -> bool {
+    same_probe && nearest
+}
+
+/// Without a prepared WKB probe the scalar must handle the original argument.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!wkb || prepared)))]
+pub(super) fn nearest_target_step(wkb: bool, prepared: bool) -> bool {
+    prepared || !wkb
+}
+
+/// A missing cover drains the complement at the current bound.
+/// A cover at the cap is scanned once without advertising a further frontier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> cover is None,
+    out matches Some((next, ranges)) ==> {
+        &&& cover == Some(ranges)
+        &&& next == if below_cap == Some(false) { None } else { Some(radius) }
+    },
+))]
+pub(super) fn ring_step<T, R>(radius: T, cover: Option<R>, below_cap: Option<bool>) -> Option<(Option<T>, R)> {
+    let Some(ranges) = cover else { return None };
+    let next = match below_cap {
+        Some(false) => None,
+        Some(true) | None => Some(radius),
+    };
+    Some((next, ranges))
+}

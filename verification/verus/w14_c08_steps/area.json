@@ -6,7 +6,8 @@
     "rust/crates/unit-store/src/decoded_cache.rs",
     "rust/crates/tx/src/transact/outcome.rs",
     "rust/crates/maintenance/src/merge/layout.rs",
-    "rust/crates/sql-indexes/src/spatial.rs"
+    "rust/crates/sql-indexes/src/spatial.rs",
+    "rust/crates/sql-indexes/src/spatial/nearest.rs"
   ],
   "flags": [
     "--edition",
@@ -76,6 +77,9 @@
     "proof::spatial_step::posting_kind": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::read_whole": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::registered_scalar": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::nearest_probe_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::nearest_target_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::ring_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::claim_header_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::equality_operand_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::membership_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
@@ -92,6 +96,57 @@
     "proof::laws::literal_tags_read_back": "verification/verus/w14_c08_steps/laws.rs"
   },
   "controls": {
+    "spatial_nearest_probe_step_defect": {
+      "defect": "Orders by a probe different from the one in the claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    same_probe && nearest\n}",
+          "replace": "    nearest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "nearest_probe_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_nearest_target_step_defect": {
+      "defect": "Accepts raw WKB without preparing its geometry.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    prepared || !wkb\n}",
+          "replace": "    prepared || wkb\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "nearest_target_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_ring_step_defect": {
+      "defect": "Stops before reaching the radius cap or draining an uncapped search.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "Some(true) | None => Some(radius),",
+          "replace": "Some(true) | None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "ring_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "spatial_claim_header_step_defect": {
       "defect": "Accepts an unknown spatial encoding.",
       "mutate": [

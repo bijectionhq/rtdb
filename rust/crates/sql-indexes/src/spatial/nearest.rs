@@ -10,23 +10,40 @@ use rtdb_value::order::{Direction, OrderBound, OrderKey, TotalF64};
 pub(super) async fn read(
     order_key: &Expr, payload: &SpatialClaimPayload, declaration: &IndexDeclaration, partition: &PartitionReadContext<'_>,
 ) -> Result<IndexAnswer> {
-    let (column, probe) = distance_probe(order_key).ok_or_else(invalid_claim)?;
-    if probe != payload.region
-        || !matches!(&payload.operation, Fixed::Literal(SpatialLiteral::Text(name)) if name == "nearest")
-    {
-        return Err(invalid_claim());
-    }
+    let column = nearest_column(order_key, payload)?;
     let Some(max_radius) = radius_of(payload, partition.parameters)? else { return Ok(IndexAnswer::Primary); };
     if payload.radius.is_some() && Predicate::parse("within_distance", max_radius, false).is_err() {
         return Ok(IndexAnswer::Primary);
     }
     let mut charge = partition.partition.admission()?;
     let target = Origin::prepare(&payload.region, partition.parameters, charge.as_mut())?;
-    if target.is_none() && matches!(payload.region, Region::Wkb(_)) {
+    if !spatial_step::nearest_target_step(matches!(payload.region, Region::Wkb(_)), target.is_some()) {
         return Ok(IndexAnswer::Primary);
     }
     let held = capture(partition, declaration, 0, &home_range(None)).await?;
-    let filters = payload.bind_filters(partition.parameters)?;
+    let owned = own_filters(payload.bind_filters(partition.parameters)?, charge.as_mut())?;
+    let rings = Rings {
+        held, bounds: partition.bounds, now: partition.index_clock(), population: partition.population,
+        filters: owned, target, max_radius, charge, scanned: Vec::new(), seen: BTreeSet::new(),
+        pending: Vec::new(), next: Some(0.0), lower: 0.0,
+    };
+    let cancelled = Arc::clone(&partition.cancelled);
+    Ok(rings.into_answer(column, move || {
+        if cancelled() {
+            return Err(Anomaly::from_code(crate::errors::CANCELLED, "SQL spatial read cancelled"));
+        }
+        Ok(())
+    }))
+}
+
+fn nearest_column(order_key: &Expr, payload: &SpatialClaimPayload) -> Result<rtdb_plan::ColumnId> {
+    let (column, probe) = distance_probe(order_key).ok_or_else(invalid_claim)?;
+    let nearest = matches!(&payload.operation, Fixed::Literal(SpatialLiteral::Text(name)) if name == "nearest");
+    if !spatial_step::nearest_probe_step(probe == payload.region, nearest) { return Err(invalid_claim()); }
+    Ok(column)
+}
+
+fn own_filters(filters: Vec<Vec<AtomRef<'_>>>, charge: &mut dyn ReadCharge) -> Result<Vec<Vec<Atom>>> {
     charge.charge((filters.len() * (size_of::<Vec<Atom>>() + size_of::<Vec<AtomRef<'_>>>())) as u64)?;
     let mut owned = Vec::with_capacity(filters.len());
     for list in filters {
@@ -42,18 +59,7 @@ pub(super) async fn read(
         }
         owned.push(values);
     }
-    let rings = Rings {
-        held, bounds: partition.bounds, now: partition.index_clock(), population: partition.population,
-        filters: owned, target, max_radius, charge, scanned: Vec::new(), seen: BTreeSet::new(),
-        pending: Vec::new(), next: Some(0.0), lower: 0.0,
-    };
-    let cancelled = Arc::clone(&partition.cancelled);
-    Ok(rings.into_answer(column, move || {
-        if cancelled() {
-            return Err(Anomaly::from_code(crate::errors::CANCELLED, "SQL spatial read cancelled"));
-        }
-        Ok(())
-    }))
+    Ok(owned)
 }
 
 struct Origin {
@@ -154,9 +160,7 @@ impl Rings {
         Ok(Some(OrderedEntry { iid, bound }))
     }
 
-    fn expand(&mut self, lower: f64, check: &impl Fn() -> Result<()>) -> Result<()> {
-        check()?;
-        self.lower = lower;
+    fn next_ring(&mut self, lower: f64) -> (Option<f64>, Vec<LeafRange>) {
         let proposed = if lower == 0.0 { 100.0 } else { lower * 4.0 };
         let radius = self.max_radius.map_or(proposed, |cap| cap.min(proposed));
         let cover = self.target.as_mut().and_then(|target| {
@@ -164,10 +168,18 @@ impl Rings {
             let _workspace = self.charge.budget().try_reserve(WORK_BYTES)?;
             target.cover(radius)
         });
-        // A failed or exhausted preparation drains the complement at the last
-        // certified bound. This also reaches typed empties, whose score is NULL.
-        self.next = (cover.is_some() && self.max_radius.is_none_or(|cap| radius < cap)).then_some(radius);
-        let ranges = cover.unwrap_or_else(|| vec![LeafRange { first: 0, last: i64::MAX as u64 }]);
+        match spatial_step::ring_step(radius, cover, self.max_radius.map(|cap| radius < cap)) {
+            Some(ring) => ring,
+            // Include typed empties, whose score is NULL, in the final scan.
+            None => (None, vec![LeafRange { first: 0, last: i64::MAX as u64 }]),
+        }
+    }
+
+    fn expand(&mut self, lower: f64, check: &impl Fn() -> Result<()>) -> Result<()> {
+        check()?;
+        self.lower = lower;
+        let (next, ranges) = self.next_ring(lower);
+        self.next = next;
         // Subtracting disjoint intervals can add at most one fragment per old interval.
         let slots = ranges.len() + self.scanned.len();
         let _scratch = self.charge.budget().reserve(4 * slots * size_of::<LeafRange>())?;
@@ -175,6 +187,10 @@ impl Rings {
         if self.next.is_some() {
             join_ranges(&mut self.scanned, &ranges, self.charge.as_mut())?;
         }
+        self.scan_fresh(lower, &fresh, check)
+    }
+
+    fn scan_fresh(&mut self, lower: f64, fresh: &[LeafRange], check: &impl Fn() -> Result<()>) -> Result<()> {
         let filters: Vec<Vec<_>> = self.filters.iter().map(|list| list.iter().map(Atom::borrowed).collect()).collect();
         let read = self.held.read();
         let seeks = |place: &[u8]| {

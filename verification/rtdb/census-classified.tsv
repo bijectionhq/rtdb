@@ -31319,12 +31319,16 @@ rust/crates/sql-indexes/src/spatial.rs	spatial_ranges	shell	walks postings of th
 rust/crates/sql-indexes/src/spatial.rs	validate	shell	option and column checks of spatial_step with their typed refusals
 rust/crates/sql-indexes/src/spatial/nearest.rs	advance	shell	advances the expanding-ring spatial kNN stream to the next entry or frontier
 rust/crates/sql-indexes/src/spatial/nearest.rs	cover	shell	computes the next expanding-ring cell cover and reaching ancestors
-rust/crates/sql-indexes/src/spatial/nearest.rs	expand	shell	expands the SQL kNN search ring radius when the current ring finishes
+rust/crates/sql-indexes/src/spatial/nearest.rs	expand	shell	Subtracts scanned intervals, records them for a continuing ring and visits only fresh ranges.
 rust/crates/sql-indexes/src/spatial/nearest.rs	frontier	shell	emits the certified distance lower bound before expanding to the next ring
 rust/crates/sql-indexes/src/spatial/nearest.rs	into_answer	shell	turns an expanding-ring kNN stream into an Ordered or OrderedNonNull IndexAnswer
 rust/crates/sql-indexes/src/spatial/nearest.rs	join_ranges	shell	merges 1-adjacent SQL spatial key ranges without skipping even keys
+rust/crates/sql-indexes/src/spatial/nearest.rs	nearest_column	shell	Passes probe identity and the operation name to nearest_probe_step.
+rust/crates/sql-indexes/src/spatial/nearest.rs	next_ring	shell	Computes the capped radius and asks ring_step for the continuation or the final full scan.
+rust/crates/sql-indexes/src/spatial/nearest.rs	own_filters	shell	Reserves storage before copying the filter lists, their atoms and variable length bytes.
 rust/crates/sql-indexes/src/spatial/nearest.rs	prepare	shell	prepares a constant target geometry for SQL expanding-ring kNN
-rust/crates/sql-indexes/src/spatial/nearest.rs	read	shell	streams ordered spatial kNN candidates and frontier bounds from side-index sections
+rust/crates/sql-indexes/src/spatial/nearest.rs	read	shell	Checks the order claim and prepares its target before capturing sections and charging owned filters.
+rust/crates/sql-indexes/src/spatial/nearest.rs	scan_fresh	shell	Reads the residual on the initial ring and nominates matching, unseen population members under the charge.
 rust/crates/sql-indexes/src/vector.rs	choose	shell	reads the value of the option that a definition names and refuses any other
 rust/crates/sql-indexes/src/vector.rs	definition	shell	answers the anomaly of a bad definition with its message
 rust/crates/sql-indexes/src/vector.rs	dimensions_of	shell	asks dimension_count about an integer
