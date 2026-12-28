@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::key_range::KeyRange::start": "rust/crates/value/src/key_range.rs",
+    "proof::key_range::KeyRange::end": "rust/crates/value/src/key_range.rs",
     "proof::key_bounds::KeyBounds::is_proper": "rust/crates/scalar/src/key_bounds.rs",
     "proof::key_bounds::KeyBounds::contains": "rust/crates/scalar/src/key_bounds.rs",
     "proof::key_bounds::KeyBounds::meets": "rust/crates/scalar/src/key_bounds.rs",
@@ -23,6 +25,40 @@
     "proof::laws::spans_chain": "verification/verus/capability_narrowing/laws.rs"
   },
   "controls": {
+    "key_range_start_loses_bound": {
+      "defect": "Returns an empty lower endpoint for every key range.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "\n        self.start.as_slice()\n",
+          "replace": "\n        &[]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_range_end_loses_bound": {
+      "defect": "Erases a present upper endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "Some(stop) => Some(stop.as_slice())",
+          "replace": "Some(stop) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "overlap_returns_the_entire_left_input": {
       "defect": "Once any overlap exists, even the keys outside the right range are returned.",
       "mutate": [

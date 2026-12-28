@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use std::ops::Bound;
 #[cfg(verus_keep_ghost)]
 use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
@@ -95,6 +96,41 @@ pub(super) fn search_edges<'k, K: Ord>(after: Option<&'k K>, through: Option<&'k
     };
     if !leaves_room(crossed) { return None; }
     Some((lower_edge(after), upper_edge(through)))
+}
+
+/// The two bounds, or None where no key can lie between them: a standard map stops the program there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    after is None || through is None ==> out is Some,
+    out matches Some((lower, upper)) ==> {
+        &&& lower == match after { Some(lo) => Bound::Excluded(lo), None => Bound::Unbounded }
+        &&& upper == match through { Some(hi) => Bound::Included(hi), None => Bound::Unbounded }
+    },
+    K::obeys_partial_cmp_spec() ==> match (after, through) {
+        (Some(lo), Some(hi)) => (out is None) == (
+            lo.partial_cmp_spec(hi) == Some(std::cmp::Ordering::Equal)
+                || lo.partial_cmp_spec(hi) == Some(std::cmp::Ordering::Greater)
+        ),
+        _ => out is Some,
+    },
+))]
+pub(super) fn bounds<'k, K: Ord>(after: Option<&'k K>, through: Option<&'k K>) -> Option<(Bound<&'k K>, Bound<&'k K>)> {
+    let (lower, upper) = search_edges(after, through)?;
+    Some((bound(lower), bound(upper)))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match edge {
+        Edge::Past(lo) => Bound::Excluded(lo),
+        Edge::Upto(hi) => Bound::Included(hi),
+        Edge::Open => Bound::Unbounded,
+    },
+))]
+fn bound<K>(edge: Edge<K>) -> Bound<K> {
+    match edge {
+        Edge::Past(key) => Bound::Excluded(key),
+        Edge::Upto(key) => Bound::Included(key),
+        Edge::Open => Bound::Unbounded,
+    }
 }
 
 /// Insertion changes membership exactly when it displaced no item.

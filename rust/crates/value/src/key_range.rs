@@ -13,8 +13,6 @@ use vstd::prelude::*;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::error::{Anomaly, Result};
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-use crate::errors;
 use crate::key_bounds::KeyBounds;
 #[cfg(verus_keep_ghost)]
 use crate::lex;
@@ -92,17 +90,16 @@ impl KeyRange {
 
     /// Both limits include byte 64. A missing upper bound is distinct from an empty one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == if start@.len() <= 64 && (match end {
+        out is Some <==> start@.len() <= 64 && (match end {
             Some(stop) => stop@.len() <= 64 && lex::before(start@, stop@),
             None => true,
-        }) {
-            Some(Self { start, end })
-        } else {
-            None
+        }),
+        out matches Some(range) ==> range.holds(start@) && range.low() == start@ && range.high() == match end {
+            Some(stop) => Some(stop@),
+            None => None,
         },
-        out matches Some(range) ==> range.holds(start@),
     ))]
-    fn checked(start: Vec<u8>, end: Option<Vec<u8>>) -> Option<Self> {
+    pub(crate) fn checked(start: Vec<u8>, end: Option<Vec<u8>>) -> Option<Self> {
         let range = Self { start, end };
         let bounds = range.bounds();
         if bounds.low.len() > MAX_KEY_RANGE_BYTES { return None; }
@@ -224,38 +221,8 @@ struct KeyRangeFields {
     end: Option<Vec<u8>>,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl KeyRange {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Ok <==> start@.len() <= 64 && match end {
-            Some(stop) => stop@.len() <= 64 && lex::before(start@, stop@),
-            None => true,
-        },
-        out matches Ok(range) ==> range.low() == start@ && range.high() == match end {
-            Some(stop) => Some(stop@),
-            None => None,
-        },
-        out matches Err(failed) ==> failed.raised_by(errors::INVALID_KEY_RANGE),
-    ))]
-    pub fn new(start: Vec<u8>, end: Option<Vec<u8>>) -> Result<Self> {
-        match Self::checked(start, end) {
-            Some(range) => Ok(range),
-            None => Err(Anomaly::from_code(
-                crate::errors::INVALID_KEY_RANGE, "A key range requires bounds of at most 64 bytes with start < end",
-            )),
-        }
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Ok <==> start@.len() <= 64 && end@.len() <= 64 && lex::before(start@, end@),
-        out matches Ok(range) ==> range.low() == start@ && range.high() == Some(end@),
-        out matches Err(failed) ==> failed.raised_by(errors::INVALID_KEY_RANGE),
-    ))]
-    pub fn bounded(start: Vec<u8>, end: Vec<u8>) -> Result<Self> {
-        Self::new(start, Some(end))
-    }
-
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.low()))]
     pub fn start(&self) -> &[u8] {
         self.start.as_slice()

@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/value/src/key_range.rs"],
+      "paths": ["rust/crates/value/src/key_range.rs", "rust/crates/value/src/errors/key_range.rs"],
       "require": {
         "new forwards both endpoints and maps only a failed check to invalid key range": "pub fn new\\(start: Vec<u8>, end: Option<Vec<u8>>\\) -> Result<Self> \\{\\s*match Self::checked\\(start, end\\) \\{\\s*Some\\(range\\) => Ok\\(range\\),\\s*None => Err\\(Anomaly::from_code\\(\\s*crate::errors::INVALID_KEY_RANGE, \"A key range requires bounds of at most 64 bytes with start < end\",\\s*\\)\\),\\s*\\}\\s*\\}",
         "bounded preserves the supplied end even when empty": "pub fn bounded\\(start: Vec<u8>, end: Vec<u8>\\) -> Result<Self> \\{\\s*Self::new\\(start, Some\\(end\\)\\)\\s*\\}",

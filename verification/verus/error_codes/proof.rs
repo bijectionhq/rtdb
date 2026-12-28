@@ -17,6 +17,7 @@ mod same_kind;
 #[path = "../../../rust/crates/value/src/error/public.rs"]
 pub mod public;
 pub mod error {
+    pub use crate::{anomaly::{Anomaly, Result}, code::Code};
     pub use crate::public;
     pub use crate::kind::*;
     pub(crate) use crate::same_kind;
@@ -57,6 +58,19 @@ use diagnostics::Diagnostics;
 use key::Key;
 use kind::Kind;
 use outcome::OutcomeEffect;
+
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
+#[path = "../../../rust/crates/scalar/src/lex_native.rs"]
+pub mod lex_native;
+#[path = "../../../rust/crates/scalar/src/key_bounds.rs"]
+pub mod key_bounds;
+#[path = "../../../rust/crates/value/src/key_range.rs"]
+pub mod key_range;
+#[path = "../../../rust/crates/value/src/errors/key_range.rs"]
+pub mod errors;
 
 mod laws;
 

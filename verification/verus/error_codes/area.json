@@ -1,5 +1,5 @@
 {
-  "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. Two kinds are one when they are of one variant and carry the same, and a clone of a kind is the same kind. Each kind binds its real wire spelling. Public details determine caller actions and only a non-overload Busy refusal can forward a producer name. A failed write carries its reason through retries, preserving doubt whenever an earlier attempt may have applied.",
+  "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. Two kinds are one when they are of one variant and carry the same, and a clone of a kind is the same kind. Each kind binds its real wire spelling. Public details determine caller actions and only a non-overload Busy refusal can forward a producer name. Key ranges retain their endpoints or return the declared invalid range refusal. A failed write carries its reason through retries, preserving doubt whenever an earlier attempt may have applied.",
   "caller_sources": [
     "rust/crates/value/src/error.rs",
     "rust/crates/database/src/errors.rs"
@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::key_range::KeyRange::new": "rust/crates/value/src/errors/key_range.rs",
+    "proof::key_range::KeyRange::bounded": "rust/crates/value/src/errors/key_range.rs",
     "proof::anomaly::Anomaly::class": "rust/crates/value/src/error/report.rs",
     "proof::anomaly::Anomaly::has_detail": "rust/crates/value/src/error/report.rs",
     "proof::anomaly::Anomaly::received_code": "rust/crates/value/src/error/report.rs",
@@ -61,6 +63,40 @@
     "proof::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs"
   },
   "controls": {
+    "key_range_new_loses_bound": {
+      "defect": "Drops the upper bound before validating a decoded range.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/errors/key_range.rs",
+          "find": "Self::checked(start, end)",
+          "replace": "Self::checked(start, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/errors/key_range.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_range_bounded_loses_bound": {
+      "defect": "Accepts an empty or reversed upper endpoint as unbounded.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/errors/key_range.rs",
+          "find": "Self::new(start, Some(end))",
+          "replace": "Self::new(start, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/errors/key_range.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "forwarding_forgets_an_earlier_attempt": {
       "defect": "Forwarding a diagnostic clears an earlier write's unknown outcome.",
       "mutate": [

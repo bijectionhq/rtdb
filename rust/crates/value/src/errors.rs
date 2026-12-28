@@ -6,6 +6,9 @@ use crate::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, LimitKind, Un
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod temporal;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_range;
+pub use key_range::INVALID_KEY_RANGE;
 pub use temporal::{
     INVALID_DATE, INVALID_INSTANT, INVALID_TEMPORAL_RANGE, INVALID_TIME, INVALID_TIMESTAMP,
     INVALID_TIMEZONE, TIMED_LOG_CUTOFF, TIME_OVERFLOW, ZONE_TIME_OVERFLOW,
@@ -45,8 +48,6 @@ pub const INVALID_GEOMETRY: Code = Code::new("rtdb.spatial/invalid", Kind::Incor
 pub const INVALID_HANDLE: Code = Code::new("rtdb.owned/invalid-handle", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_IID: Code = Code::new("rtdb.value/invalid-iid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_KEYWORD: Code = Code::new("rtdb.value/invalid-keyword", Kind::Incorrect(IncorrectKind::Invalid));
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
-pub const INVALID_KEY_RANGE: Code = Code { detail: None, name: "rtdb/invalid-key-range", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const INVALID_NODE_ID: Code = Code { detail: None, name: "rtdb/invalid-node-id", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
