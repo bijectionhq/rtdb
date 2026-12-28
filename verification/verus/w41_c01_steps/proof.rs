@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx-contract/src/write_intent/write_intent_w41_step.rs"]
-mod write_intent_w41_step;
 #[path = "../../../rust/crates/tx-contract/src/receipt_status/receipt_status_w41_step.rs"]
 mod receipt_status_w41_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w41_step.rs"]

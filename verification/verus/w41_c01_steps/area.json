@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for the fingerprint of a write, the sameness of receipts, fork claims in fence evidence, admissions against observed roots, refusals on the wire, floors of an erase, stored table versions and cursor pins.",
+  "summary": "Pure decisions for the sameness of receipts, fork claims in fence evidence, admissions against observed roots, refusals on the wire, floors of an erase, stored table versions and cursor pins.",
   "caller_sources": [
-    "rust/crates/tx-contract/src/write_intent.rs",
     "rust/crates/tx-contract/src/receipt_status.rs",
     "rust/crates/frame-evidence/src/fence_evidence.rs",
     "rust/crates/adapter-api/src/typed/submit_refusal.rs",
@@ -17,7 +16,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::write_intent_w41_step::verb_of": "rust/crates/tx-contract/src/write_intent/write_intent_w41_step.rs",
     "proof::receipt_status_w41_step::same_decision": "rust/crates/tx-contract/src/receipt_status/receipt_status_w41_step.rs",
     "proof::submit_refusal_w41_step::retired_basis": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w41_step.rs",
     "proof::swap_w41_step::probes_cohort": "rust/crates/erasure/src/passes/erasure/swap/swap_w41_step.rs",
@@ -27,28 +25,10 @@
     "proof::fence_evidence_w29_step::resolves": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
     "proof::fence_evidence_w29_step::order_stands": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
     "proof::fence_evidence_w29_step::claim_answers": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
-    "proof::laws::a_verb_tells_its_write": "verification/verus/w41_c01_steps/laws.rs",
     "proof::laws::a_retired_basis_is_read_as_it_was_told": "verification/verus/w41_c01_steps/laws.rs",
     "proof::laws::the_first_cursor_holds_the_most": "verification/verus/w41_c01_steps/laws.rs"
   },
   "controls": {
-    "w41_c01_write_intent_verb_of": {
-      "defect": "Gives a patch the verb of a put.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx-contract/src/write_intent/write_intent_w41_step.rs",
-          "find": "        inserted\n    } else if patch {\n        patched\n    } else {",
-          "replace": "        inserted\n    } else if patch {\n        put\n    } else {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx-contract/src/write_intent/write_intent_w41_step.rs",
-          "function": "verb_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w41_c01_receipt_status_same_decision": {
       "defect": "Different commitments count as one decision.",
       "mutate": [

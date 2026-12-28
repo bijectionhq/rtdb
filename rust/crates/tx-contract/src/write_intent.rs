@@ -1,9 +1,7 @@
 //! A buffered client write as submitted, and its fingerprint.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod write_intent_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod write_intent_w41_step;
+pub(crate) mod write_intent_step;
 use write_intent_step::{self as step, IntentVerb};
 
 use std::sync::Arc;
@@ -16,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     transaction_api::submission::{SubmitOptions, UserMetadata},
-    values::{ArrowDocumentWrite, SqlArguments, SqlBinding, TxOp},
+    values::{SqlArguments, SqlBinding, TxOp},
 };
 
 /// A buffered client write request as submitted: the canonical value fingerprinted
@@ -89,7 +87,7 @@ impl IntentDigest {
             TxOp::PutArrowDocs { table, documents } =>
                 self.arrow(IntentVerb::Put, table, None, None, documents, memory),
             TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to } =>
-                self.arrow(document_verb(*write), table, *valid_from, *valid_to, documents, memory),
+                self.arrow(step::document_verb(*write), table, *valid_from, *valid_to, documents, memory),
             TxOp::DeleteDocs { table, ids, valid_from, valid_to } =>
                 self.put(&step::delete_fields(table, *valid_from, *valid_to, ids.ids())),
             TxOp::EraseDocs { table, ids } => self.put(&step::erase_fields(table, ids.ids())),
@@ -125,15 +123,6 @@ impl IntentDigest {
             None => Err(Anomaly::from_code(crate::errors::WRITE_INTENT_DIGEST, "One Arrow row reads back as one document")),
         })
     }
-}
-
-fn document_verb(write: ArrowDocumentWrite) -> IntentVerb {
-    let (insert, patch) = match write {
-        ArrowDocumentWrite::Put => (false, false),
-        ArrowDocumentWrite::Insert => (true, false),
-        ArrowDocumentWrite::Patch => (false, true),
-    };
-    write_intent_w41_step::verb_of(insert, patch, IntentVerb::Put, IntentVerb::Insert, IntentVerb::Patch)
 }
 
 #[cfg(test)]
@@ -174,6 +163,7 @@ mod tests {
 
     #[test]
     fn write_intent_fingerprint_is_the_documents_value_not_their_layout() {
+        use crate::values::ArrowDocumentWrite;
         use rtdb_value::{ordered::StructFields, value::Value};
 
         let memory = MemoryBudget::new(1 << 20);
@@ -185,8 +175,18 @@ mod tests {
         let intent = |operation| WriteIntent::new(vec![operation], SubmitOptions::default()).fingerprint(&memory).unwrap();
         let put = intent(TxOp::PutDocs { table: table.clone(), documents: rows.clone(), valid_from: None, valid_to: None });
 
+        let insert = intent(TxOp::InsertDocs { table: table.clone(), documents: rows.clone(), valid_from: None, valid_to: None });
+        let patch = intent(TxOp::PatchDocs { table: table.clone(), documents: rows.clone(), valid_from: None, valid_to: None });
+        let arrow_intent = |write| intent(TxOp::WriteArrowDocs {
+            table: table.clone(), documents: arrow.clone(), write, valid_from: None, valid_to: None,
+        });
+        assert_eq!(put, arrow_intent(ArrowDocumentWrite::Put));
+        assert_eq!(insert, arrow_intent(ArrowDocumentWrite::Insert));
+        assert_eq!(patch, arrow_intent(ArrowDocumentWrite::Patch));
         assert_eq!(put, intent(TxOp::PutArrowDocs { table: table.clone(), documents: arrow }));
-        assert_ne!(put, intent(TxOp::InsertDocs { table: table.clone(), documents: rows.clone(), valid_from: None, valid_to: None }));
+        assert_ne!(put, insert);
+        assert_ne!(put, patch);
+        assert_ne!(insert, patch);
         assert_ne!(put, intent(TxOp::PutDocs { table, documents: rows, valid_from: Some(Timestamp(1)), valid_to: None }));
     }
 }

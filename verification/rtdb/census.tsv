@@ -4915,11 +4915,10 @@ rust/crates/tx-contract/src/valid_time.rs	rust/crates/tx-contract	kernel	1	0	0	1
 rust/crates/tx-contract/src/valid_time/admission.rs	rust/crates/tx-contract	kernel	1	1	0	0	0	0	0	0	0	0	1	0	written_valid_time
 rust/crates/tx-contract/src/valid_time/span.rs	rust/crates/tx-contract	kernel+test	5	1	2	0	0	0	0	0	2	0	3	0	row_span
 rust/crates/tx-contract/src/valid_time/written.rs	rust/crates/tx-contract	kernel+test	8	3	0	0	0	0	0	0	2	3	3	0	row_span;written_valid_time
-rust/crates/tx-contract/src/values.rs	rust/crates/tx-contract	kernel+test	47	0	0	8	0	0	0	28	7	4	0	0	-
+rust/crates/tx-contract/src/values.rs	rust/crates/tx-contract	kernel+test	46	0	0	8	0	0	0	28	7	3	0	0	-
 rust/crates/tx-contract/src/values/values_step.rs	rust/crates/tx-contract	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w15_c10_steps
-rust/crates/tx-contract/src/write_intent.rs	rust/crates/tx-contract	kernel+test	13	0	0	1	0	0	0	10	2	0	0	0	-
-rust/crates/tx-contract/src/write_intent/write_intent_step.rs	rust/crates/tx-contract	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w22_c13_steps
-rust/crates/tx-contract/src/write_intent/write_intent_w41_step.rs	rust/crates/tx-contract	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w41_c01_steps
+rust/crates/tx-contract/src/write_intent.rs	rust/crates/tx-contract	kernel+test	12	0	0	1	0	0	0	9	2	0	0	0	-
+rust/crates/tx-contract/src/write_intent/write_intent_step.rs	rust/crates/tx-contract	kernel	11	9	0	0	0	0	0	0	0	2	9	0	w22_c13_steps
 rust/crates/tx/src/adapter.rs	rust/crates/tx	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/tx/src/adapter/fingerprint.rs	rust/crates/tx	kernel	12	0	0	0	0	0	0	12	0	0	0	0	-
 rust/crates/tx/src/adapter/fingerprint_step.rs	rust/crates/tx	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w22_c13_steps

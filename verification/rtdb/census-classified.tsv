@@ -33305,11 +33305,10 @@ rust/crates/tx-contract/src/values.rs	single_arrow_page	shell	reads the only chu
 rust/crates/tx-contract/src/values.rs	translate	shell	from_field decides each type; reserves what the types take
 rust/crates/tx-contract/src/values.rs	width	shell	reads the number of columns of a row
 rust/crates/tx-contract/src/write_intent.rs	arrow	shell	hashes the header and one decoded row at a time; write_intent_step::one_document decides
-rust/crates/tx-contract/src/write_intent.rs	document_verb	shell	names the kind of the write; write_intent_w41_step::verb_of decides
 rust/crates/tx-contract/src/write_intent.rs	fingerprint	shell	passes its operations and options on to intent_fingerprint
 rust/crates/tx-contract/src/write_intent.rs	flush	shell	has nothing to flush
 rust/crates/tx-contract/src/write_intent.rs	intent_fingerprint	shell	hashes the domain, the options and each operation in their fixed order; write_intent_step::option_fields names the fields
-rust/crates/tx-contract/src/write_intent.rs	operation	shell	dispatches each kind of operation to the fields that write_intent_step gives it
+rust/crates/tx-contract/src/write_intent.rs	operation	shell	Passes each operation to its field encoder and uses write_intent_step::document_verb for Arrow writes.
 rust/crates/tx-contract/src/write_intent.rs	put	shell	encodes one value into the hash and names the failure
 rust/crates/tx-contract/src/write_intent.rs	rows	shell	hashes the header and each document
 rust/crates/tx-contract/src/write_intent.rs	sql	shell	hashes the header, the binding and each argument row; write_intent_step gives the fields

@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::write_intent_step::document_verb": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+    "proof::laws::a_verb_tells_its_write": "verification/verus/w22_c13_steps/laws.rs",
     "proof::write_intent_step::option_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
     "proof::write_intent_step::binding_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
     "proof::write_intent_step::sql_header": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
@@ -76,6 +78,23 @@
     "proof::laws::floor_selection_ignores_iteration_order": "verification/verus/w22_c13_steps/laws.rs"
   },
   "controls": {
+    "w22_c13_resolution_document_verb": {
+      "defect": "Gives an Arrow patch the canonical verb of a put.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+          "find": "ArrowDocumentWrite::Patch => IntentVerb::Patch,",
+          "replace": "ArrowDocumentWrite::Patch => IntentVerb::Put,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+          "function": "document_verb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w22_c13_resolution_option_fields": {
       "defect": "Omits an explicit system time.",
       "mutate": [

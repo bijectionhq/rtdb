@@ -105845,11 +105845,11 @@
         "rtdb_tx_contract::write_intent::write_intent_step::binding_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
         "rtdb_tx_contract::write_intent::write_intent_step::delete_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
         "rtdb_tx_contract::write_intent::write_intent_step::document_header": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+        "rtdb_tx_contract::write_intent::write_intent_step::document_verb": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
         "rtdb_tx_contract::write_intent::write_intent_step::erase_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
         "rtdb_tx_contract::write_intent::write_intent_step::one_document": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
         "rtdb_tx_contract::write_intent::write_intent_step::option_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
-        "rtdb_tx_contract::write_intent::write_intent_step::sql_header": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
-        "rtdb_tx_contract::write_intent::write_intent_w41_step::verb_of": "rust/crates/tx-contract/src/write_intent/write_intent_w41_step.rs"
+        "rtdb_tx_contract::write_intent::write_intent_step::sql_header": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs"
       },
       "controls": {
         "diagnostic_array_loses_slot_width": {
@@ -106071,6 +106071,13 @@
           "find": "    (verb, table, from, to, count)\n",
           "replace": "    (verb, table, to, from, count)\n"
         },
+        "w22_c13_resolution_document_verb": {
+          "function": "rtdb_tx_contract::write_intent::write_intent_step::document_verb",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+          "find": "ArrowDocumentWrite::Patch => IntentVerb::Patch,",
+          "replace": "ArrowDocumentWrite::Patch => IntentVerb::Put,",
+          "defect": "Gives an Arrow patch the canonical verb of a put."
+        },
         "w22_c13_resolution_erase_fields": {
           "function": "rtdb_tx_contract::write_intent::write_intent_step::erase_fields",
           "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
@@ -106209,13 +106216,6 @@
           "find": "    place && answer && erasure && commitment\n",
           "replace": "    place && answer && erasure\n",
           "defect": "Takes two decisions with other commitments for one."
-        },
-        "w41-c01-write-intent-verb-of": {
-          "function": "rtdb_tx_contract::write_intent::write_intent_w41_step::verb_of",
-          "file": "rust/crates/tx-contract/src/write_intent/write_intent_w41_step.rs",
-          "find": "        inserted\n    } else if patch {\n        patched\n    } else {",
-          "replace": "        inserted\n    } else if patch {\n        put\n    } else {",
-          "defect": "Gives a patch the verb of a put."
         },
         "w41-c03-reservation-ended-span": {
           "function": "rtdb_tx_contract::reservation::reservation_w41_step::ended_span",

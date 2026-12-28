@@ -1,4 +1,5 @@
 use rtdb_value::ordered::StructFields;
+pub use crate::write_intent::write_intent_step::ArrowDocumentWrite;
 use std::{borrow::Cow, ops::Deref, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, StructArray};
@@ -453,13 +454,6 @@ fn rows_bytes(rows: &Vec<Vec<Value>>) -> Result<usize> {
     }
     Ok(bytes)
 }
-
-
-
-
-
-#[derive(Clone, Copy, Debug)]
-pub enum ArrowDocumentWrite { Put, Insert, Patch }
 
 /// What decides the meaning of a SQL statement beside its text and its arguments, which carry their own types. The session
 /// makes it once, when it takes the statement, and the transaction binds the statement by it alone. It has no default, so a

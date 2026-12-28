@@ -15,6 +15,12 @@ fn a_new_owner_needs_a_fresh_fence(held: Option<u128>, first: u128, next: u128, 
     assert(moved is Moved);
 }
 
+fn a_verb_tells_its_write(one: write_intent_step::ArrowDocumentWrite, other: write_intent_step::ArrowDocumentWrite) {
+    let first = write_intent_step::document_verb(one);
+    let second = write_intent_step::document_verb(other);
+    assert((first == second) == (one == other));
+}
+
 proof fn decoded_singleton_preserves_the_document_count(
     verb: write_intent_step::IntentVerb, from: Option<i64>, to: Option<i64>, count: usize,
 )

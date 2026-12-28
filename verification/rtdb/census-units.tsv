@@ -114,7 +114,7 @@ rust/crates/text-epochs	kernel	264	47	0	22	0	15	1	133	37	9	31.65	47	21.56	0
 rust/crates/token-issuer	kernel	81	18	0	6	0	7	0	31	18	1	38.71	18	29.03	0
 rust/crates/trust	kernel	579	120	5	92	0	6	3	226	87	40	48.01	125	27.65	0
 rust/crates/tx	kernel	4628	955	181	239	0	0	0	2047	1025	181	40.18	1136	33.20	0
-rust/crates/tx-contract	kernel	217	73	2	19	0	0	0	68	31	24	58.02	75	46.30	0
+rust/crates/tx-contract	kernel	216	73	2	19	0	0	0	67	31	24	58.39	75	46.58	0
 rust/crates/typed-engine	kernel	2761	452	50	206	0	64	4	1349	486	150	33.32	500	23.53	0
 rust/crates/typed-memory	kernel	3006	463	130	140	0	0	3	1414	717	139	34.09	593	27.58	0
 rust/crates/typed-model	kernel	5070	1742	234	248	0	59	1	1619	753	414	56.98	1972	50.53	0

@@ -1,20 +1,9 @@
-//! Composition laws for the decisions of write fingerprints, admissions, wire refusals and cursor pins.
+//! Composition laws for the decisions of admissions, wire refusals and cursor pins.
 
-use crate::{backup_w41_step, submit_refusal_w41_step, write_intent_w41_step};
+use crate::{backup_w41_step, submit_refusal_w41_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// Two writes with one verb are writes of one kind, so no insert or patch has the fingerprint of a put.
-proof fn a_verb_tells_its_write<V>(one: (bool, bool), other: (bool, bool), put: V, inserted: V, patched: V)
-    requires
-        put != inserted, put != patched, inserted != patched,
-        !(one.0 && one.1), !(other.0 && other.1),
-        write_intent_w41_step::verb(one.0, one.1, put, inserted, patched)
-            == write_intent_w41_step::verb(other.0, other.1, put, inserted, patched),
-    ensures one == other,
-{
-}
 
 /// Two refusals that are read alike named the same guard and the same floor.
 proof fn a_retired_basis_is_read_as_it_was_told(one: (Option<u32>, Option<u64>), other: (Option<u32>, Option<u64>))
