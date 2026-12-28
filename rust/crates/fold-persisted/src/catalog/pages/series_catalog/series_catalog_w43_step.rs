@@ -144,6 +144,24 @@ pub(super) fn valid_directory(count: u64, pages: usize, limit: usize) -> bool {
     count != 0 && pages <= limit
 }
 
+/// Every part of a value directory names the same digest, byte length and total page count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same_digest && first.0 == part.0 && first.1 == part.1,
+))]
+pub(super) fn same_directory_step(same_digest: bool, first: (u64, u64), part: (u64, u64)) -> bool {
+    same_digest && first.0 == part.0 && first.1 == part.1
+}
+
+/// Reserve for the interior only after a full first page and a matching tail.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> pages == limit && same_digest && first.0 == tail.0 && first.1 == tail.1,
+))]
+pub(super) fn starts_directory_step(
+    same_digest: bool, first: (u64, u64), tail: (u64, u64), pages: usize, limit: usize,
+) -> bool {
+    pages == limit && same_directory_step(same_digest, first, tail)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires limit > 0,
     ensures out <==> continues(same, held, next, limit),

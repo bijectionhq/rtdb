@@ -20,6 +20,8 @@
     "proof::series_catalog_w43_step::covers": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
     "proof::series_catalog_w43_step::valid_branch": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
     "proof::series_catalog_w43_step::valid_directory": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+    "proof::series_catalog_w43_step::same_directory_step": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+    "proof::series_catalog_w43_step::starts_directory_step": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
     "proof::series_catalog_w43_step::extends_directory": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
     "proof::laws::split_above_prior": "verification/verus/w43_a02_steps/laws.rs",
     "proof::laws::divergent_keys_make_a_branch": "verification/verus/w43_a02_steps/laws.rs",
@@ -176,6 +178,40 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
           "function": "valid_directory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a02-series-same-directory-step": {
+      "defect": "Appends a part with a different total page count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "    same_digest && first.0 == part.0 && first.1 == part.1",
+          "replace": "    same_digest && first.0 == part.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "function": "same_directory_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a02-series-starts-directory-step": {
+      "defect": "Reserves space for an overflow directory with a short first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "    pages == limit && same_directory_step(same_digest, first, tail)",
+          "replace": "    pages <= limit && same_directory_step(same_digest, first, tail)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "function": "starts_directory_step",
           "category": "postcondition not satisfied"
         }
       ]

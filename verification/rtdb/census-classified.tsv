@@ -14129,7 +14129,7 @@ rust/crates/fold-persisted/src/catalog/pages/series.rs	shifted	shell	maps every 
 rust/crates/fold-persisted/src/catalog/pages/series.rs	stored	shell	clears pending values and attaches the page store after publication
 rust/crates/fold-persisted/src/catalog/pages/series.rs	write	shell	cuts the fresh pages from the prepared bytes
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	admit	shell	Carries the resident total from read_charge and checks its peak against the configured memory budget.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	append_part	shell	Extends matching records or directories under may_append_record, extends_directory and accepts_part.
+rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	append_part	shell	Extends matching records or directories under may_append_record, same_directory_step, extends_directory and accepts_part.
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	apply	shell	partitions sorted edits at the radix split depth and recurses on the two child intervals
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	changes	shell	projects additions and removals from the ordered name diff
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	child	shell	sets the branch_mask for the high child or looks up the first covered path
@@ -14141,7 +14141,7 @@ rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	forget	shell	remo
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	held_bytes	shell	Supplies manifest emptiness and the catalog charge to resident_bytes.
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	install	shell	hands records to the decoder and registers each extent name once before directory installation
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	install_parts	shell	joins an overflow leaf and registers its part names in order
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	join	shell	Reads the two ends of the overflow, reserves overflow_room for compatible parts and appends the remaining pages in order.
+rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	join	shell	Reads both ends, checks value directories with starts_directory_step and reserves overflow_room before reading the interior.
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	leaf	shell	constructs a full-width path and installs or removes its leaf after trimming overflow
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	life_edges	shell	walks the pages of a delta and notes the edges of each
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	localized	shell	Reserves patch_charge across the radix rebuild and attaches a reservation to each pending output page.

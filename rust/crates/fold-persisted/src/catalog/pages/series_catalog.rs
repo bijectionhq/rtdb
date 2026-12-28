@@ -463,7 +463,7 @@ impl Reader<'_> {
                 bytes.reserve_exact(more);
             }
             (Node::Value(id, length, count, pages), Node::Value(other, size, refs, end))
-                if (*id, *length, *count) == (*other, *size, *refs) && pages.len() == FANOUT =>
+                if radix::starts_directory_step(*id == *other, (*length, *count), (*size, *refs), pages.len(), FANOUT) =>
             {
                 let more = step::overflow_room(middle.len(), FANOUT, end.len());
                 self.admit(more.saturating_mul(std::mem::size_of::<PageRef>()), 0)?;
@@ -486,7 +486,7 @@ impl Reader<'_> {
             }
             (Node::Value(id, length, count, pages), Node::Value(other, size, refs, chunk))
                 if radix::extends_directory(
-                    (*id, *length, *count) == (other, size, refs), pages.len(), chunk.len(), FANOUT,
+                    radix::same_directory_step(*id == other, (*length, *count), (size, refs)), pages.len(), chunk.len(), FANOUT,
                 ) =>
             {
                 if !step::accepts_part(last, chunk.len(), FANOUT) { return Err(corrupt("Short interior value directory")); }
@@ -512,6 +512,16 @@ fn series_catalog_page_and_record_boundaries() {
     assert_eq!(step::patch_charge(usize::MAX / 2 + 1), usize::MAX);
     assert_eq!(step::read_charge(10, 5, 3), (15, 18));
     assert_eq!(step::read_charge(1, 2, usize::MAX), (3, usize::MAX));
+}
+
+#[test]
+fn directory_overflow_needs_a_full_first_page_and_one_value_identity() {
+    let first = (9000, 3);
+    assert!(radix::starts_directory_step(true, first, first, 2, 2));
+    assert!(!radix::starts_directory_step(true, first, first, 1, 2));
+    assert!(!radix::starts_directory_step(false, first, first, 2, 2));
+    assert!(!radix::starts_directory_step(true, first, (9001, 3), 2, 2));
+    assert!(!radix::starts_directory_step(true, first, (9000, 4), 2, 2));
 }
 
 #[test]

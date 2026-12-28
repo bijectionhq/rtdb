@@ -35468,6 +35468,8 @@
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::branch_mask": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::common": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::covers": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::same_directory_step": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::starts_directory_step": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::extends_directory": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::first_difference": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::split_bit": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
@@ -44144,6 +44146,20 @@
           "find": "    depth >= prefix && matches_prefix\n",
           "replace": "    depth > prefix && matches_prefix\n",
           "defect": "Excludes a path from its own interval."
+        },
+        "w43-a02-series-same-directory-step": {
+          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::same_directory_step",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "    same_digest && first.0 == part.0 && first.1 == part.1",
+          "replace": "    same_digest && first.0 == part.0",
+          "defect": "Appends a part with a different total page count."
+        },
+        "w43-a02-series-starts-directory-step": {
+          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::starts_directory_step",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "    pages == limit && same_directory_step(same_digest, first, tail)",
+          "replace": "    pages <= limit && same_directory_step(same_digest, first, tail)",
+          "defect": "Reserves space for an overflow directory with a short first page."
         },
         "w43-a02-series-extends-directory": {
           "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::extends_directory",
