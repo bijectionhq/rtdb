@@ -398,9 +398,16 @@ fn longitude_cover(spans: &[(f64, f64)]) -> (f64, f64) {
     if (180.0 - last) + (first + 180.0) > widest { (first, last) } else { cover }
 }
 
-/// The box whose sides in one direction are one side, as the admission of a ring compares them. A full turn stays one.
+/// The box whose sides in one direction are one side, as the admission of a ring compares them. Meridians in one direction
+/// that are not one the short way around are a full turn apart, which has no sides.
 fn collapsed([west, south, east, north]: [f64; 4]) -> BoxRegion {
-    let narrow = cover::eastward_span(west, east) < 180.0 && arcs::direction([west, 0.0]) == arcs::direction([east, 0.0]);
+    let (west, east) = if arcs::direction([west, 0.0]) != arcs::direction([east, 0.0]) {
+        (west, east)
+    } else if cover::eastward_span(west, east) < 180.0 {
+        (west, west)
+    } else {
+        (-180.0, 180.0)
+    };
     let level = arcs::direction([west, south]);
     let (south, north) = if level != arcs::direction([west, north]) {
         (south, north)
@@ -409,7 +416,7 @@ fn collapsed([west, south, east, north]: [f64; 4]) -> BoxRegion {
     } else {
         (south, south)
     };
-    BoxRegion { west, south, east: if narrow { west } else { east }, north }
+    BoxRegion { west, south, east, north }
 }
 
 /// The bounds of one geometry as [`State::bounds`] has them, where a drawn band counts by its arcs like any other polygon.
@@ -744,6 +751,30 @@ mod tests {
         let measured = bounds(&band, &mut GeometryWork::default())?.expect("bounds");
         assert!(held[1] < 10.0 && held[3] == 20.0, "{held:?}");
         assert!(measured[1] == held[1] && measured[3] > 20.0, "{measured:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn an_extent_around_all_but_an_unresolved_gap_is_a_full_turn() -> Result<(), GeometryRefusal> {
+        let tiny = f64::from_bits(1);
+        let space = GeometrySpace::wgs84_xy();
+        let around = Geometry::new(
+            Kind::LineString,
+            Coords::Points(vec![[0.0, 10.0], [90.0, 10.0], [180.0, 10.0], [-90.0, 10.0], [-tiny, 20.0]]),
+            space.clone(),
+        );
+        let (bounds, result) = extent_of(&[&around]);
+        assert_eq!((bounds[0], bounds[1], bounds[2]), (0.0, 10.0, -tiny));
+        assert_eq!(result, BoxRegion { west: -180.0, south: bounds[1], east: 180.0, north: bounds[3] }.cover());
+        let json: serde_json::Value = serde_json::from_str(&result.js_json()).expect("json");
+        crate::admit_geometry(&Gv::from(&json), &space, &LARGE)?;
+        assert!(crate::predicates::covered_by(&around, &result, &mut GeometryWork::default())?);
+        let (again, _) = extent_of(&[&result]);
+        assert_eq!((again[0], again[2]), (-180.0, 180.0));
+
+        // The short way around, the same two longitudes are one meridian.
+        let meridian = Geometry::new(Kind::LineString, Coords::Points(vec![[-tiny, 10.0], [0.0, 20.0]]), space.clone());
+        assert_eq!(extent_of(&[&meridian]).1.kind, Kind::LineString);
         Ok(())
     }
 

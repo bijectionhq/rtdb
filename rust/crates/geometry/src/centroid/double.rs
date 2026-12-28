@@ -11,6 +11,15 @@ pub(super) struct Double {
 /// The terms of the arctangent series that count below a tangent of 1/32: the next is under 2^-130.
 const SERIES: u32 = 12;
 
+/// Pi, whose second part is what binary64 loses of it.
+const PI: Double = Double { high: core::f64::consts::PI, low: 1.2246467991473532e-16 };
+
+/// Below this the square of a length loses digits to underflow, and in the end all of them.
+const SHORT: f64 = 1e-100;
+/// 2^600 and 2^-600: a product with either is exact, short of underflow.
+const ENLARGED: f64 = f64::from_bits(0x6570_0000_0000_0000);
+const REDUCED: f64 = f64::from_bits(0x1a70_0000_0000_0000);
+
 impl Double {
     const ONE: Self = Self { high: 1.0, low: 0.0 };
 
@@ -91,6 +100,10 @@ fn cross(a: Vector, b: Vector) -> [Double; 3] {
 
 /// The angle whose sine and cosine are to each other as `sine`, above zero, and `cosine`.
 fn angle(sine: Double, cosine: Double) -> Double {
+    // Past a quarter turn, what is missing to half a turn is measured: there the length and the cosine cancel, and near half
+    // a turn the square of the tangent overflows.
+    let obtuse = cosine.high < 0.0;
+    let cosine = if obtuse { cosine.opposite() } else { cosine };
     let length = sine.times(sine).plus(cosine.times(cosine)).root();
     // The tangent of half the angle, halved until its series is short.
     let mut tangent = sine.over(length.plus(cosine));
@@ -104,19 +117,24 @@ fn angle(sine: Double, cosine: Double) -> Double {
         let odd = Double { high: f64::from(2 * k + 1), low: 0.0 };
         Double::ONE.over(odd).minus(square.times(rest))
     });
-    tangent.times(series).scaled(turns)
+    let angle = tangent.times(series).scaled(turns);
+    if obtuse { PI.minus(angle) } else { angle }
 }
 
 /// Half the angle between two directions times the unit normal of their plane: what the arc from `a` to `b` adds to the
 /// moment of the area on its left. None where the directions are opposite, which fixes no plane.
 pub(super) fn arc_moment(a: Vector, b: Vector) -> Option<[Double; 3]> {
     let normal = cross(a, b);
-    let sine = dot(normal, normal).root();
+    let longest = normal.iter().fold(0.0_f64, |longest, part| longest.max(part.high.abs()));
     let cosine = dot(a.map(|high| Double { high, low: 0.0 }), b.map(|high| Double { high, low: 0.0 }));
-    if sine.high == 0.0 {
+    if longest == 0.0 {
         return (cosine.high >= 0.0).then(Default::default);
     }
-    let share = angle(sine, cosine).over(sine).scaled(0.5);
+    // A normal however short fixes the plane, so its length is taken where the squares are in range.
+    let (enlarged, reduced) = if longest < SHORT { (ENLARGED, REDUCED) } else { (1.0, 1.0) };
+    let normal = normal.map(|part| part.scaled(enlarged));
+    let length = dot(normal, normal).root();
+    let share = angle(length.scaled(reduced), cosine).over(length).scaled(0.5);
     Some(normal.map(|part| part.times(share)))
 }
 
@@ -130,6 +148,9 @@ mod tests {
         for (sine, cosine, high, low) in [
             (1.0, 1.0, std::f64::consts::FRAC_PI_4, 3.061616997868383e-17),
             (1.0, 0.0, std::f64::consts::FRAC_PI_2, 6.123233995736766e-17),
+            (1.0, -1.0, 3.0 * std::f64::consts::FRAC_PI_4, 9.184850993605148e-17),
+            (1e-155, -1.0, std::f64::consts::PI, 1.2246467991473532e-16),
+            (1e-300, -1.0, std::f64::consts::PI, 1.2246467991473532e-16),
         ] {
             let found = angle(Double { high: sine, low: 0.0 }, Double { high: cosine, low: 0.0 });
             let off = found.minus(Double { high, low });
@@ -142,5 +163,14 @@ mod tests {
         assert!(arc_moment([1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]).is_none());
         let same = arc_moment([1.0, 0.0, 0.0], [1.0, 0.0, 0.0]).expect("no arc");
         assert_eq!(same.map(Double::rounded), [0.0; 3]);
+    }
+
+    #[test]
+    fn an_arc_just_short_of_half_a_turn_has_the_moment_of_its_plane() {
+        for height in [1e-20, 1e-99, 1e-101, 1e-155, 1e-167, 1e-300, f64::from_bits(1)] {
+            let moment = arc_moment([1.0, 0.0, 0.0], [-1.0, 0.0, height]).expect("a plane").map(Double::rounded);
+            assert!(moment[0] == 0.0 && moment[2] == 0.0, "{height}: {moment:?}");
+            assert!((moment[1] + std::f64::consts::FRAC_PI_2).abs() < 1e-15, "{height}: {moment:?}");
+        }
     }
 }

@@ -26,12 +26,14 @@ use "./read.allium" as read
 -- An extent ignores empty support, a dissolving union ignores empty support and returns GEOMETRYCOLLECTION EMPTY when every present input is empty, and a collection preserves each selected member, including empty and nested geometries.
 -- A geographic extent covers the arcs of its members: a ring along a parallel counts by the outward bow of its edges, and only a band exactly as a box region draws it keeps its latitudes while it is the sole member.
 -- The geometry of an extent covers every position within its bounds: where a side along a parallel would bow into the box, it is moved toward the equator.
+-- Where the gap that an extent leaves is too narrow to give its sides two directions, the geometry of the extent is the band around every longitude.
 -- A call on an extent that is refused leaves the extent as it was.
 -- An arc that ends at a pole keeps to the meridian of its other end, and only an arc that passes over a pole spans every longitude.
 -- A box region without height at a pole is that pole as one point.
 -- A spherical convex hull sorts its vertices by exact gnomonic coordinates, consistent with its exact turns, and refuses a ring beyond the large tier.
 -- Linear referencing measures and interpolates by one angle, which on a sphere frame is that of the sphere itself.
 -- A spherical area has no centroid when the moments of its loops cancel, or when a loop's moment is within the rounding of its vertices.
+-- An edge however little short of half a turn has the moment of its plane, and only an edge between exactly opposite directions is refused.
 -- The moment of a loop is summed at twice the precision of a coordinate, so the centroid of a strip lies within its width.
 -- Collection admission checks the total component, nesting, position, ring and byte bounds after combining the members.
 -- The collection union reducer flattens collections and drops duplicate or empty leaves.

@@ -18661,7 +18661,7 @@ rust/crates/geometry/src/extent.rs	band_candidates	shell	reads the latitudes of 
 rust/crates/geometry/src/extent.rs	band_of_rings	shell	reads where the first and the last ring start and asks drawn_band which band they draw
 rust/crates/geometry/src/extent.rs	bounds	shell	reads the bounds that the longitudes rule names and applies seam_endpoint to both ends
 rust/crates/geometry/src/extent.rs	cartesian_box_geometry	shell	constructs an admissible Point, LineString, or Polygon from Cartesian bounds
-rust/crates/geometry/src/extent.rs	collapsed	shell	compares the directions of the sides of a box and makes equal ones one side
+rust/crates/geometry/src/extent.rs	collapsed	shell	compares the directions of the sides of a box and makes equal ones one side, or a full turn where they are not one the short way around
 rust/crates/geometry/src/extent.rs	compact_spans	shell	sorts and merges overlapping normalized longitude intervals in place
 rust/crates/geometry/src/extent.rs	drawn_band	shell	compares a geometry with the bands that BoxRegion draws for its latitudes, under a scoped reservation
 rust/crates/geometry/src/extent.rs	empty	shell	builds a reach of nothing

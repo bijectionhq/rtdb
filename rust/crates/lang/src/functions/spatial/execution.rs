@@ -501,14 +501,17 @@ fn finish_extent_bounds(
     Ok(match bounds {
         None => (Kind::Polygon, Coords::Empty),
         Some([west, south, east, north]) => {
-            let lo = [west, south];
-            let hi = [west, north];
             // Compare longitudes away from the poles, and keep a complete
             // turn distinct from the single meridian at its seam.
             use super::spatial_step::Envelope;
             let aligned = arcs::direction([west, 0.0]) == arcs::direction([longitude(east), 0.0]);
+            let short = eastward_span(west, east) < 180.0;
+            // A gap too narrow to tell its sides apart leaves a complete turn.
+            let (west, east) = if aligned && !short { (-180.0, 180.0) } else { (west, east) };
+            let lo = [west, south];
+            let hi = [west, north];
             let level = arcs::direction(lo) == arcs::direction(hi);
-            match spatial_step::envelope_step(eastward_span(west, east) < 180.0, aligned, level) {
+            match spatial_step::envelope_step(short, aligned, level) {
                 Envelope::Point => (Kind::Point, Coords::Point(lo)),
                 Envelope::Meridian => {
                     let line = if north - south >= 180.0 { vec![lo, [west, 0.0], hi] } else { vec![lo, hi] };

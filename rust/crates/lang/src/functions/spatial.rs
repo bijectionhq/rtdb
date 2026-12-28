@@ -626,6 +626,20 @@ mod aggregate_tests {
     }
 
     #[test]
+    fn an_extent_around_all_but_an_unresolved_gap_is_a_full_turn() {
+        let tiny = f64::from_bits(1);
+        for (first, last, kind) in [(10, 20, "ST_Polygon"), (0, 0, "ST_LineString")] {
+            let line = geometry(&format!("LINESTRING(0 {first},90 {first},180 {first},-90 {first},-{tiny:e} {last})"));
+            let envelope = call("st_envelope", &[line.clone()]).unwrap();
+            assert_eq!(reduce(Extent, &[line.clone()]).unwrap(), envelope, "{kind}");
+            assert_eq!(call("st_geometrytype", &[envelope.clone()]).unwrap(), Value::Utf8(kind.into()));
+            assert_eq!(call("st_xmin", &[envelope.clone()]).unwrap(), Value::F64(-180.0), "{kind}");
+            assert_eq!(call("st_xmax", &[envelope.clone()]).unwrap(), Value::F64(180.0), "{kind}");
+            assert_eq!(call("st_covers", &[envelope, line]).unwrap(), Value::Bool(true), "{kind}");
+        }
+    }
+
+    #[test]
     fn extent_preserves_duplicate_envelope_bands_and_streams_large_point_groups() {
         let band = call("st_makeenvelope", &[-180., 10., 180., 20.].map(Value::F64)).unwrap();
         let cap = call("st_makeenvelope", &[-180., 80., 180., 90.].map(Value::F64)).unwrap();

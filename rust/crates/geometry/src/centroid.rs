@@ -851,6 +851,21 @@ mod tests {
     }
 
     #[test]
+    fn an_edge_just_short_of_half_a_turn_has_a_centre() -> anyhow::Result<()> {
+        // The first edge passes over the north pole, and the other two lie on one great ellipse through latitude 45. The
+        // area on the left is all but the lune between them.
+        for text in ["POLYGON ((0 0, 180 1e-153, 90 45, 0 0))", "POLYGON ((0 0, 180 1e-165, 90 45, 0 0))"] {
+            let space = crate::GeometrySpace::wgs84_xy();
+            let area = crate::wkt::decode_with_work(text, &space, &crate::STANDARD, &mut GeometryWork::default())?;
+            let Coords::Point(p) = centroid(&area, &mut GeometryWork::default())?.coords else {
+                anyhow::bail!("expected point")
+            };
+            assert!((p[0] + 90.0).abs() < 1e-9 && (p[1] + 67.51995968125657).abs() < 1e-9, "{text}: {p:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn the_centre_of_a_strip_lies_within_its_width() -> anyhow::Result<()> {
         let space = crate::GeometrySpace::wgs84_xy();
         let strip = |west: Pos, east: Pos, width: f64| Geometry::new(
