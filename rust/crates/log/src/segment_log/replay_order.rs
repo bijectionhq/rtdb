@@ -221,25 +221,17 @@ pub(super) fn deliver<T>(
     }
 }
 
-#[cfg(verus_keep_ghost)]
-verus! {
-pub(super) type Position<P> = spec_fn(P) -> u64;
-}
-
 /// A fast read of an unchanged tip owes the same floor and position
 /// checks as replay. A different quorum head withholds the shortcut.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(project): Ghost<Position<P>>
     requires
         records@.len() == 1 ==> position.requires((records@[0].0,)),
-        records@.len() == 1 ==> forall |p: u64|
-            #[trigger] position.ensures((records@[0].0,), p) ==> p == project(records@[0].0),
     ensures
-        out == if records@.len() == 1 && head == applied && floor == held_floor
-            && 0 < floor <= applied && project(records@[0].0) == applied {
-            Some(records@[0].1)
+        if records@.len() == 1 && head == applied && floor == held_floor {
+            exists |point: u64| #[trigger] position.ensures((records@[0].0,), point) &&
+                out == if 0 < floor <= applied && point == applied { Some(records@[0].1) } else { None }
         } else {
-            None
+            out is None
         },
 ))]
 pub(super) fn unchanged<P: Copy, T, F: Fn(P) -> u64>(
@@ -248,13 +240,13 @@ pub(super) fn unchanged<P: Copy, T, F: Fn(P) -> u64>(
     if head != applied || floor != held_floor || records.len() != 1 {
         return None;
     }
-    let mut records = records;
-    let (at, bytes) = records.pop()?;
+    let mut remaining = records;
+    let (at, bytes) = remaining.pop()?;
     let point = position(at);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(position.ensures((at,), point));
-        assert(point == project(at));
+        assert(at == records@[0].0);
     }
     match deliver(floor, head, applied, applied, point, bytes) {
         Delivery::Record(payload, None) => Some(payload),
@@ -432,6 +424,13 @@ pub(super) fn retained_retry(
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod fold_oracle {
     use super::*;
+
+    #[test]
+    fn unchanged_reads_the_projected_position_of_the_only_row() {
+        let page = || vec![((3, 5), "payload")];
+        assert_eq!(unchanged(5, 2, 2, 5, page(), |p| p.1), Some("payload"));
+        assert_eq!(unchanged(5, 2, 2, 5, page(), |p| p.0), None);
+    }
 
     #[test]
     fn page_limit_covers_the_last_position_without_overflow() {

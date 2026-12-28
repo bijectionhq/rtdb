@@ -88,6 +88,10 @@ pub(super) fn page(request: Request, last: u64, committed: u64, from: u64, count
 verus! {
 pub(super) type Decode<T, U, E> = spec_fn(T) -> Result<U, E>;
 
+pub(super) open spec fn decodes_as<T, U, E, F: Fn(T) -> Result<U, E>>(decode: F, project: Decode<T, U, E>) -> bool {
+    forall |t: T, r: Result<U, E>| #[trigger] decode.ensures((t,), r) ==> r == project(t)
+}
+
 pub(super) open spec fn opened<P, T, U, E>(
     before: Seq<U>, records: Seq<(P, T)>, project: Decode<T, U, E>, result: Seq<U>,
 ) -> bool {
@@ -101,12 +105,11 @@ pub(super) open spec fn opened<P, T, U, E>(
 /// Consume the page in order, releasing each record before the next
 /// decode. On error the caller receives no partially opened vector.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(project): Ghost<Decode<T, U, E>>
     requires
         before@.len() + records@.len() <= usize::MAX,
         forall |t: T| #[trigger] decode.requires((t,)),
-        forall |t: T, r: Result<U, E>| #[trigger] decode.ensures((t,), r) ==> r == project(t),
-    ensures match out {
+        exists |project: Decode<T, U, E>| #[trigger] decodes_as(decode, project),
+    ensures forall |project: Decode<T, U, E>| #[trigger] decodes_as(decode, project) ==> match out {
         Ok(items) => items@.len() == before@.len() + records@.len()
             && opened(before@, records@, project, items@),
         Err(error) => exists |i: int| 0 <= i < records@.len()
@@ -124,10 +127,11 @@ pub(super) fn append<P, T, U, E, F: Fn(T) -> Result<U, E>>(
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             before@.len() + records@.len() <= usize::MAX,
-            opened(before@, records@, project, items@),
+            before@.len() <= items@.len() <= before@.len() + records@.len(),
+            forall |project: Decode<T, U, E>| #[trigger] decodes_as(decode, project) ==>
+                opened(before@, records@, project, items@),
             iter.remaining() == records@.skip(items@.len() - before@.len()),
             forall |t: T| #[trigger] decode.requires((t,)),
-            forall |t: T, r: Result<U, E>| #[trigger] decode.ensures((t,), r) ==> r == project(t),
         decreases before@.len() + records@.len() - items@.len(),
     ))]
     loop {
@@ -137,7 +141,9 @@ pub(super) fn append<P, T, U, E, F: Fn(T) -> Result<U, E>>(
         proof! {
             let i = items@.len() - before@.len();
             assert(record == records@[i].1);
-            assert(decoded == project(records@[i].1));
+            assert(decode.ensures((record,), decoded));
+            assert forall |project: Decode<T, U, E>| #[trigger] decodes_as(decode, project) implies
+                decoded == project(records@[i].1) by {}
             assert(iter.remaining() =~= records@.skip(i + 1));
         }
         let item = decoded?;

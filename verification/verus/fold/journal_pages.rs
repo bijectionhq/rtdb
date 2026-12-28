@@ -389,10 +389,8 @@ fn unchanged_verifies_one_anchor<D>(
     let Resume::Current = quick else { return; };
     assert(warm is Verify);
     let ghost page = records@;
-    let ghost project = |p: u64| p;
     let position = |p: u64| -> (q: u64) ensures q == p, { p };
-    let opened = #[verus_spec(with Ghost(project))]
-        crate::replay_order::unchanged(applied, held_floor, floor, head, records, position);
+    let opened = crate::replay_order::unchanged(applied, held_floor, floor, head, records, position);
     assert((opened is Some) <==> (page.len() == 1 && page[0].0 == applied
         && 0 < held_floor <= applied && floor == held_floor && head == selected));
     let Some(observed) = opened else { return; };

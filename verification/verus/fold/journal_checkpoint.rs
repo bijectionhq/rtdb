@@ -97,7 +97,8 @@ fn packet_first_failure<T, E>(records: Vec<(u64, Result<T, E>)>, first: usize)
     assert(first < count);
     let read = |r: Result<T, E>| -> (v: Result<T, E>) ensures v == r { r };
     let ghost project = |r: Result<T, E>| r;
-    let output = #[verus_spec(with Ghost(project))] packet::append(Vec::new(), records, read);
+    assert(packet::decodes_as(read, project));
+    let output = packet::append(Vec::new(), records, read);
     proof {
         assert(project(records@[first as int].1) is Err);
         assert(output == Err(records@[first as int].1->Err_0));
@@ -194,8 +195,8 @@ fn packet_trace(previous: u64, last: u64, count: usize, pages: Vec<Response>)
         let decode = |row: Result<[u8; 32], u64>| -> (v: Result<[u8; 32], u64>)
             ensures v == row { row };
         let ghost project = |row: Result<[u8; 32], u64>| row;
-        let decoded = #[verus_spec(with Ghost(project))]
-            packet::append(opened, records, decode);
+        assert(packet::decodes_as(decode, project));
+        let decoded = packet::append(opened, records, decode);
         let Ok(items) = decoded else { return None };
         proof {
             assert(rows(pages@, i + 1) == prior_rows + records@);
