@@ -830,10 +830,13 @@ class LogShellTests(ShellCase):
                 "error-as-answer", "a failed read says nothing of the thing unless the error is listed", original, mutants)
 
         for law, original, mutants in (
-            ("a 404 is an absence only under a code that names the thing", "        (Some(400 | 404), Some(code)) => absent_codes.contains(&code),",
-             ("        (Some(404), None | Some(\"NotFound\")) => true,\n        (Some(400 | 404), Some(code)) => absent_codes.contains(&code),",)),
-            ("a HEAD that finds nothing asks whether the bucket is there", "acts::get_bucket_versioning(&client).bucket(&bucket).send().await.map_err(|error| Error::Remote {",
-             ("let _ = acts::get_bucket_versioning(&client).bucket(&bucket).send().await.map_err(|error| Error::Remote {",)),
+            ("the S3 mount binds conditional writes and version selection to the shared provider",
+             "precondition: conditional_etag, selector: exact_version",
+             ("precondition: |_| Ok(()), selector: exact_version", "precondition: conditional_etag, selector: |_| Ok(())")),
+            ("S3 point reads propagate provider errors before interpreting absence", "store.get(key.as_str()).await.map_err(|e| failure(key.as_str(), e))",
+             ("store.get(key.as_str()).await.or(Ok(None))",)),
+            ("S3 head reports absence only after an empty tagged read", "let (body, tag) = self.get_tagged(key, ctx).await?.ok_or_else",
+             ("let (body, tag) = self.get_tagged(key, ctx).await.ok().flatten().ok_or_else",)),
         ):
             self.check_rejected_replacements("error-as-answer", law, original, mutants)
 

@@ -72,7 +72,6 @@
         "rust/crates/log/src/unread.rs",
         "rust/crates/pgwire/src/connection.rs",
         "rust/crates/read-tiers/src/disk_cache.rs",
-        "rust/crates/s3/src/blob_store.rs",
         "rust/crates/unit-store/src/unit_store.rs",
         "rust/crates/writer/src/pipeline/replay.rs",
         "rust/crates/writer/src/pipeline/test_support/cell.rs",
@@ -134,12 +133,18 @@
       }
     },
     {
+      "paths": ["rust/crates/s3/src/open.rs"],
+      "require": {
+        "the S3 mount binds conditional writes and version selection to the shared provider": "let storage = Storage::Cloud\\(Source::S3 \\{ objects, precondition: conditional_etag, selector: exact_version \\}, history\\);\\s*Ok\\(Provider::remote\\(storage, prefix, io, entropy, namespace, \"s3\", holds, expiry\\)\\)"
+      }
+    },
+    {
       "paths": [
-        "rust/crates/s3/src/blob_store.rs"
+        "rust/crates/blob/src/provider.rs"
       ],
       "require": {
-        "a 404 is an absence only under a code that names the thing": "fn\\s+missing_response<[^>]*>\\([^{]*\\{\\s+match\\s+[^{]*\\{\\s+\\(Some\\(400\\s+\\|\\s+404\\),\\s+Some\\(code\\)\\)\\s+=>\\s+absent_codes\\.contains\\(&code\\),\\s+_\\s+=>\\s+false,",
-        "a HEAD that finds nothing asks whether the bucket is there": "Err\\(error\\)\\s+if\\s+missing_unnamed\\(&error\\)\\s+=>\\s+\\{\\s+acts::get_bucket_versioning\\(&client\\)\\.bucket\\(&bucket\\)\\.send\\(\\)\\.await\\.map_err\\([\\s\\S]*?\\}\\)\\?;\\s+return\\s+Err\\(Error::MissingObject\\("
+        "S3 point reads propagate provider errors before interpreting absence": "async fn get_tagged\\([^{]*\\{\\s*let key = self\\.physical\\(key\\)\\?;\\s*self\\.run\\(ctx, 0, move \\|store\\| async move \\{\\s*store\\.get\\(key\\.as_str\\(\\)\\)\\.await\\.map_err\\(\\|e\\| failure\\(key\\.as_str\\(\\), e\\)\\)\\s*\\}\\)\\.await\\s*\\}",
+        "S3 head reports absence only after an empty tagged read": "async fn head\\([^{]*\\{\\s*let \\(body, tag\\) = self\\.get_tagged\\(key, ctx\\)\\.await\\?\\.ok_or_else\\(\\|\\| Error::MissingObject\\(key\\.to_string\\(\\)\\)\\)\\?;"
       }
     }
   ]

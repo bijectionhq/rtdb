@@ -95,11 +95,11 @@
     },
     {
       "paths": [
-        "rust/crates/s3/src/blob_store.rs"
+        "rust/crates/blob/src/provider.rs"
       ],
       "require": {
-        "S3 allocation records only an upload ID before the parts worker runs": "async fn allocate_fork\\([^{]*\\{[^{}]*self\\.io\\.run_async\\(&ctx, async move \\{\\s*let upload_id = allocate_multipart\\(\\s*&client, &bucket, &physical, &key, UploadOperationId::from_uuid\\(id\\.0\\),\\s*\\)\\.await[\\s\\S]*?Ok\\(ForkUploadToken::mint\\(id, namespace, key, FORK_UPLOAD, upload_id\\.as_bytes\\(\\)\\)\\)\\s*\\}\\)\\.await\\s*\\}\\s*async fn transfer_fork\\([^{]*\\{\\s*let upload_id = fork_multipart_id\\(token, &self\\.namespace\\)\\?\\.to_owned\\(\\);[^{}]*async move \\{\\s*let \\(parts, digest, size\\) = upload_parts\\(&client, &bucket, &physical, &key, &upload_id, payload\\)",
-        "S3 cancels the upload that its own token names": "async fn cancel_fork\\([^{]*\\{\\s*let upload_id = fork_multipart_id\\(token, &self\\.namespace\\)\\?\\.to_owned\\(\\);\\s*let key = token\\.key\\(\\)\\.clone\\(\\);[^{}]*async move \\{\\s*abort_multipart\\(&client, &bucket, &physical, &key, &upload_id\\)"
+        "S3 fork allocation writes only the marker and transfer checks it before replacing it": "let token = ForkUploadToken::mint\\(id, self\\.namespace\\.clone\\(\\), key\\.clone\\(\\), FORK, nonce\\.0\\.as_bytes\\(\\)\\);\\s*let stage = self\\.stage_key\\(&self\\.fork_upload\\(&token\\)\\?\\)\\?;\\s*self\\.run\\(&ReadContext::foreground\\(\\), 1, move \\|store\\| async move \\{\\s*store\\.put_if_none_match\\(stage\\.as_str\\(\\), Bytes::from_static\\(b\"F\"\\)\\)\\.await\\.map_err\\(\\|e\\| failure\\(stage\\.as_str\\(\\), e\\)\\)\\s*\\}\\)\\.await\\?;\\s*Ok\\(token\\)\\s*\\}\\s*async fn transfer_fork\\([^{]*\\{\\s*let upload = self\\.fork_upload\\(token\\)\\?;\\s*let stage = self\\.stage_key\\(&upload\\)\\?;[^{}]*\\{\\s*let name = stage\\.as_str\\(\\);\\s*let \\(body, tag\\) = store\\.get\\(name\\)\\.await\\.map_err\\(\\|e\\| failure\\(name, e\\)\\)\\?\\s*\\.ok_or_else\\(\\|\\| Error::MissingObject\\(name\\.into\\(\\)\\)\\)\\?;\\s*if !provider_w47_step::fork_allocated\\(&body\\) \\{\\s*return Err\\([^;]*;\\s*\\}\\s*store\\.put_if_match\\(name, ready, tag\\)",
+        "S3 cancellation aborts the upload derived from its own fork token": "async fn cancel_fork\\([^{]*\\{\\s*let abort = self\\.abort\\(&self\\.fork_upload\\(token\\)\\?\\)\\.await\\?;\\s*let status = if abort\\.is_fenced\\(\\) \\{ ForkCancellation::Fenced \\} else \\{ ForkCancellation::Unconfirmed \\};\\s*Ok\\(token\\.reply\\(\\(\\), status\\)\\)"
       }
     },
     {

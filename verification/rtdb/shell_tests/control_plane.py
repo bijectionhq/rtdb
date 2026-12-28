@@ -3544,14 +3544,18 @@ class ControlPlaneShellTests(ShellCase):
             "const MAX_LIVE_UPLOADS: usize = 64;", ("const MAX_LIVE_UPLOADS: usize = 65;",),
         )
         self.check_rejected_replacements(
-            shell, "S3 allocation records only an upload ID before the parts worker runs",
-            "let upload_id = fork_multipart_id(token, &self.namespace)?.to_owned();\n        let key = token.key().clone();\n        let operation_id",
-            ("let upload_id = String::new();\n        let key = token.key().clone();\n        let operation_id",),
+            shell, "S3 fork allocation writes only the marker and transfer checks it before replacing it",
+            'store.put_if_none_match(stage.as_str(), Bytes::from_static(b"F"))',
+            ('store.put_if_none_match(stage.as_str(), Bytes::from_static(b"R"))',),
         )
         self.check_rejected_replacements(
-            shell, "S3 cancels the upload that its own token names",
-            "let upload_id = fork_multipart_id(token, &self.namespace)?.to_owned();\n        let key = token.key().clone();\n        let physical",
-            ("let upload_id = String::new();\n        let key = token.key().clone();\n        let physical",),
+            shell, "S3 fork allocation writes only the marker and transfer checks it before replacing it",
+            "if !provider_w47_step::fork_allocated(&body) {", ("if false {",),
+        )
+        self.check_rejected_replacements(
+            shell, "S3 cancellation aborts the upload derived from its own fork token",
+            "let abort = self.abort(&self.fork_upload(token)?).await?;",
+            ("return Ok(token.reply((), ForkCancellation::Fenced));",),
         )
         self.check_rejected_replacements(
             shell, "a transfer receipt binds the handle and exact bytes after terminal evidence",
