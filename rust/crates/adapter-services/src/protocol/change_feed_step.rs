@@ -11,9 +11,8 @@ pub(crate) enum Frame<T> { Control(T), Released }
 /// The wire outcome without its payload. The stream can send control traffic between released batches.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Event {
-    Missing, Page, Refusal, Restored, Registered, InterestRefused, Unregistered, Ended,
+    Missing, Page, Refusal, Restored, Control,
     FloorsAdvanced, RetainedFloorAdvanced, WitnessInvalidated,
-    AuthorityRegistered, AuthorityRenewed, AuthorityRefused, AuthorityUnregistered, AuthorityEnded,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -24,10 +23,7 @@ pub(super) fn requires_release(event: Event) -> bool {
     match event {
         Event::Page | Event::WitnessInvalidated | Event::Restored
         | Event::FloorsAdvanced | Event::RetainedFloorAdvanced => true,
-        Event::Missing | Event::Refusal | Event::Registered | Event::InterestRefused
-        | Event::Unregistered | Event::Ended
-        | Event::AuthorityRegistered | Event::AuthorityRenewed
-        | Event::AuthorityRefused | Event::AuthorityUnregistered | Event::AuthorityEnded => false,
+        Event::Missing | Event::Refusal | Event::Control => false,
     }
 }
 

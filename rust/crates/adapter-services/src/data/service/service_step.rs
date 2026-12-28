@@ -227,3 +227,14 @@ pub fn stream_witness<W>(routed: bool, installed: Option<W>) -> Option<W> {
 pub(super) fn table_read_shape(describes: bool, versions: bool, no_join: bool, implicit: bool) -> bool {
     no_join && !describes && !versions && !implicit
 }
+
+/// The requested delivery format must agree with the authenticated route.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(true) <==> routed && (relayed || ingress),
+    out == Some(false) <==> !routed && !relayed && !ingress,
+    out is None <==> routed != (relayed || ingress),
+))]
+pub(super) fn change_delivery(routed: bool, relayed: bool, ingress: bool) -> Option<bool> {
+    let peer = relayed || ingress;
+    if routed == peer { Some(peer) } else { None }
+}

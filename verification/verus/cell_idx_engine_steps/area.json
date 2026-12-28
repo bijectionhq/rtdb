@@ -92,6 +92,7 @@
     "proof::service_step::single_witness": "rust/crates/adapter-services/src/data/service/service_step.rs",
     "proof::service_step::unary_delivery": "rust/crates/adapter-services/src/data/service/service_step.rs",
     "proof::service_step::frame_delivery": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::change_delivery": "rust/crates/adapter-services/src/data/service/service_step.rs",
     "proof::laws::routed_frame": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::laws::peer_witness_delivery": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::due_step::may_publish_minimum": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
@@ -100,6 +101,23 @@
     "proof::service_step::stream_witness": "rust/crates/adapter-services/src/data/service/service_step.rs"
   },
   "controls": {
+    "delegation_selects_peer_codec": {
+      "defect": "A direct caller selects peer framing with an untrusted header.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    if routed == peer { Some(peer) } else { None }",
+          "replace": "    Some(routed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "function": "change_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "role_reads_join": {
       "defect": "A table role binds a joined read without checking its other input.",
       "mutate": [

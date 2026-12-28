@@ -29,7 +29,7 @@ fn observations_never_bypass_release(event: change_feed_step::Event) {
     let release = change_feed_step::requires_release(event);
     assert(!release ==> !(event is Page || event is WitnessInvalidated || event is Restored
         || event is FloorsAdvanced || event is RetainedFloorAdvanced));
-    assert(event is Refusal || event is CursorAcknowledged || event is AuthorityEnded ==> !release);
+    assert(event is Refusal || event is Missing || event is Control ==> !release);
 }
 
 fn a_long_padding_run_is_always_scientific(length: usize, scale: i32)

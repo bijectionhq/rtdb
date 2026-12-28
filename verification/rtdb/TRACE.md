@@ -917,7 +917,7 @@ The table says what is registered. A run record says what passed.
 | [`cell_call_access`](../verus/cell_call_access/area.json) | 12 | 8 | `rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs`, `rust/crates/adapter-services/src/data/service/call_step.rs` |
 | [`cell_curve`](../verus/cell_curve/area.json) | 23 | 20 | `rust/crates/geometry/src/cells/curve.rs`, `rust/crates/geometry/src/cells/id.rs` |
 | [`cell_faces`](../verus/cell_faces/area.json) | 3 | 4 | `rust/crates/geometry/src/cells/faces.rs`, `rust/crates/geometry/src/float.rs` |
-| [`cell_idx_engine_steps`](../verus/cell_idx_engine_steps/area.json) | 84 | 77 | `rust/crates/adapter-services/src/data/service/service_step.rs`, `rust/crates/cell-registers/src/records/records_step.rs`, `rust/crates/cell/src/maintenance/due_queue/due_step.rs`, `rust/crates/index/src/section/section_step.rs` |
+| [`cell_idx_engine_steps`](../verus/cell_idx_engine_steps/area.json) | 85 | 78 | `rust/crates/adapter-services/src/data/service/service_step.rs`, `rust/crates/cell-registers/src/records/records_step.rs`, `rust/crates/cell/src/maintenance/due_queue/due_step.rs`, `rust/crates/index/src/section/section_step.rs` |
 | [`cell_ranges`](../verus/cell_ranges/area.json) | 7 | 11 | `rust/crates/columnar/src/cell_ranges.rs` |
 | [`cell_rounds`](../verus/cell_rounds/area.json) | 3 | 5 | `rust/crates/cell-membership/src/membership/rounds.rs`, `rust/crates/effects/src/actor/contract.rs` |
 | [`cell_rules`](../verus/cell_rules/area.json) | 9 | 9 | `rust/crates/format/src/batch/cell_rules.rs` |

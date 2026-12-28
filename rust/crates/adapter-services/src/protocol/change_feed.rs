@@ -127,18 +127,12 @@ pub fn answers(reply: &rtdb_adapter_api::v1::ChangesFrame) -> bool {
             | Outcome::ArrowIpc(_) | Outcome::Trailer(_) | Outcome::ScanRestored(_)) => Event::Page,
         Some(Outcome::Refusal(_)) => Event::Refusal,
         Some(Outcome::Restored(_)) => Event::Restored,
-        Some(Outcome::Registered(_)) => Event::Registered,
-        Some(Outcome::InterestRefused(_)) => Event::InterestRefused,
-        Some(Outcome::Unregistered(_)) => Event::Unregistered,
-        Some(Outcome::Ended(_)) => Event::Ended,
         Some(Outcome::FloorsAdvanced(_)) => Event::FloorsAdvanced,
         Some(Outcome::RetainedFloorAdvanced(_)) => Event::RetainedFloorAdvanced,
         Some(Outcome::WitnessInvalidated(_)) => Event::WitnessInvalidated,
-        Some(Outcome::AuthorityRegistered(_)) => Event::AuthorityRegistered,
-        Some(Outcome::AuthorityRenewed(_)) => Event::AuthorityRenewed,
-        Some(Outcome::AuthorityRefused(_)) => Event::AuthorityRefused,
-        Some(Outcome::AuthorityUnregistered(_)) => Event::AuthorityUnregistered,
-        Some(Outcome::AuthorityEnded(_)) => Event::AuthorityEnded,
+        Some(Outcome::Registered(_) | Outcome::InterestRefused(_) | Outcome::Unregistered(_) | Outcome::Ended(_)
+            | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_) | Outcome::AuthorityRefused(_)
+            | Outcome::AuthorityUnregistered(_) | Outcome::AuthorityEnded(_)) => Event::Control,
     })
 }
 

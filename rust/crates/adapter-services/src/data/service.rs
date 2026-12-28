@@ -483,13 +483,8 @@ fn released_feed(
         while let Some(frame) = feed.next().await {
             match frame? {
                 FeedFrame::Control(reply) => {
-                    if crate::protocol::change_feed::answers(&reply) {
-                        Err(internal_status("A change feed answer was sent as a control message", RefusalEffect::NotApplied))?;
-                    }
-                    let source = frame_witness(&witness).await?;
-                    let witness = service_step::frame_delivery(source, None)
-                        .map_err(|_| relay_read_deadline())?;
-                    yield Delivery::changes(reply, witness);
+                    let delivery = control_delivery(reply, &witness).await?;
+                    yield delivery;
                 }
                 FeedFrame::Released(replies) => {
                     let source = frame_witness(&witness).await?;
@@ -502,6 +497,15 @@ fn released_feed(
             }
         }
     })
+}
+
+async fn control_delivery(reply: v1::ChangesFrame, witness: &FeedWitness) -> Result<Delivery, Status> {
+    if crate::protocol::change_feed::answers(&reply) {
+        return Err(internal_status("A change feed answer was sent as a control message", RefusalEffect::NotApplied));
+    }
+    let source = frame_witness(witness).await?;
+    let witness = service_step::frame_delivery(source, None).map_err(|_| relay_read_deadline())?;
+    Ok(Delivery::changes(reply, witness))
 }
 
 /// Sample the serving keeper once per control reply or checked batch.
@@ -1505,8 +1509,10 @@ impl RtdbService {
         use rtdb_adapter_api::v1::changes_request::Command;
         let admitted = Admitted::of(&request)?;
         // A caller-supplied delegation header alone cannot select the peer codec.
-        let peer = admitted.origin().relayed || request.extensions().get::<rtdb_grpc::origin::CellIngressConnection>().is_some();
-        if admitted.routed_delivery() != peer { return Err(relay_read_deadline()); }
+        let peer = service_step::change_delivery(
+            admitted.routed_delivery(), admitted.origin().relayed,
+            request.extensions().get::<rtdb_grpc::origin::CellIngressConnection>().is_some(),
+        ).ok_or_else(relay_read_deadline)?;
         let controls = self.admit_controls(&admitted, request.metadata(), false)?;
         let deadline = controls.deadline;
         let origin = admitted.origin();
@@ -1522,24 +1528,32 @@ impl RtdbService {
             Command::Scan(scan) => {
                 require_owner_scope(origin.authorized_pool.is_some(), false)?;
                 if run_until(&admitted, self.0.monotonic.as_ref(), deadline, commands.message(), RefusalEffect::NotApplied).await??.is_some() { return Err(invalid()); }
-                let request = Request::from_parts(metadata, extensions, scan);
-                let mut answer = self.statements()?.changes(request).await?;
-                let witness = if peer {
-                    let witness = relay_witness(answer.metadata());
-                    answer.metadata_mut().remove(DELEGATION_HEADER);
-                    witness
-                } else { None };
-                return Ok(answer.map(|frames| frames.map_ok(move |reply| Delivery { reply, witness: witness.clone() }).boxed()));
+                return self.scan_changes(Request::from_parts(metadata, extensions, scan), peer).await;
             }
             command => v1::ChangesRequest { command: Some(command) },
         };
-        let commands = commands.and_then(move |next| futures::future::ready(match next.command {
-            Some(Command::Scan(_)) | None => Err(invalid()),
-            Some(command) => Ok(v1::ChangesRequest { command: Some(command) }),
-        })).boxed();
+        let commands = Self::interest_commands(commands);
         require_owner_scope(origin.authorized_pool.is_some(),
             matches!(first.command.as_ref(), Some(Command::Open(open)) if open.owner_scope.is_some()))?;
         self.open_changes(admitted, metadata, first, commands, deadline).await
+    }
+
+    fn interest_commands(commands: Streaming<v1::ChangesRequest>) -> Replies<v1::ChangesRequest> {
+        use v1::changes_request::Command;
+        commands.and_then(|next| futures::future::ready(match next.command {
+            Some(Command::Scan(_)) | None => Err(invalid_request_status("Changes needs one scan or an interest stream")),
+            Some(command) => Ok(v1::ChangesRequest { command: Some(command) }),
+        })).boxed()
+    }
+
+    async fn scan_changes(&self, request: Request<v1::ChangesScan>, peer: bool) -> Result<Response<Replies<Delivery>>, Status> {
+        let mut answer = self.statements()?.changes(request).await?;
+        let witness = if peer {
+            let witness = relay_witness(answer.metadata());
+            answer.metadata_mut().remove(DELEGATION_HEADER);
+            witness
+        } else { None };
+        Ok(answer.map(|frames| frames.map_ok(move |reply| Delivery::changes(reply, witness.clone())).boxed()))
     }
 
     async fn open_changes(
