@@ -28,6 +28,13 @@ theorem link_region_cell (sought : Option Nat) (posted : Nat) :
 #print axioms link_region_cell
 #print axioms PageLaws.region_cell_unique
 
+theorem link_admits_spatial_row (allowed valid : Bool) :
+    admits_spatial_row allowed valid ↔ PageLaws.spatialCandidate allowed valid := by
+  rfl
+
+#print axioms link_admits_spatial_row
+#print axioms PageLaws.denied_spatial_candidate
+
 theorem link_posting_belongs (samePlace inside : Bool) :
     posting_belongs samePlace inside ↔ PageLaws.expiryPosting samePlace inside := by
   rfl

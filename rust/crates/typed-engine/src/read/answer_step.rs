@@ -21,12 +21,11 @@ pub open spec fn loses(counted: bool, incumbent: bool, dearer: bool) -> bool {
 }
 }
 
-/// Opening a posting list is safe only when every version at the selected places is visible.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (unrestricted || admitted_places),
-))]
-pub(super) fn posting_access_step(unrestricted: bool, admitted_places: bool) -> bool {
-    unrestricted || admitted_places
+/// Committed and staged spatial candidates must both pass database access and valid time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (allowed && valid)))]
+// lean-link: served_page = RTDB.Read.PageLaws.spatialCandidate
+pub(super) fn admits_spatial_row(allowed: bool, valid: bool) -> bool {
+    allowed && valid
 }
 
 /// Row evidence also covers a count over a fixed set of places without staged edits.
@@ -41,7 +40,7 @@ pub(super) fn capture_step(rows: bool, count: bool, unstaged: bool, closed: bool
     ensures out == (visible && valid && admitted && (membership ==> selected)),
 ))]
 pub(super) fn addition_step(visible: bool, valid: bool, admitted: bool, membership: bool, selected: bool) -> bool {
-    visible && valid && admitted && (!membership || selected)
+    admits_spatial_row(visible, valid) && admitted && (!membership || selected)
 }
 
 /// How many candidates an ordered page reads at once. It looks one row past its end.
@@ -246,5 +245,21 @@ mod expiry_tests {
         assert!(!visible(true, true, false));
         assert!(!visible(true, false, true));
         assert!(visible(true, true, true));
+    }
+}
+
+#[cfg(test)]
+mod spatial_tests {
+    use super::{addition_step, admits_spatial_row};
+
+    #[test]
+    fn committed_and_staged_spatial_candidates_share_access_and_valid_time() {
+        for (allowed, valid, expected) in [(false, false, false), (false, true, false), (true, false, false), (true, true, true)] {
+            assert_eq!(admits_spatial_row(allowed, valid), expected);
+            assert_eq!(addition_step(allowed, valid, true, false, false), expected);
+            assert_eq!(addition_step(allowed, valid, true, true, true), expected);
+        }
+        assert!(!addition_step(true, true, false, false, true));
+        assert!(!addition_step(true, true, true, true, false));
     }
 }

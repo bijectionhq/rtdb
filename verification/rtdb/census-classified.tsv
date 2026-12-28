@@ -36130,14 +36130,14 @@ rust/crates/typed-engine/src/read/primary.rs	unresolved	shell	thin primary-read 
 rust/crates/typed-engine/src/read/primary.rs	unwrap_window_read	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	value_matches_vectorized_column	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	walk	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
-rust/crates/typed-engine/src/read/spatial_filter.rs	answer	shell	resolves spatial-filter candidates, applies staged and visibility rules, and feeds row_answer_bounded
-rust/crates/typed-engine/src/read/spatial_filter.rs	candidates	shell	seeks a covering spatial index for a filter conjunct or falls back to place rows
+rust/crates/typed-engine/src/read/spatial_filter.rs	answer	shell	Applies addition_step to staged rows and passes the committed and staged candidates to row_answer_bounded.
+rust/crates/typed-engine/src/read/spatial_filter.rs	candidates	shell	Uses the spatial index only with database access and passes admits_spatial_row to both indexed and partition reads.
 rust/crates/typed-engine/src/read/spatial_filter.rs	evidence	shell	charges and captures committed versions and staged units for eligible spatial answers
 rust/crates/typed-engine/src/read/spatial_filter.rs	indexed_candidates	shell	opens spatial ranges and resolves bounded nomination batches against point rows
 rust/crates/typed-engine/src/read/spatial_filter.rs	membership_expiry	shell	scans live membership expiries when no spatial section supplied a footprint
 rust/crates/typed-engine/src/read/spatial_filter.rs	nominate	shell	groups surviving spatial postings by point and charges each key and version
-rust/crates/typed-engine/src/read/spatial_filter.rs	place_candidates	shell	reads place ranges through the source label gate and excludes shadowed rows
-rust/crates/typed-engine/src/read/spatial_filter.rs	retain_batch	shell	filters a bounded batch of resolved spatial-filter rows by visibility, valid time, and staged edits
+rust/crates/typed-engine/src/read/spatial_filter.rs	place_candidates	shell	Reads the requested partitions and excludes rows rejected by the supplied admission check or shadowed by staged edits.
+rust/crates/typed-engine/src/read/spatial_filter.rs	retain_batch	shell	Keeps nominated versions that pass the supplied admission check, charging once per version and retaining bytes per slice.
 rust/crates/typed-engine/src/read/work.rs	add_duration	shell	counted_nanos and added decide
 rust/crates/typed-engine/src/read/work.rs	discard	shell	clears the work where it is kept
 rust/crates/typed-engine/src/read/work.rs	elapsed	shell	passes the time since the start to add_duration

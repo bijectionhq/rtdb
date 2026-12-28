@@ -111,18 +111,14 @@ async fn indexed_candidates<S: SectionSource>(
 #[allow(clippy::too_many_arguments)]
 async fn candidates<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    (access, _visibility): (RankedAccess, Option<&str>), now: Timestamp,
+    access: RankedAccess, now: Timestamp,
     budget: &mut S::Budget, work: Option<&mut QueryWork>,
 ) -> Result<(Candidates, Option<ReadFootprint>)> {
     let predicate = &query.predicate;
-    let admits = |row: &Row| {
-        access.rows().is_allowed()
-            && predicate.valid.admits(&row.valid)
-    };
-    // Opening a mixed-label section itself charges every posting before any point
-    // can be resolved. Read those places through the source's label gate instead.
+    let allowed = access.rows().is_allowed();
+    let admits = |row: &Row| answer_step::admits_spatial_row(allowed, predicate.valid.admits(&row.valid));
     let index = index::spatial_filter(&defined.def, predicate)
-        .filter(|_| access == RankedAccess::Unrestricted);
+        .filter(|_| allowed);
     let Some((index, area)) = index else {
         let groups = place_candidates(source, defined, query, places, admits, budget, work).await?;
         return Ok((groups, None));
@@ -165,11 +161,11 @@ fn membership_expiry(query: &Query, indexed: bool, groups: &Candidates, now: Tim
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn answer<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    (access, visibility): (RankedAccess, Option<&str>), now: Timestamp, additions: &[&Row],
+    access: RankedAccess, now: Timestamp, additions: &[&Row],
     budget: &mut S::Budget, mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<(Answer<AdapterRow>, Option<ReadFootprint>, Option<RowEvidence>, Option<Timestamp>)> {
     let (groups, footprint) = candidates(
-        source, defined, query, places, (access, visibility), now, budget, work.as_deref_mut(),
+        source, defined, query, places, access, now, budget, work.as_deref_mut(),
     ).await?;
     let predicate = &query.predicate;
     let membership = predicate.has_membership();

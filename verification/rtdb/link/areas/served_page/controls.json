@@ -168,6 +168,13 @@
     "theorem": "link_keeps_newest"
   },
   {
+    "name": "a_spatial_candidate_ignores_valid_time",
+    "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "find": "out == (allowed && valid)",
+    "replace": "out == allowed",
+    "theorem": "link_admits_spatial_row"
+  },
+  {
     "name": "expiry_posting_ignores_place",
     "file": "rust/crates/typed-engine/src/read/answer_step.rs",
     "find": "out == (same_place && inside)",

@@ -137756,7 +137756,7 @@
         "rtdb_typed_engine::read::analytics::analytics_step::widest": "rust/crates/typed-engine/src/read/analytics_step.rs",
         "rtdb_typed_engine::read::answer_step::addition_step": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::capture_step": "rust/crates/typed-engine/src/read/answer_step.rs",
-        "rtdb_typed_engine::read::answer_step::posting_access_step": "rust/crates/typed-engine/src/read/answer_step.rs",
+        "rtdb_typed_engine::read::answer_step::admits_spatial_row": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::batch_rows": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::can_resume": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::cells_left": "rust/crates/typed-engine/src/read/answer_step.rs",
@@ -138406,12 +138406,12 @@
           "replace": "    sweep || reclaim || seed\n}",
           "defect": "Deny the writer a canonical index activation page."
         },
-        "spatial_posting_labels": {
-          "function": "rtdb_typed_engine::read::answer_step::posting_access_step",
+        "spatial_candidate_ignores_access": {
+          "function": "rtdb_typed_engine::read::answer_step::admits_spatial_row",
           "file": "rust/crates/typed-engine/src/read/answer_step.rs",
-          "find": "    unrestricted || admitted_places\n}",
-          "replace": "    unrestricted || !admitted_places\n}",
-          "defect": "Open mixed-label posting lists before filtering individual rows."
+          "find": "    allowed && valid\n}",
+          "replace": "    valid\n}",
+          "defect": "Admit a valid spatial candidate despite denied database access."
         },
         "spatial_count_erasure": {
           "function": "rtdb_typed_engine::read::answer_step::capture_step",
@@ -138423,8 +138423,8 @@
         "spatial_membership_gate": {
           "function": "rtdb_typed_engine::read::answer_step::addition_step",
           "file": "rust/crates/typed-engine/src/read/answer_step.rs",
-          "find": "    visible && valid && admitted && (!membership || selected)",
-          "replace": "    visible && valid && admitted",
+          "find": "    admits_spatial_row(visible, valid) && admitted && (!membership || selected)",
+          "replace": "    admits_spatial_row(visible, valid) && admitted",
           "defect": "Include staged rows outside the selected membership."
         },
         "a_block_with_credit_and_spends_is_accepted": {

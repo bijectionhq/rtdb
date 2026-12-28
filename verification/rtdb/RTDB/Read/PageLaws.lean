@@ -40,6 +40,13 @@ theorem region_cell_unique {sought : Option Nat} {first second : Nat}
     (one : regionCell sought first) (two : regionCell sought second) : first = second :=
   Option.some.inj (Eq.trans (Eq.symm one) two)
 
+/-- A spatial nomination can contribute a row only with database access and a matching valid time. -/
+def spatialCandidate (allowed valid : Bool) : Prop :=
+  allowed = true ∧ valid = true
+
+theorem denied_spatial_candidate (valid : Bool) : ¬ spatialCandidate false valid := by
+  simp [spatialCandidate]
+
 /-- The expiry posting belongs to this place and the unconsumed key range. -/
 def expiryPosting (samePlace inside : Bool) : Prop :=
   samePlace = true ∧ inside = true

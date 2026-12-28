@@ -1721,7 +1721,7 @@ async fn answer_at<S: SectionSource>(
                 let (places, ranked) = RankedAccess::scope(places, visibility, access);
                 let mut telemetry = work.get_mut(number);
                 let result = spatial_filter::answer(
-                    captured, defined, query, &places, (ranked, visibility), expiry_at, &staged_additions[number],
+                    captured, defined, query, &places, ranked, expiry_at, &staged_additions[number],
                     admission, telemetry.as_deref_mut(), max_page_bytes,
                 ).await;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {

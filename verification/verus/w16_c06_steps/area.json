@@ -66,7 +66,7 @@
     "proof::restore_step::after_fence": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
     "proof::answer_step::addition_step": "rust/crates/typed-engine/src/read/answer_step.rs",
     "proof::answer_step::capture_step": "rust/crates/typed-engine/src/read/answer_step.rs",
-    "proof::answer_step::posting_access_step": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::admits_spatial_row": "rust/crates/typed-engine/src/read/answer_step.rs",
     "proof::answer_step::batch_rows": "rust/crates/typed-engine/src/read/answer_step.rs",
     "proof::answer_step::selector_fits": "rust/crates/typed-engine/src/read/answer_step.rs",
     "proof::answer_step::column_admits": "rust/crates/typed-engine/src/read/answer_step.rs",
@@ -109,19 +109,19 @@
     "proof::page_policy::reads_group_carry": "rust/crates/typed-engine/src/read/page_policy.rs"
   },
   "controls": {
-    "spatial_posting_labels": {
-      "defect": "Open mixed-label posting lists before filtering individual rows.",
+    "spatial_candidate_ignores_access": {
+      "defect": "Admit a valid spatial candidate despite denied database access.",
       "mutate": [
         {
           "file": "rust/crates/typed-engine/src/read/answer_step.rs",
-          "find": "    unrestricted || admitted_places\n}",
-          "replace": "    unrestricted || !admitted_places\n}"
+          "find": "    allowed && valid\n}",
+          "replace": "    valid\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-engine/src/read/answer_step.rs",
-          "function": "posting_access_step",
+          "function": "admits_spatial_row",
           "category": "postcondition not satisfied"
         }
       ]
@@ -148,8 +148,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-engine/src/read/answer_step.rs",
-          "find": "    visible && valid && admitted && (!membership || selected)",
-          "replace": "    visible && valid && admitted"
+          "find": "    admits_spatial_row(visible, valid) && admitted && (!membership || selected)",
+          "replace": "    admits_spatial_row(visible, valid) && admitted"
         }
       ],
       "expect": [
