@@ -74997,6 +74997,9 @@
       }
     },
     "rust/crates/net": {
+      "features": [
+        "tls"
+      ],
       "required": {
         "rtdb_net::listen::listen_step::admit": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::after_poll": "rust/crates/net/src/listen/listen_step.rs",
@@ -75139,6 +75142,12 @@
           "file": "rust/crates/net/src/net_step.rs",
           "find": "    !regressed && !reversed && !due",
           "replace": "    !reversed && !due"
+        },
+        "peer_leaf_drops_single_certificate": {
+          "function": "rtdb_net::net_step::peer_leaf",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "if has_leaf(chain.len()) { Some(&chain[0]) } else { None }",
+          "replace": "if chain.len() > 1 { Some(&chain[0]) } else { None }"
         },
         "pending_wait_restarted": {
           "function": "rtdb_net::listen::listen_step::alarm",
