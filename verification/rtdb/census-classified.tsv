@@ -4202,8 +4202,7 @@ rust/crates/cell-ingress/src/pool_connections.rs	new	shell	starts with an empty 
 rust/crates/cell-ingress/src/pool_connections.rs	slot	shell	projects the guarded channel close sample and map size to slot_action and applies its reuse or least-recently-used eviction under the map lock
 rust/crates/cell-membership/src/dispatch.rs	capped	shell	takes the earlier of its own cutoff and one from now
 rust/crates/cell-membership/src/dispatch.rs	elapsed	shell	waits on its clock for the cutoff
-rust/crates/cell-membership/src/dispatch.rs	expired	shell	compares one reading of its clock with the cutoff; both are opaque ticks
-rust/crates/cell-membership/src/dispatch.rs	expired	shell	reads its clock once; dispatch_step::is_spent judges how the tick compares with the cutoff
+rust/crates/cell-membership/src/dispatch.rs	expired	shell	Reads one clock tick and passes its ordering against the deadline to dispatch_step::is_spent.
 rust/crates/cell-membership/src/dispatch.rs	retry_after	shell	waits for the delay, but never past the cutoff, and asks again whether it is over
 rust/crates/cell-membership/src/dispatch.rs	standard	shell	passes the time limit of a lifecycle act to within
 rust/crates/cell-membership/src/dispatch.rs	within	shell	adds the duration to one reading of the clock
@@ -4240,7 +4239,7 @@ rust/crates/cell-membership/src/membership.rs	default	shell	thin pool membership
 rust/crates/cell-membership/src/membership.rs	discover	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	drop	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	empty	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
-rust/crates/cell-membership/src/membership.rs	exact_writer_standing	shell	membership_step::exact_negative, membership_step::subject_in_scope decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	exact_writer_standing	shell	Checks membership_step::subject_in_scope and reads the advertisement within the deadline. Failed or late reads return Unknown. absence_step::exact_negative judges settled reads at the sampled start time.
 rust/crates/cell-membership/src/membership.rs	first_live	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	first_live_from	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	fold_pending_deltas	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
@@ -4254,7 +4253,6 @@ rust/crates/cell-membership/src/membership.rs	handoff_successors	shell	thin pool
 rust/crates/cell-membership/src/membership.rs	held_entry_admits	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	home_writer_of	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	install_fixture	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
-rust/crates/cell-membership/src/membership.rs	interval	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	is_incomplete	shell	membership_step::pool_view_incomplete decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	iter	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	join_records	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
@@ -4265,7 +4263,7 @@ rust/crates/cell-membership/src/membership.rs	live_follower_count	shell	membersh
 rust/crates/cell-membership/src/membership.rs	live_nodes	shell	membership_step::member_record_live decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	load	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	lookup_members	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
-rust/crates/cell-membership/src/membership.rs	names	shell	membership_step::covers decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	names	shell	Passes the two head versions and the writer digest comparison to absence_step::covers.
 rust/crates/cell-membership/src/membership.rs	needs_bootstrap	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	new	shell	membership_step::summary_log_consistent decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership.rs	node_uuid	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
@@ -4319,11 +4317,9 @@ rust/crates/cell-membership/src/membership/agent.rs	heartbeat_interval	shell	sam
 rust/crates/cell-membership/src/membership/agent.rs	mark_draining	shell	applies a draining change only to roles with a draining field
 rust/crates/cell-membership/src/membership/agent.rs	new	shell	checks membership configuration or validates a certified role before constructing the agent
 rust/crates/cell-membership/src/membership/agent.rs	owns	shell	projects node, instance and settlement evidence into owns_record
-rust/crates/cell-membership/src/membership/agent.rs	renew_once	shell	returns the state from the conditional renewal
-rust/crates/cell-membership/src/membership/agent.rs	renew_once	shell	takes the first answer of renew; open callees: renew (this file)
+rust/crates/cell-membership/src/membership/agent.rs	renew_once	shell	Returns the presence state from the conditional renewal and leaves its diagnostic to callers of renew.
 rust/crates/cell-membership/src/membership/agent.rs	sample_load	shell	Reads capacity and demand observations and attaches their sampling time and validity deadlines.
-rust/crates/cell-membership/src/membership/agent.rs	set_draining	shell	mark_draining decides over the role; open callees: mark_draining (this file)
-rust/crates/cell-membership/src/membership/agent.rs	set_draining	shell	updates the role under its lock
+rust/crates/cell-membership/src/membership/agent.rs	set_draining	shell	Locks the role and passes the requested state to mark_draining, which applies agent_step::drain_update.
 rust/crates/cell-membership/src/membership/agent.rs	stop_admitting_and_park_all	shell	the stateless role holds no databases to park
 rust/crates/cell-membership/src/membership/agent.rs	validate_role	shell	routes the certified role to endpoint or data validation for its pool
 rust/crates/cell-membership/src/membership/agent.rs	withdraw	shell	Serializes withdrawal, clears presence and asks the member register to withdraw the tag selected by withdraw_tag.
@@ -4333,8 +4329,7 @@ rust/crates/cell-membership/src/membership/control.rs	order	shell	ranks the live
 rust/crates/cell-membership/src/membership/control.rs	resolve_control	shell	reads the roster, brackets a reclamation rank with its revision and projects its live members
 rust/crates/cell-membership/src/membership/control.rs	same_registration	shell	compares two observations; control_step::is_same_seat and is_same_registration decide
 rust/crates/cell-membership/src/membership/control.rs	select	shell	picks the member of a node or ranks all of them
-rust/crates/cell-membership/src/membership/gossip.rs	answer_follower	shell	answer of the verified gossip_step decides from the freshness and version that exchange_step judges; writes that answer
-rust/crates/cell-membership/src/membership/gossip.rs	answer_follower	shell	exchange_time and holds_summary of the verified exchange_step decide the time and the unchanged reply; the retained log decides which entries are sent
+rust/crates/cell-membership/src/membership/gossip.rs	answer_follower	shell	Reads the held summary and sends the reply selected by gossip_step::answer from freshness and exchange_step::holds_summary.
 rust/crates/cell-membership/src/membership/gossip.rs	bodies_of	shell	takes the tag and the stated lengths out of each reply; a reply without bodies is refused
 rust/crates/cell-membership/src/membership/gossip.rs	exchange	shell	one request and its reply in order; the arm of an unchanged reply is fixed by the gossip shell law, and the helpers judge the bodies
 rust/crates/cell-membership/src/membership/gossip.rs	monotonic	shell	forwards the clock of the dialer
@@ -4343,8 +4338,7 @@ rust/crates/cell-membership/src/membership/gossip.rs	peer_tag	shell	tells_tag of
 rust/crates/cell-membership/src/membership/gossip.rs	read_body	shell	takes_body of the verified exchange_step decides before a byte is read
 rust/crates/cell-membership/src/membership/gossip.rs	read_deltas	shell	follows_held of the verified exchange_step decides once the entries are decoded
 rust/crates/cell-membership/src/membership/gossip.rs	read_summary	shell	one refusal by freshness and version, whose text the membership shell law fixes
-rust/crates/cell-membership/src/membership/gossip.rs	reply_with	shell	stated_bodies of the verified gossip_step decides whether the bodies may be sent and their lengths
-rust/crates/cell-membership/src/membership/gossip.rs	reply_with	shell	states the bodies that are present; stated_length of the verified exchange_step decides their lengths
+rust/crates/cell-membership/src/membership/gossip.rs	reply_with	shell	Encodes the lengths accepted by gossip_step::stated_bodies as Advanced with a log or Behind without one.
 rust/crates/cell-membership/src/membership/gossip.rs	send_bodies	shell	the retained log decides which entries are sent; reply_with states the bodies and write_bodies writes them
 rust/crates/cell-membership/src/membership/gossip.rs	unavailable	shell	gives a refusal its one code
 rust/crates/cell-membership/src/membership/gossip.rs	write_bodies	shell	writes the summary, the log if there is one, and flushes
@@ -4353,7 +4347,7 @@ rust/crates/cell-membership/src/membership/population.rs	data_population	shell	r
 rust/crates/cell-membership/src/membership/population.rs	from	shell	names each role or standing by the one of the same name
 rust/crates/cell-membership/src/membership/population.rs	of	shell	standing decides; the rest is copied from the record
 rust/crates/cell-membership/src/membership/population.rs	population	shell	the name of the pool chooses the roster or the census
-rust/crates/cell-membership/src/membership/population.rs	settle_ended	shell	settle_ended of the standing decides; open callees: of (this file), wall_millis (cell-registers/src/timing.rs)
+rust/crates/cell-membership/src/membership/population.rs	settle_ended	shell	Asks the member register to settle the instance and passes its record and the sampled wall time to AdvertisedMember::of.
 rust/crates/cell-membership/src/membership/rounds.rs	step	shell	Hands the state of the proved turn and the effects of rounds_step::started to the loop. Verus checks its body against the inherited contract of ActorCore::step.
 rust/crates/cell-membership/src/peer_protocol.rs	encode	shell	serialises the body and states the length that framed_bytes allows
 rust/crates/cell-membership/src/peer_protocol.rs	frame_size	shell	names the code of a frame that is too long
@@ -4377,7 +4371,7 @@ rust/crates/cell-membership/src/rank.rs	placement_order	shell	Keeps the members 
 rust/crates/cell-membership/src/rank.rs	uncached	shell	Forms the ring key of a member whose rank id is its node id.
 rust/crates/cell-membership/src/rank.rs	weighed	shell	Computes the float priority from step::drawn, step::draws and the room that step::room names.
 rust/crates/cell-membership/src/routing.rs	candidates	shell	takes the requested prefix of ranked_members and copies each advertisement into the ingress candidate
-rust/crates/cell-membership/src/routing.rs	changed_dispatch_address	shell	Membership::reopen_writer_address decides; open callees: reopen_writer_address (cell-membership/src/membership.rs), control_records (cell-registers/src/registers.rs)
+rust/crates/cell-membership/src/routing.rs	changed_dispatch_address	shell	Forwards the control records, target, schemas, clock and budget to Membership::reopen_writer_address.
 rust/crates/cell-membership/src/routing.rs	follow	shell	follows redirects with the supplied deadline and invalidates moved routes
 rust/crates/cell-membership/src/routing.rs	forget	shell	removes one cached route
 rust/crates/cell-membership/src/routing.rs	fresh	shell	clones an entry only within the checked TTL
@@ -4386,7 +4380,7 @@ rust/crates/cell-membership/src/routing.rs	home_by_name	shell	resolves a validat
 rust/crates/cell-membership/src/routing.rs	new	shell	allocates the bounded route cache and empty membership
 rust/crates/cell-membership/src/routing.rs	ranked_members	shell	ranks the current snapshot with wall time and admitted schemas
 rust/crates/cell-membership/src/routing.rs	resolve	shell	reads the binding and follows the bounded refresh decision
-rust/crates/cell-membership/src/routing.rs	resolve_dispatch	shell	resolve_dispatch of the membership decides; open callees: resolve_dispatch (cell-membership/src/membership.rs)
+rust/crates/cell-membership/src/routing.rs	resolve_dispatch	shell	Builds the query for the requested pool and forwards it with the original budget to Membership::resolve_dispatch.
 rust/crates/cell-membership/src/routing.rs	ring	shell	collects ranked candidates using the database key
 rust/crates/cell-membership/src/routing.rs	route_record	shell	maps an absent route to the unknown name anomaly
 rust/crates/cell-membership/src/routing.rs	route_to	shell	routes only a serving binding through the control register
