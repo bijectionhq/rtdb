@@ -58,7 +58,13 @@
 -- A materialized reference under this demand admits its input without polling it, retaining pages or opening spill replay.
 -- A later reference that needs rows materializes the binding once and shares that replay with other readers.
 -- Expressions evaluated when a VALUES table opens still run at open.
--- A non-equality inner or left join may bind left columns as parameters of a right spatial scan.
+-- A materialized WITH definition selects side-index access once in its enclosing scope, independently of any order or bound on its readers.
+-- Each lexical reference shares the selected definition, including a reference in the definition of a later binding.
+-- A same-named inner binding shadows the outer one in its body and a reference to a different definition cannot defer the outer scan.
+-- EXPLAIN visits the claimed definition once and reports each reference without reopening the definition.
+-- An inner or left join may bind left columns as parameters of a right spatial scan, including constructor operands and inline partition equalities.
+-- When no right probe qualifies, an inner join may instead probe the left input and project its output back to the original column order.
+-- A left join probes only the right input.
 -- Only pairs for which the entire ON condition is true match, and each left row without a match produces one null extension in a left join.
 -- Top-K reuses vacated source slots and charges survivor gathering during compaction and fallback.
 -- A sort that preserves semantic page boundaries reads to the end of its input before emitting its limited prefix, even when a remaining-order bound would let an ordinary Top-K heap stop early.

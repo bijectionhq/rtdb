@@ -25681,14 +25681,18 @@ rust/crates/plan/src/rules/presence.rs	projection_sources	shell	Collects presenc
 rust/crates/plan/src/rules/presence.rs	scan_nullness	shell	Returns the unchanged input for an empty request and guards recursion into scan_nullness_at
 rust/crates/plan/src/rules/presence.rs	scan_nullness_at	shell	Walks filters and direct copies via presence_serves and presence_source, then retypes the plain scan fields selected by scan_field.
 rust/crates/plan/src/side_index.rs	attach_claims	shell	Requests claim selection over the supplied providers and declarations without additional catalog restrictions.
-rust/crates/plan/src/side_index.rs	attach_claims_inner	shell	Translates sort keys and distinguishes an unresolved bounded prefix from an unbounded sort for child_order and bounded_sort_step. Applies scan claims and checks joins after visiting their inputs.
+rust/crates/plan/src/side_index.rs	attach_claims_inner	shell	Carries order and filters to scans, plans each lexical definition once, rebinds its references and projects reversed inner probes into the original schema.
 rust/crates/plan/src/side_index.rs	attach_claims_where	shell	Starts the traversal with the captured scan eligibility check and no enclosing order or row bound.
-rust/crates/plan/src/side_index.rs	claim_scan	shell	Builds ClaimContext with scan_rows and installs a changed provider claim, preserving the original relation otherwise
+rust/crates/plan/src/side_index.rs	captured_region	shell	Recognizes an outer slot or a fixed geometry constructor with at least one such slot.
+rust/crates/plan/src/side_index.rs	claim_scan	shell	Offers scan predicates or a reaching filter and the scan_rows bound to providers and installs only changed claims.
 rust/crates/plan/src/side_index.rs	column_name	shell	Looks up the field name by column identifier
+rust/crates/plan/src/side_index.rs	fixed_operand	shell	Recognizes a literal or a parameter available when opening a probe.
 rust/crates/plan/src/side_index.rs	literal_top_k	shell	Converts literal expressions to machine counts for bound_reach::literal_rows
-rust/crates/plan/src/side_index.rs	select_claim	shell	Enumerates provider proposals, projects identities for declared_claim over each declaration and applies min_by with claim_order
-rust/crates/plan/src/side_index.rs	spatial_join	shell	Binds left columns through positional right projections, excludes key_side_of equalities and installs the declared spatial provider claim and exact predicate in an Apply.
-rust/crates/plan/src/side_index.rs	spatial_probe	shell	Selects column and captured-parameter pairs and orients a candidate spatial_match toward the indexed column while retaining the original scalar for refinement.
+rust/crates/plan/src/side_index.rs	propose_join	shell	Restricts a provider without inline filtering to the joining probes.
+rust/crates/plan/src/side_index.rs	select_claim	shell	Requests ordinary scan proposals for selection by select_proposals.
+rust/crates/plan/src/side_index.rs	select_proposals	shell	Checks each proposal with declared_claim and applies claim_order across eligible providers.
+rust/crates/plan/src/side_index.rs	spatial_join	shell	Binds positional columns, checks key_side_of equalities against partition columns and retains cheaper claims before constructing an Apply with exact refinement.
+rust/crates/plan/src/side_index.rs	spatial_probe	shell	Checks positive topology and distance upper bounds and orients bounded literal spatial_match calls toward the indexed column.
 rust/crates/plan/src/side_index.rs	substitute_named	shell	Rebuilds unary, binary, call, cast and list sort terms in place. Column leaves use walks::find with order_source and keep the original on a miss. Other variants and selected sources are copied intact.
 rust/crates/plan/src/side_index.rs	translate_order	shell	Maps substitute_named over the sort terms in order and carries each direction and null placement unchanged.
 rust/crates/plan/src/statement.rs	parameter_count	shell	Projects a literal, saved arity or relation_parameter_count and combines the optional widths through query_width.
@@ -27879,7 +27883,7 @@ rust/crates/query/src/operators.rs	build_child	shell	opens one input with its sh
 rust/crates/query/src/operators.rs	build_columns	shell	passes the root to open_batch_cursor_with_state and asks it to reserve the state
 rust/crates/query/src/operators.rs	build_complex_batches	shell	boxes the future of build_complex_batches_inner
 rust/crates/query/src/operators.rs	build_complex_batches_inner	shell	picks the opening of an operator without an input and passes any other on
-rust/crates/query/src/operators.rs	build_materialized_columns	shell	Keeps open-time inputs eager and passes the demand from a reference to the opening of its scan-backed binding.
+rust/crates/query/src/operators.rs	build_materialized_columns	shell	Defers a scan-backed definition only for a matching reference under the same name and relation equality as BindingScope.
 rust/crates/query/src/operators.rs	child_filters	shell	passes the filters of a join above to a child; filter_carry decides
 rust/crates/query/src/operators.rs	computes_order	shell	asks BatchSort whether it supports the order; operators_step::computes_keys decides
 rust/crates/query/src/operators.rs	distance_key	shell	checks whether a sort key calls ST_Distance or spatial_distance
@@ -30250,16 +30254,17 @@ rust/crates/sql-indexes/src/spatial.rs	alternatives	shell	Walks every disjunct a
 rust/crates/sql-indexes/src/spatial.rs	atom_matches	shell	Projects nulls, family, exactness and equality into posting_atom_step.
 rust/crates/sql-indexes/src/spatial.rs	bind	shell	admits each fixed constructor with the scalar codec and declines unusable probes
 rust/crates/sql-indexes/src/spatial.rs	bind_filters	shell	builds a claim or cover where spatial_step admits one
+rust/crates/sql-indexes/src/spatial.rs	bound_operand	shell	Borrows the fixed operand from the SQL form of a radius.
 rust/crates/sql-indexes/src/spatial.rs	check_posting_key	shell	Decodes the marker and identity, checking posting_kind and posting_id_step.
 rust/crates/sql-indexes/src/spatial.rs	contains	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	coordinates	shell	binds a fixed number of numeric probe arguments in constructor order
 rust/crates/sql-indexes/src/spatial.rs	corrupt_posting	shell	Constructs the spatial posting corruption anomaly.
-rust/crates/sql-indexes/src/spatial.rs	cover	shell	Binds the spatial predicate and delegates the speculative cover result to cover_result_step.
-rust/crates/sql-indexes/src/spatial.rs	decode	shell	validates the claim header and reads each constructor’s operands, operation, radius and filters
+rust/crates/sql-indexes/src/spatial.rs	cover	shell	Separates null probes, primary evaluation, unrestricted postings and the ranges supplied by cover_result_step.
+rust/crates/sql-indexes/src/spatial.rs	decode	shell	Checks claim_header_step and decodes the probe, operation, radius form and inline filters.
 rust/crates/sql-indexes/src/spatial.rs	decode_operand	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	default	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	distance_probe	shell	extracts an indexed spatial column and constant target from a distance call
-rust/crates/sql-indexes/src/spatial.rs	encode	shell	writes the probe constructor and its ordered operands in the spatial claim
+rust/crates/sql-indexes/src/spatial.rs	encode	shell	Writes the fixed probe and operation, the SQL form of each radius and the inline filters.
 rust/crates/sql-indexes/src/spatial.rs	encode_operand	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	encoding	shell	option and column checks of spatial_step with their typed refusals
 rust/crates/sql-indexes/src/spatial.rs	from_value	shell	claim codec over the literal tags of spatial_step
@@ -30267,6 +30272,7 @@ rust/crates/sql-indexes/src/spatial.rs	home_range	shell	walks postings of the ki
 rust/crates/sql-indexes/src/spatial.rs	indexed_pair	shell	identifies the indexed spatial column and literal argument of a binary ST_* call
 rust/crates/sql-indexes/src/spatial.rs	inline_filters	shell	extracts inline side-index payload filters for a SQL spatial claim
 rust/crates/sql-indexes/src/spatial.rs	into_owned	shell	claim codec over the literal tags of spatial_step
+rust/crates/sql-indexes/src/spatial.rs	is_null	shell	Checks the bound tagged value or constructor arguments for SQL nulls before geometry admission.
 rust/crates/sql-indexes/src/spatial.rs	kind	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	literal_bound	shell	Projects comparable finite, nonnegative radius literals and gives unbound operands infinite cost.
 rust/crates/sql-indexes/src/spatial.rs	location	shell	resolves tagged geometry or a constructor and attempts budgeted location admission
@@ -30276,10 +30282,11 @@ rust/crates/sql-indexes/src/spatial.rs	nominate	shell	walks postings of the kind
 rust/crates/sql-indexes/src/spatial.rs	of	shell	recognizes fixed constructor operands and positive spatial conjuncts including distance upper bounds
 rust/crates/sql-indexes/src/spatial.rs	operand	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	order_claim	shell	builds an ordered ClaimShape for ascending SQL spatial distance kNN
-rust/crates/sql-indexes/src/spatial.rs	propose	shell	Enumerates spatial declarations on non-point queries and asks propose_for for their access paths.
-rust/crates/sql-indexes/src/spatial.rs	propose_for	shell	Folds predicates using restriction_step and replace_cap_step, then encodes the exact payload selected by selection_step.
+rust/crates/sql-indexes/src/spatial.rs	propose	shell	Offers all scan predicates for spatial nomination and inline filtering.
+rust/crates/sql-indexes/src/spatial.rs	propose_for	shell	Folds eligible probes through restriction_step, replace_cap_step and selection_step and attaches inline filters.
+rust/crates/sql-indexes/src/spatial.rs	propose_join	shell	Enumerates declarations for the supplied probes while retaining the complete predicate context for inline filters.
 rust/crates/sql-indexes/src/spatial.rs	radius_of	shell	builds a claim or cover where spatial_step admits one
-rust/crates/sql-indexes/src/spatial.rs	read	shell	walks postings of the kinds and covers that spatial_step names
+rust/crates/sql-indexes/src/spatial.rs	read	shell	Returns empty candidates or primary evaluation before capture, otherwise visits the selected postings or ordered rings.
 rust/crates/sql-indexes/src/spatial.rs	region_cover	shell	Validates the region, prepares its geometry and returns the exact cover result or failure.
 rust/crates/sql-indexes/src/spatial.rs	register	shell	option and column checks of spatial_step with their typed refusals
 rust/crates/sql-indexes/src/spatial.rs	relation_name	shell	Pairs each directed predicate with its inverse and applies direction_step.

@@ -499,12 +499,21 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
 fn describe_access<'work>(
     physical: &PhysicalNode, access: &PhysicalNode, work: &'work ExplainWork,
 ) -> Result<Descriptor<'work>> {
+    let (access, reversed) = match (physical.operator(), access.operator(), access.children()) {
+        (Op::Join { .. }, Op::Project { .. }, [inner]) if matches!(inner.operator(), Op::Apply { .. }) => (inner, true),
+        _ => (access, false),
+    };
     if physical.children().len() != access.children().len() {
         return Err(invalid(crate::errors::INVALID_RELATION, "Claim selection changed the number of inputs"));
     }
     let mut children = ScratchVec::new(work);
-    for (child, path) in physical.children().iter().zip(access.children()) {
-        children.push(describe_access(child, path, work)?)?;
+    if reversed && let ([p0, p1], [a0, a1]) = (physical.children(), access.children()) {
+        children.push(describe_access(p0, a1, work)?)?;
+        children.push(describe_access(p1, a0, work)?)?;
+    } else {
+        for (child, path) in physical.children().iter().zip(access.children()) {
+            children.push(describe_access(child, path, work)?)?;
+        }
     }
     let input_columns = collect_child_columns(&children, work)?;
     let operator = match (physical.operator(), access.operator()) {

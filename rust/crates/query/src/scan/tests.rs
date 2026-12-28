@@ -2692,6 +2692,26 @@ async fn zero_prefix_references_admit_the_binding_without_evaluating_its_rows() 
 }
 
 #[tokio::test]
+async fn shadowed_reference_does_not_defer_an_unreferenced_outer_scan() {
+    use rtdb_plan::{MaterializedBinding, Relation, RelationNode};
+
+    let (state, table, _) = live_table();
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let (scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, Arc::clone(&storage));
+    let outer = Arc::new(MaterializedBinding { name: "cte".into(), relation: Arc::new(Relation::scan(scan).unwrap()) });
+    let schema = outer.relation.schema().clone();
+    let inner = Arc::new(MaterializedBinding { name: outer.name.clone(), relation: Arc::new(Relation::empty(schema.clone())) });
+    let reference = Arc::new(Relation::new(schema.clone(), RelationNode::Reference { binding: inner.clone() }).unwrap());
+    let body = Arc::new(Relation::new(schema.clone(), RelationNode::Let { binding: inner, body: reference }).unwrap());
+    let root = Arc::new(Relation::new(schema, RelationNode::Let { binding: outer, body }).unwrap());
+    let runtime = rtdb_query_operators::EmittedRelation::derive(root, &[], &memory).unwrap();
+    let database = DatabaseSnapshot::without_partitions(storage, crate::open_source);
+    Arc::make_mut(&mut execution.context).catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+    let error = crate::operators::build_columns(runtime, execution).await.err().unwrap();
+    assert_eq!(error.code, crate::errors::NO_PARTITION);
+}
+
+#[tokio::test]
 async fn materialized_cold_scan_replays_arrow_batches_for_both_references() {
     use rtdb_plan::{BinaryOp, MaterializedBinding, NamedExpr, Relation, RelationNode, SetOperator};
 

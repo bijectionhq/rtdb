@@ -803,7 +803,7 @@ async fn build_materialized_columns(runtime: &Arc<EmittedRelation>, binding: &Ar
     let needs_demand = bound.relation().nodes().iter().any(|node| matches!(node.node(),
         RelationNode::Scan(_) | RelationNode::Reference { .. }));
     let input = if needs_demand && body.relation().nodes().iter().any(|node| {
-        matches!(node.node(), RelationNode::Reference { binding: used } if used.name == binding.name)
+        matches!(node.node(), RelationNode::Reference { binding: used } if Arc::ptr_eq(used, binding) || used == binding)
     }) {
         BindingInput::Deferred(Box::new(move |demand| {
             let bound = Arc::clone(&bound);

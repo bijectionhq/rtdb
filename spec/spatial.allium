@@ -91,14 +91,24 @@ rule SpatialCandidatesNarrowExactResolution {
     -- A required posting decode or admission failure refuses the read before the candidate set is returned.
     -- Deduplicate successful nominations only, retaining every resolved occurrence for the exact predicate.
     -- A non-null location without a derivable cover contributes a residual posting subject to the same inline tests.
-    -- An operation without a usable cover visits every indexed non-null location.
+    -- An unrestricted operation such as disjoint visits every indexed non-null location.
+    -- A null tagged target or null constructor result nominates no rows and opens no posting range.
+    -- A null ST_DWithin radius also nominates no rows after any constructor has succeeded.
+    -- Negative or nonfinite ST_DWithin and within_distance radii, a missing or null within_distance radius and malformed probes defer to primary evaluation for the scalar error.
+    -- ST_Distance comparisons retain SQL numeric ordering, including NaN, by deferring NaN and positive infinity as upper bounds to primary evaluation.
+    -- A null or negative comparison bound seeks only residual postings so malformed stored geometries still reach ST_Distance.
     -- Exact refinement rechecks all SQL predicates on the resolved rows at the same cut.
-    -- An inner or left join without an equality key may use a positive spatial conjunct connecting the two inputs.
-    -- The right index must claim that conjunct with the left geometry as a parameter of the current probe.
-    -- A claim on an independent right predicate alone cannot establish this access path.
-    -- Each probe keeps the right scan's temporal bounds and visibility and rechecks the full join condition on each resolved occurrence.
+    -- An inner or left join may probe a spatial index for a positive spatial conjunct connecting the two inputs.
+    -- The indexed column pairs with a captured geometry or a fixed constructor with at least one argument captured from the outer row.
+    -- Both argument orders and both orientations of strict and inclusive ST_Distance upper bounds admit the same candidate search.
+    -- In either argument order spatial_match requires a literal contact operation or within_distance with a fixed radius.
+    -- Disjoint, all and parameterized operation names cannot nominate a dependent scan.
     -- Only the candidate search reverses a directional spatial_match when the indexed geometry is its second operand.
-    -- EXPLAIN identifies the dependent join and the right side-index scan.
+    -- Only joining probes may nominate a declaration, while scan predicates and every ON conjunct may constrain its inline partition columns.
+    -- Every join equality key must bind a declared partition column to a captured column.
+    -- A strictly cheaper existing scan claim takes precedence.
+    -- Each probe keeps the indexed scan's temporal bounds and visibility and rechecks the full join condition on each resolved occurrence.
+    -- EXPLAIN identifies the dependent join and its side-index scan.
     -- A bounded ascending distance sort with nulls last may seek expanding covers around a fixed geometry.
     -- A parameterized limit permits this ordering without granting a literal posting cutoff.
     -- A primary point lookup takes precedence even when the keys become known only at parameter binding.

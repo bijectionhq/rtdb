@@ -175,11 +175,16 @@ mod spatial_sql {
             table: TableRef::new("public", "places"),
             change: Declaration::SideIndex(SideIndexDeclaration {
                 name: "places_shape".into(), kind: SPATIAL_KIND, columns: vec!["shape".into()],
-                partition_columns: vec![], spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
+                partition_columns: vec!["district".into()], spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
             }),
         }]).await;
         assert!(matches!(declaration.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then));
-        let row = |id, shape| StructFields::from([("_id".into(), Value::I64(id)), ("shape".into(), shape)]);
+        let row = |id, shape| StructFields::from([
+            ("_id".into(), Value::I64(id)), ("shape".into(), shape),
+            ("district".into(), Value::I64(if id == 14 { 2 } else { 1 })),
+            ("lon".into(), match id { 1 => Value::F64(0.), 2 => Value::F64(20.), _ => Value::Null }),
+            ("lat".into(), if id <= 2 { Value::F64(0.) } else { Value::Null }),
+        ]);
         let empty = Value::Binary(vec![0, 1, 3, 0, 0, 0, 0, 0, 0, 0]);
         placed.put("rtdb", "origins", vec![
             row(1, point(0.)), row(2, point(20.)), row(3, Value::Null), row(4, empty.clone()),
@@ -245,11 +250,74 @@ mod spatial_sql {
     }
 
     #[tokio::test]
+    async fn materialized_spatial_filter_is_claimed_once_and_replayed_by_both_references() {
+        let (placed, mut session) = fixture().await;
+        let sql = "WITH hits AS MATERIALIZED (SELECT _id AS place FROM places WHERE ST_Intersects(shape, $1)),
+                        again AS MATERIALIZED (SELECT place FROM hits)
+                   SELECT place FROM hits UNION ALL SELECT place FROM again ORDER BY place";
+        paths(&mut session, sql, vec![point(0.)], &["side-index"], None).await;
+        assert_eq!(rows(&mut session, sql, vec![point(0.)]).await, [10, 10, 14, 14].map(|id| vec![Value::I64(id)]));
+        assert!(rows(&mut session, sql, vec![point(20.)]).await.is_empty());
+        placed.stop().await;
+    }
+
+    #[tokio::test]
+    async fn indexed_left_input_preserves_written_output_order_and_left_join_direction() {
+        let (placed, mut session) = fixture().await;
+        let sql = "SELECT b._id AS place, a._id AS origin FROM places b INNER JOIN origins a
+                   ON ST_Intersects(b.shape, a.shape) ORDER BY place";
+        assert_eq!(rows(&mut session, sql, vec![]).await, [10, 14].map(|id| vec![Value::I64(id), Value::I64(1)]));
+        let report = rows(&mut session, &format!("EXPLAIN ANALYZE {sql}"), vec![]).await;
+        assert!(report.iter().any(|row| row[1] == Value::Keyword(Keyword::from_name("apply-cross-join"))), "{report:?}");
+        assert!(report.iter().any(|row| matches!(&row[2], Value::Struct(fields)
+            if matches!(fields.get("scan_access_path"), Some(Value::Utf8(path)) if path == "side-index"))), "{report:?}");
+        let left = sql.replace("INNER JOIN", "LEFT JOIN");
+        paths(&mut session, &left, vec![], &["table-scan", "table-scan"], None).await;
+        assert_eq!(rows(&mut session, &left, vec![]).await, [10, 11, 12, 13, 14].map(|id| {
+            vec![Value::I64(id), if matches!(id, 10 | 14) { Value::I64(1) } else { Value::Null }]
+        }));
+        placed.stop().await;
+    }
+
+    #[tokio::test]
+    async fn distance_nulls_and_invalid_bounds_keep_the_scalar_outcome() {
+        let (placed, mut session) = fixture().await;
+        let sql = "SELECT _id FROM places WHERE ST_DWithin(shape, $1, $2)";
+        assert!(rows(&mut session, sql, vec![point(0.), Value::Null]).await.is_empty());
+        assert!(rows(&mut session, sql, vec![Value::Null, Value::I64(-1)]).await.is_empty());
+        for radius in [Value::I64(-1), Value::F64(f64::NAN)] {
+            let error = match session.query_sql(sql, vec![point(0.), radius]).await {
+                Err(error) => error,
+                Ok(mut cursor) => loop {
+                    match cursor.next_batch().await {
+                        Err(error) => break error,
+                        Ok(Some(_)) => continue,
+                        Ok(None) => panic!("invalid ST_DWithin radius was accepted"),
+                    }
+                },
+            };
+            assert_eq!(error.code.name, "rtdb.spatial/invalid");
+        }
+        placed.stop().await;
+    }
+
+    #[tokio::test]
     async fn spatial_probes_preserve_matches_residuals_and_left_null_extensions() {
         let (placed, mut session) = fixture().await;
+        for (operation, args) in [("'disjoint'", vec![]), ("$1", vec![Value::Utf8("intersects".into())])] {
+            let sql = format!("SELECT a._id FROM origins a JOIN places b ON SPATIAL_MATCH(b.shape, a.shape, {operation})");
+            paths(&mut session, &sql, args, &["table-scan", "table-scan"], None).await;
+        }
         for (on, args, ids) in [
             ("ST_Intersects(a.shape, b.shape)", vec![], vec![10, 14]),
             ("ST_DWithin(a.shape, b.shape, $1)", vec![Value::I64(1200)], vec![10, 11, 14]),
+            ("ST_Distance(a.shape, b.shape) <= 1200", vec![], vec![10, 11, 14]),
+            ("$1 > ST_Distance(b.shape, a.shape)", vec![Value::I64(1200)], vec![10, 11, 14]),
+            ("ST_Distance(b.shape, a.shape) < 0", vec![], vec![]),
+            ("0 >= ST_Distance(ST_MakePoint(a.lon, a.lat), b.shape)", vec![], vec![10, 14]),
+            ("ST_Intersects(ST_MakePoint(a.lon, a.lat), b.shape)", vec![], vec![10, 14]),
+            ("ST_Intersects(a.shape, b.shape) AND b.district = a.district", vec![], vec![10]),
+            ("ST_Intersects(a.shape, b.shape) AND b.district = 2", vec![], vec![14]),
             ("SPATIAL_MATCH(a.shape, b.shape, 'intersects')", vec![], vec![10, 14]),
             ("ST_Intersects(b.shape, a.shape) AND b._id > a._id + 9", vec![], vec![14]),
         ] {

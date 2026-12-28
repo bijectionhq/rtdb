@@ -73,6 +73,33 @@ fn definition() -> Arc<MaterializedBinding> {
 }
 
 #[tokio::test]
+async fn lexical_lookup_accepts_equal_definitions_and_stops_at_a_shadow() {
+    let context = context(1);
+    let outer = definition();
+    let schema = outer.relation.schema().clone();
+    let inner = Arc::new(MaterializedBinding {
+        name: outer.name.clone(),
+        relation: Arc::new(Relation::new(schema.clone(), RelationNode::Values {
+            rows: vec![vec![Expr::Literal(Value::I64(9))]],
+        }).unwrap()),
+    });
+    let scope = |binding, parent, pages| {
+        let input = Pages { pages, polls: Arc::new(AtomicUsize::new(0)), memory: context.memory.clone() };
+        BindingScope::columns(binding, BindingInput::Opened(Box::new(input)), schema.clone(), parent, context.clone()).unwrap()
+    };
+    let parent = scope(outer.clone(), None, VecDeque::new());
+    let equivalent = definition();
+    assert!(!Arc::ptr_eq(&outer, &equivalent));
+    let mut empty = parent.open_columns(&equivalent, ScanDemand::Rows).await.unwrap();
+    assert!(empty.next_batch().await.unwrap().is_none());
+    let child = scope(inner.clone(), Some(parent), VecDeque::from([vec![9]]));
+    let error = child.open_columns(&outer, ScanDemand::AdmissionOnly).await.err().unwrap();
+    assert_eq!(error.code, crate::errors::MATERIALIZED_BINDING);
+    let mut cursor = child.open_columns(&inner, ScanDemand::Rows).await.unwrap();
+    assert_eq!(cursor.next_batch().await.unwrap().unwrap().columns[0].value(0).unwrap(), Value::I64(9));
+}
+
+#[tokio::test]
 async fn independent_references_replay_original_pages_including_empty_pages() {
     for (batch_rows, materialized_spill_rows) in [(1, 100), (1024, 2)] {
         let context = context_with_options(QueryOptions { batch_rows, materialized_spill_rows, ..Default::default() });
