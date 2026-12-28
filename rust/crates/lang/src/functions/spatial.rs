@@ -45,7 +45,11 @@ fn definition(id: ScalarId, name: &'static str, params: Params, result: ScalarTy
 }
 
 pub fn defs() -> Vec<FunctionDef> {
-    let spatial = |distance| Params::Optional { min: if distance { 2 } else { 3 }, max: spatial_step::max_arguments(distance), pattern: TypePattern::Any };
+    let spatial = |distance| Params::Optional {
+        min: spatial_step::min_arguments(distance),
+        max: spatial_step::max_arguments(distance),
+        pattern: TypePattern::Any,
+    };
     let unary = || Params::fixed([TypePattern::Binary]);
     let pair = || Params::fixed([TypePattern::Binary, TypePattern::Binary]);
     let topology = |id: ScalarId, evaluate: RowFn| definition(id, id.canonical_name(), pair(), ScalarType::Bool, evaluate);
@@ -98,8 +102,8 @@ pub fn defs() -> Vec<FunctionDef> {
             ScalarType::Binary, callback!(|a, c| eval_constructor(ScalarId::StMakePoint, a, c))),
         definition(ScalarId::StMakeEnvelope, "st_makeenvelope", Params::Fixed(vec![TypePattern::Numeric; 4]),
             ScalarType::Binary, callback!(|a, c| eval_constructor(ScalarId::StMakeEnvelope, a, c))),
-        definition(ScalarId::StX, "st_x", unary(), ScalarType::F64, callback!(|a, c| eval_ordinate(a, c, |[x, _]| x))),
-        definition(ScalarId::StY, "st_y", unary(), ScalarType::F64, callback!(|a, c| eval_ordinate(a, c, |[_, y]| y))),
+        definition(ScalarId::StX, "st_x", unary(), ScalarType::F64, callback!(|a, c| eval_ordinate(a, c, spatial_step::Axis::X))),
+        definition(ScalarId::StY, "st_y", unary(), ScalarType::F64, callback!(|a, c| eval_ordinate(a, c, spatial_step::Axis::Y))),
         definition(ScalarId::StIsEmpty, "st_isempty", unary(), ScalarType::Bool,
             callback!(|a, c| eval_st_unary(a, c, |g, _| Ok(Value::Bool(g.is_empty()))))),
         definition(ScalarId::StGeometryType, "st_geometrytype", unary(), ScalarType::Utf8,

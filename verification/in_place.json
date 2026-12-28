@@ -65363,6 +65363,10 @@
         "rtdb_lang::functions::session_info::session_info_step::relation": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
         "rtdb_lang::functions::session_info::session_info_step::setting": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
         "rtdb_lang::functions::session_info::session_info_step::visible": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::ordinate": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::region_and_operation": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::min_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::distance_pair": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::polar_arc_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::merge_seam_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::split_fits_step": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -65629,6 +65633,34 @@
         "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
       },
       "controls": {
+        "ordinate_copies_longitude": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::ordinate",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "(Axis::Y, Some((_, y))) => Some(y),",
+          "replace": "(Axis::Y, Some((x, _))) => Some(x),",
+          "defect": "Returns longitude for ST_Y on a nonempty point."
+        },
+        "swap_distance_operands": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::region_and_operation",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if !distance && within_first",
+          "replace": "if within_first",
+          "defect": "Swaps the operands of a distance call when its second argument names within_distance."
+        },
+        "match_admits_pair": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::min_arguments",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if distance { 2 } else { 3 }",
+          "replace": "if distance { 2 } else { 2 }",
+          "defect": "Admits a pair without a spatial match operation."
+        },
+        "pair_takes_metric": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::distance_pair",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "count == min_arguments(true)",
+          "replace": "count >= min_arguments(true)",
+          "defect": "Routes calls with a metric to the two-argument distance kernel."
+        },
         "arc_both_poles": {
           "function": "rtdb_lang::functions::spatial::spatial_step::polar_arc_step",
           "file": "rust/crates/lang/src/functions/spatial_step.rs",

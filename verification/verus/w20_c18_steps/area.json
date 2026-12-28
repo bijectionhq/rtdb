@@ -41,6 +41,10 @@
     "proof::vectorized_join_step::boolean_word": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::vectorized_join_step::probe_kind": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::spatial_step::ordinate": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::region_and_operation": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::min_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::distance_pair": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::polar_arc_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::merge_seam_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::split_fits_step": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -140,6 +144,91 @@
         {
           "file": "rust/crates/grpc/src/login_step.rs",
           "function": "bearer_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ordinate_copies_longitude": {
+      "defect": "Returns longitude for ST_Y on a nonempty point.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "(Axis::Y, Some((_, y))) => Some(y),",
+          "replace": "(Axis::Y, Some((x, _))) => Some(x),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "ordinate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "swap_distance_operands": {
+      "defect": "Swaps the operands of a distance call when its second argument names within_distance.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if !distance && within_first",
+          "replace": "if within_first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "region_and_operation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "match_admits_pair": {
+      "defect": "Admits a pair without a spatial match operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if distance { 2 } else { 3 }",
+          "replace": "if distance { 2 } else { 2 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "min_arguments",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pair_takes_metric": {
+      "defect": "Routes calls with a metric to the two-argument distance kernel.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "count == min_arguments(true)",
+          "replace": "count >= min_arguments(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "distance_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pair_for_both_calls": {
+      "defect": "Claims only distance admits three arguments.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c18_steps/laws.rs",
+          "find": "<= 2 <= spatial_step::max_args(distance)",
+          "replace": "<= 3 <= spatial_step::max_args(distance)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c18_steps/laws.rs",
+          "function": "spatial_catalog_agrees_with_dispatch",
           "category": "postcondition not satisfied"
         }
       ]

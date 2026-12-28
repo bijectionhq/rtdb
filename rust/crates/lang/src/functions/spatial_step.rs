@@ -8,6 +8,32 @@ use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Axis { X, Y }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match point {
+        None => None,
+        Some(pair) => Some(if axis is X { pair.0 } else { pair.1 }),
+    },
+))]
+pub(super) fn ordinate<T>(axis: Axis, point: Option<(T, T)>) -> Option<T> {
+    match (axis, point) {
+        (_, None) => None,
+        (Axis::X, Some((x, _))) => Some(x),
+        (Axis::Y, Some((_, y))) => Some(y),
+    }
+}
+
+/// Only SPATIAL_MATCH permits the within_distance literal before the region.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if distance || !within_first { (second, third) } else { (third, second) },
+))]
+pub(super) fn region_and_operation<T>(distance: bool, within_first: bool, second: T, third: T) -> (T, T) {
+    if !distance && within_first { (third, second) } else { (second, third) }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Envelope { Point, Meridian, Parallel, Area }
 
 /// At the seam, coincident endpoint directions do not collapse a full turn.
@@ -92,6 +118,10 @@ pub enum Region { Decode, Absent, Invalid }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+pub open spec fn min_args(distance: bool) -> int {
+    if distance { 2int } else { 3int }
+}
+
 pub open spec fn max_args(distance: bool) -> int {
     if distance { 3int + 2 } else { 3int + 1 }
 }
@@ -103,6 +133,31 @@ pub open spec fn accepts(distance: bool, bounds: usize) -> bool {
 pub open spec fn past(lower: Option<bool>) -> bool {
     lower != Some(false)
 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == min_args(distance)))]
+pub(super) fn min_arguments(distance: bool) -> usize {
+    if distance { 2 } else { 3 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count == 2))]
+pub(super) fn distance_pair(count: usize) -> bool {
+    count == min_arguments(true)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_distance_admits_a_pair_and_only_match_reorders_within_distance() {
+    assert_eq!((min_arguments(false), max_arguments(false)), (3, 4));
+    assert_eq!((min_arguments(true), max_arguments(true)), (2, 5));
+    assert!(distance_pair(2));
+    assert!(!distance_pair(1) && !distance_pair(3));
+    assert_eq!(region_and_operation(false, true, 1, 2), (2, 1));
+    assert_eq!(region_and_operation(false, false, 1, 2), (1, 2));
+    assert_eq!(region_and_operation(true, true, 1, 2), (1, 2));
+    assert_eq!(ordinate(Axis::X, Some((4, 9))), Some(4));
+    assert_eq!(ordinate(Axis::Y, Some((4, 9))), Some(9));
+    assert_eq!(ordinate::<i32>(Axis::Y, None), None);
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -35,10 +35,8 @@ fn bound(value: Option<&Value>) -> Result<Option<f64>> {
 
 fn eval_spatial_dispatch(is_distance: bool, args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let ([value, region, operation], bounds) = args.split_first_chunk::<3>().ok_or_else(|| invalid("A spatial expression requires a value, region and operation"))?;
-    let (region, operation) = match (is_distance, region, operation) {
-        (false, Value::Utf8(name), _) if name == "within_distance" => (operation, region),
-        _ => (region, operation),
-    };
+    let within_first = matches!(region, Value::Utf8(name) if name == "within_distance");
+    let (region, operation) = spatial_step::region_and_operation(is_distance, within_first, region, operation);
     if !spatial_step::valid_bounds(is_distance, bounds.len()) {
         return Err(Anomaly::from_code(crate::errors::INVALID_FUNCTION_ARITY, "Only SPATIAL_DISTANCE takes a lower bound after the radius"));
     }
@@ -103,7 +101,7 @@ pub(super) fn eval_spatial_match(args: &[Value], ctx: &EvalContext<'_>) -> Resul
 }
 
 pub(super) fn eval_spatial_distance(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    if args.len() == 2 { return eval_st_distance(args, ctx); }
+    if spatial_step::distance_pair(args.len()) { return eval_st_distance(args, ctx); }
     eval_spatial_dispatch(true, args, ctx)
 }
 
@@ -640,11 +638,14 @@ pub(super) fn eval_constructor(id: ScalarId, args: &[Value], ctx: &EvalContext<'
     input.encode(&mut GeometryWork::with_limits(WORK_STEPS, WORK_BYTES)).map(Value::Binary)
 }
 
-pub(super) fn eval_ordinate(args: &[Value], ctx: &EvalContext<'_>, select: fn(Pos) -> f64) -> Result<Value> {
-    eval_st_unary(args, ctx, |g, _| Ok(match &g.coords {
-        Coords::Point(point) => Value::F64(select(*point)),
-        _ => Value::Null,
-    }))
+pub(super) fn eval_ordinate(args: &[Value], ctx: &EvalContext<'_>, axis: spatial_step::Axis) -> Result<Value> {
+    eval_st_unary(args, ctx, |g, _| {
+        let point = match &g.coords {
+            Coords::Point([x, y]) => Some((*x, *y)),
+            _ => None,
+        };
+        Ok(spatial_step::ordinate(axis, point).map_or(Value::Null, Value::F64))
+    })
 }
 
 #[cfg(test)]

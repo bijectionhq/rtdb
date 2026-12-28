@@ -22059,7 +22059,7 @@ rust/crates/lang/src/functions/session_info.rs	server_defs	shell	a table of defi
 rust/crates/lang/src/functions/session_info.rs	utf8	shell	one fixed result rule
 rust/crates/lang/src/functions/session_info.rs	utf8_nullable	shell	one fixed result rule
 rust/crates/lang/src/functions/spatial.rs	definition	shell	builds the kernel descriptor using intrinsically_nullable for its result rule
-rust/crates/lang/src/functions/spatial.rs	defs	shell	registers spatial kernels, fixed constructive signatures and optional arities supplied by max_arguments
+rust/crates/lang/src/functions/spatial.rs	defs	shell	Registers spatial kernels and takes both optional arity limits from min_arguments and max_arguments.
 rust/crates/lang/src/functions/string.rs	bool_nullable	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string.rs	concat_and_str_defs	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string.rs	defs	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
@@ -37822,9 +37822,9 @@ rust/crates/lang/src/functions/spatial/execution.rs	envelope_bounds	shell	comput
 rust/crates/lang/src/functions/spatial/execution.rs	envelope_parallel	shell	Splits long lines by edges and uses an enclosing area when split_fits_step refuses the shared endpoints.
 rust/crates/lang/src/functions/spatial/execution.rs	envelope_side	shell	subdivides an envelope edge at safe angular steps
 rust/crates/lang/src/functions/spatial/execution.rs	eval_constructor	shell	propagates nulls and converts SQL arguments for geometry constructors
-rust/crates/lang/src/functions/spatial/execution.rs	eval_ordinate	shell	returns the selected ordinate only for a nonempty point
-rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_dispatch	shell	checks arity, nulls and bounds with spatial_step before invoking the predicate
-rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_distance	shell	dispatches the distance overload
+rust/crates/lang/src/functions/spatial/execution.rs	eval_ordinate	shell	Projects a point if present and wraps the coordinate chosen by ordinate or SQL NULL.
+rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_dispatch	shell	Projects the operands in region_and_operation order and applies valid_bounds, spatial_null and ordered before evaluating the predicate.
+rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_distance	shell	Uses distance_pair to route a pair to ST_Distance and other calls to spatial dispatch.
 rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_match	shell	dispatches the match overload
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_buffer	shell	passes a finite distance and nearest deviation budget to the metered offset
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_contains	shell	binds the contains predicate

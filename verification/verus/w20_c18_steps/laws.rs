@@ -38,7 +38,10 @@ fn both_join_indexes_keep_the_original_head(head: usize, row: usize, hash: u32) 
 }
 
 proof fn spatial_catalog_agrees_with_dispatch(distance: bool, bounds: usize)
-    ensures spatial_step::accepts(distance, bounds) <==> 3 + bounds <= spatial_step::max_args(distance),
+    ensures
+        (spatial_step::min_args(distance) <= 2 <= spatial_step::max_args(distance)) <==> distance,
+        spatial_step::accepts(distance, bounds) <==>
+            spatial_step::min_args(distance) <= 3 + bounds <= spatial_step::max_args(distance),
 {
 }
 
