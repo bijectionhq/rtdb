@@ -54,7 +54,7 @@ async fn replace(store: &dyn Objects, key: &ObjectKey, tag: &Tag, bytes: Bytes) 
 pub(crate) fn page(
     keys: impl Iterator<Item = ObjectKey>, after: Option<&ListContinuation>, limit: usize,
 ) -> (Vec<ObjectKey>, Option<ListContinuation>) {
-    let mut keys = keys.filter(|key| provider_w47_step::after_cursor(after.map(|a| key.as_str() > a.as_str())));
+    let mut keys = keys.filter(|key| provider_w47_step::after_cursor(after.map(|a| a.precedes(key.as_str()))));
     let page: Vec<_> = keys.by_ref().take(provider_w47_step::page_size(limit)).collect();
     let next = provider_w47_step::continuation(keys.next().is_some(), page.last())
         .map(|key| ListContinuation::new(key.as_str()));
@@ -67,24 +67,19 @@ pub(crate) fn children<'a>(
     let max = const { NonZeroUsize::new(DEFAULT_LIST_PAGE_LIMIT).unwrap() };
     let (limit, after) = request.provider_page(max, prefix)?;
     let dir = format!("{prefix}/");
-    let names = keys.filter_map(|key| {
-        let suffix = key.as_str().strip_prefix(&dir)?;
-        let name = match suffix.split_once('/') {
-            Some((child, _)) => format!("{dir}{child}/"),
-            None => key.to_string(),
-        };
-        provider_w47_step::after_cursor(after.as_ref().map(|a| name.as_str() > a.as_str())).then_some(name)
-    }).collect::<BTreeSet<_>>();
-    let mut names = names.iter();
+    let names = keys.filter_map(|key| key.child_listing_name(prefix))
+        .filter(|name| provider_w47_step::after_cursor(after.as_ref().map(|a| a.precedes(name))))
+        .collect::<BTreeSet<_>>();
+    let mut names = names.into_iter();
     let page: Vec<_> = names.by_ref().take(limit.get()).collect();
     let tail = match provider_w47_step::continuation(names.next().is_some(), page.last()) {
-        Some(last) => ChildTail::More(ChildCursor::Provider(ListContinuation::new(last.as_str()))),
+        Some(last) => ChildTail::More(ChildCursor::Provider(ListContinuation::new(*last))),
         None => ChildTail::End,
     };
     let entries = page.into_iter().map(|name| if name.ends_with('/') {
-        ProviderChild::Prefix(Some(name.as_str()))
+        ProviderChild::Prefix(Some(name))
     } else {
-        ProviderChild::Object(Some(name.as_str()))
+        ProviderChild::Object(Some(name))
     });
     Ok(ChildPage::from_provider_entries(entries, prefix, None, &dir, limit, tail, false))
 }

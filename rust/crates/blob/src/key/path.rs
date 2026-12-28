@@ -363,4 +363,67 @@ impl ObjectKey {
         let component = Self::suffix(key.as_str(), directory)?;
         if Self::valid_component(component) { Some(key) } else { None }
     }
+
+    /// The flat listing emits a nested key only through its first directory below the request.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> child(directory.raw(), self.raw()),
+        out matches Some(text) ==> {
+            let name = utf8::encode_utf8(text@);
+            let start = directory.raw().len() as int + 1;
+            &&& start <= name.len() <= self.raw().len()
+            &&& name == self.raw().take(name.len() as int)
+            &&& name.len() == self.raw().len() || name.last() == 47
+            &&& forall|i: int| start <= i < name.len() - 1 ==> #[trigger] self.raw()[i] != 47
+        },
+    ))]
+    pub(crate) fn child_listing_name<'a>(&'a self, directory: &Self) -> Option<&'a str> {
+        let text = self.as_str();
+        if !below(text, directory.as_str()) { return None; }
+        let raw = text.as_bytes();
+        let start = directory.as_str().as_bytes().len() + 1;
+        let mut i = start;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                raw@ == self.raw(),
+                child(directory.raw(), self.raw()),
+                utf8::encode_utf8(text@) == raw@,
+                utf8::valid_utf8(raw@),
+                start == directory.raw().len() + 1,
+                start <= i <= raw.len(),
+                forall|j: int| start <= j < i ==> #[trigger] raw@[j] != 47,
+            decreases raw.len() - i,
+        ))]
+        while i < raw.len() {
+            if raw[i] == b'/' {
+                #[cfg(verus_keep_ghost)]
+                proof! { after_separator(raw@, i as int); }
+                let name = text.split_at(i + 1).0;
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(utf8::encode_utf8(name@) =~= raw@.take(i + 1));
+                    assert(utf8::encode_utf8(name@).last() == raw@[i as int]);
+                }
+                return Some(name);
+            }
+            i += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(raw@ =~= raw@.take(raw@.len() as int)); }
+        Some(text)
+    }
+
+    /// A delimiter response names exactly one valid component, including the final slash in the wire name only.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> (raw@.len() > prefix@.len()
+            && raw@.take(prefix@.len() as int) == prefix@ && raw@.last() == 47
+            && normal(raw@.subrange(prefix@.len() as int, raw@.len() - 1), false)),
+        out matches Some((start, end)) ==> start == prefix@.len() && start < end && end + 1 == raw@.len(),
+    ))]
+    pub(crate) fn directory_bounds(raw: &[u8], prefix: &[u8]) -> Option<(usize, usize)> {
+        let start = prefix.len();
+        if raw.len() <= start || !starts(raw, prefix) { return None; }
+        let end = raw.len() - 1;
+        if raw[end] != b'/' || !allowed(&raw[start..end], false) { return None; }
+        Some((start, end))
+    }
 }

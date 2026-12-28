@@ -181,8 +181,10 @@ fn listed_entry(twice: bool, named: bool) -> Entry {
 }
 
 fn listed_directory<'a>(raw: Option<&'a str>, physical_prefix: &str, observed: &mut BTreeSet<&'a str>) -> Entry {
-    let name = raw.and_then(|name| name.strip_prefix(physical_prefix))
-        .and_then(|name| name.strip_suffix('/')).filter(|name| ObjectKey::valid_component(name));
+    let name = raw.and_then(|name| {
+        let (start, end) = ObjectKey::directory_bounds(name.as_bytes(), physical_prefix.as_bytes())?;
+        name.get(start..end)
+    });
     listed_entry(name.is_some_and(|name| !observed.insert(name)), name.is_some())
 }
 

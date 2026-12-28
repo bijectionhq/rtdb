@@ -55,7 +55,8 @@
     "proof::key_page::KeyPage::into_place": "rust/crates/cell-registers/src/records/key_page.rs",
     "proof::laws::a_sweep_that_saves_its_place_leaves_no_key_out": "verification/verus/whole_walk/laws.rs",
     "proof::page::Page::is_last": "rust/crates/value/src/page.rs",
-    "proof::page::Page::as_slice": "rust/crates/value/src/page.rs"
+    "proof::page::Page::as_slice": "rust/crates/value/src/page.rs",
+    "proof::listing::ListContinuation::precedes": "rust/crates/blob/src/object/listing.rs"
   },
   "controls": {
     "a_duplicate_digest_disappears_in_the_set": {
@@ -479,6 +480,23 @@
         {
           "file": "verification/verus/whole_walk/laws.rs",
           "function": "a_walk_over_a_span_leaves_no_position_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_listcontinuation_precedes": {
+      "defect": "Includes the cursor itself on the next ordered page.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "find": "matches!(self.as_str().cmp(name), std::cmp::Ordering::Less)",
+          "replace": "!matches!(self.as_str().cmp(name), std::cmp::Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "function": "precedes",
           "category": "postcondition not satisfied"
         }
       ]

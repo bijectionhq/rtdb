@@ -18,6 +18,16 @@ impl ListContinuation {
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
+
+    /// Ordered providers resume strictly after the last emitted object or directory.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (rtdb_value::text_order::text_order(self.text(), name@) == std::cmp::Ordering::Less),
+    ))]
+    pub(crate) fn precedes(&self, name: &str) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! { rtdb_value::text_order::texts_compare_by_their_bytes(); }
+        matches!(self.as_str().cmp(name), std::cmp::Ordering::Less)
+    }
 }
 
 /// All nonempty continuation tokens already consumed by one traversal.

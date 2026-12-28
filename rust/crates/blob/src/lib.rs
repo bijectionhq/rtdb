@@ -644,6 +644,30 @@ mod tests {
         assert!(read(vec![Prefix(Some("members/a/")), Prefix(Some("members/b"))]).missing_names);
         assert!(read(vec![Prefix(Some("members/a/")), Prefix(Some("members/a/"))]).missing_names);
         assert!(read(vec![Prefix(Some("members/a/")), Prefix(Some("members/b/")), Prefix(Some("members/c/"))]).missing_names);
+        for invalid in ["members/", "members//", "members/a/b/", "members/.hidden/", "membership/a/"] {
+            let page = read(vec![Prefix(Some(invalid))]);
+            assert!(page.child_prefixes.is_empty());
+            assert!(page.missing_names);
+            assert_eq!(page.unreadable, 0);
+        }
+    }
+
+    #[test]
+    fn a_directory_cursor_resumes_after_all_descendants_of_that_name() {
+        let prefix = ObjectKey::new("répertoire").unwrap();
+        let keys = [
+            "répertoire", "répertoires/a", "répertoire/β/one", "répertoire/β/two/deep", "répertoire/γ",
+        ].map(|name| ObjectKey::new(name).unwrap());
+        let request = |cursor| ChildRequest { limit: std::num::NonZeroUsize::new(1).unwrap(), cursor };
+        let first = provider::children(keys.iter(), &prefix, request(None)).unwrap();
+        assert_eq!(first.child_prefixes, ["β"]);
+        assert!(first.keys.is_empty());
+        assert!(!first.missing_names);
+        let ChildTail::More(cursor) = first.tail else { panic!() };
+        let second = provider::children(keys.iter(), &prefix, request(Some(cursor))).unwrap();
+        assert!(second.child_prefixes.is_empty());
+        assert_eq!(second.keys, [ObjectKey::new("répertoire/γ").unwrap()]);
+        assert!(matches!(second.tail, ChildTail::End));
     }
 
     #[tokio::test]

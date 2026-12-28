@@ -218,7 +218,9 @@
     "proof::gathering::partial_is_refused": "verification/verus/page_reach/gathering.rs",
     "proof::gathering::follows": "verification/verus/page_reach/gathering.rs",
     "proof::owned::one_owner": "verification/verus/page_reach/owned.rs",
-    "proof::owned::a_name_stays_with_its_owner": "verification/verus/page_reach/owned.rs"
+    "proof::owned::a_name_stays_with_its_owner": "verification/verus/page_reach/owned.rs",
+    "proof::path::ObjectKey::child_listing_name": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::directory_bounds": "rust/crates/blob/src/key/path.rs"
   },
   "controls": {
     "the_latest_is_the_first_operand": {
@@ -2996,6 +2998,40 @@
         {
           "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_objectkey_child_listing_name": {
+      "defect": "Leaks a key from outside the requested directory into the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "if !below(text, directory.as_str()) { return None; }",
+          "replace": "if !below(text, directory.as_str()) { return Some(text); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "child_listing_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_objectkey_directory_bounds": {
+      "defect": "Admits multiple path components as one direct child directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "raw[end] != b'/' || !allowed(&raw[start..end], false)",
+          "replace": "raw[end] != b'/' || !allowed(&raw[start..end], true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "directory_bounds",
           "category": "postcondition not satisfied"
         }
       ]
