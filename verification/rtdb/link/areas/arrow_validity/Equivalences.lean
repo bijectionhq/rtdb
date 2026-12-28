@@ -174,6 +174,13 @@ theorem aligned_picks_cover_every_cell {picks cells : Nat} (allPicked : covers_c
 #print axioms link_takes_absent
 #print axioms aligned_picks_cover_every_cell
 
+/-- Scalar sizing cannot bypass the refusal for an uninhabited field. -/
+theorem link_readable_field (emptyType nullable : Bool) :
+    readable_field emptyType nullable ↔ ¬ bottomRead emptyType nullable false := by
+  cases emptyType <;> cases nullable <;> simp [readable_field, bottomRead]
+
+#print axioms link_readable_field
+
 /-- A matching physical type still needs a row inside the source. -/
 theorem link_plain_row (row rows : Nat) (sameType : Bool) :
     plain_row row rows sameType ↔ entryPresent row rows ∧ sameType = true := by

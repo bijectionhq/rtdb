@@ -44963,10 +44963,13 @@
         "rtdb_format::batch::selected::selected_step::plain_row": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::plan_bytes": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::ranges_fit": "rust/crates/format/src/batch/selected_step.rs",
+        "rtdb_format::batch::selected::selected_step::readable_field": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::row_allowance": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::same_slot": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::sequence_ceiling": "rust/crates/format/src/batch/selected_step.rs",
+        "rtdb_format::batch::selected::selected_step::struct_prefix": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::tells_fault": "rust/crates/format/src/batch/selected_step.rs",
+        "rtdb_format::batch::selected::selected_step::union_ceiling": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::unique_leg": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::with_cell": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_w34_step::has_width": "rust/crates/format/src/batch/selected_w34_step.rs",
@@ -46241,6 +46244,27 @@
           "find": "    rows.checked_mul(descriptor)",
           "replace": "    rows.checked_add(descriptor)",
           "defect": "Adds the descriptor size only once."
+        },
+        "format_selected_readable_field": {
+          "function": "rtdb_format::batch::selected::selected_step::readable_field",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "    !empty_type || nullable",
+          "replace": "    !empty_type && nullable",
+          "defect": "Refuses every non-nullable field even when its type has values."
+        },
+        "format_selected_struct_prefix": {
+          "function": "rtdb_format::batch::selected::selected_step::struct_prefix",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "    match name_bytes.checked_mul(2) {",
+          "replace": "    match name_bytes.checked_mul(1) {",
+          "defect": "Charges only one copy of each struct field name."
+        },
+        "format_selected_union_ceiling": {
+          "function": "rtdb_format::batch::selected::selected_step::union_ceiling",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "Some(bytes) => Some(if bytes > prior { bytes } else { prior }),",
+          "replace": "Some(bytes) => Some(if bytes < prior { bytes } else { prior }),",
+          "defect": "Bounds a dense union by its smallest leg."
         },
         "format_selected_row_allowance": {
           "function": "rtdb_format::batch::selected::selected_step::row_allowance",

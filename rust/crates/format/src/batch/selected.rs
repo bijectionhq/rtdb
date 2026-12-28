@@ -40,7 +40,7 @@ enum Cell<'a> {
 }
 
 fn read_size_ceiling(field: &Field) -> Option<usize> {
-    if matches!(field.data_type(), DataType::Null) && !field.is_nullable() { return None; }
+    if !selected_step::readable_field(matches!(field.data_type(), DataType::Null), field.is_nullable()) { return None; }
     READ_SLOT.checked_add(payload_ceiling(field.data_type())?)
 }
 
@@ -51,10 +51,10 @@ fn payload_ceiling(ty: &DataType) -> Option<usize> {
         DataType::FixedSizeList(child, width) => sequence(child, usize::try_from(*width).ok()?),
         DataType::RunEndEncoded(_, child) => read_size_ceiling(child),
         DataType::Union(fields, UnionMode::Dense) => fields.iter().try_fold(0usize, |max, (_, child)| {
-            Some(max.max(read_size_ceiling(child)?))
+            selected_step::union_ceiling(max, read_size_ceiling(child))
         }),
         DataType::Struct(fields) => fields.iter().try_fold(0usize, |total, child| {
-            total.checked_add(READ_SLOT)?.checked_add(child.name().len().checked_mul(2)?)?
+            selected_step::struct_prefix(total, READ_SLOT, child.name().len())?
                 .checked_add(read_size_ceiling(child)?)
         }),
         leaf => leaf_ceiling(leaf),
@@ -1097,6 +1097,30 @@ mod tests {
         assert_eq!(union_leg(&fields, Cell::Stored(&field, &values, 0)), Some((1, 9)));
         assert_eq!(union_leg(&fields, Cell::Null), None);
         assert_eq!(union_leg(&fields, Cell::Undefined), Some((0, 4)));
+    }
+
+    #[test]
+    fn read_ceilings_require_inhabited_fields_and_charge_both_copies_of_each_name() {
+        let bottom = Field::new("x", DataType::Null, false);
+        let nullable = Field::new("é", DataType::Null, true);
+        assert_eq!(read_size_ceiling(&bottom), None);
+        assert_eq!(read_size_ceiling(&nullable), Some(READ_SLOT));
+        let fields = DataType::Struct(vec![nullable.clone(), Field::new("a", DataType::Boolean, false)].into());
+        assert_eq!(payload_ceiling(&fields), Some(4 * READ_SLOT + 6));
+        let legs = UnionFields::try_new([2, 7], [nullable, bottom]).unwrap();
+        assert_eq!(payload_ceiling(&DataType::Union(legs, UnionMode::Dense)), None);
+    }
+
+    #[test]
+    fn struct_prefix_and_union_ceiling_keep_the_exact_bound_or_decline() {
+        use selected_step::{struct_prefix, union_ceiling};
+        assert_eq!(struct_prefix(usize::MAX - 3, 1, 1), Some(usize::MAX));
+        assert_eq!(struct_prefix(usize::MAX - 2, 1, 1), None);
+        assert_eq!(struct_prefix(usize::MAX, 1, 0), None);
+        assert_eq!(struct_prefix(0, 0, usize::MAX / 2 + 1), None);
+        assert_eq!(union_ceiling(7, Some(11)), Some(11));
+        assert_eq!(union_ceiling(11, Some(7)), Some(11));
+        assert_eq!(union_ceiling(usize::MAX, None), None);
     }
 
     #[test]

@@ -8,6 +8,43 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Scalar sizing must refuse a field with no possible value, even when the payload would cost zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!empty_type || nullable)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.bottomRead
+pub(super) fn readable_field(empty_type: bool, nullable: bool) -> bool {
+    !empty_type || nullable
+}
+
+/// Charge the entry and both copies of its name before descending into the child.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> total + slot + 2 * name_bytes > usize::MAX,
+        out matches Some(bytes) ==> bytes == total + slot + 2 * name_bytes,
+))]
+pub(super) fn struct_prefix(total: usize, slot: usize, name_bytes: usize) -> Option<usize> {
+    let entry = match total.checked_add(slot) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    match name_bytes.checked_mul(2) {
+        Some(names) => entry.checked_add(names),
+        None => None,
+    }
+}
+
+/// A dense union reads just one leg, but every leg must have a bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> child is None,
+        child matches Some(bytes) ==> out == Some(if prior < bytes { bytes } else { prior }),
+))]
+pub(super) fn union_ceiling(prior: usize, child: Option<usize>) -> Option<usize> {
+    match child {
+        Some(bytes) => Some(if bytes > prior { bytes } else { prior }),
+        None => None,
+    }
+}
+
 /// The most bytes that reading a sequence takes: `slot` for it, and `slot` and `child` for each of its elements. None where the
 /// sum has no number.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

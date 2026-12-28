@@ -105,6 +105,13 @@
     "theorem": "link_omitted"
   },
   {
+    "name": "a_bottom_field_can_always_be_sized",
+    "file": "rust/crates/format/src/batch/selected_step.rs",
+    "find": "out == (!empty_type || nullable)",
+    "replace": "out == (empty_type || nullable)",
+    "theorem": "link_readable_field"
+  },
+  {
     "name": "a_plain_row_can_exceed_the_array",
     "file": "rust/crates/format/src/batch/selected_step.rs",
     "find": "out == (row < rows && same_type)",
