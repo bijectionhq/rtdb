@@ -11,13 +11,17 @@ use std::{
 };
 
 use bijection_effects::{Monotonic, run_offloaded};
-use bijection_object_store::{Bucket, BucketEntries, BucketListPage, Condition, Objects, RegisterError, Tag, Versioning};
+use bijection_object_store::{Bucket, BucketEntries, BucketListPage, Condition, Objects, RegisterError, Tag, Versioning, bucket_rules};
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use rtdb_blob::durable::{Barriers, Written, sync_entry};
 use sha2::{Digest, Sha256};
 
-use crate::{bucket_step, durability::{AppleSync, Publication}};
+use crate::{
+    bucket_step::{self, Entry},
+    durability::{AppleSync, Publication},
+    settled,
+};
 
 pub struct FileBucket {
     name: String,
@@ -74,29 +78,52 @@ fn lock(root: &Path) -> io::Result<File> {
 }
 
 fn announce(mut lock: &File) -> io::Result<()> {
-    let count = match lock.metadata()?.len() {
-        0 => 0,
-        8 => {
-            let mut raw = [0; 8];
-            lock.read_exact(&mut raw)?;
-            u64::from_be_bytes(raw)
-        }
-        _ => return Err(invalid()),
-    };
+    let length = bucket_step::counter_bytes(lock.metadata()?.len()).ok_or_else(invalid)?;
+    let mut raw = [0; 8];
+    let bytes = raw.get_mut(..length).ok_or_else(invalid)?;
+    lock.read_exact(bytes)?;
+    let count = settled::decode_change_count(bytes).ok_or_else(invalid)?;
     lock.rewind()?;
-    lock.write_all(&count.checked_add(1).ok_or_else(invalid)?.to_be_bytes())
+    lock.write_all(&settled::raised(count).ok_or_else(invalid)?.to_be_bytes())
+}
+
+fn if_present<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    let missing = result.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+    bucket_step::optional(result, missing)
 }
 
 fn read(media: &Publication<'_>, file: &Path) -> io::Result<Option<(Bytes, Tag)>> {
-    match fs::read(file) {
-        Ok(bytes) => {
-            media.sync_entry(file)?;
-            let current = tag(&bytes);
-            Ok(Some((Bytes::from(bytes), current)))
+    let Some(bytes) = if_present(fs::read(file))? else { return Ok(None) };
+    media.sync_entry(file)?;
+    let current = tag(&bytes);
+    Ok(Some((Bytes::from(bytes), current)))
+}
+
+fn walk(root: &Path, mut visit: impl FnMut(&fs::DirEntry, String) -> io::Result<()>) -> io::Result<()> {
+    let mut pending = vec![(root.to_owned(), Vec::<String>::new())];
+    while let Some((directory, parts)) = pending.pop() {
+        for item in fs::read_dir(directory)? {
+            let item = item?;
+            let name = item.file_name().into_string().map_err(|_| invalid())?;
+            if !bucket_step::visible(name.as_bytes()) { continue; }
+            let kind = item.file_type()?;
+            match bucket_step::entry(kind.is_dir(), kind.is_file(), name.strip_suffix(".obj")) {
+                Entry::Directory => {
+                    let mut path = parts.clone();
+                    path.push(name);
+                    pending.push((item.path(), path));
+                }
+                Entry::Object(leaf) => {
+                    let mut path = parts.clone();
+                    path.push(leaf.to_owned());
+                    visit(&item, name_of(&path)?)?;
+                }
+                Entry::Skip => continue,
+                Entry::Invalid => return Err(invalid()),
+            }
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
     }
+    Ok(())
 }
 
 impl FileBucket {
@@ -130,17 +157,13 @@ impl Objects for FileBucket {
         self.access(move |media, lock| {
             let live = media.root.join(path.map_err(failed)?);
             let current = read(&media, &live).map_err(failed)?;
-            if !condition.holds(current.as_ref().map(|(_, tag)| tag)) { return Err(RegisterError::Lost); }
+            bucket_rules::put(&condition, current.as_ref().map(|(_, tag)| tag))?;
             let parent = live.parent().ok_or_else(|| failed(invalid()))?;
             fs::create_dir_all(parent).map_err(failed)?;
             // The same staging name is reclaimed on every replacement, including a tombstone.
             let leaf = live.file_name().and_then(|s| s.to_str()).ok_or_else(|| failed(invalid()))?;
             let staged = parent.join(format!(".{leaf}.tmp"));
-            match fs::remove_file(&staged) {
-                Ok(()) => (),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => (),
-                Err(error) => return Err(failed(error)),
-            }
+            if_present(fs::remove_file(&staged)).map(drop).map_err(failed)?;
             let mut options = File::options();
             options.write(true).create_new(true);
             #[cfg(unix)]
@@ -177,33 +200,19 @@ impl Bucket for FileBucket {
         let prefix = prefix.to_owned();
         let after = after.map(str::to_owned);
         self.access(move |media, _| {
-            bijection_object_store::bucket_rules::check_page(limit, "zero bucket page limit")?;
+            bucket_rules::check_page(limit, "zero bucket page limit")?;
+            let sought = bucket_rules::sought(limit);
             let mut entries = BTreeMap::new();
-            let mut pending = vec![(media.root.to_owned(), Vec::<String>::new())];
-            while let Some((directory, parts)) = pending.pop() {
-                for item in fs::read_dir(directory).map_err(failed)? {
-                    let item = item.map_err(failed)?;
-                    let name = item.file_name().into_string().map_err(|_| failed(invalid()))?;
-                    if name.starts_with('.') { continue; }
-                    let mut path = parts.clone();
-                    let kind = item.file_type().map_err(failed)?;
-                    if kind.is_dir() {
-                        path.push(name);
-                        pending.push((item.path(), path));
-                    } else if kind.is_file() {
-                        let Some(leaf) = name.strip_suffix(".obj") else { continue };
-                        path.push(leaf.to_owned());
-                        let key = name_of(&path).map_err(failed)?;
-                        if !key.starts_with(&prefix) || after.as_ref().is_some_and(|prior| key <= *prior) { continue; }
-                        media.sync_entry(&item.path()).map_err(failed)?;
-                        entries.insert(key, Some(item.metadata().map_err(failed)?.len()));
-                        if entries.len() > limit.saturating_add(1) { entries.pop_last(); }
-                    } else {
-                        return Err(failed(invalid()));
-                    }
+            walk(media.root, |item, key| {
+                let due = bucket_rules::is_due(key.as_bytes(), after.as_deref().map(str::as_bytes));
+                if bucket_step::listed(key.starts_with(&prefix), due) {
+                    media.sync_entry(&item.path())?;
+                    entries.insert(key, Some(item.metadata()?.len()));
+                    if bucket_rules::is_cut(entries.len(), sought) { entries.pop_last(); }
                 }
-            }
-            let truncated = entries.len() > limit;
+                Ok(())
+            }).map_err(failed)?;
+            let truncated = bucket_rules::is_cut(entries.len(), limit);
             Ok(BucketListPage { entries: entries.into_iter().take(limit).collect(), truncated })
         })
     }
@@ -212,6 +221,49 @@ impl Bucket for FileBucket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn announcements_refuse_torn_and_exhausted_counters_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".lock");
+        for raw in [vec![0; 7], vec![0; 9], vec![0xff; 8]] {
+            fs::write(&path, &raw).unwrap();
+            assert_eq!(announce(&lock(dir.path()).unwrap()).unwrap_err().kind(), io::ErrorKind::InvalidData);
+            assert_eq!(fs::read(&path).unwrap(), raw);
+        }
+        fs::write(&path, []).unwrap();
+        for count in 1u64..=2 {
+            announce(&lock(dir.path()).unwrap()).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), count.to_be_bytes());
+        }
+    }
+
+    #[test]
+    fn only_not_found_becomes_absence() {
+        assert_eq!(if_present(Ok(7)).unwrap(), Some(7));
+        assert_eq!(if_present::<()>(Err(io::ErrorKind::NotFound.into())).unwrap(), None);
+        let denied = io::ErrorKind::PermissionDenied;
+        assert_eq!(if_present::<()>(Err(denied.into())).unwrap_err().kind(), denied);
+    }
+
+    #[tokio::test]
+    async fn listing_keeps_the_smallest_matching_names_and_one_lookahead() {
+        let dir = tempfile::tempdir().unwrap();
+        let bucket = FileBucket::new("test", dir.path(), AppleSync::Fsync, rtdb_effects::system::monotonic());
+        for key in ["p/z", "p/b", "p/a", "p/c", "q/a"] {
+            bucket.put_if(key, Bytes::new(), Condition::Absent).await.unwrap();
+        }
+        fs::write(dir.path().join("p/.hidden.obj"), []).unwrap();
+        fs::write(dir.path().join("p/ordinary"), []).unwrap();
+        assert!(bucket.list_page("p/", None, 0).await.is_err());
+        let first = bucket.list_page("p/", None, 2).await.unwrap();
+        assert_eq!(first.entries, [("p/a".to_owned(), Some(0)), ("p/b".to_owned(), Some(0))]);
+        assert!(first.truncated);
+        let last = bucket.list_page("p/", Some("p/b"), 2).await.unwrap();
+        assert_eq!(last.entries, [("p/c".to_owned(), Some(0)), ("p/z".to_owned(), Some(0))]);
+        assert!(!last.truncated);
+        assert_eq!(bucket.list("p/").await.unwrap().len(), 4);
+    }
 
     #[test]
     fn bucket_paths_reserve_hidden_names_and_the_exact_log_layout() {

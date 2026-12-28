@@ -32331,18 +32331,31 @@ rust/crates/store-fs/src/blob_store.rs	transfer_fork	shell	stages fork payload, 
 rust/crates/store-fs/src/blob_store.rs	visit_ordered_entries	shell	walks sorted entries using settled::should_skip_inventory_entry up to page bound
 rust/crates/store-fs/src/blob_store.rs	write_ephemeral_replacement	shell	writes ephemeral metadata and persists replacement file without barrier
 rust/crates/store-fs/src/blob_store.rs	write_stage	shell	writes payload bytes or copies source file into temp stage file with object metadata
+rust/crates/store-fs/src/bucket.rs	access	shell	offloads the operation, takes the root file lock, and syncs the root entry before invoking the callback
+rust/crates/store-fs/src/bucket.rs	announce	shell	reads the lock width from bucket_step::counter_bytes and writes the count from settled::decode_change_count and settled::raised
+rust/crates/store-fs/src/bucket.rs	failed	shell	wraps an I/O diagnostic in RegisterError::Failed
+rust/crates/store-fs/src/bucket.rs	get	shell	resolves the relative path and runs read under the bucket lock
+rust/crates/store-fs/src/bucket.rs	if_present	shell	reports the OS NotFound observation to bucket_step::optional and returns its result
+rust/crates/store-fs/src/bucket.rs	invalid	shell	constructs the InvalidData I/O error for malformed on-disk names or counters
+rust/crates/store-fs/src/bucket.rs	list	shell	requests a page with no cursor and the maximum limit and returns its entries
+rust/crates/store-fs/src/bucket.rs	list_page	shell	walks and syncs matching objects using bucket_step::listed and Logkeeper bucket_rules for cursor order, lookahead and truncation
+rust/crates/store-fs/src/bucket.rs	lock	shell	creates the bucket root and opens and exclusively locks its .lock file
 rust/crates/store-fs/src/bucket.rs	name_of	shell	joins path components or reconstructs the log key at the midpoint checked by bucket_step
+rust/crates/store-fs/src/bucket.rs	new	shell	owns the supplied name and root path alongside the sync policy and clock
+rust/crates/store-fs/src/bucket.rs	put_if	shell	uses Logkeeper bucket_rules::put under the lock, reclaims the stage file, writes, syncs, announces, publishes and settles
+rust/crates/store-fs/src/bucket.rs	read	shell	reads through if_present, syncs an existing object entry and pairs its bytes with the digest tag
 rust/crates/store-fs/src/bucket.rs	relative	shell	splits the key, delegates component and log checks to bucket_step, and builds the relative .obj path
+rust/crates/store-fs/src/bucket.rs	tag	shell	formats the SHA-256 digest returned by the library as a lowercase object tag
+rust/crates/store-fs/src/bucket.rs	versioning	shell	reports the filesystem bucket’s fixed Unversioned capability through the bucket future
+rust/crates/store-fs/src/bucket.rs	walk	shell	traverses the directory stack using bucket_step::visible and bucket_step::entry and visits decoded object leaves
 rust/crates/store-fs/src/directory_io.rs	open_for_sync	shell	opens a directory handle for fsync and validates non-symlink directory via settled::is_sync_dir_valid on Windows
-rust/crates/store-fs/src/durability.rs	from	shell	maps AppleSync enum to logkeeper_durable::SyncPolicy
+rust/crates/store-fs/src/durability.rs	from	shell	maps AppleSync enum to rtdb_blob::durable::SyncPolicy
 rust/crates/store-fs/src/durability.rs	from_setting	shell	delegates policy parsing to settled::parse_sync_setting and maps None to APPLE_SYNC error
-rust/crates/store-fs/src/durability.rs	link	shell	one link through Disk of the law
 rust/crates/store-fs/src/durability.rs	probe_full_sync	shell	creates a probe temp file and tests F_FULLFSYNC or fsync durability
-rust/crates/store-fs/src/durability.rs	rename	shell	one rename through Disk of the law
 rust/crates/store-fs/src/durability.rs	sync_directory	shell	opens one directory and passes it to sync_file; open callees: sync_file (this file), open_for_sync (store-fs/src/directory_io.rs)
 rust/crates/store-fs/src/durability.rs	sync_entries	shell	checks directory is strictly within root and syncs volume or parent chain
 rust/crates/store-fs/src/durability.rs	sync_entry	shell	passes the parents of a publication to sync_publication_parents and turns its error into an I/O error; open callees: sync_publication_parents (this file)
-rust/crates/store-fs/src/durability.rs	sync_file	shell	forwards file sync to logkeeper_durable::sync_file
+rust/crates/store-fs/src/durability.rs	sync_file	shell	forwards file sync to rtdb_blob::durable::sync_file
 rust/crates/store-fs/src/durability.rs	sync_parents	shell	iterates directory ancestors up to root calling synchronize_directory
 rust/crates/store-fs/src/durability.rs	sync_publication_parents	shell	extracts parent directory of live path and delegates to sync_entries
 rust/crates/store-fs/src/durability.rs	synchronize_directory	shell	puts the path into the error of sync_directory
@@ -32365,7 +32378,7 @@ rust/crates/store-fs/src/member_directory.rs	open_regular	shell	opens a regular 
 rust/crates/store-fs/src/member_directory.rs	same_directory	shell	re-opens directory and compares (dev, ino) via settled::is_same_identity
 rust/crates/store-fs/src/member_directory.rs	walk_directory	shell	walks O_DIRECTORY|O_NOFOLLOW components from root to prefix
 rust/crates/store-fs/src/names.rs	announce	shell	advances change count via settled::raised, clears cached directory, and writes lock file
-rust/crates/store-fs/src/names.rs	create	shell	announces directory change, publishes staged file via logkeeper_durable, and settles via RootGuard::settle
+rust/crates/store-fs/src/names.rs	create	shell	announces directory change, publishes staged file via rtdb_blob::durable, and settles via RootGuard::settle
 rust/crates/store-fs/src/names.rs	directory_of	shell	computes parent directory path of an ObjectKey under root
 rust/crates/store-fs/src/names.rs	drop	shell	releases the OS file lock on RootGuard drop
 rust/crates/store-fs/src/names.rs	find	shell	opens regular file and settles directory durability via settled::Unsettled::settled
@@ -32381,7 +32394,7 @@ rust/crates/store-fs/src/names.rs	recount	shell	reads lock file count via settle
 rust/crates/store-fs/src/names.rs	refused_error	shell	converts settled::Refused into Error preserving after_change unknown flag
 rust/crates/store-fs/src/names.rs	remember_durable	shell	inserts newly synced directory into the remembered durable set
 rust/crates/store-fs/src/names.rs	remove	shell	announces directory change, unlinks object file, and settles via RootGuard::settle
-rust/crates/store-fs/src/names.rs	replace	shell	announces directory change, publishes replacement via logkeeper_durable, and records durable directory
+rust/crates/store-fs/src/names.rs	replace	shell	announces directory change, publishes replacement via rtdb_blob::durable, and records durable directory
 rust/crates/store-fs/src/names.rs	settle	shell	computes Flush and delegates durability ruling to settled::Unsettled::settled
 rust/crates/store-fs/src/object_metadata.rs	existing_file_tag	shell	formats fallback filesystem tag from OS inode/timestamp metadata
 rust/crates/store-fs/src/object_metadata.rs	read	shell	reads xattr/stream bytes, validates length via settled::is_xattr_length_valid, and unpacks via settled::unpack_object_metadata

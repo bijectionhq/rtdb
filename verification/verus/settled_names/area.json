@@ -48,7 +48,12 @@
     "proof::bucket_step::hex": "rust/crates/store-fs/src/bucket_step.rs",
     "proof::bucket_step::log_prefix": "rust/crates/store-fs/src/bucket_step.rs",
     "proof::bucket_step::log_pair": "rust/crates/store-fs/src/bucket_step.rs",
-    "proof::bucket_step::log_midpoint": "rust/crates/store-fs/src/bucket_step.rs"
+    "proof::bucket_step::log_midpoint": "rust/crates/store-fs/src/bucket_step.rs",
+    "proof::bucket_step::counter_bytes": "rust/crates/store-fs/src/bucket_step.rs",
+    "proof::bucket_step::optional": "rust/crates/store-fs/src/bucket_step.rs",
+    "proof::bucket_step::visible": "rust/crates/store-fs/src/bucket_step.rs",
+    "proof::bucket_step::entry": "rust/crates/store-fs/src/bucket_step.rs",
+    "proof::bucket_step::listed": "rust/crates/store-fs/src/bucket_step.rs"
   },
   "controls": {
     "an_answer_follows_a_failed_sync": {
@@ -659,6 +664,91 @@
         {
           "file": "rust/crates/store-fs/src/bucket_step.rs",
           "function": "log_midpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bucket_accepts_torn_counter": {
+      "defect": "A short lock file is taken for a fresh counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "        0 => Some(0),",
+          "replace": "        0 | 7 => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "function": "counter_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bucket_loses_read_error": {
+      "defect": "Permission and media errors are mistaken for missing objects.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "Err(error) => if missing { Ok(None) } else { Err(error) },",
+          "replace": "Err(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "function": "optional",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bucket_lists_staging_files": {
+      "defect": "Hidden staged files become visible to the directory walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "name.is_empty() || name[0] != b'.'",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "function": "visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bucket_skips_special_files": {
+      "defect": "A special entry is silently omitted instead of refusing the listing.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "        Entry::Invalid\n",
+          "replace": "        Entry::Skip\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "function": "entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bucket_repeats_cursor": {
+      "defect": "A listing can return the cursor or an earlier key.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "    in_prefix && after_cursor\n",
+          "replace": "    in_prefix\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "function": "listed",
           "category": "postcondition not satisfied"
         }
       ]

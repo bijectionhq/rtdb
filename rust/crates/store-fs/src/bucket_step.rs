@@ -43,6 +43,7 @@ pub(crate) fn component(part: &[u8]) -> bool {
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            n == part@.len(),
             i <= part@.len(),
             forall|j: int| 0 <= j < i ==> ordinary_byte(#[trigger] part@[j]),
         decreases part@.len() - i,
@@ -105,4 +106,74 @@ pub(crate) fn log_pair(row: &[u8], segment: bool, column: &[u8], extra: bool) ->
 ))]
 pub(crate) fn log_midpoint(levels: usize, all_pairs: bool) -> Option<usize> {
     if levels == 32 && all_pairs { Some(16) } else { None }
+}
+
+/// Only a new lock file or a complete big-endian counter may be read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (length == 0 || length == 8),
+    out matches Some(n) ==> n == length && n <= 8,
+))]
+pub(crate) fn counter_bytes(length: u64) -> Option<usize> {
+    match length {
+        0 => Some(0),
+        8 => Some(8),
+        _ => None,
+    }
+}
+
+/// A missing object or staging file is harmless. Every other I/O error survives.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match result {
+        Ok(value) => out == Ok::<Option<T>, E>(Some(value)),
+        Err(error) => if missing { out == Ok::<Option<T>, E>(None) } else { out == Err::<Option<T>, E>(error) },
+    },
+))]
+pub(crate) fn optional<T, E>(result: Result<T, E>, missing: bool) -> Result<Option<T>, E> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) => if missing { Ok(None) } else { Err(error) },
+    }
+}
+
+/// Skip the lock file and staged writes before asking for their metadata.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (name@.len() == 0 || name@[0] != 46),
+))]
+#[allow(clippy::indexing_slicing, reason = "The empty name returns before indexing.")]
+pub(crate) fn visible(name: &[u8]) -> bool {
+    name.is_empty() || name[0] != b'.'
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum Entry<T> {
+    Directory,
+    Object(T),
+    Skip,
+    Invalid,
+}
+
+/// Only regular files with the object suffix supply a leaf.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Directory <==> directory,
+    out is Invalid <==> (!directory && !file),
+    out is Skip <==> (!directory && file && leaf is None),
+    out is Object <==> (!directory && file && leaf is Some),
+    out matches Entry::Object(value) ==> leaf == Some(value),
+))]
+pub(crate) fn entry<T>(directory: bool, file: bool, leaf: Option<T>) -> Entry<T> {
+    if directory {
+        Entry::Directory
+    } else if file {
+        match leaf {
+            Some(value) => Entry::Object(value),
+            None => Entry::Skip,
+        }
+    } else {
+        Entry::Invalid
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (in_prefix && after_cursor)))]
+pub(crate) fn listed(in_prefix: bool, after_cursor: bool) -> bool {
+    in_prefix && after_cursor
 }

@@ -107108,10 +107108,15 @@
     "rust/crates/store-fs": {
       "required": {
         "rtdb_store_fs::bucket_step::component": "rust/crates/store-fs/src/bucket_step.rs",
+        "rtdb_store_fs::bucket_step::counter_bytes": "rust/crates/store-fs/src/bucket_step.rs",
+        "rtdb_store_fs::bucket_step::entry": "rust/crates/store-fs/src/bucket_step.rs",
         "rtdb_store_fs::bucket_step::hex": "rust/crates/store-fs/src/bucket_step.rs",
+        "rtdb_store_fs::bucket_step::listed": "rust/crates/store-fs/src/bucket_step.rs",
         "rtdb_store_fs::bucket_step::log_midpoint": "rust/crates/store-fs/src/bucket_step.rs",
         "rtdb_store_fs::bucket_step::log_pair": "rust/crates/store-fs/src/bucket_step.rs",
         "rtdb_store_fs::bucket_step::log_prefix": "rust/crates/store-fs/src/bucket_step.rs",
+        "rtdb_store_fs::bucket_step::optional": "rust/crates/store-fs/src/bucket_step.rs",
+        "rtdb_store_fs::bucket_step::visible": "rust/crates/store-fs/src/bucket_step.rs",
         "rtdb_store_fs::settled::Unsettled::new": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::Unsettled::settled": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::ascii_lower": "rust/crates/store-fs/src/settled.rs",
@@ -107138,6 +107143,12 @@
         "rtdb_store_fs::settled::unpack_object_metadata": "rust/crates/store-fs/src/settled.rs"
       },
       "controls": {
+        "bucket_accepts_torn_counter": {
+          "function": "rtdb_store_fs::bucket_step::counter_bytes",
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "        0 => Some(0),",
+          "replace": "        0 | 7 => Some(0),"
+        },
         "bucket_hex_rejects_pairs": {
           "function": "rtdb_store_fs::bucket_step::hex",
           "file": "rust/crates/store-fs/src/bucket_step.rs",
@@ -107149,6 +107160,12 @@
           "file": "rust/crates/store-fs/src/bucket_step.rs",
           "find": "if n == 0 || part[0] == b'.' {",
           "replace": "if n == 0 {"
+        },
+        "bucket_lists_staging_files": {
+          "function": "rtdb_store_fs::bucket_step::visible",
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "name.is_empty() || name[0] != b'.'",
+          "replace": "true"
         },
         "bucket_log_extra_tail": {
           "function": "rtdb_store_fs::bucket_step::log_pair",
@@ -107162,11 +107179,29 @@
           "find": "    keys && log\n",
           "replace": "    log\n"
         },
+        "bucket_loses_read_error": {
+          "function": "rtdb_store_fs::bucket_step::optional",
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "Err(error) => if missing { Ok(None) } else { Err(error) },",
+          "replace": "Err(_) => Ok(None),"
+        },
+        "bucket_repeats_cursor": {
+          "function": "rtdb_store_fs::bucket_step::listed",
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "    in_prefix && after_cursor\n",
+          "replace": "    in_prefix\n"
+        },
         "bucket_short_row": {
           "function": "rtdb_store_fs::bucket_step::log_midpoint",
           "file": "rust/crates/store-fs/src/bucket_step.rs",
           "find": "if levels == 32 && all_pairs { Some(16) }",
           "replace": "if levels == 32 && all_pairs { Some(15) }"
+        },
+        "bucket_skips_special_files": {
+          "function": "rtdb_store_fs::bucket_step::entry",
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "        Entry::Invalid\n",
+          "replace": "        Entry::Skip\n"
         },
         "checked_range_len_allows_past_eof": {
           "function": "rtdb_store_fs::settled::checked_range_len",
