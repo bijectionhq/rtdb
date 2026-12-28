@@ -145,3 +145,21 @@ pub(crate) fn order_page_bytes(rows: usize) -> Option<usize> {
 pub(crate) fn dense_groups(int64: bool, nulls: usize) -> bool {
     int64 && nulls == 0
 }
+
+/// Only these collections read ORDER BY columns alongside the aggregate argument.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (id is ArrayAgg || id is StCollect),
+))]
+pub(super) fn collection_step(id: rtdb_lang::AggregateId) -> bool {
+    matches!(id, rtdb_lang::AggregateId::ArrayAgg | rtdb_lang::AggregateId::StCollect)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn ordered_collections_include_geometry_but_exclude_extent_and_vectors() {
+    use rtdb_lang::AggregateId;
+    assert!(collection_step(AggregateId::ArrayAgg));
+    assert!(collection_step(AggregateId::StCollect));
+    assert!(!collection_step(AggregateId::StExtent));
+    assert!(!collection_step(AggregateId::VecAgg));
+}

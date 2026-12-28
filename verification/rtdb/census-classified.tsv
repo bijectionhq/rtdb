@@ -25052,12 +25052,13 @@ rust/crates/plan/src/explain.rs	call_array	shell	thin explain work-region/buffer
 rust/crates/plan/src/explain.rs	cast_options	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	check	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	check_pieces	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	claimed_access	shell	Projects the prepared join and unary projection shape into access_step to locate a reversed Apply.
 rust/crates/plan/src/explain.rs	collect_child_columns	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	column	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	copy_bound	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	copy_text	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	depth_bound	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
-rust/crates/plan/src/explain.rs	describe_access	shell	Walks the prepared and claimed inputs together, preserving the prepared attributes and using the selected scan path and dependent operator name.
+rust/crates/plan/src/explain.rs	describe_access	shell	Checks input arity and walks access_index_step paths in prepared order, retaining the original expressions and selected scan or Apply.
 rust/crates/plan/src/explain.rs	describe_aggregate	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_effect	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_filter	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step

@@ -75320,6 +75320,8 @@
         "rtdb_plan::decorrelate_step::widen_nullable_action": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::equal_columns::classes": "rust/crates/plan/src/equal_columns.rs",
         "rtdb_plan::equal_columns::merge": "rust/crates/plan/src/equal_columns.rs",
+        "rtdb_plan::explain_step::access_index_step": "rust/crates/plan/src/explain_step.rs",
+        "rtdb_plan::explain_step::access_step": "rust/crates/plan/src/explain_step.rs",
         "rtdb_plan::explain_step::between_op_tag": "rust/crates/plan/src/explain_step.rs",
         "rtdb_plan::explain_step::depth_bound_own": "rust/crates/plan/src/explain_step.rs",
         "rtdb_plan::explain_step::explain_base_bound": "rust/crates/plan/src/explain_step.rs",
@@ -75951,6 +75953,20 @@
           "file": "rust/crates/plan/src/decorrelate_step.rs",
           "find": "    } else {\n        WidenAction::Reject\n    }",
           "replace": "    } else {\n        WidenAction::WrapNullable\n    }"
+        },
+        "explain_reuses_first_access_edge": {
+          "function": "rtdb_plan::explain_step::access_index_step",
+          "file": "rust/crates/plan/src/explain_step.rs",
+          "find": "(true, 2, 0) => 1,",
+          "replace": "(true, 2, 0) => 0,",
+          "defect": "Both prepared join inputs report the first claimed path."
+        },
+        "explain_unwraps_projected_non_apply": {
+          "function": "rtdb_plan::explain_step::access_step",
+          "file": "rust/crates/plan/src/explain_step.rs",
+          "find": "(true, Some((inner, true))) => (inner, true),",
+          "replace": "(true, Some((inner, _))) => (inner, true),",
+          "defect": "An ordinary projection is treated as a reversed dependent join."
         },
         "explain_base_bound_drops_depth": {
           "function": "rtdb_plan::explain_step::explain_base_bound",
@@ -81412,6 +81428,7 @@
     },
     "rust/crates/query-operators": {
       "required": {
+        "rtdb_query_operators::aggregate::aggregate_step::collection_step": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
         "rtdb_query_operators::aggregate::aggregate_step::borrow_winner": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
         "rtdb_query_operators::aggregate::aggregate_step::dense_groups": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
         "rtdb_query_operators::aggregate::aggregate_step::distinct_needed": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
@@ -84717,6 +84734,13 @@
           "file": "rust/crates/query-operators/src/expression_execution_step.rs",
           "find": "pub(crate) fn vector_eval_outcome(has_vector_result: bool) -> VectorEvalOutcome {\n    if has_vector_result {\n        VectorEvalOutcome::UseVectorized\n    } else {\n        VectorEvalOutcome::FallbackRow\n    }\n}",
           "replace": "pub(crate) fn vector_eval_outcome(has_vector_result: bool) -> VectorEvalOutcome {\n    let _ = has_vector_result; VectorEvalOutcome::FallbackRow\n}"
+        },
+        "collection_omits_ordered_geometry": {
+          "function": "rtdb_query_operators::aggregate::aggregate_step::collection_step",
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "matches!(id, rtdb_lang::AggregateId::ArrayAgg | rtdb_lang::AggregateId::StCollect)",
+          "replace": "matches!(id, rtdb_lang::AggregateId::ArrayAgg)",
+          "defect": "ST_Collect loses its order columns."
         },
         "w13_c07_aggregate_borrow_winner": {
           "function": "rtdb_query_operators::aggregate::aggregate_step::borrow_winner",

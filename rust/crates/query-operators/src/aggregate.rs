@@ -128,7 +128,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
             Some(())
         };
         for aggregate in aggregates {
-            if matches!(aggregate.function, AggregateFunction::ArrayAgg | AggregateFunction::StCollect) {
+            if aggregate_step::collection_step(aggregate.function.id()) {
                 for order in &aggregate.order_by {
                     add_argument(&order.expr)?;
                 }
@@ -1177,7 +1177,7 @@ struct CollectionOrder {
 
 impl CollectionOrder {
     fn new(aggregate: &AggregateExpr, input: &Schema) -> Result<Option<Self>> {
-        let ordered = matches!(aggregate.function, AggregateFunction::ArrayAgg | AggregateFunction::StCollect);
+        let ordered = aggregate_step::collection_step(aggregate.function.id());
         if !aggregate_step::ordered_collection(!aggregate.order_by.is_empty(), ordered) { return Ok(None); }
         let argument = aggregate.argument.as_ref().ok_or_else(|| invalid(crate::errors::AGGREGATE_STATE, "Ordered aggregate argument is absent"))?;
         let argument = argument_position(argument, input)?;

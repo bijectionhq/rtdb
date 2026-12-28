@@ -429,3 +429,43 @@ pub(crate) fn between_op_tag(is_sql: bool, symmetric: bool) -> BetweenOpTag {
         (true, true) => BetweenOpTag::SqlSymmetric,
     }
 }
+
+/// A projection around a reversed Apply restores the column order of a prepared join.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match projected {
+        Some((inner, true)) if join => (inner, true),
+        _ => (access, false),
+    },
+))]
+pub(crate) fn access_step<T>(join: bool, access: T, projected: Option<(T, bool)>) -> (T, bool) {
+    match (join, projected) {
+        (true, Some((inner, true))) => (inner, true),
+        _ => (access, false),
+    }
+}
+
+/// Keep EXPLAIN in prepared order while reading the corresponding claimed scan paths.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    reversed && width == 2 && index < 2 ==> out + index == 1,
+    !reversed || width != 2 || index >= 2 ==> out == index,
+    index < width ==> out < width,
+))]
+pub(crate) fn access_index_step(index: usize, width: usize, reversed: bool) -> usize {
+    match (reversed, width, index) {
+        (true, 2, 0) => 1,
+        (true, 2, 1) => 0,
+        _ => index,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_projected_apply_over_a_join_reverses_the_two_access_edges() {
+    assert_eq!(access_step(true, 3, Some((4, true))), (4, true));
+    assert_eq!(access_step(true, 3, Some((4, false))), (3, false));
+    assert_eq!(access_step(false, 3, Some((4, true))), (3, false));
+    assert_eq!(access_step(true, 3, None), (3, false));
+    assert_eq!([0, 1].map(|i| access_index_step(i, 2, true)), [1, 0]);
+    assert_eq!([0, 1].map(|i| access_index_step(i, 2, false)), [0, 1]);
+    assert_eq!(access_index_step(0, 1, true), 0);
+}
