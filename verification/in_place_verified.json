@@ -2932,6 +2932,55 @@
         }
       }
     },
+    "rust/crates/file-rewrite": {
+      "source": "47c8a167fbee475e73fda63d51e7d0a92214954ce310ce1e3cf45cbc1813fc07",
+      "functions": {
+        "rust/crates/file-rewrite/src/findings/findings_step.rs": {
+          "23": "rtdb_file_rewrite::findings::findings_step::rewrite_text",
+          "30": "rtdb_file_rewrite::findings::findings_step::unit_details"
+        },
+        "rust/crates/file-rewrite/src/held_units_step.rs": {
+          "48": "rtdb_file_rewrite::held_units::held_units_step::fresh",
+          "56": "rtdb_file_rewrite::held_units::held_units_step::reset_misses",
+          "73": "rtdb_file_rewrite::held_units::held_units_step::record_miss",
+          "84": "rtdb_file_rewrite::held_units::held_units_step::has_evidence",
+          "91": "rtdb_file_rewrite::held_units::held_units_step::sample_open",
+          "98": "rtdb_file_rewrite::held_units::held_units_step::keep_closed",
+          "107": "rtdb_file_rewrite::held_units::held_units_step::row_missed",
+          "114": "rtdb_file_rewrite::held_units::held_units_step::row_charge",
+          "122": "rtdb_file_rewrite::held_units::held_units_step::finish_row",
+          "129": "rtdb_file_rewrite::held_units::held_units_step::readable_units",
+          "136": "rtdb_file_rewrite::held_units::held_units_step::has_misses"
+        },
+        "rust/crates/file-rewrite/src/page_values/page_step.rs": {
+          "30": "rtdb_file_rewrite::page_values::page_step::is_whole_block",
+          "40": "rtdb_file_rewrite::page_values::page_step::patched_as",
+          "56": "rtdb_file_rewrite::page_values::page_step::kept_evidence",
+          "63": "rtdb_file_rewrite::page_values::page_step::entity_key",
+          "73": "rtdb_file_rewrite::page_values::page_step::valid_time",
+          "84": "rtdb_file_rewrite::page_values::page_step::outside_after",
+          "90": "rtdb_file_rewrite::page_values::page_step::is_recorded_length",
+          "94": "rtdb_file_rewrite::page_values::page_step::lacks_leaf",
+          "102": "rtdb_file_rewrite::page_values::page_step::spare_places",
+          "108": "rtdb_file_rewrite::page_values::page_step::charge_with",
+          "114": "rtdb_file_rewrite::page_values::page_step::columns_charge"
+        },
+        "rust/crates/file-rewrite/src/page_values/slot_step.rs": {
+          "19": "rtdb_file_rewrite::page_values::slot_step::slot_for",
+          "32": "rtdb_file_rewrite::page_values::slot_step::erase_slot",
+          "40": "rtdb_file_rewrite::page_values::slot_step::slot_masks",
+          "53": "rtdb_file_rewrite::page_values::slot_step::needs_delete_leg",
+          "76": "rtdb_file_rewrite::page_values::slot_step::operation_leg",
+          "91": "rtdb_file_rewrite::page_values::slot_step::operation_offset"
+        },
+        "rust/crates/file-rewrite/src/unit_search/held_step.rs": {
+          "38": "rtdb_file_rewrite::unit_search::held_step::candidate",
+          "48": "rtdb_file_rewrite::unit_search::held_step::receipt_probe",
+          "56": "rtdb_file_rewrite::unit_search::held_step::has_hit",
+          "71": "rtdb_file_rewrite::unit_search::held_step::earliest_due"
+        }
+      }
+    },
     "rust/crates/fold-core": {
       "source": "0215b0cdd27e5eeb7e2ca1d04ec9618ac079f95bf794502adfc2047d4d1389c2",
       "functions": {
