@@ -246,8 +246,8 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
-          "find": "    !wrote && blank_root\n",
-          "replace": "    blank_root\n"
+          "find": "    through == 0\n",
+          "replace": "    through <= 1\n"
         }
       ],
       "expect": [

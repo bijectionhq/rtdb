@@ -12501,6 +12501,7 @@ rust/crates/erasure/src/passes/erasure/swap.rs	follow_link	shell	swap_w29_step::
 rust/crates/erasure/src/passes/erasure/swap.rs	highest	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	judge_punctures	shell	samples the keeper and puts the deadline to the reclaim kernel
 rust/crates/erasure/src/passes/erasure/swap.rs	keep_ambiguous	shell	register and send ordered swaps while retaining uncertain dependencies
+rust/crates/erasure/src/passes/erasure/swap.rs	key_lease_wait	shell	adds the last sleep of the clearing timer to the key lease; rate_inflated waits it out on the slowest clock
 rust/crates/erasure/src/passes/erasure/swap.rs	lease_from	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	maybe_discard_attempt	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	merge_carried_descriptor	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
@@ -23732,7 +23733,6 @@ rust/crates/log/src/time.rs	enter	shell	joins a waiting room or acquires its fli
 rust/crates/log/src/time.rs	fresh_stamps	shell	measures one SegmentReads::stamp call and asks Logkeeper to verify its reply
 rust/crates/log/src/time.rs	from_verified_with_policy_and_origin	shell	packages bounds accepted by interval_ordered and policy_admitted
 rust/crates/log/src/time.rs	is_online	shell	projects the online variant of the origin
-rust/crates/log/src/time.rs	key_lease_wait	shell	delegates the watch margin to rate_inflated
 rust/crates/log/src/time.rs	log_of	shell	looks up a sibling database
 rust/crates/log/src/time.rs	lower	shell	reads the held policy and returns the covered floor or the minimum timestamp
 rust/crates/log/src/time.rs	lower_bound	shell	constructs a safe lower bound from validated fields
