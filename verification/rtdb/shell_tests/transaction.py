@@ -5961,12 +5961,12 @@ class TransactionShellTests(ShellCase):
     def test_r91_ordered_tuple_key(self):
         for law, original, mutants in (
             ("an ordered tuple encodes the place and indexed values (R87 §5)",
-             "let mut key = ordered_place(place);\n    for value in values {",
+             "let mut key = ordered_component(place);\n    for value in values {",
              ("let mut key = Vec::new();\n    for value in values {",
-              "let mut key = ordered_place(place);\n    for value in values.into_iter().skip(1) {")),
+              "let mut key = ordered_component(place);\n    for value in values.into_iter().skip(1) {")),
             ("equality seeks and row postings use the same tuple before the row identity (R87 §5)",
              "let mut key = ordered_tuple_key(&row.place, values)?;",
-             ("let mut key = ordered_place(&row.place);",)),
+             ("let mut key = ordered_component(&row.place);",)),
             ("unique counts seek the same tuple as equality reads (R87 §5)",
              "let prefix = crate::seek::ordered_tuple_key(place, values).ok_or_else(invalid)?;",
              ("let prefix = place.clone();",)),

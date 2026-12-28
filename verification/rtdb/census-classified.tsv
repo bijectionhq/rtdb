@@ -36970,7 +36970,8 @@ rust/crates/typed-engine/src/query_witness.rs	logical_position	shell	thin record
 rust/crates/typed-engine/src/query_witness.rs	observed	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	open_recorded	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	reads_ordered_candidates	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
-rust/crates/typed-model/src/query_witness.rs	recipe_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	cache_key	shell	Pairs a copy of the sealed handle with recipe_digest of the witness recipe.
+rust/crates/typed-model/src/query_witness.rs	recipe_digest	shell	Hashes the fixed answer-recipe domain separator and the supplied recipe bytes with SHA-256.
 rust/crates/typed-engine/src/query_witness.rs	record	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	record_pages	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	record_parts	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
@@ -38989,7 +38990,7 @@ rust/crates/typed-model/src/model.rs	order_key	shell	thin typed-model shell dele
 rust/crates/typed-model/src/model.rs	ordered	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	ordered_columns_fit	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	partial_cmp	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	plain_components	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/typed-model/src/model.rs	plain_components	shell	Collects the inner f32 of each F32 component into a Cow in input order.
 rust/crates/typed-model/src/model.rs	predates	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	primary_address	shell	Encodes each component into the buffer selected by primary_part_step and checks both sizes after primary_suffix_step.
 rust/crates/typed-model/src/model.rs	readable_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
