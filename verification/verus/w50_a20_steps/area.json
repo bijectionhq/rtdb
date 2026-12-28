@@ -13,6 +13,7 @@
   ],
   "required_functions": {
     "proof::answers_w40_step::retry_writer": "rust/crates/client/src/answers/answers_w40_step.rs",
+    "proof::runtime_w50_step::batch_siblings": "rust/crates/host/src/runtime/runtime_w50_step.rs",
     "proof::runtime_w50_step::execution_budget": "rust/crates/host/src/runtime/runtime_w50_step.rs",
     "proof::runtime_w50_step::additional_workers": "rust/crates/host/src/runtime/runtime_w50_step.rs",
     "proof::laws::gone_needs_scope_without_notice": "verification/verus/w50_a20_steps/laws.rs",
@@ -21,6 +22,23 @@
     "proof::laws::caller_occupies_one_worker": "verification/verus/w50_a20_steps/laws.rs"
   },
   "controls": {
+    "batch_exceeds_worker_limit": {
+      "defect": "Uses all requested siblings even when the host has fewer slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/runtime/runtime_w50_step.rs",
+          "find": "if requested < available { requested } else { available }",
+          "replace": "requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/runtime/runtime_w50_step.rs",
+          "function": "batch_siblings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w50-a20-budget": {
       "defect": "Rejects the configured execution budget and accepts a mismatch.",
       "mutate": [

@@ -58922,6 +58922,7 @@
         "rtdb_host::runtime::runtime_step::listen": "rust/crates/host/src/runtime_step.rs",
         "rtdb_host::runtime::runtime_step::task_result": "rust/crates/host/src/runtime_step.rs",
         "rtdb_host::runtime::runtime_w50_step::additional_workers": "rust/crates/host/src/runtime/runtime_w50_step.rs",
+        "rtdb_host::runtime::runtime_w50_step::batch_siblings": "rust/crates/host/src/runtime/runtime_w50_step.rs",
         "rtdb_host::runtime::runtime_w50_step::execution_budget": "rust/crates/host/src/runtime/runtime_w50_step.rs",
         "rtdb_host::spec::listener_step::bound": "rust/crates/host/src/spec/listener_step.rs",
         "rtdb_host::spec::listener_step::earlier": "rust/crates/host/src/spec/listener_step.rs",
@@ -60396,6 +60397,13 @@
           "find": "next.0 == held.0 && next.1 >= held.1",
           "replace": "next.0 == held.0 && next.1 < held.1",
           "defect": "Keeps the shorter fractional silence when whole seconds agree."
+        },
+        "batch_exceeds_worker_limit": {
+          "function": "rtdb_host::runtime::runtime_w50_step::batch_siblings",
+          "file": "rust/crates/host/src/runtime/runtime_w50_step.rs",
+          "find": "if requested < available { requested } else { available }",
+          "replace": "requested",
+          "defect": "Uses all requested siblings even when the host has fewer slots."
         },
         "w50-a20-budget": {
           "function": "rtdb_host::runtime::runtime_w50_step::execution_budget",

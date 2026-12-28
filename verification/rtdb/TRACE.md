@@ -2351,7 +2351,7 @@ The table says what is registered. A run record says what passed.
 | [`w50_a17_steps`](../verus/w50_a17_steps/area.json) | 6 | 3 | `rust/crates/cell-membership/src/membership/agent/agent_w50_step.rs`, `rust/crates/cell/src/peer/peer_w50_step.rs`, `rust/crates/index/src/section/section_w50_step.rs` |
 | [`w50_a18_steps`](../verus/w50_a18_steps/area.json) | 8 | 4 | `rust/crates/flight-sql/src/service_w50_step.rs`, `rust/crates/resolve/src/lower/dml_w50_step.rs`, `rust/crates/resolve/src/resolver/mutation_encoding_w50_step.rs`, `rust/crates/resolve/src/resolver/writer_batch_w50_step.rs` |
 | [`w50_a19_steps`](../verus/w50_a19_steps/area.json) | 9 | 5 | `rust/crates/fold-core/src/erasure/mask/mask_w50_step.rs`, `rust/crates/pg-codec/src/copy_input/copy_input_w50_step.rs`, `rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w50_step.rs`, `rust/crates/unit-store/src/lineage/lineage_w50_step.rs`, `rust/crates/unit-store/src/retirement/retirement_w50_step.rs` |
-| [`w50_a20_steps`](../verus/w50_a20_steps/area.json) | 7 | 6 | `rust/crates/client/src/answers/answers_w40_step.rs`, `rust/crates/host/src/runtime/runtime_w50_step.rs` |
+| [`w50_a20_steps`](../verus/w50_a20_steps/area.json) | 8 | 7 | `rust/crates/client/src/answers/answers_w40_step.rs`, `rust/crates/host/src/runtime/runtime_w50_step.rs` |
 | [`w51_a02_steps`](../verus/w51_a02_steps/area.json) | 8 | 5 | `rust/crates/blob/src/provider/versions/versions_w51_step.rs` |
 | [`w51_a03_steps`](../verus/w51_a03_steps/area.json) | 3 | 1 | `rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs` |
 | [`w51_a04_steps`](../verus/w51_a04_steps/area.json) | 9 | 5 | `rust/crates/query/src/scan/open/open_w51_step.rs` |

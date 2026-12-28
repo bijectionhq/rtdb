@@ -30,3 +30,14 @@ pub(super) fn execution_budget(supplied: usize, configured: usize) -> Option<usi
 pub(super) fn additional_workers(parallelism: usize) -> usize {
     parallelism - 1
 }
+
+/// Worker zero runs on the caller. Only its siblings consume the host's additional slots.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= requested,
+        out <= available,
+        out == requested || out == available,
+))]
+pub(super) fn batch_siblings(requested: usize, available: usize) -> usize {
+    if requested < available { requested } else { available }
+}
