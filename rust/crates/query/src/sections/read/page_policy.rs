@@ -241,6 +241,38 @@ pub(super) fn discovered_place(every: bool, matches_family: bool) -> bool {
     every || matches_family
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: served_page = RTDB.Read.PageLaws.usesExpiryFloor
+pub open spec fn uses_expiry_floor(expires: bool, series: bool) -> bool {
+    expires || series
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= cut, out >= captured, out == cut || out == captured,
+))]
+pub(super) fn expiry_floor(cut: i64, captured: i64) -> i64 {
+    if captured > cut { captured } else { cut }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if uses_expiry_floor(expires, series) && captured > cut { captured } else { cut },
+))]
+pub(super) fn page_time(cut: i64, captured: i64, expires: bool, series: bool) -> i64 {
+    if expires || series { expiry_floor(cut, captured) } else { cut }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !allowed || !posting))]
+pub(super) fn opens_units(allowed: bool, posting: bool) -> bool {
+    allowed && posting
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if allowed { Some(value) } else { None }))]
+pub(super) fn disclosed<T>(allowed: bool, value: T) -> Option<T> {
+    if allowed { Some(value) } else { None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,6 +313,24 @@ mod tests {
         assert!(discovered_place(true, false));
         assert!(discovered_place(false, true));
         assert!(!discovered_place(false, false));
+    }
+
+    #[test]
+    fn only_expiring_and_series_pages_advance_to_the_captured_floor() {
+        assert_eq!(page_time(3, 5, false, false), 3);
+        assert_eq!(page_time(3, 5, true, false), 5);
+        assert_eq!(page_time(3, 5, false, true), 5);
+        assert_eq!(page_time(5, 3, true, true), 5);
+        assert_eq!(expiry_floor(i64::MAX, i64::MIN), i64::MAX);
+    }
+
+    #[test]
+    fn a_denied_read_neither_opens_postings_nor_reveals_counts() {
+        assert!(!opens_units(false, true));
+        assert!(!opens_units(true, false));
+        assert!(opens_units(true, true));
+        assert_eq!(disclosed(false, 0), None);
+        assert_eq!(disclosed(true, 0), Some(0));
     }
 
     #[test]

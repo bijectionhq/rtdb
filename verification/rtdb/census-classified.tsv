@@ -35695,7 +35695,7 @@ rust/crates/query/src/sections/read.rs	ordered_points	shell	Requests point histo
 rust/crates/query/src/sections/read.rs	ordered_row_plan	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/query/src/sections/read.rs	ordered_seeks	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/query/src/sections/read.rs	page_candidates	shell	offers each row to first_rows; select_step::is_passed decides which come before the page
-rust/crates/query/src/sections/read.rs	page_evaluation	shell	Selects the recorded clock or the captured expiry floor for page and probe bindings.
+rust/crates/query/src/sections/read.rs	page_evaluation	shell	Binds the page_time chosen for expiry and instant series to the original read basis.
 rust/crates/query/src/sections/read.rs	page_order	shell	one projection of the shape
 rust/crates/query/src/sections/read.rs	page_rows	shell	copies the rows that page_bytes takes
 rust/crates/query/src/sections/read.rs	page_takes	shell	thin constructor or default accessor returning a fixed structural value
@@ -35791,7 +35791,7 @@ rust/crates/query/src/sections/read/answers.rs	report_units	shell	Attaches the u
 rust/crates/query/src/sections/read/answers.rs	ordered	shell	Opens the selected lifetime, ordered row or aggregate ranges and carries the resulting footprint and erasure evidence.
 rust/crates/query/src/sections/read/answers.rs	report_order	shell	Translates the chosen lifetime, row or aggregate index into a physical scan receipt.
 rust/crates/query/src/sections/read/answers.rs	section	shell	Passes captured places and visibility to the requested total or ranked page source.
-rust/crates/query/src/sections/read/answers.rs	unit_expiry	shell	Resolves the first future deadline among valid members that held the requested unit.
+rust/crates/query/src/sections/read/answers.rs	unit_expiry	shell	Takes the earliest membership_deadline of rows already admitted by unit_candidate.
 rust/crates/query/src/sections/read/answers.rs	ordered_rows	shell	Runs the ordered plan with a standalone section cursor or a joined keyset and records the row evidence.
 rust/crates/query/src/sections/read/answers.rs	ranked	shell	Dispatches the captured rank boundary, admitted places and additions to the requested scorer.
 rust/crates/query/src/sections/read/answers.rs	series	shell	Pages the selected series, strips the undeclared acceptance column and retains its digest and erasure evidence.
@@ -35802,7 +35802,7 @@ rust/crates/query/src/sections/read/answers.rs	requested_families	shell	Collects
 rust/crates/query/src/sections/read/answers.rs	discover_places	shell	Opens the place index under opens_places and retains decoded destinations admitted by discovered_place.
 rust/crates/query/src/sections/read/answers.rs	answer_at	shell	Checks and lowers one captured batch, prepares its index tables, reads each table and emits replies in request order.
 rust/crates/query/src/sections/read/answers.rs	scalar_seeks	shell	Passes only the scalar requests accepted by considers_seek to the ordered index planner.
-rust/crates/query/src/sections/read/answers.rs	entry_tables	shell	Collects the unit and lifetime index tables opened by the admitted plans.
+rust/crates/query/src/sections/read/answers.rs	entry_tables	shell	Collects the tables selected by opens_units and the lowered lifetime operators.
 rust/crates/query/src/sections/read/answers.rs	read_table	shell	Dispatches the requests for one table through table_route to series, hidden results or section reads.
 rust/crates/query/src/sections/read/answers.rs	read_sections	shell	Discovers destinations, executes the lowered pages and shares the remaining scalar reads across the table.
 rust/crates/query/src/sections/read/answers.rs	replies	shell	Drains request slots in sequence with their captured visibility, shared schemas, work reports and expiry evidence.

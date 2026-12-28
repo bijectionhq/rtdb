@@ -14,6 +14,13 @@
     "theorem": "link_may_cost_spec"
   },
   {
+    "name": "series_ignores_the_expiry_floor",
+    "file": "rust/crates/query/src/sections/read/page_policy.rs",
+    "find": "    expires || series",
+    "replace": "    expires",
+    "theorem": "link_uses_expiry_floor"
+  },
+  {
     "name": "a_hidden_scan_reveals_costs",
     "file": "rust/crates/query/src/sections/read/page_policy.rs",
     "find": "    allowed && !(partitioned || expires)",

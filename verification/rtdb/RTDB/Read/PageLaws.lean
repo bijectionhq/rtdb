@@ -22,6 +22,13 @@ still holds show what the whole log shows at the page's cut. That is the law of 
 
 namespace RTDB.Read.PageLaws
 
+/-- A page advances to a later expiry floor precisely for expiring tables or instant series. -/
+def usesExpiryFloor (expires series : Bool) : Prop :=
+  expires = true ∨ series = true
+
+theorem ordinary_page_keeps_cut : ¬ usesExpiryFloor false false := by
+  simp [usesExpiryFloor]
+
 /-- Alternatives disclose costs only for unrestricted reads of unpartitioned tables without expiry. -/
 def showCosts (allowed partitioned expires : Bool) : Prop :=
   allowed = true ∧ ¬ (partitioned = true ∨ expires = true)

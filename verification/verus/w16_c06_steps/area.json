@@ -30,6 +30,10 @@
     "proof::page_policy::unit_candidate": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::table_route": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::discovered_place": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::expiry_floor": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::page_time": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::opens_units": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::disclosed": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::batch_mode": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::region_cell": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::region_boundary": "rust/crates/query/src/sections/read/page_policy.rs",
@@ -355,6 +359,74 @@
         {
           "file": "rust/crates/query/src/sections/read/page_policy.rs",
           "function": "discovered_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_expiry_floor": {
+      "defect": "A stale capture moves the evaluation time backwards.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "if captured > cut { captured } else { cut }",
+          "replace": "if captured < cut { captured } else { cut }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "expiry_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_page_time": {
+      "defect": "An instant series ignores a newer captured floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "if expires || series { expiry_floor(cut, captured) }",
+          "replace": "if expires { expiry_floor(cut, captured) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "page_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_opens_units": {
+      "defect": "A denied reader opens the postings index.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    allowed && posting",
+          "replace": "    posting"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "opens_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_disclosed": {
+      "defect": "A hidden reader receives the measured count.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    if allowed { Some(value) } else { None }",
+          "replace": "    Some(value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "disclosed",
           "category": "postcondition not satisfied"
         }
       ]

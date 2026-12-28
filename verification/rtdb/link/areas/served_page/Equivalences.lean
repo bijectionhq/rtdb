@@ -23,6 +23,13 @@ theorem link_may_cost_spec (exhausted : Bool) (ranges : Nat) :
 #print axioms link_may_cost_spec
 #print axioms PageLaws.costing_stops
 
+theorem link_uses_expiry_floor (expires series : Bool) :
+    uses_expiry_floor expires series ↔ PageLaws.usesExpiryFloor expires series := by
+  rfl
+
+#print axioms link_uses_expiry_floor
+#print axioms PageLaws.ordinary_page_keeps_cut
+
 theorem link_show_costs (allowed partitioned expires : Bool) :
     show_costs allowed partitioned expires ↔ PageLaws.showCosts allowed partitioned expires := by
   cases allowed <;> cases partitioned <;> cases expires <;> simp [show_costs, PageLaws.showCosts]

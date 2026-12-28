@@ -53,9 +53,8 @@ async fn resolve_memberships<S: SectionSource>(
     for (number, query) in queries.iter().enumerate() {
         let selection = if query.predicate.has_membership() {
             let (members, dependencies) = resolve_key_in(source, definitions, &query.predicate, evaluation, scope, budget, None).await?;
-            if let Some(report) = work.get_mut(number) && scope.access() != RowAccess::Hidden {
-                report.member_roots = members.len() as u64;
-            }
+            let roots = page_policy::disclosed(scope.access().is_allowed(), members.len() as u64);
+            if let Some((report, roots)) = work.get_mut(number).zip(roots) { report.member_roots = roots; }
             Some((members, dependencies))
         } else {
             None
@@ -144,7 +143,7 @@ pub(super) async fn answer_at<S: SectionSource>(
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, work: &mut [QueryWork],
     output: PageOutput, page_limit: impl Fn(usize) -> Option<u64> + Sync,
 ) -> Result<Vec<TypedAnswer>> {
-    let expiry_at = captured.expiry_at().max(cut.system_time);
+    let expiry_at = Timestamp(page_policy::expiry_floor(cut.system_time.0, captured.expiry_at().0));
     // Keep the recorded cut for the reply and the captured expiry floor for row selection.
     let evaluation = Cut { system_time: expiry_at, ..cut };
     let names = read_tables(queries, scope)?;
@@ -193,7 +192,7 @@ fn entry_tables(
     let mut tables = BTreeSet::new();
     for (number, (query, operator)) in queries.iter().zip(operators).enumerate() {
         let table = &query.predicate.table;
-        if access.is_allowed() && units.contains_key(&number) { tables.insert(Index::Units.of(table)); }
+        if page_policy::opens_units(access.is_allowed(), units.contains_key(&number)) { tables.insert(Index::Units.of(table)); }
         if matches!(operator, PageOperator::Ordered(OrderedQuery::Expiries { .. })) {
             tables.insert(Index::Expires.of(table));
         }
@@ -437,7 +436,9 @@ impl ScalarTable<'_> {
         let access = self.scope.access();
         let predicate = table_admission(&self.defined.def, access);
         let allow_cost = table_allow_cost_alternatives(&self.defined.def, access) && self.scope == &ScopeFilter::Database;
-        if self.scope == &ScopeFilter::Database { report.choice = Some(choice); }
+        if let Some(shown) = page_policy::disclosed(self.scope == &ScopeFilter::Database, choice) {
+            report.choice = Some(shown);
+        }
         report.set_plan(scan_receipt_from_choice(&choice, &predicate, allow_cost, false));
     }
 
@@ -681,7 +682,9 @@ impl PageRead<'_> {
 
     fn unit_expiry<'r>(&self, rows: impl Iterator<Item = &'r Row>) -> MemberExpiry {
         let at = self.query.predicate.expiry_instant(self.expiry_at);
-        let expiry = rows.filter_map(|row| row.expires.map(Timestamp)).filter(|expiry| *expiry > at).min();
+        let expiry = rows.filter_map(|row| {
+            page_policy::membership_deadline(true, true, row.expires?, at.0)
+        }).min().map(Timestamp);
         MemberExpiry::Resolved(expiry)
     }
 

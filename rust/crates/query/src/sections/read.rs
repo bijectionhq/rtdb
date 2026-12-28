@@ -1214,11 +1214,8 @@ impl SpatialCursors {
 
 /// Ranked reads and widened join continuations must bind the same evaluation clock.
 fn page_evaluation(def: &TableDef, cut: Cut, expiry_at: Timestamp) -> Cut {
-    if def.expires || def.instant_series() {
-        Cut { system_time: expiry_at.max(cut.system_time), ..cut }
-    } else {
-        cut
-    }
+    let time = page_policy::page_time(cut.system_time.0, expiry_at.0, def.expires, def.instant_series());
+    Cut { system_time: Timestamp(time), ..cut }
 }
 
 fn join_clocks(left: &TableDef, right: &TableDef, cut: Cut, expiry_at: Timestamp) -> (i64, i64) {
