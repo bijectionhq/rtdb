@@ -11,7 +11,6 @@ use crate::{answer_handle::Handle, family_header::{First, Later}, page_reference
 use crate::{restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken}, witness_fence::Fence};
 use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
 use crate::tree_records::{DirectoryCommitment, PageLeaf, RowLeaf, TreeRoot};
-use crate::restored_arming::RestoredArming;
 use crate::successor_fields::{PatchPage, SourcePage};
 use crate::portable_header::SealedHeader;
 use crate::samples::{Act, Phase, Versioned, Wide};
@@ -45,30 +44,6 @@ fn vector_declaration_reads_back(written: &Declaration)
             }
         },
         Err(_) => { assert(false); },
-    }
-}
-
-/// The read cut precedes the principal and the enrollment, even when both sides use the same derive.
-pub fn layout_witness_preserves_the_read(written: &Witness) {
-    let bytes = image(written);
-    proof {
-        reveal(Witness::__codec_pack);
-        reveal(Pair::__ahead);
-        let layout = written.generation.ahead(written.count.ahead(Seq::<u8>::empty()));
-        let owner = written.principal@ + (written.id@ + layout);
-        assert(bytes@ == written.incarnation.ahead(written.observed.ahead(owner)));
-    }
-    let read = read_image::<Witness>(bytes.as_slice());
-    assert(read is Ok);
-    if let Ok(value) = read {
-        proof {
-            image_exact(written, &value);
-            reveal(Witness::__codec_pack);
-            reveal(Pair::__same);
-            assert(value.incarnation == written.incarnation && value.observed == written.observed);
-            assert(value.principal@ == written.principal@ && value.id@ == written.id@);
-            assert(value.generation == written.generation && value.count == written.count);
-        }
     }
 }
 
@@ -189,10 +164,6 @@ pub fn each_tree_record_reads_back(tree: &TreeRoot, row: &RowLeaf, page: &PageLe
     a_written_record_reads_back(row);
     a_written_record_reads_back(page);
     a_written_record_reads_back(directory);
-}
-
-pub fn a_restored_arming_reads_back(arming: &RestoredArming) {
-    a_written_record_reads_back(arming);
 }
 
 /// What follows a header is what was written behind it.

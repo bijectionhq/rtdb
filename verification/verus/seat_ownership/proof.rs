@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-
-
 #[path = "../../../rust/crates/cell/src/lifecycle/tenure.rs"]
 mod tenure;
 

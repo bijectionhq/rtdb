@@ -1,8 +1,8 @@
 // `seat_ownership`: laws of the decisions that install, keep and replace a database's writer seat
 // (`rust/crates/cell/src/lifecycle/tenure.rs`) and of the absence that nominates a takeover
-// (`rust/crates/cell-membership/src/membership/absence_step.rs`), and of the register's rule over a quarantined head and of
-// which seat a head names (`rust/crates/log/src/scoped_head/ownership.rs`). `RTDB.System.Multi.SeatOwnership` composes the same
-// decisions with the register's tenures.
+// (`rust/crates/cell-membership/src/membership/absence_step.rs`), and of the order in which a head
+// ends, is lost or moves (`rust/crates/cell/src/lifecycle/succession.rs`). `RTDB.System.Multi.SeatOwnership` composes the
+// decisions of the tenure with the register's tenures.
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, floor};
 use crate::succession::{KeyAct, KeyQuestion, Landing, LossCall, LossRecord, LostHead, MoveRefusal, MoveStep, Stage, adoption, end_route, ends_unplaced, key_act, loss_call, loss_can_land, loss_route, loss_wait_fits, move_refusal, move_step, stand};

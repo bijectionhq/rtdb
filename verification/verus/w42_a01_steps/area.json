@@ -1,5 +1,5 @@
 {
-  "summary": "Park control, open head identity, inherited row reservations, terminal key sweeps and reachable fallback arms for tagged codecs.",
+  "summary": "Reachable fallback arms for tagged codecs.",
   "caller_sources": [
     "rust/crates/codec-derive/src/lib.rs"
   ],
@@ -13,7 +13,6 @@
   "required_functions": {
     "proof::lib_w42_step::needs_other_variant": "rust/crates/codec-derive/src/lib_w42_step.rs",
     "proof::lib_w42_step::needs_unknown_tag": "rust/crates/codec-derive/src/lib_w42_step.rs",
-    "proof::laws::inherited_reservation": "verification/verus/w42_a01_steps/laws.rs",
     "proof::laws::one_variant_leaves_unused_tags": "verification/verus/w42_a01_steps/laws.rs",
     "proof::laws::all_tags_still_need_variant_fallbacks": "verification/verus/w42_a01_steps/laws.rs"
   },

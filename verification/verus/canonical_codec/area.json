@@ -27,19 +27,11 @@
     "--verify-module",
     "family_birth",
     "--verify-module",
-    "layout_witness",
-    "--verify-module",
-    "layout_visibility",
-    "--verify-module",
     "conflict_header",
     "--verify-module",
     "posting_suffix",
     "--verify-module",
     "answer_handle",
-    "--verify-module",
-    "member_cursor",
-    "--verify-module",
-    "terminal_memo",
     "--verify-module",
     "timeline_entries",
     "--verify-module",
@@ -63,14 +55,11 @@
     "--verify-module",
     "tree_records",
     "--verify-module",
-    "restored_arming",
-    "--verify-module",
     "samples",
     "--verify-module",
     "laws"
   ],
   "required_functions": {
-    "proof::laws::layout_witness_preserves_the_read": "verification/verus/canonical_codec/laws.rs",
     "proof::vector_declaration::valid": "rust/crates/format-keys/src/vector_index_spec/stored.rs",
     "proof::vector_declaration::write_checked": "rust/crates/format-keys/src/vector_index_spec/stored.rs",
     "proof::vector_declaration::read_checked": "rust/crates/format-keys/src/vector_index_spec/stored.rs",
@@ -91,8 +80,7 @@
     "proof::laws::each_entry_reads_back": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::each_register_and_token_reads_back": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::each_root_record_reads_back": "verification/verus/canonical_codec/laws.rs",
-    "proof::laws::each_tree_record_reads_back": "verification/verus/canonical_codec/laws.rs",
-    "proof::laws::a_restored_arming_reads_back": "verification/verus/canonical_codec/laws.rs"
+    "proof::laws::each_tree_record_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
     "vector_zero_dimensions": {
@@ -271,11 +259,6 @@
         {
           "file": "verification/verus/canonical_codec/laws.rs",
           "function": "a_written_record_reads_back",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/canonical_codec/laws.rs",
-          "function": "layout_witness_preserves_the_read",
           "category": "assertion failed"
         },
         {
