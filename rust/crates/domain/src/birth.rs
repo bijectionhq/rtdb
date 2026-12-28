@@ -15,6 +15,7 @@ pub const MAX_FEED_KEY: usize = 64;
 
 /// A validated, non-empty database feed key within [`MAX_FEED_KEY`] bytes.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct FeedKey(Vec<u8>);
 
 impl FeedKey {
