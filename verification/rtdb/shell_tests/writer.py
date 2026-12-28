@@ -2688,7 +2688,7 @@ class WriterShellTests(ShellCase):
             ("a pin is judged under the witness that its record will carry",
              "let before = meta.placement_stands_until(name, requested, terms.settling);", ("let before = requested;", "let before = meta.placement_stands_until(name, expires, terms.settling);",)),
             ("a placement that its own record's witness has passed is not held, and stops no replay",
-             "match judge(pin, self.pins.get(&name).copied(), refused, witnessed_lo) {",
+             "match judge(pin, self.pins.get(&name).copied(), refused, witnessed_lo.map(WitnessedLower::as_micros)) {",
              ("match judge(pin, self.pins.get(&name).copied(), refused, None) {",)),
             ("the next witness is the pending one, beside the folded one",
              "Some(lo) => meta.witnessed(Timestamp(lo.as_micros())), None => meta", ("_ => meta",)),
