@@ -86,12 +86,17 @@ fn point_mass(value: &Geometry, spherical: bool, work: &mut GeometryWork) -> Res
     points.dedup();
     let mut mass = Mass::default();
     if !spherical && let Some(&anchor) = points.first() {
-        mass.origin = anchor;
+        let scale = crate::measure::headroom(points.iter().copied());
+        let anchor = scaled(anchor, scale);
+        let count = points.len() as f64;
+        let mut offset = [0.0, 0.0];
         for point in points {
             work.charge(1)?;
-            let delta = from(anchor, point);
-            mass.add([delta[0], delta[1], 0.0], 1.0);
+            let delta = from(anchor, scaled(point, scale));
+            offset = [offset[0] + delta[0], offset[1] + delta[1]];
         }
+        mass.origin = [(anchor[0] + offset[0] / count) / scale, (anchor[1] + offset[1] / count) / scale];
+        mass.add([0.0; 3], count);
         return Ok(mass);
     }
     for point in points {
@@ -166,9 +171,13 @@ impl Pieces {
             Self::Arc(mass) => Ok(mass),
             Self::Sector(walks) => sector_mass(walks, work),
             Self::Segment(segments) => Ok(Mass::about(Weighing::Segment, segments.finish())),
-            Self::Triangle(walks) => Ok(Mass::about(Weighing::Triangle, planar_mass(walks, work)?)),
+            Self::Triangle(walks) => Ok(Mass::about(Weighing::Triangle, planar_centre(walks, work)?)),
         }
     }
+}
+
+fn scaled(point: Pos, scale: f64) -> Pos {
+    [point[0] * scale, point[1] * scale]
 }
 
 fn from(origin: Pos, point: Pos) -> Pos {
@@ -243,6 +252,13 @@ fn sector_term(
     };
     Ok(vec_scale(vec_add(du_x_dv, curved), 0.5))
 }
+
+/// A moment on the sphere up to this share of the mass beside it names no
+/// direction: the mass cancels.
+const CANCELLED: f64 = 1e-9;
+
+/// The share of the terms of a loop up to which its moment is their rounding.
+const TERM_ROUNDING: f64 = 1e-14;
 
 /// The exact name of a vertex on the sphere, and its direction.
 fn sector_vertex(point: Pos) -> ([u64; 3], [f64; 3]) {
@@ -319,7 +335,8 @@ fn anchor<K: Eq, P: Copy>(walk: &[Edge<K, P>]) -> Option<P> {
     (joined && first.start_key == last.end_key).then_some(first.start)
 }
 
-/// The moment of an area on the sphere.
+/// The moment of an area on the sphere. A loop weighs what its moment does: along a thin strip the terms of opposite
+/// sides cancel, and its area does not. Only a moment within the rounding of its terms is no moment.
 fn sector_mass(
     mut walks: Walks<[u64; 3], [f64; 3]>, work: &mut GeometryWork,
 ) -> Result<Mass, GeometryRefusal> {
@@ -328,7 +345,7 @@ fn sector_mass(
         match anchor(&walk) {
             Some(anchor) => {
                 let (moment, length) = sector_sum(anchor, &walk)?;
-                mass.add(moment, length);
+                mass.add(moment, vec_norm(moment).max(length * (TERM_ROUNDING / CANCELLED)));
             },
             None => {
                 let (moment, _) = sector_sum([0.0; 3], &walk)?;
@@ -360,19 +377,19 @@ struct PlanarLoop {
 }
 
 impl PlanarLoop {
-    /// The area and centre of a walk, unless it holds no area.
-    fn of(walk: &[Edge<[u64; 2], Pos>]) -> Option<Self> {
-        let origin = anchor(walk).unwrap_or([0.0, 0.0]);
+    /// The area and centre of a walk under a scale of its coordinates, unless it holds no area.
+    fn of(walk: &[Edge<[u64; 2], Pos>], headroom: f64) -> Option<Self> {
+        let origin = anchor(walk).map_or([0.0, 0.0], |at| scaled(at, headroom));
         let scale = walk
             .iter()
-            .flat_map(|edge| [from(origin, edge.start), from(origin, edge.end)])
+            .flat_map(|edge| [edge.start, edge.end].map(|at| from(origin, scaled(at, headroom))))
             .fold(0.0_f64, |most, at| most.max(at[0].abs()).max(at[1].abs()));
         if centroid_step::cancels(scale.is_finite(), scale == 0.0) {
             return None;
         }
         let (mut twice_area, mut moment) = (0.0, [0.0, 0.0]);
         for edge in walk {
-            let [a, b] = [from(origin, edge.start), from(origin, edge.end)].map(|at| at.map(|v| v / scale));
+            let [a, b] = [edge.start, edge.end].map(|at| from(origin, scaled(at, headroom)).map(|v| v / scale));
             let cross = a[0] * b[1] - b[0] * a[1];
             twice_area += cross;
             moment[0] += (a[0] + b[0]) * cross;
@@ -393,18 +410,23 @@ impl PlanarLoop {
     }
 }
 
-/// The centre of an area on the plane, as an offset from a position near it.
-fn planar_mass(
+/// The centre of an area on the plane, unless its loops hold none.
+fn planar_centre(
     mut walks: Walks<[u64; 2], Pos>, work: &mut GeometryWork,
-) -> Result<Option<(Pos, [f64; 2])>, GeometryRefusal> {
+) -> Result<Option<Pos>, GeometryRefusal> {
+    work.charge(walks.outgoing.len())?;
+    let headroom = crate::measure::headroom(walks.outgoing.values().flatten().flat_map(|edge| [edge.start, edge.end]));
     let mut loops: Vec<PlanarLoop> = Vec::new();
     while let Some(walk) = walks.next(work)? {
-        if let Some(part) = PlanarLoop::of(&walk) {
+        if let Some(part) = PlanarLoop::of(&walk, headroom) {
             work.allocate(std::mem::size_of::<PlanarLoop>())?;
             loops.push(part);
         }
     }
-    Ok(loops.first().and_then(|first| Some((first.centre, mean_offset(&loops, first.centre)?))))
+    let Some(base) = loops.first().map(|first| first.centre) else {
+        return Ok(None);
+    };
+    Ok(mean_offset(&loops, base).map(|offset| [(base[0] + offset[0]) / headroom, (base[1] + offset[1]) / headroom]))
 }
 
 /// Where the areas balance, from `base`, unless they cancel.
@@ -443,7 +465,12 @@ impl SegmentMass {
         Ok(())
     }
 
-    fn finish(self) -> Option<(Pos, [f64; 2])> {
+    /// The centre of mass, unless no segment has a length.
+    fn finish(mut self) -> Option<Pos> {
+        let scale = crate::measure::headroom(self.segments.iter().flat_map(|&(s, e)| [s, e]));
+        for (start, end) in &mut self.segments {
+            (*start, *end) = (scaled(*start, scale), scaled(*end, scale));
+        }
         let &(anchor, _) = self.segments.first()?;
         let max_weight = self
             .segments
@@ -468,7 +495,7 @@ impl SegmentMass {
             offset[0] += (a[0] * 0.5 + b[0] * 0.5) * weight;
             offset[1] += (a[1] * 0.5 + b[1] * 0.5) * weight;
         }
-        Some((anchor, offset))
+        Some([(anchor[0] + offset[0]) / scale, (anchor[1] + offset[1]) / scale])
     }
 }
 
@@ -481,13 +508,13 @@ struct Mass {
 }
 
 impl Mass {
-    /// One mass at an offset from an anchor, or none.
-    fn about(weighing: Weighing, centre: Option<(Pos, [f64; 2])>) -> Self {
+    /// One mass at its centre, or none.
+    fn about(weighing: Weighing, centre: Option<Pos>) -> Self {
         let mut mass = Self::default();
-        if let Some((anchor, offset)) = centre {
-            mass.add([offset[0], offset[1], 0.0], 1.0);
+        if let Some(centre) = centre {
+            mass.add([0.0; 3], 1.0);
             if centroid_step::returns_to_origin(weighing, mass.total == 0.0) {
-                mass.origin = anchor;
+                mass.origin = centre;
             }
         }
         mass
@@ -515,7 +542,7 @@ impl Mass {
 
     fn on_sphere(&self) -> Result<Pos, GeometryRefusal> {
         let norm = libm::hypot(libm::hypot(self.moment[0], self.moment[1]), self.moment[2]);
-        if centroid_step::cancels(norm.is_finite(), norm <= self.total.abs() * 1e-9) {
+        if centroid_step::cancels(norm.is_finite(), norm <= self.total.abs() * CANCELLED) {
             return Err(crate::invalid(
                 "The centroid is undefined: the geometry's mass cancels on the sphere",
             ));
@@ -842,6 +869,47 @@ mod tests {
         );
         let ct = point_of(&tiny)?;
         assert_eq!(ct, [1e-200, 5e-201]);
+        Ok(())
+    }
+
+    #[test]
+    fn cartesian_centroids_reach_the_ends_of_binary64() -> anyhow::Result<()> {
+        let space = crate::GeometrySpace {
+            segments: crate::SegmentModel::CoordinateLinear,
+            frame: CoordinateFrame::Cartesian {
+                name: "local".into(),
+                unit: crate::LinearUnit::metre(),
+            },
+            ..crate::GeometrySpace::wgs84_xy()
+        };
+        let end = 1e308;
+        let square = vec![[-end, -end], [end, -end], [end, end], [-end, end], [-end, -end]];
+        for (kind, coords) in [
+            (Kind::Polygon, Coords::Lines(vec![square])),
+            (Kind::LineString, Coords::Points(vec![[-end, 0.0], [end, 0.0]])),
+            (Kind::MultiPoint, Coords::MultiPoint(vec![Some([-end, 0.0]), Some([end, 0.0])])),
+        ] {
+            let input = Geometry::new(kind, coords, space.clone());
+            let centre = centroid(&input, &mut GeometryWork::default())?;
+            assert_eq!(centre.coords, Coords::Point([0.0, 0.0]), "{kind:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_thin_strip_has_a_centre_and_a_strip_of_no_width_has_none() -> anyhow::Result<()> {
+        let space = crate::GeometrySpace::wgs84_xy();
+        let strip = |length: f64, width: f64| Geometry::new(
+            Kind::Polygon,
+            Coords::Lines(vec![vec![[0.0, 0.0], [length, 0.0], [length, width], [0.0, width], [0.0, 0.0]]]),
+            space.clone(),
+        );
+        for (length, width) in [(60.0, 5e-9), (170.0, 5e-8)] {
+            let result = centroid(&strip(length, width), &mut GeometryWork::default())?;
+            let Coords::Point(p) = result.coords else { anyhow::bail!("expected point") };
+            assert!((p[0] - length / 2.0).abs() < 1e-3 && p[1].abs() < 1e-3, "{length} x {width}: {p:?}");
+        }
+        assert!(centroid(&strip(60.0, 1e-300), &mut GeometryWork::default()).is_err());
         Ok(())
     }
 }

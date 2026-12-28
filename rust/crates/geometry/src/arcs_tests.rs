@@ -773,3 +773,49 @@ fn full_globe_box_region_geometry_admits_and_preserves_semantics() -> anyhow::Re
     );
     Ok(())
 }
+
+#[test]
+fn a_box_without_height_at_a_pole_is_the_pole() {
+    use crate::{predicates::BoxRegion, Coords, Kind};
+    for (west, east) in [(0.0, 10.0), (-180.0, 180.0), (45.0, 45.0), (170.0, -170.0)] {
+        for pole in [90.0, -90.0] {
+            let region = BoxRegion { west, south: pole, east, north: pole }.geometry();
+            assert_eq!((region.kind, region.coords), (Kind::Point, Coords::Point([0.0, pole])), "{west} {east}");
+        }
+    }
+    let parallel = BoxRegion { west: 0.0, south: 89.0, east: 10.0, north: 89.0 }.geometry();
+    assert_eq!(parallel.kind, Kind::MultiLineString);
+}
+
+#[test]
+fn a_covering_box_moves_only_summits_outward() {
+    for side in [1.0, -1.0] {
+        for latitude in [1.0, 30.0, 45.0, 80.0] {
+            let (p, q) = ([0.0, latitude * side], [120.0, latitude * side]);
+            let [_, south, _, north] = covering_arc_bounds(p, q);
+            let (near, far) = if side > 0.0 { (south, north) } else { (north, south) };
+            assert_eq!(near, latitude * side);
+            let turn = exact_sign(direction(p), direction(q), direction([60.0, far]), &mut work()).expect("sign");
+            assert_eq!(turn, side as i8, "{latitude} {side}");
+        }
+    }
+    assert_eq!(covering_arc_bounds([179.0, 0.0], [-179.0, 0.0]), arc_bounds([179.0, 0.0], [-179.0, 0.0]));
+    assert_eq!(covering_arc_bounds([10.0, 80.0], [-170.0, 80.0]), [-180.0, 80.0, 180.0, 90.0]);
+}
+
+#[test]
+fn the_gnomonic_order_never_contradicts_an_exact_turn() {
+    use std::cmp::Ordering;
+    let mut w = work();
+    let centre = unit(direction([10.0, 0.0]));
+    let east = unit(cross([0.0, 0.0, 1.0], centre));
+    // One meridian is one line, however its directions round.
+    let [low, middle, high] = [-10.0, 0.0, 10.0].map(|latitude| direction([10.0, latitude]));
+    let first = gnomonic_order(east, centre, low, middle, &mut w).expect("order");
+    assert_eq!(gnomonic_order(east, centre, middle, high, &mut w).expect("order"), first);
+    assert_eq!(gnomonic_order(east, centre, middle, low, &mut w).expect("order"), first.reverse());
+    assert_eq!(gnomonic_order(east, centre, low, low, &mut w).expect("order"), Ordering::Equal);
+    let beside = direction([11.0, 0.0]);
+    assert_eq!(gnomonic_order(east, centre, middle, beside, &mut w).expect("order"), Ordering::Less);
+    assert_eq!(w.allocated_bytes, 0);
+}

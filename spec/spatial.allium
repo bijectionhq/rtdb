@@ -24,6 +24,12 @@ use "./read.allium" as read
 -- Selected positions retain their funded input pages across batches until reduction.
 -- Each group decodes its non-null inputs and admits its result under one geometry work allowance.
 -- An extent ignores empty support, a dissolving union ignores empty support and returns GEOMETRYCOLLECTION EMPTY when every present input is empty, and a collection preserves each selected member, including empty and nested geometries.
+-- A geographic extent covers the arcs of its members: a ring along a parallel counts by the outward bow of its edges, and only a band exactly as a box region draws it keeps its latitudes while it is the sole member.
+-- An arc that ends at a pole keeps to the meridian of its other end, and only an arc that passes over a pole spans every longitude.
+-- A box region without height at a pole is that pole as one point.
+-- A spherical convex hull sorts its vertices by exact gnomonic coordinates, consistent with its exact turns, and refuses a ring beyond the large tier.
+-- Linear referencing measures and interpolates by one angle, which on a sphere frame is that of the sphere itself.
+-- A spherical area has no centroid when the moments of its loops cancel, or when a loop's moment is within the rounding of its own terms.
 -- Collection admission checks the total component, nesting, position, ring and byte bounds after combining the members.
 -- The collection union reducer flattens collections and drops duplicate or empty leaves.
 -- Binary overlay union keeps a side or point when either operand holds it and drops edges with material on both sides.

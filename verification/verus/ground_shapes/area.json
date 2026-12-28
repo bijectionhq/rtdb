@@ -16,18 +16,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::extent_step::is_globe": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::longitudes": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::merge": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::names_pole": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::still_holds": "rust/crates/geometry/src/extent_step.rs",
-    "proof::extent_step::way_on": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::widens": "rust/crates/geometry/src/extent_step.rs",
     "proof::hull_step::is_in_front": "rust/crates/geometry/src/hull_step.rs",
     "proof::hull_step::keeps_middle": "rust/crates/geometry/src/hull_step.rs",
     "proof::hull_step::support": "rust/crates/geometry/src/hull_step.rs",
     "proof::laws::a_reversed_edge_crosses_the_same_level": "verification/verus/ground_shapes/laws.rs",
-    "proof::laws::a_ring_never_turns_round": "verification/verus/ground_shapes/laws.rs",
     "proof::line_step::end_of": "rust/crates/geometry/src/line_step.rs",
     "proof::line_step::foot_counts": "rust/crates/geometry/src/line_step.rs",
     "proof::line_step::is_fraction": "rust/crates/geometry/src/line_step.rs",
@@ -173,40 +170,6 @@
         {
           "file": "rust/crates/geometry/src/extent_step.rs",
           "function": "still_holds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_ring_turns_round": {
-      "defect": "A ring that goes east and comes back reads as a turn.",
-      "mutate": [
-        {
-          "file": "rust/crates/geometry/src/extent_step.rs",
-          "find": "(Some(Way::West), true) | (Some(Way::East), false) => None",
-          "replace": "(Some(Way::West), true) => None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/geometry/src/extent_step.rs",
-          "function": "way_on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "two_caps_of_one_side_are_a_globe": {
-      "defect": "One half given twice is the whole earth.",
-      "mutate": [
-        {
-          "file": "rust/crates/geometry/src/extent_step.rs",
-          "find": "(Way::East, Way::West) | (Way::West, Way::East) => true",
-          "replace": "(Way::East, Way::West) | (Way::West, Way::East) | (Way::East, Way::East) => true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/geometry/src/extent_step.rs",
-          "function": "is_globe",
           "category": "postcondition not satisfied"
         }
       ]

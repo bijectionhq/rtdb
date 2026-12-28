@@ -79,9 +79,10 @@ fn admit_destination(space: &GeometrySpace, bearing_degrees: f64, distance_m: f6
 }
 
 /// Initial geodesic azimuth in degrees clockwise from true north, in
-/// [0, 360); identical positions face north. The inverse of `destination`.
+/// [0, 360); positions that name one place face north, also at a pole and
+/// across the antimeridian. The inverse of `destination`.
 pub fn initial_bearing(from: Pos, to: Pos) -> f64 {
-    if form::is_same_place(from, to) {
+    if crate::predicates::same_place(from, to) {
         return 0.0;
     }
     let degrees = geodesy::inverse(from[1], from[0], to[1], to[0]).azi1;
@@ -282,10 +283,7 @@ fn widest_angle(centre: &[f64; 3], points: &[[f64; 3]]) -> f64 {
 
 fn cap_position(centre: [f64; 3], sphere: bool) -> Pos {
     if sphere {
-        [
-            libm::atan2(centre[1], centre[0]).to_degrees(),
-            libm::atan2(centre[2], libm::hypot(centre[0], centre[1])).to_degrees(),
-        ]
+        crate::sphere::position(centre)
     } else {
         crate::arcs::position(centre)
     }
@@ -378,7 +376,12 @@ mod tests {
     #[test]
     fn bearing_and_local_frame_invert_destination() -> anyhow::Result<()> {
         let space = GeometrySpace::wgs84_xy();
-        assert_eq!(initial_bearing([1., 2.], [1., 2.]), 0.);
+        for (from, to) in [
+            ([1., 2.], [1., 2.]), ([-180., 0.], [180., 0.]), ([180., 7.], [-180., 7.]),
+            ([0., 90.], [45., 90.]), ([10., -90.], [-120., -90.]),
+        ] {
+            assert_eq!(initial_bearing(from, to), 0., "{from:?} {to:?}");
+        }
         assert!((initial_bearing([0., 0.], [1., 0.]) - 90.).abs() < 1e-12);
         assert!((initial_bearing([0., 0.], [0., -1.]) - 180.).abs() < 1e-12);
         let centre = [12.5, 41.9];

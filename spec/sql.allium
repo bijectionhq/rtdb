@@ -38,9 +38,11 @@
 -- ST_Project projects a Point along a geodesic by finite nonnegative metres and finite azimuth degrees, propagating null and preserving Point EMPTY.
 -- ST_PointOnSurface returns a Point guaranteed on the highest-dimensional support (Point EMPTY for empty input) and ST_ConvexHull returns the convex hull of an open-hemisphere geometry (GeometryCollection EMPTY for empty input).
 -- ST_LineInterpolatePoint returns the Point at fraction in [0, 1] along a LineString (Point EMPTY for empty line) and ST_LineLocatePoint returns the closest fraction in [0, 1] for a LineString and Point (null for empty inputs).
--- Two-argument ST_MakeLine builds a LineString from Point, MultiPoint or LineString inputs, skipping consecutive identical positions and returning LineString EMPTY when fewer than two distinct positions remain.
+-- Two-argument ST_MakeLine builds a LineString from Point, MultiPoint or LineString inputs, skipping consecutive positions that name one place and returning LineString EMPTY when fewer than two distinct places remain.
+-- Every longitude at a pole names that pole, and -180 and 180 name one meridian.
 -- ST_Centroid and ST_Envelope return tagged geometry in the input space.
 -- ST_Envelope takes the shortest circular longitude span covering the geometry and includes great elliptic edge extrema and enclosed poles.
+-- An edge extremum between two vertices moves 1e-12 degrees outward, so rounding never leaves the edge outside its envelope.
 -- Empty input yields an empty polygon, and dimensions that coincide on the auxiliary sphere collapse to a line or a point.
 -- An equatorial span uses arcs of at most ninety degrees.
 -- Circular ordering preserves the original longitudes of samples and bounding meridians across the antimeridian.
@@ -285,7 +287,7 @@
 -- ST_Extent applies the ST_Envelope rules to all original samples, edge extrema and enclosed poles together.
 -- It chooses the longitude gap once across the group, preserves identical nonempty envelope bands without re-bowing and returns POLYGON EMPTY when every present input is empty.
 -- ST_Union dissolves overlapping interiors and shared boundaries across the group under the binary overlay rounding budget, returning GEOMETRYCOLLECTION EMPTY when every present input is empty.
--- ST_MakeLine connects ordered Point, MultiPoint and LineString inputs (skipping consecutive identical positions and empty inputs, refusing other kinds) and returns LINESTRING EMPTY when fewer than two distinct positions remain.
+-- ST_MakeLine connects ordered Point, MultiPoint and LineString inputs (skipping empty inputs and consecutive positions that name one place, refusing other kinds) and returns LINESTRING EMPTY when fewer than two distinct places remain.
 -- By default ST_Collect returns a GeometryCollection in input order, including duplicates, typed empty members and nested collections even when every member has the same kind.
 -- All spatial aggregate results use canonical tagged WKB and the large geometry tier.
 

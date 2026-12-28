@@ -1,4 +1,4 @@
-//! How an extent takes the next member, what it answers, and when its spans hold every longitude.
+//! How two extents become one, from where the longitudes of an answer come, and which positions widen them.
 //!
 //! `verification/verus/ground_shapes` mounts this file and `rust/crates/geometry` verifies it in place.
 
@@ -80,33 +80,3 @@ pub(crate) fn names_pole(pole: bool, told: bool) -> bool { pole && !told }
 /// Whether an area holds a pole: its shell has it on the left, and so has every hole.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> held && left))]
 pub(crate) fn still_holds(held: bool, left: bool) -> bool { held && left }
-
-/// A step of a parallel ring, from its turn eastward in degrees.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-#[derive(Clone, Copy)]
-pub(crate) enum Way { East, West }
-
-/// A ring round the earth goes one way only. A step without a length or over half a turn has no way.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> !undirected && (before matches Some(way) ==> (way is East) == eastward),
-    out matches Some(way) ==> (way is East) == eastward,
-))]
-pub(crate) fn way_on(before: Option<Way>, undirected: bool, eastward: bool) -> Option<Way> {
-    if undirected {
-        return None;
-    }
-    match (before, eastward) {
-        (Some(Way::West), true) | (Some(Way::East), false) => None,
-        (_, true) => Some(Way::East),
-        (_, false) => Some(Way::West),
-    }
-}
-
-/// Two caps make a globe where they share the equator and lie on its two sides.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> at_equator && other_at_equator && (way is East) != (other is East)))]
-pub(crate) fn is_globe(at_equator: bool, other_at_equator: bool, way: Way, other: Way) -> bool {
-    at_equator && other_at_equator && match (way, other) {
-        (Way::East, Way::West) | (Way::West, Way::East) => true,
-        (Way::East, Way::East) | (Way::West, Way::West) => false,
-    }
-}

@@ -403,6 +403,41 @@ pub(crate) fn descent(a: Vector, b: Vector, at: Vector, work: &mut GeometryWork)
     })
 }
 
+/// How a stands to b along `axis` in the gnomonic projection about `centre`,
+/// exactly, for a and b in the open hemisphere of `centre`: the sign of
+/// (axis · a)(centre · b) − (axis · b)(centre · a). It is computed from the
+/// vectors of [`exact_sign`], so an order by two axes of a right-handed basis
+/// and the turns that `exact_sign` finds never disagree.
+pub(crate) fn gnomonic_order(
+    axis: Vector,
+    centre: Vector,
+    a: Vector,
+    b: Vector,
+    work: &mut GeometryWork,
+) -> Result<std::cmp::Ordering, GeometryRefusal> {
+    work.charge(1)?;
+    if a == b {
+        return Ok(std::cmp::Ordering::Equal);
+    }
+    let extent = |x: Vector, y: Vector| (x[0] * y[0]).abs() + (x[1] * y[1]).abs() + (x[2] * y[2]).abs();
+    let value = dot(axis, a) * dot(centre, b) - dot(axis, b) * dot(centre, a);
+    let size = extent(axis, a) * extent(centre, b) + extent(axis, b) * extent(centre, a);
+    // Two products of rounded dot products and their difference stay within
+    // eight half units in the last place of the absolute terms.
+    if size > 1e-280 && size.is_finite() && value.abs() > 8.0 * f64::EPSILON * size {
+        return Ok(value.total_cmp(&0.0));
+    }
+    work.scoped(|work| {
+        let (axis, centre) = (exact::binary64(axis, work)?, exact::binary64(centre, work)?);
+        let (a, b) = (exact::binary64(a, work)?, exact::binary64(b, work)?);
+        exact::arithmetic(work, &values(&[&axis, &centre, &a, &b]), || {
+            let ahead = exact_dot(&axis, &a) * exact_dot(&centre, &b);
+            let behind = exact_dot(&axis, &b) * exact_dot(&centre, &a);
+            ahead.cmp(&behind)
+        })
+    })
+}
+
 /// How the highest point of the great circle through a and b stands to the
 /// parallel whose directions have the third coordinate `height`, exactly. The
 /// lowest point stands to `-height` the other way round.
@@ -1613,6 +1648,27 @@ pub fn arc_bounds(p: Pos, q: Pos) -> [f64; 4] {
     [west, south, east, north]
 }
 
+/// How far, in degrees, a summit is moved outward. Rounding the summit and
+/// then the direction of a position at its latitude moves neither by as much.
+const SUMMIT_PADDING: f64 = 1e-12;
+
+/// The bounds of an arc for a region that has to cover it: [`arc_bounds`]
+/// with a summit between the ends moved outward, so a position at that
+/// latitude never falls short of the arc. The latitudes of ends stay exact.
+pub fn covering_arc_bounds(p: Pos, q: Pos) -> [f64; 4] {
+    let [west, mut south, east, mut north] = arc_bounds(p, q);
+    if south < p[1].min(q[1]) {
+        south -= SUMMIT_PADDING;
+    }
+    if north > p[1].max(q[1]) {
+        north += SUMMIT_PADDING;
+    }
+    if north >= 90.0 || south <= -90.0 {
+        return [-180.0, south.max(-90.0), 180.0, north.min(90.0)];
+    }
+    [west, south, east, north]
+}
+
 fn validate_bounds_space(
     geometries: &[crate::Geometry],
     first: &crate::Geometry,
@@ -1643,27 +1699,44 @@ fn cartesian_bounds(geometries: &[crate::Geometry]) -> Option<[f64; 4]> {
     bounds
 }
 
-/// The north and the south pole, where a ring has it on its left. A ring without a turn has no left.
-fn poles_on_left(ring: &[Pos], work: &mut GeometryWork) -> Result<Option<[bool; 2]>, GeometryRefusal> {
+/// Which of the north and the south pole a ring has beside it, by one reading of beside.
+type PoleSides = fn(&Ring, &mut GeometryWork) -> Result<[bool; 2], GeometryRefusal>;
+
+/// The poles on the left of a ring.
+fn poles_on_left(ring: &Ring, _: &mut GeometryWork) -> Result<[bool; 2], GeometryRefusal> {
+    Ok([ring.left_contains(0), ring.left_contains(1)])
+}
+
+/// The poles strictly on the left of a ring: one that lies on the ring is not.
+pub(crate) fn poles_clear_on_left(ring: &Ring, work: &mut GeometryWork) -> Result<[bool; 2], GeometryRefusal> {
+    Ok([ring.locate([0.0, 90.0], work)? == Rel::Inside, ring.locate([0.0, -90.0], work)? == Rel::Inside])
+}
+
+/// The poles beside a ring. A ring without a turn has no left.
+fn poles_beside(
+    ring: &[Pos], sides: PoleSides, work: &mut GeometryWork,
+) -> Result<Option<[bool; 2]>, GeometryRefusal> {
     let ring = work.scoped(|work| Ring::of_positions(true, ring, work))?;
-    Ok(ring.map(|ring| [ring.left_contains(0), ring.left_contains(1)]))
+    ring.map(|ring| sides(&ring, work)).transpose()
 }
 
 /// The north and the south pole, where a polygon holds it.
 /// Every geographic ring puts polygon material on its left, so a pole lies in
 /// the polygon only when the shell and every hole keep it left.
-pub(crate) fn poles_within(polygon: &[Vec<Pos>], work: &mut GeometryWork) -> Result<[bool; 2], GeometryRefusal> {
+pub(crate) fn poles_within(
+    polygon: &[Vec<Pos>], sides: PoleSides, work: &mut GeometryWork,
+) -> Result<[bool; 2], GeometryRefusal> {
     let Some((shell, holes)) = polygon.split_first() else {
         return Ok([false; 2]);
     };
-    let Some(mut held) = poles_on_left(shell, work)? else {
+    let Some(mut held) = poles_beside(shell, sides, work)? else {
         return Ok([false; 2]);
     };
     for hole in holes {
         if held == [false; 2] {
             break;
         }
-        if let Some(left) = poles_on_left(hole, work)? {
+        if let Some(left) = poles_beside(hole, sides, work)? {
             held = [extent_step::still_holds(held[0], left[0]), extent_step::still_holds(held[1], left[1])];
         }
     }
@@ -1676,7 +1749,7 @@ fn collect_ring_poles(
     work: &mut GeometryWork,
 ) -> Result<(), GeometryRefusal> {
     for polygon in geometry.polygons() {
-        let poles = poles_within(polygon, work)?;
+        let poles = poles_within(polygon, poles_on_left, work)?;
         for (held, pole) in poles.into_iter().zip([90.0, -90.0]) {
             if held {
                 boxes.push([-180.0, pole, 180.0, pole]);

@@ -119,13 +119,17 @@ impl BoxRegion {
     /// along one is densified to arcs of at most half a degree of longitude,
     /// which stay within about 30 m of it. A band around every longitude is
     /// its southern parallel's shell less its northern parallel's hole. A box
-    /// from 180 to -180 is the one meridian that both name.
+    /// from 180 to -180 is the one meridian that both name, and one with no
+    /// height at a pole is that pole.
     pub fn geometry(self) -> Geometry {
         // Where the box ends at the antimeridian, its part beyond is that
         // meridian again and has no width.
         let parts: Vec<_> = self.parts().into_iter().filter(|(west, east)| west < east).collect();
-        let (kind, coords) = match predicates_step::box_shape(self.south == self.north, self.one_meridian()) {
-            BoxShape::Point => (Kind::Point, Coords::Point([self.west, self.south])),
+        let (kind, coords) = match predicates_step::box_shape(self.south == self.north, self.one_meridian() || self.is_pole()) {
+            BoxShape::Point => {
+                let longitude = if self.is_pole() { 0.0 } else { self.west };
+                (Kind::Point, Coords::Point([longitude, self.south]))
+            },
             BoxShape::Parallel => {
                 let lines = parts.into_iter().map(|(west, east)| parallel(self.south, west, east)).collect();
                 (Kind::MultiLineString, Coords::Lines(lines))
@@ -139,6 +143,10 @@ impl BoxRegion {
             },
         };
         Geometry::new(kind, coords, crate::GeometrySpace::wgs84_xy())
+    }
+
+    fn is_pole(self) -> bool {
+        self.south == self.north && self.south.abs() == 90.0
     }
 
     fn one_meridian(self) -> bool {
@@ -371,10 +379,16 @@ pub fn covered_by(
     topology(a, b, TopologyPredicate::CoveredBy, work)
 }
 
+/// Whether two geographic positions name one place: every longitude at a pole
+/// does, and -180 and 180 are one meridian.
+pub fn same_place(a: Pos, b: Pos) -> bool {
+    predicates_step::same_place(a == b, a[1] == b[1], a[1].abs() == 90.0, (a[0] - b[0]).abs() == 360.0)
+}
+
 /// Geodesic distance on the WGS84 ellipsoid between two ground-profile
 /// points, in metres.
 pub fn point_distance(a: Pos, b: Pos) -> f64 {
-    if predicates_step::same_place(a == b, a[1] == b[1], a[1].abs() == 90.0, (a[0] - b[0]).abs() == 360.0) {
+    if same_place(a, b) {
         return 0.0;
     }
     crate::geodesy::inverse(a[1], a[0], b[1], b[0]).s12

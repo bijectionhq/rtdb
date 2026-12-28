@@ -35,8 +35,13 @@ fn interpolate_segment(space: &GeometrySpace, a: Pos, b: Pos, t: f64) -> Pos {
     }
     let pos = match space.frame {
         CoordinateFrame::Cartesian { .. } => crate::point_along(a, b, t),
-        CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => {
+        CoordinateFrame::Wgs84 => {
             arcs::position(arcs::interpolate(arcs::direction(a), arcs::direction(b), t))
+        },
+        // The angle that a sphere's lengths follow is the one between its own
+        // unit vectors, not between the flattened auxiliary directions.
+        CoordinateFrame::Wgs84Sphere { .. } => {
+            sphere::position(arcs::interpolate(sphere::unit(a), sphere::unit(b), t))
         },
     };
     normalize_pos(pos)
@@ -229,12 +234,17 @@ fn locate(
     target: Pos,
     work: &mut GeometryWork,
 ) -> Result<f64, GeometryRefusal> {
+    // Distances are only compared, so one scale for all of them suffices.
+    // A geographic coordinate is never near the end of binary64.
+    work.charge(points.len())?;
+    let scale = measure::headroom(points.iter().copied().chain([target]));
+    let scaled = |p: Pos| [p[0] * scale, p[1] * scale];
     let mut accumulated = 0.0_f64;
     let mut best = (f64::INFINITY, 0.0_f64);
     for (a, b) in points.iter().zip(points.iter().skip(1)) {
         work.charge(2)?;
         let length = measure::edge_length(*a, *b, line, work)?;
-        let (distance, local_t) = closest_on_segment(&line.space, target, *a, *b);
+        let (distance, local_t) = closest_on_segment(&line.space, scaled(target), scaled(*a), scaled(*b));
         best = line_step::nearer(best, (distance, accumulated + local_t * length));
         accumulated += length;
     }
@@ -321,6 +331,40 @@ mod tests {
         assert!((sp[0] - 10.0).abs() < 1e-9 && sp[1].abs() < 1e-9, "{sp:?}");
         let s_loc = line_locate_point(&s_eq, &s_mid, &mut work)?.expect("sphere located");
         assert!((s_loc - 0.5).abs() < 1e-9, "{s_loc}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_sphere_is_divided_by_its_own_angle() -> Result<(), GeometryRefusal> {
+        let mut work = GeometryWork::default();
+        let sphere = GeometrySpace::wgs84_sphere(6_371_000.0).expect("sphere");
+        let line = |points: Vec<Pos>| Geometry::new(Kind::LineString, Coords::Points(points), sphere.clone());
+        let meridian = line(vec![[0.0, 0.0], [0.0, 90.0]]);
+        let middle = line_interpolate_point(&meridian, 0.5, &mut work)?;
+        let Coords::Point(p) = middle.coords else { panic!("expected point") };
+        assert!(p[0].abs() < 1e-12 && (p[1] - 45.0).abs() < 1e-12, "{p:?}");
+        for path in [meridian, line(vec![[10.0, 20.0], [70.0, -35.0], [140.0, 60.0]])] {
+            for fraction in [0.1, 0.25, 0.5, 0.9] {
+                let point = line_interpolate_point(&path, fraction, &mut work)?;
+                let located = line_locate_point(&path, &point, &mut work)?.expect("located");
+                assert!((located - fraction).abs() < 1e-12, "{located} vs {fraction}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn location_compares_distances_beyond_the_end_of_binary64() -> Result<(), GeometryRefusal> {
+        let mut work = GeometryWork::default();
+        let line = Geometry::new(
+            Kind::LineString,
+            Coords::Points(vec![[-1e308, 0.0], [-9e307, 0.0]]),
+            cartesian(),
+        );
+        for (x, expected) in [(1e308, 1.0), (f64::MAX, 1.0), (-f64::MAX, 0.0)] {
+            let point = Geometry::new(Kind::Point, Coords::Point([x, 0.0]), cartesian());
+            assert_eq!(line_locate_point(&line, &point, &mut work)?, Some(expected), "{x}");
+        }
         Ok(())
     }
 }

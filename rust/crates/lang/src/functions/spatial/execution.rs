@@ -320,7 +320,7 @@ fn append_makeline_points(points: &mut Vec<Pos>, geometry: &Geometry, work: &mut
 
 /// Appends a vertex unless the line already ends there.
 fn push_vertex(points: &mut Vec<Pos>, point: Pos, work: &mut GeometryWork) -> Result<()> {
-    if points.last() == Some(&point) { return Ok(()); }
+    if points.last().is_some_and(|last| predicates::same_place(*last, point)) { return Ok(()); }
     if points.len() >= LARGE.ring_coordinates {
         return Err(geometry_error(GeometryRefusal {
             code: GeometryRefusalCode::SpatialWorkLimit,
@@ -510,14 +510,14 @@ fn extend_arcs(
     work.charge(path.len()).map_err(geometry_error)?;
     for [a, b] in path.array_windows::<2>() {
         if spatial_step::bounded_arc(a[1].abs() < 90.0, b[1].abs() < 90.0) {
-            let [lo, bottom, hi, top] = arcs::arc_bounds(*a, *b);
+            let [lo, bottom, hi, top] = arcs::covering_arc_bounds(*a, *b);
             *south = (*south).min(bottom);
             *north = (*north).max(top);
             if full_turn { continue; }
             if spatial_step::polar_arc_step(bottom == -90.0, top == 90.0) {
                 spans.push((lo, hi));
             } else {
-                // arc_bounds unwraps its eastern endpoint. Recover the original
+                // covering_arc_bounds unwraps its eastern endpoint. Recover the original
                 // ordinate from the edge before splitting it at the seam.
                 let west = longitude(lo);
                 let east = longitude(if lo == a[0] { b[0] } else { a[0] });

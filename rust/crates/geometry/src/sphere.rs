@@ -24,6 +24,14 @@ pub(crate) fn unit(p: Pos) -> [f64; 3] {
     [cos_lat * cos_lon, cos_lat * sin_lon, sin_lat]
 }
 
+/// The position of a direction on the sphere, whatever its length.
+pub(crate) fn position(v: [f64; 3]) -> Pos {
+    [
+        libm::atan2(v[1], v[0]).to_degrees(),
+        libm::atan2(v[2], libm::hypot(v[0], v[1])).to_degrees(),
+    ]
+}
+
 fn norm(a: [f64; 3]) -> f64 {
     libm::sqrt(dot(a, a))
 }

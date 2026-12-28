@@ -334,14 +334,20 @@ fn add_boundary_piece(
     let degrees = if cartesian { 0.0 } else { swept_degrees(&piece, work)? };
     match piece_area(cartesian, degrees == 0.0) {
         PieceArea::Exact => {
-            let mut held = 0usize;
-            crate::topology::add_area(
-                exact_area,
-                &piece.twice_area,
-                piece.interior_left,
-                &mut held,
-                work,
-            )?;
+            // Every edge is visited in a scope of its own, which takes back
+            // what this piece reserves. So the sum is reserved while it is
+            // read and replaced, and no reservation outlives its piece.
+            work.scoped(|work| {
+                let mut held = crate::exact::bytes(exact_area);
+                work.allocate(held)?;
+                crate::topology::add_area(
+                    exact_area,
+                    &piece.twice_area,
+                    piece.interior_left,
+                    &mut held,
+                    work,
+                )
+            })?;
         },
         // Meridian arcs contribute only through the separate polar sectors.
         PieceArea::Nothing => {},
@@ -435,6 +441,14 @@ fn line_measure(geometry: &Geometry, measurement: Measurement, work: &mut Geomet
         }
     }
     Ok(sum)
+}
+
+/// A power of two under which sums and differences of `positions` stay finite:
+/// 1, unless a coordinate comes near the end of binary64. Scaling by it is
+/// exact for all coordinates that count beside such a one.
+pub(crate) fn headroom(positions: impl Iterator<Item = Pos>) -> f64 {
+    let largest = positions.flatten().fold(0.0_f64, |most, value| most.max(value.abs()));
+    if largest > 1e300 { 1.0 / 18_446_744_073_709_551_616.0 } else { 1.0 }
 }
 
 fn finite(value: f64) -> Result<f64, GeometryRefusal> {

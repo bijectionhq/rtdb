@@ -16,6 +16,7 @@ use crate::{
     generator,
     surface_step,
     topology::relation::PreparedTopology,
+    vector,
     Coords,
     Geometry,
     GeometryRefusal,
@@ -238,18 +239,28 @@ fn median_outward_order(count: usize) -> Vec<usize> {
     order
 }
 
-/// The levels midway between neighbouring vertex heights, from the median outward.
-fn levels(value: &Geometry, work: &mut GeometryWork) -> Result<Vec<f64>, GeometryRefusal> {
+/// A height midway between two neighbouring vertex heights.
+struct Level {
+    below: f64,
+    at: f64,
+    above: f64,
+}
+
+/// The levels between vertex heights, from the median outward.
+fn levels(value: &Geometry, work: &mut GeometryWork) -> Result<Vec<Level>, GeometryRefusal> {
     let ys = sorted_unique_ys(value, work)?;
-    let gaps: Vec<f64> = ys.iter().zip(ys.iter().skip(1)).map(|(low, high)| low + (high - low) * 0.5).collect();
-    Ok(median_outward_order(gaps.len()).into_iter().filter_map(|at| gaps.get(at).copied()).collect())
+    let level = |at: usize| {
+        let (&below, &above) = (ys.get(at)?, ys.get(at + 1)?);
+        Some(Level { below, at: below + (above - below) * 0.5, above })
+    };
+    Ok(median_outward_order(ys.len().saturating_sub(1)).into_iter().filter_map(level).collect())
 }
 
 /// Where the edges of the areas cross a level, in ascending order.
-fn crossings(
+fn crossings<C: IntoIterator<Item = f64>>(
     value: &Geometry,
     level: f64,
-    cross: impl Fn(Pos, Pos, f64) -> Option<f64>,
+    cross: impl Fn(Pos, Pos, f64) -> C,
     work: &mut GeometryWork,
 ) -> Result<Vec<f64>, GeometryRefusal> {
     let mut found = Vec::new();
@@ -281,7 +292,7 @@ fn cartesian_scanline_point(
     topology: &PreparedTopology,
     work: &mut GeometryWork,
 ) -> Result<Option<Pos>, GeometryRefusal> {
-    for y in levels(value, work)? {
+    for Level { at: y, .. } in levels(value, work)? {
         let crossings = crossings(value, y, edge_crossing, work)?;
         let (pairs, _) = crossings.as_chunks();
         let spans: Vec<(f64, f64)> = pairs.iter().filter_map(|&[from, to]| gap(from, to)).collect();
@@ -296,24 +307,64 @@ fn cartesian_scanline_point(
     Ok(None)
 }
 
-/// Binary-search the parameter `t ∈ [0, 1]` where the geographic arc `(a, b)`
-/// crosses parallel `lat`, returning its normalized longitude in `[-180, 180)`.
-fn arc_parallel_crossing_lon(a: Pos, b: Pos, lat: f64) -> Option<f64> {
-    let climbing = surface_step::crossing(a[1], b[1], lat)?;
-    let (da, db) = (arcs::direction(a), arcs::direction(b));
-    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
-    for _ in 0..28 {
+/// The longitude in `[-180, 180)` where the arc between two directions crosses
+/// parallel `lat` within a span of fractions over which it only climbs past
+/// `lat` or only falls past it.
+fn crossing_lon(ends: [arcs::Vector; 2], span: [f64; 2], lat: f64, climbing: bool) -> f64 {
+    let [mut lo, mut hi] = span;
+    for _ in 0..48 {
         let mid = 0.5 * (lo + hi);
-        let p = arcs::position(arcs::interpolate(da, db, mid));
+        let p = arcs::position(arcs::interpolate(ends[0], ends[1], mid));
         if (p[1] < lat) == climbing {
             lo = mid;
         } else {
             hi = mid;
         }
     }
-    let p = arcs::position(arcs::interpolate(da, db, 0.5 * (lo + hi)));
-    let lon = if p[0] == 180.0 { -180.0 } else { p[0] };
-    Some(lon)
+    let p = arcs::position(arcs::interpolate(ends[0], ends[1], 0.5 * (lo + hi)));
+    if p[0] == 180.0 { -180.0 } else { p[0] }
+}
+
+/// The fraction of an arc at its highest point (`upper`) or its lowest one,
+/// when that lies between its ends.
+fn summit_fraction(ends: [arcs::Vector; 2], upper: bool) -> Option<f64> {
+    let (a, b) = (arcs::unit(ends[0]), arcs::unit(ends[1]));
+    let normal = vector::cross(a, b);
+    if normal == [0.0; 3] {
+        return None;
+    }
+    // z = a.z cos θ + t.z sin θ along the arc, with t the unit tangent at a.
+    let tangent = vector::cross(arcs::unit(normal), a);
+    let sign = if upper { 1.0 } else { -1.0 };
+    let fraction = libm::atan2(sign * tangent[2], sign * a[2]) / arcs::angle(a, b);
+    (fraction > 0.0 && fraction < 1.0).then_some(fraction)
+}
+
+/// The longitudes where the geographic arc `(a, b)` crosses parallel `lat`:
+/// one when it separates the ends, and two when both ends lie on one side and
+/// the arc bows past it between them.
+fn arc_parallel_crossings(a: Pos, b: Pos, lat: f64) -> impl Iterator<Item = f64> {
+    let ends = [arcs::direction(a), arcs::direction(b)];
+    let found = match surface_step::crossing(a[1], b[1], lat) {
+        Some(climbing) => [Some(crossing_lon(ends, [0.0, 1.0], lat, climbing)), None],
+        None => bow_crossings(ends, a[1] > lat, lat),
+    };
+    found.into_iter().flatten()
+}
+
+/// The two longitudes where an arc whose ends lie on one side of parallel
+/// `lat` bows past it. Arcs bow toward the pole of their own hemisphere alone.
+fn bow_crossings(ends: [arcs::Vector; 2], above: bool, lat: f64) -> [Option<f64>; 2] {
+    if above == (lat >= 0.0) {
+        return [None; 2];
+    }
+    let Some(summit) = summit_fraction(ends, !above) else { return [None; 2] };
+    let p = arcs::position(arcs::interpolate(ends[0], ends[1], summit));
+    if (p[1] > lat) == above {
+        return [None; 2];
+    }
+    [([0.0, summit], !above), ([summit, 1.0], above)]
+        .map(|(span, climbing)| Some(crossing_lon(ends, span, lat, climbing)))
 }
 
 fn wrap_lon(lon: f64) -> f64 {
@@ -338,14 +389,28 @@ fn open_longitudes(mut crossings: Vec<f64>) -> Vec<f64> {
     gaps.into_iter().map(|(_, middle)| middle).collect()
 }
 
+/// The longitudes of the vertices on the two heights beside a level.
+fn longitudes_beside(value: &Geometry, level: &Level, work: &mut GeometryWork) -> Result<Vec<f64>, GeometryRefusal> {
+    let mut found = Vec::new();
+    for ring in value.polygons().into_iter().flatten() {
+        work.charge(ring.len())?;
+        work.allocate(ring.len().saturating_mul(std::mem::size_of::<f64>()))?;
+        found.extend(ring.iter().skip(1).filter(|v| v[1] == level.below || v[1] == level.above).map(|v| v[0]));
+    }
+    Ok(found)
+}
+
+/// Where no edge crosses a parallel, all of it lies in one face and any longitude tells which. Where a summit touches it
+/// but for rounding, the longitudes of the vertices beside it are the ones that stay clear.
 fn geographic_scanline_point(
     value: &Geometry,
     topology: &PreparedTopology,
     work: &mut GeometryWork,
 ) -> Result<Option<Pos>, GeometryRefusal> {
-    for lat in levels(value, work)? {
-        let crossings = crossings(value, lat, arc_parallel_crossing_lon, work)?;
-        let candidates = open_longitudes(crossings).into_iter().map(|lon| [lon, lat]);
+    for level in levels(value, work)? {
+        let crossings = crossings(value, level.at, arc_parallel_crossings, work)?;
+        let beside = if crossings.is_empty() { longitudes_beside(value, &level, work)? } else { Vec::new() };
+        let candidates = open_longitudes(crossings).into_iter().chain(beside).map(|lon| [lon, level.at]);
         if let Some(point) = first_inside(topology, true, candidates, work)? {
             return Ok(Some(point));
         }
@@ -382,7 +447,9 @@ fn corner_bisector_point(
 /// Positions from a corner toward the middle between its neighbours, ever nearer to the corner.
 fn bisector_probes(value: &Geometry, corner: Pos, neighbours: (Pos, Pos)) -> impl Iterator<Item = Pos> {
     let middle = generator::along(&value.space, neighbours, 0.5);
-    [0.5, 0.25, 0.1, 1e-3, 1e-6].into_iter().map(move |part| generator::along(&value.space, (corner, middle), part))
+    [0.5, 0.25, 0.1, 1e-3, 1e-6, 1e-8, 1e-10, 1e-12]
+        .into_iter()
+        .map(move |part| generator::along(&value.space, (corner, middle), part))
 }
 
 #[cfg(test)]
@@ -467,5 +534,33 @@ mod tests {
         let g_pt = point_on_surface(&globe, &mut work)?;
         assert!(covered_by(&g_pt, &globe, &mut work)?);
         Ok(())
+    }
+
+    #[test]
+    fn point_on_surface_lies_in_a_band_narrower_than_the_bow_of_its_edges() -> Result<(), GeometryRefusal> {
+        let mut work = GeometryWork::default();
+        // 5.5 m between two parallels whose arcs bow 18 degrees past both.
+        for text in [
+            "POLYGON ((30 45.0, 150 45.0, -90 45.0, 30 45.0), (30 45.00005, -90 45.00005, 150 45.00005, 30 45.00005))",
+            "POLYGON ((30 -45.00005, 150 -45.00005, -90 -45.00005, 30 -45.00005), (30 -45.0, -90 -45.0, 150 -45.0, 30 -45.0))",
+        ] {
+            let band = crate::wkt::decode_with_work(text, &GeometrySpace::wgs84_xy(), &crate::STANDARD, &mut work)?;
+            let point = point_on_surface(&band, &mut work)?;
+            assert!(topology(&band, &point, TopologyPredicate::Contains, &mut work)?, "{:?}", point.coords);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_arc_crosses_a_parallel_once_twice_or_not_at_all() {
+        let crossings = |a, b, lat| arc_parallel_crossings(a, b, lat).collect::<Vec<f64>>();
+        let once = crossings([10.0, -5.0], [10.0, 5.0], 1.0);
+        assert!(once.len() == 1 && (once[0] - 10.0).abs() < 1e-9, "{once:?}");
+        for side in [1.0, -1.0] {
+            let twice = crossings([-60.0, 45.0 * side], [60.0, 45.0 * side], 60.0 * side);
+            assert!(twice.len() == 2 && twice[0] < 0.0 && (twice[0] + twice[1]).abs() < 1e-9, "{twice:?}");
+            assert!(crossings([-60.0, 45.0 * side], [60.0, 45.0 * side], 64.0 * side).is_empty());
+            assert!(crossings([-60.0, 45.0 * side], [60.0, 45.0 * side], 44.0 * side).is_empty());
+        }
     }
 }

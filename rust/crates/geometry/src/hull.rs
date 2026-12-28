@@ -4,11 +4,13 @@
 //! - Cartesian: exact Andrew's monotone chain using `arcs::exact_sign` on the
 //!   homogeneous plane `[x, y, 1]`.
 //! - Geographic: verifies open-hemisphere containment via `bounding_cap`,
-//!   gnomonically projects onto a right-handed tangent plane at the cap centre
-//!   for sorting, and runs Andrew's monotone chain using exact 3D spherical
-//!   determinants `arcs::exact_sign(v_o, v_a, v_b)` (whose sign matches the 2D
-//!   gnomonic determinant identically on any open hemisphere).
-use std::collections::BTreeSet;
+//!   sorts by the exact gnomonic coordinates in a right-handed basis at the cap
+//!   centre (`arcs::gnomonic_order`), and runs Andrew's monotone chain using
+//!   exact 3D spherical determinants `arcs::exact_sign(v_o, v_a, v_b)`. For
+//!   d ↦ (e1·d, e2·d) / c·d the 2D determinant of three projections is
+//!   det(e1, e2, c) det(a, b, p) / ((c·a)(c·b)(c·p)), so on the open hemisphere
+//!   of c the exact order and the exact turns agree.
+use std::{cmp::Ordering, collections::BTreeSet};
 
 use crate::{
     arcs::{self, Vector},
@@ -23,6 +25,8 @@ use crate::{
     GeometryWork,
     Kind,
     Pos,
+    TierBound,
+    LARGE,
 };
 
 fn normalize_pos(point: Pos) -> Pos {
@@ -123,8 +127,74 @@ fn half_hull<T: Copy>(
 struct SphericalVertex {
     pos: Pos,
     dir: Vector,
-    gx: f64,
-    gy: f64,
+}
+
+/// A right-handed basis: two axes of the tangent plane and its centre.
+#[derive(Clone, Copy)]
+struct GnomonicPlane {
+    east: Vector,
+    north: Vector,
+    centre: Vector,
+}
+
+impl GnomonicPlane {
+    /// The plane at `centre`, or None when rounding left no basis.
+    fn at(centre: Vector, work: &mut GeometryWork) -> Result<Option<Self>, GeometryRefusal> {
+        let reference = if centre[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+        let east = arcs::unit(vector::cross(reference, centre));
+        let north = vector::cross(centre, east);
+        Ok(match arcs::exact_sign(east, north, centre, work)?.cmp(&0) {
+            Ordering::Greater => Some(Self { east, north, centre }),
+            Ordering::Less => Some(Self { east: north, north: east, centre }),
+            Ordering::Equal => None,
+        })
+    }
+
+    /// Whether a direction lies in front of the plane. The bound is far above the rounding of the height, so its exact
+    /// value is positive too.
+    fn faces(&self, dir: Vector) -> bool {
+        let height = vector::dot(arcs::unit(dir), self.centre);
+        hull_step::is_in_front(height.is_finite(), height <= 1e-6)
+    }
+
+    /// The exact order of two directions by their projections, east first.
+    fn compare(&self, a: Vector, b: Vector, work: &mut GeometryWork) -> Result<Ordering, GeometryRefusal> {
+        let order = arcs::gnomonic_order(self.east, self.centre, a, b, work)?;
+        if order != Ordering::Equal {
+            return Ok(order);
+        }
+        arcs::gnomonic_order(self.north, self.centre, a, b, work)
+    }
+
+    /// Merge sort, since the order charges work and can refuse, which no
+    /// comparator of a standard sort may do.
+    fn sort(
+        &self, mut points: Vec<SphericalVertex>, work: &mut GeometryWork,
+    ) -> Result<Vec<SphericalVertex>, GeometryRefusal> {
+        work.allocate(points.len().saturating_mul(std::mem::size_of::<SphericalVertex>()))?;
+        let mut merged = Vec::with_capacity(points.len());
+        let mut width = 1usize;
+        while width < points.len() {
+            merged.clear();
+            for run in points.chunks(width.saturating_mul(2)) {
+                let (mut left, mut right) = run.split_at(width.min(run.len()));
+                while let ([first, left_rest @ ..], [second, right_rest @ ..]) = (left, right) {
+                    if self.compare(first.dir, second.dir, work)? == Ordering::Greater {
+                        merged.push(*second);
+                        right = right_rest;
+                    } else {
+                        merged.push(*first);
+                        left = left_rest;
+                    }
+                }
+                merged.extend_from_slice(left);
+                merged.extend_from_slice(right);
+            }
+            std::mem::swap(&mut points, &mut merged);
+            width = width.saturating_mul(2);
+        }
+        Ok(points)
+    }
 }
 
 fn non_hemispherical() -> GeometryRefusal {
@@ -190,49 +260,22 @@ fn capped_hull(
         BoundingCap::Extent => return Err(non_hemispherical()),
         BoundingCap::Cap { centre, .. } => centre,
     };
-    let plane = TangentPlane::at(centre);
+    let Some(plane) = GnomonicPlane::at(arcs::unit(arcs::direction(centre)), work)? else {
+        return Err(non_hemispherical());
+    };
+    work.allocate(unique.len().saturating_mul(std::mem::size_of::<SphericalVertex>()))?;
     let mut projected = Vec::with_capacity(unique.len());
     for (pos, dir) in unique {
         work.charge(1)?;
-        let [gx, gy] = plane.project(dir).ok_or_else(non_hemispherical)?;
-        projected.push(SphericalVertex { pos, dir, gx, gy });
+        if !plane.faces(dir) {
+            return Err(non_hemispherical());
+        }
+        projected.push(SphericalVertex { pos, dir });
     }
-    work.charge(sort_work(projected.len()))?;
-    projected.sort_unstable_by(|a, b| a.gx.total_cmp(&b.gx).then_with(|| a.gy.total_cmp(&b.gy)));
+    let projected = plane.sort(projected, work)?;
     let ring = rounded_hull(&projected, work, |a, b, c, work| arcs::exact_sign(a.dir, b.dir, c.dir, work))?;
     let ring: Vec<Pos> = ring.into_iter().map(|v| v.pos).collect();
     hull_geometry(&ring, value.space.clone(), work)
-}
-
-/// The plane that touches the unit sphere at `normal`, with `east × north = normal`.
-struct TangentPlane {
-    east: Vector,
-    north: Vector,
-    normal: Vector,
-}
-
-impl TangentPlane {
-    fn at(centre: Pos) -> Self {
-        let normal = arcs::unit(arcs::direction(centre));
-        let axis = if normal[2].abs() < 0.9 {
-            [0.0, 0.0, 1.0]
-        } else {
-            [1.0, 0.0, 0.0]
-        };
-        let east = arcs::unit(vector::cross(axis, normal));
-        Self { east, north: vector::cross(normal, east), normal }
-    }
-
-    /// The gnomonic projection of a direction, unless it lies on or behind the horizon.
-    fn project(&self, dir: Vector) -> Option<[f64; 2]> {
-        let unit = arcs::unit(dir);
-        let height = vector::dot(unit, self.normal);
-        if !hull_step::is_in_front(height.is_finite(), height <= 1e-6) {
-            return None;
-        }
-        let at = [vector::dot(unit, self.east) / height, vector::dot(unit, self.north) / height];
-        at.iter().all(|ordinate| ordinate.is_finite()).then_some(at)
-    }
 }
 
 fn hull_geometry(
@@ -249,6 +292,13 @@ fn hull_geometry(
             space,
         ),
         ring => {
+            // No tier admits a longer ring, so the hull could not be read back.
+            if ring.len() >= LARGE.ring_coordinates {
+                return Err(LARGE.over(
+                    format!("a convex hull of {} vertices, at most {} positions in a ring", ring.len(), LARGE.ring_coordinates),
+                    TierBound::Array,
+                ));
+            }
             let mut closed = Vec::with_capacity(ring.len() + 1);
             closed.extend_from_slice(ring);
             if let Some(&first) = ring.first() {
@@ -267,7 +317,7 @@ mod tests {
     use crate::{
         measure::{measure, Measurement},
         predicates::covered_by,
-        CoordinateFrame, Gv, LinearUnit, SegmentModel, LARGE,
+        CoordinateFrame, GeometryRefusalCode, Gv, LinearUnit, SegmentModel,
     };
 
     fn cartesian() -> GeometrySpace {
@@ -326,6 +376,49 @@ mod tests {
         assert!((measure(&h_u, Measurement::Area, &mut work)? - 16.0).abs() < 1e-12);
         let val: serde_json::Value = serde_json::from_str(&h_u.js_json()).expect("json");
         crate::admit_geometry(&Gv::from(&val), &cart, &LARGE)?;
+        Ok(())
+    }
+
+    #[test]
+    fn spherical_convex_hull_keeps_the_ends_of_every_meridian() -> Result<(), GeometryRefusal> {
+        let wgs84 = GeometrySpace::wgs84_xy();
+        let hull_of = |points: &[Pos], work: &mut GeometryWork| {
+            let input = Geometry::new(
+                Kind::MultiPoint,
+                Coords::MultiPoint(points.iter().copied().map(Some).collect()),
+                wgs84.clone(),
+            );
+            let hull = convex_hull(&input, work)?;
+            assert!(covered_by(&input, &hull, work)?, "{points:?} left {:?}", hull.coords);
+            Ok::<_, GeometryRefusal>(hull)
+        };
+        for lon in [10.0, 17.0, 37.0, 123.0, -77.0, 180.0] {
+            let mut work = GeometryWork::default();
+            let (south, middle, north) = ([lon, -10.0], [lon, 0.0], [lon, 10.0]);
+            for points in [[south, middle, north], [middle, north, south], [north, south, middle]] {
+                let hull = hull_of(&points, &mut work)?;
+                assert_eq!(hull.kind, Kind::LineString, "{lon}");
+                let Coords::Points(ends) = &hull.coords else { panic!("expected a line") };
+                assert!(ends.len() == 2 && ends.contains(&south) && ends.contains(&north), "{ends:?}");
+            }
+            let beside = [if lon == 180.0 { -179.0 } else { lon + 1.0 }, 0.0];
+            let hull = hull_of(&[south, middle, north, beside], &mut work)?;
+            let Coords::Lines(rings) = &hull.coords else { panic!("expected a polygon") };
+            assert_eq!(rings[0].len(), 4, "{lon}: {rings:?}");
+            assert!([south, north, beside].iter().all(|corner| rings[0].contains(corner)), "{rings:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_hull_longer_than_an_admissible_ring_is_refused() -> Result<(), GeometryRefusal> {
+        let mut work = GeometryWork::default();
+        let ring = |count: usize| (0..count).map(|i| [i as f64, (i * i) as f64]).collect::<Vec<Pos>>();
+        let longest = hull_geometry(&ring(LARGE.ring_coordinates - 1), cartesian(), &mut work)?;
+        assert_eq!(longest.position_count(), LARGE.ring_coordinates);
+        let refused = hull_geometry(&ring(LARGE.ring_coordinates), cartesian(), &mut work)
+            .expect_err("a longer ring");
+        assert_eq!(refused.code, GeometryRefusalCode::SpatialWorkLimit);
         Ok(())
     }
 

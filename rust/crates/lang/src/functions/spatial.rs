@@ -504,6 +504,15 @@ mod construction_tests {
         let joined = call("st_makeline", &[line.clone(), wkt("MULTIPOINT((1 1),(2 0))")]).unwrap();
         assert_eq!(joined, wkt("LINESTRING(0 0,1 1,2 0)"));
 
+        // Two spellings of one place are one vertex, at a pole and across the antimeridian.
+        for (from, to) in [("POINT(180 0)", "POINT(-180 0)"), ("POINT(0 90)", "POINT(45 90)")] {
+            assert_eq!(call("st_makeline", &[wkt(from), wkt(to)]).unwrap(), wkt("LINESTRING EMPTY"), "{from} {to}");
+        }
+        assert_eq!(
+            call("st_makeline", &[wkt("LINESTRING(170 0,180 0)"), wkt("LINESTRING(-180 0,-170 0)")]).unwrap(),
+            wkt("LINESTRING(170 0,180 0,-170 0)"),
+        );
+
         // Fewer than 2 distinct points -> LINESTRING EMPTY; NULL propagates before decoding.
         assert_eq!(call("st_makeline", &[a.clone(), a.clone()]).unwrap(), wkt("LINESTRING EMPTY"));
         assert_eq!(call("st_makeline", &[a.clone(), wkt("POINT EMPTY")]).unwrap(), wkt("LINESTRING EMPTY"));
@@ -569,6 +578,24 @@ mod aggregate_tests {
         }
         let seam = [geometry("POINT(179 0)"), Value::Null, geometry("POINT(-179 0)")];
         assert_eq!(reduce(Extent, &seam).unwrap(), geometry("LINESTRING(179 0,-179 0)"));
+    }
+
+    #[test]
+    fn extent_covers_rings_that_bow_away_from_their_parallel() {
+        for (ring, pole) in [
+            ("(0 -45,120 -45,-120 -45,0 -45)", -90.0), ("(0 45,-120 45,120 45,0 45)", 90.0),
+            ("(0 -30,120 -30,-120 -30,0 -30)", -90.0), ("(0 30,-120 30,120 30,0 30)", 90.0),
+        ] {
+            let cap = geometry(&format!("POLYGON({ring})"));
+            for extent in [reduce(Extent, &[cap.clone()]).unwrap(), call("st_envelope", &[cap.clone()]).unwrap()] {
+                assert_eq!(call("st_covers", &[extent.clone(), cap.clone()]).unwrap(), Value::Bool(true), "{ring}");
+                let outside = call("st_makepoint", &[Value::F64(0.0), Value::F64(pole)]).unwrap();
+                assert_eq!(call("st_covers", &[extent, outside]).unwrap(), Value::Bool(false), "{ring}");
+            }
+        }
+        let cap = geometry("POLYGON((0 -45,120 -45,-120 -45,0 -45))");
+        let Value::F64(south) = call("st_ymin", &[reduce(Extent, &[cap]).unwrap()]).unwrap() else { panic!() };
+        assert!(south <= -63.4349 && south > -63.6, "{south}");
     }
 
     #[test]
