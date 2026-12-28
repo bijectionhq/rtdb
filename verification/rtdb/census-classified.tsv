@@ -35223,11 +35223,6 @@ rust/crates/typed-model/src/operators/algebra.rs	rows_of	shell	names the row cou
 rust/crates/typed-model/src/operators/algebra.rs	splits_replies	shell	passes the paging of a continuation to the step function `splits_replies`
 rust/crates/typed-model/src/operators/algebra.rs	weighed	shell	fills the requirements of an operator from two flags
 rust/crates/typed-model/src/operators/algebra.rs	wire_str	shell	names the wire text of each case
-rust/crates/typed-engine/src/bound.rs	bound_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-engine/src/bound.rs	is_parent_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-engine/src/bound.rs	scopes	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-engine/src/bound.rs	valid_group	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-engine/src/bound.rs	valid_seeded_group	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/typed-engine/src/bound/ledger.rs	judge	shell	follows the first move that first_move answers
 rust/crates/typed-engine/src/bound/ledger.rs	judge_exact	shell	names the answer of settle_exact
 rust/crates/typed-engine/src/bound/ledger.rs	judge_lending	shell	asks the block and then the parent; spend and borrow decide
@@ -35253,12 +35248,9 @@ rust/crates/typed-model/src/changes/whole.rs	new	shell	Starts an empty window at
 rust/crates/typed-model/src/changes/whole.rs	page	shell	Returns the drain position from needs_drain or offers intersect_source to cover.
 rust/crates/typed-model/src/changes/whole.rs	push	shell	Admits a piece by admits, adds its bytes to its group and to the page and drops last groups while sheds holds.
 rust/crates/typed-engine/src/client_write.rs	admit	shell	gate::may_maintain decides over the page of the writer; the condition and the arms are admitted next
-rust/crates/typed-engine/src/client_write.rs	admit_arms	shell	asks admits of each operation and names the first that is refused
-rust/crates/typed-engine/src/client_write.rs	admit_condition	shell	asks typed_may and gate::may_name of each add of the condition
 rust/crates/typed-engine/src/client_write.rs	admits	shell	Applies the table and unit gates to the supplied operation.
 rust/crates/typed-engine/src/client_write.rs	clear_untyped	shell	Checks all the tables before issuing clearance.
 rust/crates/typed-engine/src/client_write.rs	cleared	shell	Returns the effect clearance carried by an admitted submission.
-rust/crates/typed-engine/src/client_write.rs	put_reach	shell	Projects the bound variant of a put for the action selector.
 rust/crates/typed-engine/src/client_write.rs	reach	shell	Dispatches each mutation to its table action or its non-table class.
 rust/crates/typed-engine/src/client_write.rs	typed_may	shell	Supplies the named table owner to the typed permission step.
 rust/crates/typed-engine/src/client_write.rs	unit_name	shell	Recognizes receipt and dated binding names in priority order.
@@ -35281,12 +35273,6 @@ rust/crates/typed-engine/src/count_contributors.rs	start_count	shell	checks the 
 rust/crates/typed-engine/src/count_contributors.rs	walk	shell	advances the place ranges from the settled key and truncates staged input at settled_lookahead
 rust/crates/typed-engine/src/count_contributors.rs	window	shell	fetches one primary window, obtains its unresolved frontier and sends its rows to collect
 rust/crates/typed-engine/src/erase.rs	check_units	shell	collect the borrowed units for open_in_ledger and translate its closed and unread failures under erased-units
-rust/crates/typed-engine/src/erase.rs	decode_held_image	shell	image_key bounds the keys; every other form than the exact encoding of an admitted row is refused.
-rust/crates/typed-engine/src/erase.rs	hold_unit	shell	Joins the prefix of a hold with the digest of its id under its own domain.
-rust/crates/typed-engine/src/erase.rs	names_its_held_units	shell	index companion digests on demand and submit every target to hold_cover::erase_target under held-copy-subject-erase
-rust/crates/typed-engine/src/erase.rs	names_what_it_is_on	shell	project hold and record widths, table ownership and unit tags into the three hold_cover checks under held-copy-subject-erase
-rust/crates/typed-engine/src/erase.rs	unit_columns	shell	matched_column decides by whether the table holds the postings of held units.
-rust/crates/typed-engine/src/erase.rs	valid_held_attachments	shell	decode the image and pass the source identity and both attachment set comparisons to hold_cover under held-copy-subject-erase
 rust/crates/typed-engine/src/erase/dated_work.rs	admit	shell	passes the checks and dates each first mint; earliest_end, finite and fixed_expiry decide; open callees: check_request (this file), check_units (this file)
 rust/crates/typed-engine/src/erase/dated_work.rs	check_request	shell	compares the evidence of a request with the request; request_window decides its times
 rust/crates/typed-engine/src/erase/dated_work.rs	check_units	shell	walks the evidence of the units and refuses one that is not written; open callees: is_evidenced (this file)
@@ -35325,7 +35311,7 @@ rust/crates/typed-engine/src/interest.rs	captured_bytes	shell	measures both part
 rust/crates/typed-engine/src/interest.rs	drained	shell	no rows, or what scan::told_through says
 rust/crates/typed-engine/src/interest.rs	frontier	shell	two bounds by the order of cuts; interest_step::tells_change decides whether the change is told
 rust/crates/typed-engine/src/interest.rs	indexed_change_window	shell	captures each cut that scan::next names; interest_step::opening_stands and is_next judge the snapshots
-rust/crates/typed-engine/src/interest.rs	new	shell	puts the parts together; interest_step decides whether rows are delivered and which family has a name
+rust/crates/typed-engine/src/interest.rs	new	shell	Builds registry digests in selection order, admits prefixes through names_prefix and projects positioned witnesses onto their membership destinations.
 rust/crates/typed-engine/src/interest.rs	registry_at	shell	resolves the places once under a digest
 rust/crates/typed-engine/src/interest.rs	rows	shell	reads the rows of one selection
 rust/crates/typed-engine/src/judge.rs	absence_conflict	shell	Uses registry_at and reads to select the predicate and forwards its commit-time visibility question.
@@ -35334,14 +35320,11 @@ rust/crates/typed-engine/src/judge.rs	activation_bounds	shell	Requires complete 
 rust/crates/typed-engine/src/judge.rs	adds	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	admit_removal	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	admits_tuple	shell	looks up each declared column and passes scope_value_admitted results and both widths to unique_tuple_admitted
-rust/crates/typed-engine/src/judge.rs	admitted_add	shell	checked_add and the visibility of the caller decide; reads the definition and its label
-rust/crates/typed-engine/src/judge.rs	adoption_witness	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	any_visible	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	append	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	assigned_position	shell	Projects head and grant positions through next_position and regresses_position, mapping either failure to unavailable evidence.
 rust/crates/typed-engine/src/judge.rs	at_log_position	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	authorizes_write	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	binding_carrier	shell	reads the row to which an operation binds units
 rust/crates/typed-engine/src/judge.rs	builds	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	carrying	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	changed_by_tuple	shell	thin judge shell over verified decision_step and judge submodules
@@ -35353,22 +35336,16 @@ rust/crates/typed-engine/src/judge.rs	check_retract_address	shell	Supplies table
 rust/crates/typed-engine/src/judge.rs	check_series_labels	shell	Checks earlier edits and committed labels against the series reduction before extending it.
 rust/crates/typed-engine/src/judge.rs	check_unique	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	check_window_and_fences	shell	Maps judge_within and the supplied fence check to refusals in that order.
-rust/crates/typed-engine/src/judge.rs	checked_add	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	classify_guard_result	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	classify_receipt	shell	names the state of the receipt; decide_receipt decides
-rust/crates/typed-engine/src/judge.rs	classify_write	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	clear	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	clear_point	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	closing_units	shell	Collects the units of every erase in the arm.
 rust/crates/typed-engine/src/judge.rs	collect_folded_ended_rows	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	collect_put_ends	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	compare_receipt	shell	counts the check and classifies the receipt
-rust/crates/typed-engine/src/judge.rs	conditional_adds	shell	judged_adds and held_writes decide; names the live plan of the group
-rust/crates/typed-engine/src/judge.rs	conditional_assertions	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	counter_row	shell	Validates the counter address, type and write authority before handing back the stored row.
-rust/crates/typed-engine/src/judge.rs	counter_value	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	covers	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	deadline_event	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	declare_indexes	shell	Uses reuse_stage and generation to retain matching declarations and preserve bound seeds in index order.
 rust/crates/typed-engine/src/judge.rs	defer_erases	shell	Applies splits_erase and leave to the ordered writes and refuses a partially named row.
 rust/crates/typed-engine/src/judge.rs	defined	shell	thin judge shell over verified decision_step and judge submodules
@@ -35389,15 +35366,12 @@ rust/crates/typed-engine/src/judge.rs	finish_batch	shell	Appends folded expiry, 
 rust/crates/typed-engine/src/judge.rs	fold_event	shell	inserts an expired event under the group of each total
 rust/crates/typed-engine/src/judge.rs	fold_targets	shell	collects the totals that expired rows of a table leave
 rust/crates/typed-engine/src/judge.rs	folded_expiry	shell	reads each ended row and gathers its expired event by place and projection
-rust/crates/typed-engine/src/judge.rs	free_span	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	global_guard	shell	Passes the folded version to guard_reads::generation_holds and attaches the original guard ordinal to a refusal.
 rust/crates/typed-engine/src/judge.rs	guard_conflict	shell	Dispatches each guard to its predecessor reader after charging reached work.
 rust/crates/typed-engine/src/judge.rs	guard_matcher	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	guarded_outcome	shell	Passes the guard-checked submission and selected maintenance writes to materialize.
 rust/crates/typed-engine/src/judge.rs	has_invalid_unit_len	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	held_on	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	held_tuple_keys	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	held_writes	shell	conditional::Adds::hold decides; asks the guest of the procedure over what was read
 rust/crates/typed-engine/src/judge.rs	indexed_guard	shell	Forwards a registry lookup and translates its history and predicate errors into indexed refusals.
 rust/crates/typed-engine/src/judge.rs	initial_writes	shell	Checks units and labels of initial writes and appends them in order.
 rust/crates/typed-engine/src/judge.rs	int64_column	shell	thin judge shell over verified decision_step and judge submodules
@@ -35405,38 +35379,24 @@ rust/crates/typed-engine/src/judge.rs	judge_at	shell	thin judge shell over verif
 rust/crates/typed-engine/src/judge.rs	judge_at_reporting	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	judge_at_with_fences	shell	Sequences receipt lookup, assignment, checks and materialization, then assembles the resolution selected by publication.
 rust/crates/typed-engine/src/judge.rs	judge_changes	shell	Projects admitted predecessor evidence into unchanged_conflict and requests erase clearance for disclosures outside place scope.
-rust/crates/typed-engine/src/judge.rs	judged_adds	shell	conditional::Adds::judge decides each add; reads its opening and writes those that hold
-rust/crates/typed-engine/src/judge.rs	kept_copy	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	label_column	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	labelled	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	live_row	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	materialize	shell	Visits operations in order and checks labels and erasure before appending each write to the overlay.
-rust/crates/typed-engine/src/judge.rs	moves_unnamed	shell	reads the event of a move; moves_unnamed decides
 rust/crates/typed-engine/src/judge.rs	of	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	of_tuple	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	opened_row	shell	reads the opening of a cell once and keeps it for later adds
 rust/crates/typed-engine/src/judge.rs	publication	shell	Projects the materialized batch and lazily asks for mandatory append operations before mutation_policy::publication.
-rust/crates/typed-engine/src/judge.rs	reads_bindings	shell	compares the definition and the label of the binding table; reads_bindings decides
 rust/crates/typed-engine/src/judge.rs	reads_by_place	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	rebind_binding_puts	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	rebind_deadline_events	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	rebind_outcome_position	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	record	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	record_define	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	record_drop	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	removes	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	renew_staged_index	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	replace	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	require_arm_observations	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	require_change	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	require_counter_write	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	require_edit	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	require_ended_writes	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	require_guards	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	require_label	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	require_observed_arm	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	require_place_write	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	require_planned_opening	shell	judge_w32_step::governing_label selects the label; the caller's visibility and open_units decide
 rust/crates/typed-engine/src/judge.rs	require_replaced_writes	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	require_row_write	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	require_visible	shell	thin judge shell over verified decision_step and judge submodules
@@ -35448,13 +35408,8 @@ rust/crates/typed-engine/src/judge.rs	retired	shell	thin judge shell over verifi
 rust/crates/typed-engine/src/judge.rs	row	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	searchable	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	select_maintenance_writes	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	selected	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	settled_deadline	shell	resolves an edit at the commit time and arms or cancels it; moves_unnamed decides on an event without a name
 rust/crates/typed-engine/src/judge.rs	slice	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	slices	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	stage	shell	Deduplicates projected and bound index names in first occurrence order, passes lease ownership and liveness to renewal and applies its ordered fates, seeds and additions.
-rust/crates/typed-engine/src/judge.rs	stage_begun_records	shell	Projects the first live matching stage or the first expired match, missing bound columns and any committed seed for each named index.
-rust/crates/typed-engine/src/judge.rs	stage_stop_refusal	shell	Maps the stopping stage to its owner's refusal or the missing column to an incompatible definition at the submitted mutation.
 rust/crates/typed-engine/src/judge.rs	stated_label	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	stated_unique_label	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	stored	shell	thin judge shell over verified decision_step and judge submodules
@@ -35467,7 +35422,6 @@ rust/crates/typed-engine/src/judge.rs	unclosed	shell	thin judge shell over verif
 rust/crates/typed-engine/src/judge.rs	unerased	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	unique_schema_ops	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	unjudged	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	write_add	shell	conditional::base decides the edited image; writes it over the last one of its row
 rust/crates/typed-engine/src/judge.rs	writes_label	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge/bounds.rs	abandoned	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	admit	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
@@ -35479,7 +35433,6 @@ rust/crates/typed-engine/src/judge/bounds.rs	charge	shell	thin bounds judge wrap
 rust/crates/typed-engine/src/judge/bounds.rs	close	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	collect_denial_contributors	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	collect_moved_writes	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
-rust/crates/typed-engine/src/judge/bounds.rs	declared_debits	shell	collects bound keys after validate_debit_group and propagates missing keys to the caller
 rust/crates/typed-engine/src/judge/bounds.rs	decode_block_row	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	defined_tables	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	definition	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
@@ -35499,7 +35452,6 @@ rust/crates/typed-engine/src/judge/bounds.rs	judge_bound	shell	thin bounds judge
 rust/crates/typed-engine/src/judge/bounds.rs	ledger_write_key	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	make_subject	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	maximum	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
-rust/crates/typed-engine/src/judge/bounds.rs	mutation_client	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	new	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	others	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	over	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
@@ -35538,7 +35490,6 @@ rust/crates/typed-engine/src/judge/bounds.rs	stored_generations	shell	thin bound
 rust/crates/typed-engine/src/judge/bounds.rs	time_write	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	timeline	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	timelines	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
-rust/crates/typed-engine/src/judge/bounds.rs	validate_debit_group	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	versions	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	write_totals	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	write_touch	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
@@ -36154,13 +36105,6 @@ rust/crates/typed-model/src/operators/planning.rs	validate_table_target	shell	th
 rust/crates/typed-model/src/operators/planning.rs	withheld_by_scope	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	withheld_for_temporal_versions	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	workspace_bytes	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-engine/src/query.rs	spatial_replay_window	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
-rust/crates/typed-engine/src/query.rs	spatial_window	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
-rust/crates/typed-engine/src/query.rs	text_replay_window	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
-rust/crates/typed-engine/src/query.rs	text_window	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
-rust/crates/typed-engine/src/query.rs	vector_rank	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
-rust/crates/typed-engine/src/query.rs	vector_rank_in	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
-rust/crates/typed-engine/src/query.rs	vector_replay_rank	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/operators/query/aggregate.rs	check_fragment	shell	translates width and per-measure mergeable checks into the fragment error
 rust/crates/typed-model/src/operators/query/aggregate.rs	combine	shell	Dispatches compatible measure fragments to the count, sum and extremum rules.
 rust/crates/typed-model/src/operators/query/aggregate.rs	combine_count	shell	Decodes a count slot and maps count arithmetic refusals to aggregate errors.
@@ -36246,7 +36190,6 @@ rust/crates/typed-model/src/operators/query/equijoin.rs	validate_composite_batch
 rust/crates/typed-model/src/operators/query/equijoin.rs	validate_measure_value	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
 rust/crates/typed-model/src/operators/query/equijoin.rs	window	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
 rust/crates/typed-engine/src/query/fuse.rs	collect_fuse_legs	shell	pairs each component with its ranked window and charges its report
-rust/crates/typed-engine/src/query/fuse.rs	fuse_rank_bounded	shell	ranks the collected legs in one bounded window
 rust/crates/typed-engine/src/query/fuse.rs	fused_side_bytes	shell	folds report sizes by fuse_w34_step
 rust/crates/typed-engine/src/query/fuse.rs	rank_leg_rows	shell	enters rows at the rank that fuse_step and fuse_w34_step give
 rust/crates/typed-model/src/operators/query/group_page.rs	admit_group_page_plan	shell	Passes group_page_properties to refine_eligible and propagates both refusals.
@@ -36945,8 +36888,6 @@ rust/crates/typed-engine/src/read/work.rs	fmt	shell	passes the reason to its own
 rust/crates/typed-engine/src/read/work.rs	from	shell	makes a list of work where the caller asked for one
 rust/crates/typed-engine/src/read/work.rs	fused	shell	added, first_named, disagree_after and reason_stands decide
 rust/crates/typed-engine/src/read/work.rs	joined	shell	join_rows decides which side a part counts for
-rust/crates/typed-engine/src/read/work.rs	observe_placed_edep	shell	raised decides the cover; a dependency marks the read as placed
-rust/crates/typed-engine/src/read/work.rs	observe_registry_cover	shell	joins the stamp with the cover of its owner and that of the read, each by its maximum
 rust/crates/typed-engine/src/read/work.rs	path	shell	keeps the choice for an ordered seek alone
 rust/crates/typed-engine/src/read/work.rs	record	shell	keeps the work where it is asked for
 rust/crates/typed-engine/src/read/work.rs	refusal	shell	joins the evidence and the refused work into one refusal; open callees: refused (this file)
@@ -37040,7 +36981,6 @@ rust/crates/typed-engine/src/seek.rs	expiry_ends	shell	thin seek shell delegatin
 rust/crates/typed-engine/src/seek.rs	expiry_ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-engine/src/seek.rs	family_ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/operators/seek.rs	fields	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed-engine/src/seek.rs	footprint	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/operators/seek.rs	index_access	shell	range_rank orders the indexes; the first that suffix_access admits answers
 rust/crates/typed-model/src/operators/seek.rs	indexed	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-engine/src/seek.rs	is_changes	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
@@ -37105,25 +37045,8 @@ rust/crates/typed-engine/src/storage/batch.rs	unanswered	shell	constructs the ty
 rust/crates/typed-engine/src/storage/feed.rs	map	shell	projects a covered page and forwards restore and expiration markers unchanged
 rust/crates/typed-engine/src/storage/feed.rs	page	shell	asks the store for its window and then for the events, and ends a feed whose erase no event tells
 rust/crates/typed-engine/src/storage/feed.rs	resident	shell	takes the page of a store that holds its history in memory on its first poll
-rust/crates/typed-engine/src/submit.rs	all_adds	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-engine/src/submit.rs	applied_primary	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed-engine/src/submit.rs	conditional_guards	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-engine/src/submit.rs	conflict_guards	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-engine/src/submit.rs	decision_guards	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/submit.rs	definition	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-engine/src/submit.rs	guard_counts	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed-engine/src/submit.rs	new	shell	delegates scoped/group/fit validation to submit_step and fit/page rules
-rust/crates/typed-engine/src/submit.rs	observation	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-engine/src/submit.rs	observation_offset	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-engine/src/submit.rs	procedure_digest	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/submit.rs	require_series_labels	shell	thin constructor or default accessor returning a fixed structural value
-rust/crates/typed-engine/src/submit.rs	resolve_observation	shell	thin guard or option-projection shell delegating decisions to verified rules
-rust/crates/typed-engine/src/submit.rs	scaled	shell	thin collection traversal shell over bounded entries
-rust/crates/typed-engine/src/submit.rs	selected_adds	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-engine/src/submit.rs	selected_ops	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-engine/src/submit.rs	site_and_cause	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-engine/src/submit.rs	unique_conditions	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-engine/src/submit.rs	unit_binding	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/submit.rs	unnamed_versions	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/submit.rs	unread_cells	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/submit/global_changes.rs	changes_after	shell	reads and sorts the selected histories; resume::cursor cuts the page
