@@ -858,14 +858,14 @@ class TrustShellTests(ShellCase):
     def test_footprint_release_mutants(self):
         for advance, outcome, field, spaces in (
             ("registration catch-up", "RetainedFloorAdvanced", "retained: Some(baseline)", 44),
-            ("restorable advance", "FloorsAdvanced", "floors: Some(next)", 36),
+            ("restorable advance", "FloorsAdvanced", "proof: prost::Message::encode_to_vec(&next).into()", 36),
             ("collection advance", "RetainedFloorAdvanced", "retained: Some(next)", 32),
         ):
             message = "RestorableFloorsAdvanced" if outcome == "FloorsAdvanced" else outcome
             original = (f"yield FeedFrame::Released(Cleared::unerasable(vec![reply(Reply::{outcome}(proto::{message} {{\n"
                         f"{' ' * spaces}at: position, {field}, interests: ids,\n"
-                        f"{' ' * (spaces - 4)}}}))], NoErasable::HistoryFloors), release);")
-            control = original.replace("Released(Cleared::unerasable(vec![", "Control(").replace("], NoErasable::HistoryFloors), release);", ");")
+                        f"{' ' * (spaces - 4)}}}))], NoErasable::HistoryFloors));")
+            control = original.replace("Released(Cleared::unerasable(vec![", "Control(").replace("], NoErasable::HistoryFloors));", ");")
             self.check_rejected_replacements(
                 "authz-read-release", f"{advance} leaves as a released feed answer", original, (control,))
         for law, original, mutant in (
@@ -924,8 +924,8 @@ class TrustShellTests(ShellCase):
              "self.released_directory(Verb::RetainedFloor",
              "self.unary_directory(Verb::RetainedFloor"),
             ("RetainedFloor keeps its release through reply validation",
-             "UnaryAnswer::cleared(Cleared::unerasable(reply(Outcome::Retained(retained)), NoErasable::HistoryFloors), release)",
-             "UnaryAnswer::cleared(Cleared::unerasable(reply(Outcome::Retained(retained)), NoErasable::HistoryFloors), unchecked)"),
+             "UnaryAnswer::cleared(Cleared::unerasable(reply(Outcome::Retained(retained)), NoErasable::HistoryFloors))",
+             "UnaryAnswer::refused(reply(Outcome::Retained(retained)))"),
             ("only admitting interest authorities contribute ids and every footprint window",
              "if registered.is_some_and(|id| !members.contains(&id)) {",
              "if false {"),
@@ -1332,7 +1332,7 @@ class TrustShellTests(ShellCase):
             ("an owner-scoped sealed page is released by the opener's reader permit after the read",
              "let release = port.release_interest(&opener).await?;", "let release = AnswerRelease::for_configured_read();"),
             ("a sealed answer carries its release out and only a refusal goes without one",
-             "frame: FeedFrame::Released(closure.over(vec![reply(outcome)]), release), next", "frame: FeedFrame::Control(reply(outcome)), next"),
+             "frame: FeedFrame::Released(closure.over(vec![reply(outcome)])), next", "frame: FeedFrame::Control(reply(outcome)), next"),
             ("a unary answer leaves only by spending its release",
              "ReleasedFrames::cleared(closure.over(vec![reply]), release, monotonic, wall)",
              "ReleasedFrames::cleared(closure.over(vec![reply]), AnswerRelease::for_configured_read(), monotonic, wall)"),

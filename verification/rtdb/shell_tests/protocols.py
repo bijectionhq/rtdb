@@ -709,7 +709,7 @@ class ProtocolsShellTests(ShellCase):
             ("the data writer sees only its own unordered frame at the original charge",
              "DataFrame::Decode(size) => size", "DataFrame::Decode(_) => 0"),
             ("the data writer sees only its own unordered frame at the original charge",
-             "transaction.expected_incarnation.is_some()", "false"),
+             "if incarnation.is_some() {", "if false {"),
             ("a validation binds the receipt database and the exact head log before returning the validated cut",
              "receipt.basis.database_id(), receipt.adapter.as_ref()", "database.0, receipt.adapter.as_ref()"),
             ("a validation binds the receipt database and the exact head log before returning the validated cut",
@@ -790,7 +790,7 @@ class ProtocolsShellTests(ShellCase):
     def test_a_write_that_nobody_judged_stays_open(self):
         self.check_forbidden_replacements(
             "adapter-controls", "a write behind the data or the cell service that sets by hand whether it stands",
-            "yield submitted.reply;", ("service.check(&admitted, &database, RefusalEffect::MayHaveApplied)?; yield submitted.reply;",))
+            "submitted, relay_effect(Verb::Transact)).await;", ("submitted, RefusalEffect::MayHaveApplied).await;",))
         self.check_forbidden_replacements(
             "adapter-controls", "a door of a write that sets by hand whether the write stands",
             "self.restore_cut_proof(receipt, &cut.proof).await?",

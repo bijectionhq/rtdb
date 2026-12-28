@@ -5,7 +5,7 @@
         "rust/crates/adapter-services/src/protocol/native.rs"
       ],
       "require": {
-        "the data writer sees only its own unordered frame at the original charge": "(?s)let frame = submit\\(request, wire_bytes\\)\\?;\\s*let ordered = native_step::ordered_frame\\(\\s*request\\.expect_versions\\.is_some\\(\\), request\\.require_keeper_quorum,\\s*\\);\\s*let append_bytes = match native_step::data_frame\\(frame\\.append_bytes, ordered, frame\\.database\\.0, writer\\.database\\.0\\) \\{\\s*DataFrame::EnvelopeExceeded => return Err\\(DataSubmitError::EnvelopeExceeded\\),\\s*DataFrame::RequiresOrder => return Err\\(DataSubmitError::RequiresOrderedControl\\),\\s*DataFrame::WrongDatabase => return Err\\(invalid_request_status\\(\"adapter submission names another database\"\\)\\.into\\(\\)\\),\\s*DataFrame::Decode\\(size\\) => size,\\s*\\};\\s*let transaction = decode_transaction\\(request, frame\\.within, append_bytes, memory\\)\\?;\\s*if transaction\\.expected_incarnation\\.is_some\\(\\) \\{\\s*return Err\\([^\n]*\\);\\s*\\}\\s*Ok\\(transaction\\.bind\\(writer\\.db_log\\)\\)",
+        "the data writer sees only its own unordered frame at the original charge": "(?s)let frame = submit\\(request, wire_bytes\\)\\?;\\s*let ordered = native_step::ordered_frame\\(\\s*request\\.expect_versions\\.is_some\\(\\), request\\.require_keeper_quorum,\\s*\\);\\s*let append_bytes = match native_step::data_frame\\(frame\\.append_bytes, ordered, frame\\.database\\.0, writer\\.database\\.0\\) \\{\\s*DataFrame::EnvelopeExceeded => return Err\\(DataSubmitError::EnvelopeExceeded\\),\\s*DataFrame::RequiresOrder => return Err\\(DataSubmitError::RequiresOrderedControl\\),\\s*DataFrame::WrongDatabase => return Err\\(invalid_request_status\\(\"adapter submission names another database\"\\)\\.into\\(\\)\\),\\s*DataFrame::Decode\\(size\\) => size,\\s*\\};\\s*let transaction = decode_transaction\\(request, frame\\.retry_key, frame\\.within, append_bytes, memory\\)\\?;\\s*let \\(incarnation, submit\\) = transaction\\.bind\\(writer\\.db_log\\);\\s*if incarnation\\.is_some\\(\\) \\{\\s*return Err\\([^\n]*\\);\\s*\\}\\s*Ok\\(submit\\)",
         "a validation binds the receipt database and the exact head log before returning the validated cut": "(?s)let evidence = native_step::receipt\\(database\\.0, receipt\\.basis\\.database_id\\(\\), receipt\\.adapter\\.as_ref\\(\\)\\)\\s*\\.ok_or_else\\(unavailable\\)\\?;\\s*let db_log = rtdb_storage_encoding::coord::LogId::of\\(database\\);.*?match evidence \\{\\s*tx::Evidence::Validated \\{ head \\} =>.*?if !native_step::validates\\(db_log\\.bytes\\(\\), head\\.cut\\.log\\.bytes\\(\\)\\) \\{ return Err\\(unavailable\\(\\)\\); \\}\\s*Ok\\(SubmitResult::Validated\\(proto::Validated \\{\\s*cut: Some\\(submit_cut_to_wire\\(database, \\*head\\)\\),"
       }
     },
@@ -23,12 +23,7 @@
       "paths": [
         "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs",
         "rust/crates/adapter-services/src/cell/lifecycle.rs",
-        "rust/crates/adapter-services/src/admin/mod.rs",
-        "rust/crates/adapter-services/src/admin/operator.rs",
-        "rust/crates/adapter-services/src/admin/region_admin.rs",
-        "rust/crates/adapter-services/src/admin/grant_roots.rs",
-        "rust/crates/adapter-services/src/admin/maintenance.rs",
-        "rust/crates/adapter-services/src/admin/cell_operator.rs"
+        "rust/crates/adapter-services/src/admin/**/*.rs"
       ],
       "forbid": {
         "a door of a write that sets by hand whether the write stands": "with_prior_use_unknown|RefusalEffect::MayHaveApplied"
