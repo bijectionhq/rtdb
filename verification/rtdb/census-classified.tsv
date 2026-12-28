@@ -2276,6 +2276,7 @@ rust/crates/adapter-services/src/data/adapter.rs	finish_submit	shell	Renders sub
 rust/crates/adapter-services/src/data/adapter.rs	floor_holder_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	for_query	shell	Uses select_witness for eligibility and copies query shapes for aggregate and count checks.
 rust/crates/adapter-services/src/data/adapter.rs	held	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-services/src/data/adapter.rs	history_pin	shell	Admits the database and writer, routes release separately and passes both hold bounds and the action class through pin_hold before recording.
 rust/crates/adapter-services/src/data/adapter.rs	hold_components	shell	Uses component_record before issuing a held observation for a fusion component.
 rust/crates/adapter-services/src/data/adapter.rs	hold_fused	shell	Applies fused_records to the wire components, queries and available observations.
 rust/crates/adapter-services/src/data/adapter.rs	hold_records	shell	Holds each recorded answer and confirms the batch after every seal succeeds.
@@ -2298,6 +2299,7 @@ rust/crates/adapter-services/src/data/adapter.rs	read	shell	Admits all-place ser
 rust/crates/adapter-services/src/data/adapter.rs	read_cut_refusal	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	read_indexes	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	reader_scope	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-services/src/data/adapter.rs	receipt_principal	shell	Delegates receipt identity to submit_principal.
 rust/crates/adapter-services/src/data/adapter.rs	recheck_certified_read	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	recorded_evidence	shell	Projects the sealed frame and decision salt of a recorded refusal.
 rust/crates/adapter-services/src/data/adapter.rs	refusal_of	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -2420,6 +2422,7 @@ rust/crates/adapter-services/src/data/service.rs	frame_witness	shell	only the se
 rust/crates/adapter-services/src/data/service.rs	from_wire_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	handoff	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	heads	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-services/src/data/service.rs	history_pin	shell	Uses the unary write route for the named database, forwarding local or relayed pin receipts and typed refusals.
 rust/crates/adapter-services/src/data/service.rs	ingress	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	lacks_right_message	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	lifecycle_ops_subgroup	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -2849,6 +2852,7 @@ rust/crates/adapter-services/src/protocol/pages.rs	unanswered	shell	names the me
 rust/crates/adapter-services/src/protocol/pages.rs	visit_aligned_page	shell	parses the frame and visits its rows
 rust/crates/adapter-services/src/protocol/ports.rs	of_exchange	shell	Updates only the append field of a refusal with exchange_append over its recorded cut, effect and the exchange fact
 rust/crates/adapter-services/src/protocol/principal.rs	principal_pin_name	shell	passes the call on with its own arguments
+rust/crates/adapter-services/src/protocol/principal.rs	submit_principal	shell	Copies the receipt owner bytes supplied by the principal.
 rust/crates/adapter-services/src/protocol/read_cursors.rs	open_section_cursors	shell	Opens each present token against its own cut through ReadTokens and delegates failures to routed_refusal at the section cursor site
 rust/crates/adapter-services/src/protocol/release.rs	batch	shell	gathers the replies and joins every release and closure check that is there
 rust/crates/adapter-services/src/protocol/release.rs	fmt	shell	names the reply and whether a release is held

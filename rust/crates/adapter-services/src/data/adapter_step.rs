@@ -226,3 +226,25 @@ pub fn read_cut_refusal_kind(
         ReadCutRefusalKind::Other
     }
 }
+
+/// A hold carries both endpoints and the class of its action, including an explicit zero cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (after is Some && until is Some),
+    out matches Some((cut, expiry, kind)) ==> after == Some(cut) && until == Some(expiry) && kind == class,
+))]
+pub(crate) fn pin_hold<C>(after: Option<u64>, until: Option<i64>, class: C) -> Option<(u64, i64, C)> {
+    match (after, until) {
+        (Some(cut), Some(expiry)) => Some((cut, expiry, class)),
+        _ => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_history_hold_requires_both_bounds_and_keeps_its_class() {
+    assert_eq!(pin_hold(Some(0), Some(-1), "read"), Some((0, -1, "read")));
+    assert_eq!(pin_hold(Some(7), Some(0), "durable"), Some((7, 0, "durable")));
+    assert_eq!(pin_hold(None, Some(1), "read"), None);
+    assert_eq!(pin_hold(Some(0), None, "durable"), None);
+    assert_eq!(pin_hold(None, None, "read"), None);
+}

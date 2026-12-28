@@ -3796,6 +3796,7 @@
         "rtdb_adapter_services::data::adapter_step::cut_proof": "rust/crates/adapter-services/src/data/adapter_step.rs",
         "rtdb_adapter_services::data::adapter_step::fused_records": "rust/crates/adapter-services/src/data/adapter_step.rs",
         "rtdb_adapter_services::data::adapter_step::missing_carrier": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::adapter_step::pin_hold": "rust/crates/adapter-services/src/data/adapter_step.rs",
         "rtdb_adapter_services::data::adapter_step::placed_summary": "rust/crates/adapter-services/src/data/adapter_step.rs",
         "rtdb_adapter_services::data::adapter_step::post_confirm_witness_missing": "rust/crates/adapter-services/src/data/adapter_step.rs",
         "rtdb_adapter_services::data::adapter_step::read_cut_refusal_kind": "rust/crates/adapter-services/src/data/adapter_step.rs",
@@ -7300,6 +7301,12 @@
           "file": "rust/crates/adapter-services/src/protocol/decode/admin/admin_step.rs",
           "find": "    canonical && valid_epoch\n",
           "replace": "    valid_epoch\n"
+        },
+        "adapter_pin_hold_defect": {
+          "function": "rtdb_adapter_services::data::adapter_step::pin_hold",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "Some((cut, expiry, class)),",
+          "replace": "Some((0, expiry, class)),"
         }
       },
       "left_out": {

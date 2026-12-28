@@ -1425,9 +1425,8 @@ impl WriteCall {
                 });
             }
         };
-        let after = Version(hold.after.ok_or_else(malformed)?);
-        let until = Timestamp(hold.until_micros.ok_or_else(malformed)?);
-        let recorded = port.pin_feed(&name, after, until, class).await.map_err(|error| write_refused(&error))?;
+        let (after, until, class) = adapter_step::pin_hold(hold.after, hold.until_micros, class).ok_or_else(malformed)?;
+        let recorded = port.pin_feed(&name, Version(after), Timestamp(until), class).await.map_err(|error| write_refused(&error))?;
         let cut = crate::protocol::pages::timed_cut_to_wire(self.database_id(), recorded).map_err(WriteRefused::open)?;
         Ok(proto::HistoryPinReceipt { database_id: order.database_id, id: Some(id), outcome: Some(Outcome::Recorded(cut)) })
     }
