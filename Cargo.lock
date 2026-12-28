@@ -3881,7 +3881,6 @@ dependencies = [
  "rtdb-pool-feed",
  "rtdb-read-token",
  "rtdb-reclaim-ledger",
- "rtdb-record-payload",
  "rtdb-seal-history",
  "rtdb-storage-encoding",
  "rtdb-store",
@@ -4070,7 +4069,6 @@ dependencies = [
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
- "serde_json",
  "sha2 0.10.9",
  "tokio",
  "tokio-util",
@@ -4134,7 +4132,6 @@ dependencies = [
  "rtdb-recovery-proof",
  "rtdb-register-schema",
  "rtdb-seal-history",
- "rtdb-served",
  "rtdb-storage-encoding",
  "rtdb-store",
  "rtdb-trust",
@@ -4209,7 +4206,6 @@ dependencies = [
  "rtdb-erasure",
  "rtdb-fold-persisted",
  "rtdb-frame-evidence",
- "rtdb-history",
  "rtdb-identity",
  "rtdb-keys",
  "rtdb-log",
@@ -4385,7 +4381,6 @@ dependencies = [
  "rtdb-typed-model",
  "rtdb-value",
  "rtdb-wire",
- "serde_json",
  "tokio",
  "tonic",
 ]
@@ -4431,11 +4426,9 @@ dependencies = [
  "rtdb-budget",
  "rtdb-storage-encoding",
  "rtdb-value",
- "serde",
  "serde_json",
  "sha2 0.10.9",
  "stacker",
- "tokio",
  "uuid",
 ]
 
@@ -4814,7 +4807,6 @@ dependencies = [
  "bytes",
  "ciborium",
  "futures",
- "logkeeper-contract",
  "logkeeper-proto",
  "rtdb-blob",
  "rtdb-budget",
@@ -4995,7 +4987,6 @@ dependencies = [
  "rtdb-ipc",
  "rtdb-keys",
  "rtdb-observe",
- "rtdb-schema-vocab",
  "rtdb-storage-encoding",
  "rtdb-unit-store",
  "rtdb-value",
@@ -5122,7 +5113,6 @@ dependencies = [
  "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-erase-ledger",
- "rtdb-file-rewrite",
  "rtdb-fold-core",
  "rtdb-format",
  "rtdb-frame-evidence",
@@ -5187,7 +5177,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
- "tokio",
  "uuid",
  "zstd 0.13.6",
 ]
@@ -5203,7 +5192,6 @@ dependencies = [
  "rtdb-history",
  "rtdb-storage-encoding",
  "rtdb-value",
- "serde",
  "sha2 0.10.9",
  "uuid",
 ]
@@ -5327,7 +5315,6 @@ version = "0.1.0"
 dependencies = [
  "bijection-object-store",
  "bytes",
- "logkeeper",
  "logkeeper-contract",
  "logkeeper-proto",
  "rtdb-domain",
@@ -5395,7 +5382,6 @@ dependencies = [
  "mimalloc",
  "parking_lot",
  "prost",
- "prost-types",
  "rcgen",
  "regex",
  "rtdb-adapter-api",
@@ -5480,7 +5466,6 @@ dependencies = [
  "rtdb-writer",
  "rtdb-xtql",
  "rustls",
- "serde",
  "serde_json",
  "serde_yaml",
  "sha2 0.10.9",
@@ -5493,7 +5478,6 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
- "zeroize",
 ]
 
 [[package]]
@@ -5672,7 +5656,6 @@ dependencies = [
  "logkeeper-primitives",
  "logkeeper-proto",
  "logkeeper-segment-keys",
- "logkeeper-testkit",
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",
@@ -5790,7 +5773,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tempfile",
  "tokio",
  "tracing",
  "uuid",
@@ -5881,8 +5863,6 @@ dependencies = [
  "sha2 0.10.9",
  "tokio-util",
  "tonic",
- "tonic-prost",
- "tower",
  "uuid",
 ]
 
@@ -5983,7 +5963,6 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
- "base64 0.22.1",
  "bijection-effects",
  "bytes",
  "rtdb-arrow-ipc",
@@ -6008,7 +5987,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
- "zeroize",
 ]
 
 [[package]]
@@ -6239,12 +6217,10 @@ dependencies = [
  "logkeeper-law",
  "logkeeper-primitives",
  "logkeeper-proto",
- "logkeeper-testkit",
  "rtdb-blob",
  "rtdb-buggify",
  "rtdb-domain",
  "rtdb-effects",
- "rtdb-format",
  "rtdb-frame-evidence",
  "rtdb-index",
  "rtdb-keys",
@@ -6494,7 +6470,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "stacker",
- "tempfile",
  "tokio",
  "tokio-util",
  "tracing",
@@ -6566,7 +6541,6 @@ dependencies = [
  "rtdb-value",
  "rtdb-xtql",
  "serde_json",
- "sha2 0.10.9",
  "stacker",
  "tokio",
  "tokio-util",
@@ -6894,7 +6868,6 @@ dependencies = [
  "rtdb-typed-model",
  "rtdb-value",
  "serde",
- "serde_json",
  "sha2 0.10.9",
 ]
 
@@ -7140,7 +7113,6 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-history",
- "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-reclaim-ledger",

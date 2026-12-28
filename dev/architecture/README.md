@@ -4,7 +4,7 @@ This is the single crate taxonomy and dependency contract for the Rust workspace
 The numbered dependency bands below run from Foundation up to Artifacts.
 Transport and security (3) and Storage and log (4) are separate bands at the same rank: neither is above the other, and each edge between them is named.
 An arrow `A -> B` means A depends on B.
-Dependencies point to the same or a lower layer, with the named exceptions under [Upward test dependencies](#upward-test-dependencies) and [Known violations](#known-violations).
+Dependencies point to the same or a lower layer, with the exceptions under [Known violations](#known-violations).
 Normal and build dependencies, including optional and target-specific declarations, must follow the permissions below.
 An unlisted dependency is forbidden unless its exact edge is recorded under [Known violations](#known-violations).
 
@@ -766,12 +766,6 @@ Tests of `rtdb-acceptance` and `rtdb-sim` may drive other artifacts except the C
   No crate depends on it under any kind, because a C library is a leaf.
 - The `rtdb-acceptance` test harness may use other Roots except `rtdb-ffi` through dev-dependencies to exercise real assembly.
 - A crate's dev-dependency on itself is not an edge: it only turns on the crate's own features (such as `test-support`) for its integration tests, which Cargo builds without `cfg(test)`, so the checker exempts exactly that self dev-dependency and nothing else.
-
-## Upward test dependencies
-
-| Test crate | Dependency | Purpose |
-| --- | --- | --- |
-| `rtdb-fold-persisted` | `rtdb-file-rewrite` | The row group test uses the production page patcher to erase one of two rows. |
 
 ## Forbidden edges
 

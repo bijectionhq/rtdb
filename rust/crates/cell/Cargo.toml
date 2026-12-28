@@ -47,7 +47,6 @@ logkeeper-law.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-dr-export.workspace = true
 rtdb-register-schema.workspace = true
-rtdb-served.workspace = true
 rtdb-adapter-feeds.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true

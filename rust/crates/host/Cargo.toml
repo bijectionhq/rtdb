@@ -152,7 +152,6 @@ rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
-serde.workspace = true
 rtdb-outbound = { workspace = true, features = ["aws"] }
 rtdb-writer.workspace = true
 rtdb-erasure.workspace = true
@@ -182,7 +181,6 @@ serde_json.workspace = true
 serde_yaml.workspace = true
 sha2.workspace = true
 url.workspace = true
-zeroize.workspace = true
 futures.workspace = true
 fs2.workspace = true
 tracing.workspace = true
@@ -229,7 +227,6 @@ logkeeper.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
-prost-types.workspace = true
 rcgen = "=0.14.10"
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }

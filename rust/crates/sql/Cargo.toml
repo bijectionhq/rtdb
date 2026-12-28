@@ -47,7 +47,6 @@ rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-unit-store.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-observe.workspace = true
-sha2.workspace = true
 rtdb-query = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-util.workspace = true

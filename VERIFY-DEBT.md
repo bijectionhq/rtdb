@@ -12388,3 +12388,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(read): share query replay admission and dependency keys (unverified)
   - [ ] Rebuild and typecheck the query_witness module moves, regenerate crate-graph and verification inventories, lint both adapters and transaction paths. Run witness cache, invalid recipe, guard, contributor, watch, client, erasure and hosted/embedded parity cases. Recheck shell mutation coverage, Verus mounts and Lean read and transaction proofs.
+
+- tidy(crates): prune unused edges and the last upward test dependency (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-fold-persisted row_groups` and `cargo check --locked --all-targets -p rtdb-writer-index -p rtdb-cell -p rtdb-client -p rtdb-typed-engine -p rtdb-head-look -p rtdb-native-api -p rtdb-pgwire -p rtdb-host -p rtdb-columnar -p rtdb-frame-evidence -p rtdb-cell-custody -p rtdb-adapter-services -p rtdb-catalog -p rtdb-erase-ledger -p rtdb-file-rewrite -p rtdb-format -p rtdb-keys -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-session -p rtdb-sql`.
+    Check the manually updated lock edges against Cargo resolution.

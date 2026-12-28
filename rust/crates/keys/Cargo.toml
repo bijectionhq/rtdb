@@ -60,7 +60,6 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-logkeeper-testkit.workspace = true
 rtdb-columnar.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 tempfile.workspace = true

@@ -47,7 +47,6 @@ BACKENDS = set(BANDS['Provider leaves'].split())
 ROOTS = {'Assembly', 'Artifacts'}
 TEST_SUPPORT = {'guidance'}
 TEST_ROOTS = {'acceptance', 'sim'}
-UPWARD_TEST_USES = {('rtdb-fold-persisted', 'rtdb-file-rewrite')}
 PLUGINS = {'sql-indexes'}
 # SQL and session take neither the typed engine nor its public client facade.
 TYPED_ENGINE = {'typed-engine'}
@@ -404,7 +403,7 @@ def permits(src_crate, dst_crate, kind):
     if dst in EXCLUSIVE:
         return src in EXCLUSIVE[dst]
     if points_upward(src_crate, dst_crate):
-        return kind == 'dev' and (src_crate, dst_crate) in UPWARD_TEST_USES
+        return False
     if src == 'typed-memory':
         return target == 'Foundation' or dst in USES[src]
     if dst in BACKENDS:
@@ -758,7 +757,6 @@ def check_doc(target, allowed):
     section = None
     layers = []
     listed = {}
-    test_uses = set()
     forbidden = {}
     quarantined = set()
     violations = {}
@@ -775,11 +773,6 @@ def check_doc(target, allowed):
                 if name in listed:
                     problems.append(f'{name} is listed twice in {TARGET.name}')
                 listed[name] = section
-        if section == 'Upward test dependencies':
-            test_row = re.fullmatch(r'\| `(rtdb-[\w-]+)` \| `(rtdb-[\w-]+)` \| (\S.*) \|', line)
-            if test_row:
-                src, dst, _ = test_row.groups()
-                test_uses.add((src, dst))
         if section == 'Forbidden edges':
             forbidden_row = re.fullmatch(r'\| `(rtdb-[\w-]+)` \| `([\w-]+)` \| (\S.*) \|', line)
             if forbidden_row:
@@ -796,8 +789,6 @@ def check_doc(target, allowed):
             violations[key] = (lane, reason)
     if layers != list(enumerate(BANDS, 1)):
         problems.append(f'layer order differs between {TARGET.name} and ideal.py')
-    for src, dst in sorted(UPWARD_TEST_USES ^ test_uses):
-        problems.append(f'upward dev {src} -> {dst} differs between {TARGET.name} and ideal.py')
     for src, dst in sorted(FORBIDDEN.keys() | forbidden.keys()):
         if FORBIDDEN.get((src, dst)) != forbidden.get((src, dst)):
             problems.append(f'forbidden {src} -> {dst} differs between {TARGET.name} and ideal.py')

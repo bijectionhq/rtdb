@@ -147,7 +147,6 @@ fn rows_of(batch: &RecordBatch) -> Result<[u8; 32]> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_core::erasure::Slot;
     use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, parquet::write_parquet_pages};
     use rtdb_storage_encoding::{id::Iid, time::EventOp};
     use rtdb_value::{
@@ -159,7 +158,6 @@ mod tests {
     };
 
     use super::*;
-    use rtdb_file_rewrite::page_values::slot_event_page;
 
     const ERASED: Iid = Iid([7; 16]);
     const ROW_GROUPS: usize = 64;
@@ -187,11 +185,14 @@ mod tests {
         RowGroupRewrite { scratch, stored, memory: Arc::clone(memory) }
     }
 
-    fn slotted(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<RecordBatch>> {
-        let page = slot_event_page(
-            batch, |iid, _, _, _| (iid == ERASED).then_some(Slot::Erased), false, rtdb_keys::memory::stats_seed(), memory,
-        )?;
-        Ok(page.map(|page| page.batch))
+    fn slotted(batch: &RecordBatch) -> Result<Option<RecordBatch>> {
+        let events = EventBatch::new(batch.clone())?;
+        let mut erased = events.read_event(1)?;
+        if erased.operation == StoredOperation::Erase { return Ok(None); }
+        assert_eq!(erased.iid, ERASED);
+        erased.operation = StoredOperation::Erase;
+        let fields = StructFields::from([("name".into(), LogicalType::Scalar(ScalarType::Utf8))]);
+        build_event_batch(&[events.read_event(0)?, erased], Some(fields), None).map(Some)
     }
 
     #[test]
@@ -206,7 +207,7 @@ mod tests {
         assert!(bounds.iter().sum::<usize>() > memory.limit_bytes(), "all of them do not");
         drop(reader);
 
-        let file = rewrite.rewrite(&CancellationToken::new(), |_, batch| slotted(batch, &memory), |batch| Ok(slotted(batch, &memory)?.is_none())).unwrap();
+        let file = rewrite.rewrite(&CancellationToken::new(), |_, batch| slotted(batch), |batch| Ok(slotted(batch)?.is_none())).unwrap();
         assert_eq!(memory.used_bytes(), 0);
         let (mut reader, _opened) = open(&file, &ample).unwrap();
         assert_eq!(reader.page_count(), ROW_GROUPS);
@@ -227,7 +228,7 @@ mod tests {
         let stopped = rewrite.rewrite(&CancellationToken::new(), |page, batch| {
             if page == ROW_GROUPS / 2 { return Err(closed()); }
             patched += 1;
-            slotted(batch, &memory)
+            slotted(batch)
         }, |_| Ok(true));
         assert!(stopped.is_err());
         assert_eq!((patched, scratch.retained_bytes(), memory.used_bytes()), (ROW_GROUPS / 2, 0, 0));
@@ -237,7 +238,7 @@ mod tests {
     fn a_new_file_that_still_holds_an_erased_version_is_refused() {
         let memory = MemoryBudget::new(12 << 20);
         let forgetful = rewrite_of(&memory).rewrite(
-            &CancellationToken::new(), |page, batch| if page == 5 { Ok(None) } else { slotted(batch, &memory) }, |batch| Ok(slotted(batch, &memory)?.is_none()),
+            &CancellationToken::new(), |page, batch| if page == 5 { Ok(None) } else { slotted(batch) }, |batch| Ok(slotted(batch)?.is_none()),
         );
         assert!(format!("{:?}", forgetful.err().unwrap()).contains("does not read back as it was written"));
     }
@@ -247,11 +248,10 @@ mod tests {
         let memory = MemoryBudget::new(12 << 20);
         let runtime = rtdb_effects::system::monotonic();
         let caller = std::thread::current().id();
-        let (budget, check) = (Arc::clone(&memory), Arc::clone(&memory));
         let (seen, _file) = rewrite_of(&memory).rewrite_beside(runtime.as_ref(), Vec::new(), move |seen, _, batch| {
             seen.push(std::thread::current().id());
-            slotted(batch, &budget)
-        }, move |batch| Ok(slotted(batch, &check)?.is_none())).await.unwrap();
+            slotted(batch)
+        }, move |batch| Ok(slotted(batch)?.is_none())).await.unwrap();
         assert_eq!(seen.len(), ROW_GROUPS);
         assert!(runtime.parallel() && seen.iter().all(|thread| *thread != caller));
 

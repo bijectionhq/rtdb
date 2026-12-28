@@ -78,7 +78,6 @@ sha2.workspace = true
 logkeeper-proto.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-recovery-proof.workspace = true
-rtdb-file-rewrite.workspace = true
 logkeeper-contract.workspace = true
 rtdb-observe.workspace = true
 rtdb-catalog = { workspace = true, features = ["test-support"] }

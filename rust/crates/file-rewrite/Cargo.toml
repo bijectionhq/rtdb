@@ -31,7 +31,6 @@ bytes.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-rtdb-schema-vocab.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
 
 [lints]

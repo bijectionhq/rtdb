@@ -85,7 +85,6 @@ rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
 rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
-rtdb-history.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }

@@ -20,7 +20,6 @@ rtdb-domain.workspace = true
 rtdb-history.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
-serde.workspace = true
 sha2.workspace = true
 uuid.workspace = true
 

@@ -75,7 +75,6 @@ logkeeper-law.workspace = true
 bijection-object-store.workspace = true
 rtdb-writer-index.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-record-payload.workspace = true
 logkeeper-contract.workspace = true
 rtdb-head-look.workspace = true
 rtdb-read-token.workspace = true

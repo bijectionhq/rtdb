@@ -25,7 +25,6 @@ rtdb-pg-codec.workspace = true
 rtdb-scratch.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
-base64.workspace = true
 bytes.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -33,7 +32,6 @@ tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
 tracing.workspace = true
-zeroize.workspace = true
 
 [dev-dependencies]
 rtdb-arrow-ipc.workspace = true
