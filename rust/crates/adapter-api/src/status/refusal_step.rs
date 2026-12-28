@@ -281,14 +281,14 @@ pub(super) fn evidence_feature<'a>(kind: &Kind, name: &'a str) -> Option<&'a str
     if matches!(kind, Kind::Unsupported(_)) { Some(name) } else { None }
 }
 
-/// A producer's public detail supplies the class when there is one.
+/// A specific refusal, class or diagnostic field takes precedence even when its value is empty.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match detail { Some(class) => class, None => family },
+    out == match detail { Some(value) => value, None => fallback },
 ))]
-pub(super) fn busy_class<T>(detail: Option<T>, family: T) -> T {
+pub(super) fn specific_step<T>(detail: Option<T>, fallback: T) -> T {
     match detail {
-        Some(class) => class,
-        None => family,
+        Some(value) => value,
+        None => fallback,
     }
 }
 
@@ -515,8 +515,8 @@ mod tests {
 
     #[test]
     fn public_details_and_family_facts_keep_their_precedence() {
-        assert_eq!(busy_class(Some(7), 3), 7);
-        assert_eq!(busy_class(None, 3), 3);
+        assert_eq!(specific_step(Some(7), 3), 7);
+        assert_eq!(specific_step(None, 3), 3);
         assert!(matches!(query_leaf(Some(public::INVALID_PREDICATE), IncorrectKind::RowPageUnbounded), QueryLeaf::Predicate));
         assert!(matches!(query_leaf(Some(public::INVALID_READ_WITNESS), IncorrectKind::RowPageUnbounded), QueryLeaf::Unbounded));
         assert!(matches!(missing_leaf(NotFoundKind::KeyExpired, Some(public::TABLE)), Some(Missing::Table)));

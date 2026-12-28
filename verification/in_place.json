@@ -246,7 +246,7 @@
         "rtdb_adapter_api::status::received::received_w42_step::resolve": "rust/crates/adapter-api/src/status/received/received_w42_step.rs",
         "rtdb_adapter_api::status::refusal_step::absence": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::absent_database": "rust/crates/adapter-api/src/status/refusal_step.rs",
-        "rtdb_adapter_api::status::refusal_step::busy_class": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::specific_step": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::service_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::conflict_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::evidence_feature": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -743,10 +743,10 @@
           "replace": "    true\n}"
         },
         "busy_detail_loses_its_producer_class": {
-          "function": "rtdb_adapter_api::status::refusal_step::busy_class",
+          "function": "rtdb_adapter_api::status::refusal_step::specific_step",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "Some(class) => class,\n        None => family,",
-          "replace": "Some(_) => family,\n        None => family,"
+          "find": "Some(value) => value,\n        None => fallback,",
+          "replace": "Some(_) => fallback,\n        None => fallback,"
         },
         "collection_beyond_floor": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::collected_below",

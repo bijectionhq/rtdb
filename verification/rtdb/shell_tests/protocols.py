@@ -3337,6 +3337,8 @@ class ProtocolsShellTests(ShellCase):
             ("adapter status details project every Busy through the typed renderer",
              "Fallback::Busy(kind) => return busy_refusal(kind, error.code.detail, error.diagnostic_code()),",
              (f"Fallback::Busy(_) => return {connection_overload},",)),
+            ("adapter status details project every Busy through the typed renderer",
+             "refusal_step::specific_step(non_busy_anomaly_refusal(error), fallback)", ("fallback",)),
             ("the route wins before the leaf and a specialized limit needs its own diagnostic",
              "has_code(error, rtdb_index::errors::VECTOR_WORK.name)", ("true", "false")),
             ("an unread evidence refusal preserves transport metadata and leaves the effect open",

@@ -22,7 +22,10 @@ use super::{refusal_step::{self, Absence, Fallback, Limit, Missing, Pressure, Qu
 
 impl proto::refusal::InvalidPredicateDetail {
     pub fn from_anomaly(error: &Anomaly) -> Self {
-        Self { code: error.diagnostic_code().to_owned(), detail: error.message.clone().unwrap_or_default() }
+        Self {
+            code: error.diagnostic_code().to_owned(),
+            detail: refusal_step::specific_step(error.message.as_deref(), "").to_owned(),
+        }
     }
 
     pub fn from_status(status: rtdb_wire::status::Status) -> Self {
@@ -44,7 +47,7 @@ pub fn busy_refusal(kind: BusyKind, detail: Option<public::Detail>, code: &str) 
         Pressure::ErasureFenced => Reason::ErasureFenced(Empty {}),
         Pressure::Busy(code) => Reason::Busy(Busy {
             code: code.to_owned(),
-            class: class_told(refusal_step::busy_class(
+            class: class_told(refusal_step::specific_step(
                 detail.map(|cause| cause.code().unapplied_class()), Kind::Busy(kind).unapplied_class(),
             )),
         }),
@@ -164,7 +167,7 @@ fn administration_conflict(error: &Anomaly, leaf: refusal_step::AdministrationCo
         Leaf::PoolClosed => Reason::PoolClosed(Empty {}),
         Leaf::GrantRootRotationStale => conflict(error.current_root_version().map(Standing::Version)),
         Leaf::NameTaken => Reason::NameTaken(NameTaken {
-            name: error.taken_name().unwrap_or_default().to_owned(),
+            name: refusal_step::specific_step(error.taken_name(), "").to_owned(),
         }),
     }
 }
@@ -274,7 +277,7 @@ fn gone(error: &Anomaly) -> Reason {
 /// Names the feature of the anomaly's context, or else its code.
 fn unsupported(error: &Anomaly) -> Reason {
     let feature = error.context.get("feature").and_then(|feature| feature.as_str());
-    Reason::Unsupported(Unsupported { feature: feature.map_or_else(|| error.code.to_string(), str::to_owned) })
+    Reason::Unsupported(Unsupported { feature: refusal_step::specific_step(feature, error.code.name).to_owned() })
 }
 
 fn has_code(error: &Anomaly, name: &str) -> bool { anomaly_step::same_text(error.code.name.as_bytes(), name.as_bytes()) }
@@ -430,7 +433,7 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
         Fallback::Cancelled => Reason::Cancelled(Empty {}),
         Fallback::Internal => Reason::Internal(Empty {}),
     };
-    non_busy_anomaly_refusal(error).unwrap_or(fallback)
+    refusal_step::specific_step(non_busy_anomaly_refusal(error), fallback)
 }
 
 fn request_fallback(error: &Anomaly, request: refusal_step::RequestFallback) -> Reason {
@@ -485,6 +488,14 @@ mod tests {
             assert_eq!(told(&need.on(refusal.clone())), named);
             assert_eq!(told(&PoolNeed::without_database(need.on(refusal.clone()))), PoolNotEmpty { database_id: None, ..named });
         }
+    }
+
+    #[test]
+    fn only_a_missing_feature_uses_the_unsupported_code() {
+        let error = Anomaly::from_code(ERASE_FAMILY, "later");
+        let expected = |name: &str| Reason::Unsupported(Unsupported { feature: name.to_owned() });
+        assert_eq!(reason_for_anomaly(&error), expected(ERASE_FAMILY.name));
+        assert_eq!(reason_for_anomaly(&error.with_context("feature", "".into())), expected(""));
     }
 
     #[test]

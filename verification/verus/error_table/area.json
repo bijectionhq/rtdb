@@ -73,7 +73,7 @@
     "proof::laws::refused_limit_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::overload_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::move_cause_reencodes_exactly": "verification/verus/error_table/laws.rs",
-    "proof::refusal_step::busy_class": "rust/crates/adapter-api/src/status/refusal_step.rs",
+    "proof::refusal_step::specific_step": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::query_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::absence": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::absent_database": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -1045,14 +1045,14 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "Some(class) => class,\n        None => family,",
-          "replace": "Some(_) => family,\n        None => family,"
+          "find": "Some(value) => value,\n        None => fallback,",
+          "replace": "Some(_) => fallback,\n        None => fallback,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "function": "busy_class",
+          "function": "specific_step",
           "category": "postcondition not satisfied"
         }
       ]
