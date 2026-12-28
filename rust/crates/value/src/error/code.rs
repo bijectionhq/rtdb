@@ -38,6 +38,13 @@ pub open spec fn one_code(left: Code, right: Code) -> bool { left.name@ == right
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Code {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.name@ == name@, out.kind == kind, out.detail is None,
+    ))]
+    pub const fn new(name: &'static str, kind: Kind) -> Self {
+        Self { name, kind, detail: None }
+    }
+
     /// Whether both are one code: the same name, bound to the same kind.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == one_code(*self, *other)))]
     pub fn is(&self, other: &Code) -> bool {

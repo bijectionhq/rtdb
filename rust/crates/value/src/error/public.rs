@@ -153,9 +153,23 @@ pub const ID_TAKEN: Detail = Detail(198);
 pub const BIRTH_ENDED_UNBORN: Detail = Detail(199);
 pub const NO_BIRTH_POOL: Detail = Detail(202);
 
+#[cfg(verus_keep_ghost)]
+verus! {
+impl Detail {
+    pub closed spec fn wire_number(self) -> u8 { self.0 }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Detail {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.wire_number()))]
+    pub const fn number(self) -> u8 {
+        self.0
+    }
+}
+
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl Detail {
-    pub const fn number(self) -> u8 { self.0 }
     pub const fn name(self) -> &'static str { self.declaration().0 }
 
     const fn declaration(self) -> (&'static str, Family) {

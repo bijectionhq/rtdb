@@ -10,7 +10,7 @@ use super::same_kind::{a_clone_is_of_one_kind, one_kind};
 use serde_json::Value;
 use std::collections::BTreeMap;
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::btree::btree_map_insert_ensures};
 
 pub type Result<T> = std::result::Result<T, Anomaly>;
 
@@ -99,6 +99,20 @@ impl Anomaly {
         proof! { a_clone_is_of_one_kind(code.kind, kind); }
         Self { kind, code, message: Some(message.worded()), context: BTreeMap::new(),
             diagnostics: Diagnostics { retry_after: None, prior_use_unknown: false, busy_code: None } }
+    }
+
+    /// Adds what is known under `key`, leaving even an existing entry alone when nothing is known.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.kind == self.kind, out.code == self.code, out.message == self.message, out.diagnostics == self.diagnostics,
+        known is None ==> out == self,
+        known matches Some(value) ==> exists|name: String, previous: Option<Value>| name@ == key@
+            && #[trigger] btree_map_insert_ensures(&self.context, &out.context, name, value, previous),
+    ))]
+    pub(super) fn with_known(mut self, key: &str, known: Option<Value>) -> Self {
+        if let Some(value) = known {
+            self.context.insert(key.to_owned(), value);
+        }
+        self
     }
 
     /// A fact beside the message. It changes nothing of what is refused.

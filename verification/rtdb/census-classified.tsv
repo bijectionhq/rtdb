@@ -41241,7 +41241,6 @@ rust/crates/value/src/error.rs	serialize	shell	writes the fields that carries_do
 rust/crates/value/src/error.rs	try_from	shell	Resolves the wire detail, checks same_kind and restores the carried diagnostics.
 rust/crates/value/src/error.rs	undone_by	shell	raises the kind under the name of the code
 rust/crates/value/src/error.rs	with_expected_calibration_bound	shell	puts a finite bound into the context
-rust/crates/value/src/error.rs	with_known	shell	Extends the context with the supplied key and value through Option::map, leaving absent metadata out.
 rust/crates/value/src/error/after_apply.rs	from	shell	Delegates anomaly conversion to MayStand::behind and MayStand::into_anomaly.
 rust/crates/value/src/error/facts.rs	answer_floor	shell	reads one number
 rust/crates/value/src/error/facts.rs	current_lineage	shell	all_of_three of the verified facts_step decides

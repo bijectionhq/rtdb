@@ -109,10 +109,6 @@ pub const PIN_OUT_OF_WINDOW: &str = "rtdb/pin-out-of-window";
 pub const PIN_CONFLICT: &str = "rtdb/pin-conflict";
 
 impl Code {
-    pub const fn new(name: &'static str, kind: Kind) -> Self {
-        Self { name, kind, detail: None }
-    }
-
     /// Stable protocol identity, independent of the local producer.
     pub fn public_name(&self) -> &'static str {
         match error_w46_step::identity(self.detail, &self.kind) {
@@ -309,12 +305,6 @@ impl Anomaly {
     /// `marker`, at the cut `cap` (time `cap_time`) of `database`, undid, with the context the typed `Undone` refusal names.
     pub fn undone_by(code: Code, message: impl Wording, database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
         Self::from_code(Code::new(code.name, Kind::Conflict(ConflictKind::CutUndone)), message).with_undone(UndoneBy { database, marker, cap, cap_time_micros: cap_time })
-    }
-
-    /// Adds what is known under `key`, and no entry where nothing is.
-    fn with_known(mut self, key: &str, known: Option<Value>) -> Self {
-        self.context.extend(known.map(|value| (key.to_owned(), value)));
-        self
     }
 }
 

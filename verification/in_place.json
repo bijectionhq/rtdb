@@ -113791,6 +113791,9 @@
         "rust/crates/value/src/tree.rs": 2
       },
       "required": {
+        "rtdb_value::error::code::Code::new": "rust/crates/value/src/error/code.rs",
+        "rtdb_value::error::public::Detail::number": "rust/crates/value/src/error/public.rs",
+        "rtdb_value::error::anomaly::Anomaly::with_known": "rust/crates/value/src/error/anomaly.rs",
         "rtdb_value::calendar::civil_date::CivilDate::year": "rust/crates/value/src/calendar/checked.rs",
         "rtdb_value::calendar::civil_date::CivilDate::month": "rust/crates/value/src/calendar/checked.rs",
         "rtdb_value::calendar::civil_date::CivilDate::day": "rust/crates/value/src/calendar/checked.rs",
@@ -115377,6 +115380,24 @@
         "rtdb_value::zone_label::zone_label_w41_step::hashed_length": "rust/crates/value/src/zone_label/zone_label_w41_step.rs"
       },
       "controls": {
+        "declared_code_loses_name": {
+          "function": "rtdb_value::error::code::Code::new",
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "Self { name, kind, detail: None }",
+          "replace": "Self { name: \"\", kind, detail: None }"
+        },
+        "public_detail_writes_zero": {
+          "function": "rtdb_value::error::public::Detail::number",
+          "file": "rust/crates/value/src/error/public.rs",
+          "find": "\n        self.0\n",
+          "replace": "\n        0\n"
+        },
+        "optional_context_loses_key": {
+          "function": "rtdb_value::error::anomaly::Anomaly::with_known",
+          "file": "rust/crates/value/src/error/anomaly.rs",
+          "find": "self.context.insert(key.to_owned(), value);",
+          "replace": "self.context.insert(String::new(), value);"
+        },
         "civil_date_loses_year": {
           "function": "rtdb_value::calendar::civil_date::CivilDate::year",
           "file": "rust/crates/value/src/calendar/checked.rs",

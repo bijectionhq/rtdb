@@ -9,6 +9,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::code::Code::new": "rust/crates/value/src/error/code.rs",
+    "proof::public::Detail::number": "rust/crates/value/src/error/public.rs",
+    "proof::anomaly::Anomaly::with_known": "rust/crates/value/src/error/anomaly.rs",
     "proof::anomaly::Anomaly::erased_unit": "rust/crates/value/src/error/report.rs",
     "proof::anomaly::Anomaly::admits_calibration_bound": "rust/crates/value/src/error/report.rs",
     "proof::anomaly::Anomaly::moved_to": "rust/crates/value/src/error/report.rs",
@@ -71,6 +74,57 @@
     "proof::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs"
   },
   "controls": {
+    "declared_code_loses_name": {
+      "defect": "A declared code drops its supplied name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "Self { name, kind, detail: None }",
+          "replace": "Self { name: \"\", kind, detail: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "public_detail_writes_zero": {
+      "defect": "The public tag is replaced by the reserved number zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/public.rs",
+          "find": "\n        self.0\n",
+          "replace": "\n        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/public.rs",
+          "function": "number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "optional_context_loses_key": {
+      "defect": "An available fact is filed under an empty name instead of the supplied key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/anomaly.rs",
+          "find": "self.context.insert(key.to_owned(), value);",
+          "replace": "self.context.insert(String::new(), value);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/anomaly.rs",
+          "function": "with_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "anomaly_misreports_erased_unit": {
       "defect": "An erase refusal loses the erased unit.",
       "mutate": [
