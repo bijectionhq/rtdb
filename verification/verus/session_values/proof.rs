@@ -15,7 +15,7 @@ pub mod coord {
 }
 #[path = "../../../rust/crates/value/src/position/key.rs"]
 mod key;
-pub mod position { pub use crate::key::TransactionKey; }
+pub mod position { pub use crate::key::{TransactionKey, TxId}; }
 #[path = "../../../rust/crates/value/src/instant_text/instant.rs"]
 mod instant;
 pub mod instant_text { pub use crate::instant::Instant; }

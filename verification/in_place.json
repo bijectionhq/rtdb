@@ -104257,6 +104257,7 @@
         "rtdb_tx_contract::transaction_api::settlement::Ordered::try_map": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
         "rtdb_tx_contract::transaction_api::settlement::request_only": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
         "rtdb_tx_contract::transaction_api::submission::submission_step::metadata_charge": "rust/crates/tx-contract/src/transaction_api/submission_step.rs",
+        "rtdb_tx_contract::transaction_result::outcome::SubmittedTx::tx_id": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
         "rtdb_tx_contract::transaction_result::outcome::TransactionResult::committed": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
         "rtdb_tx_contract::transaction_result::outcome::TransactionResult::retained_error": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
         "rtdb_tx_contract::transaction_result::outcome::TransactionResult::tx_key": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
@@ -104346,6 +104347,12 @@
           "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "replayed || guard.is_some() || transient",
           "replace": "replayed || guard.is_some()"
+        },
+        "submitted_id_uses_system_time": {
+          "function": "rtdb_tx_contract::transaction_result::outcome::SubmittedTx::tx_id",
+          "file": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
+          "find": "self.result.tx_key().tx_id",
+          "replace": "TxId(self.result.tx_key().system_time.0)"
         },
         "tx_abort_loses_retained_refusal": {
           "function": "rtdb_tx_contract::transaction_result::outcome::TransactionResult::retained_error",

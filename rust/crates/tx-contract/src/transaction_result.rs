@@ -1,13 +1,9 @@
 use rtdb_ipc::funded::RetainedBytes;
-use rtdb_value::{error::{Anomaly, Result}, position::TxId};
+use rtdb_value::error::{Anomaly, Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod outcome;
 pub use outcome::{SubmittedTx, TransactionResult};
-
-impl SubmittedTx {
-    pub fn tx_id(&self) -> TxId { self.result.tx_key().tx_id }
-}
 
 impl TransactionResult {
     pub fn error(&self) -> Option<&Anomaly> {
@@ -24,7 +20,7 @@ impl TransactionResult {
 fn only_a_retained_refusal_is_encoded_and_a_failed_encoding_stays_a_failure() -> Result<()> {
     use rtdb_budget::memory::MemoryBudget;
     use crate::diagnostic::RetainedAnomaly;
-    use rtdb_value::{position::TransactionKey, timestamp::Timestamp};
+    use rtdb_value::{position::{TransactionKey, TxId}, timestamp::Timestamp};
 
     let tx_key = TransactionKey { tx_id: TxId(7), system_time: Timestamp(11) };
     for result in [TransactionResult::Committed { tx_key }, TransactionResult::Aborted { tx_key, error: None }] {

@@ -54,6 +54,7 @@
     "proof::phase::TxnState::failed_by": "rust/crates/session/src/session/state/phase.rs",
     "proof::phase::TxnState::await_floor": "rust/crates/session/src/session/state/phase.rs",
     "proof::phase::TxnState::fail": "rust/crates/session/src/session/state/phase.rs",
+    "proof::outcome::SubmittedTx::tx_id": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
     "proof::outcome::TransactionResult::tx_key": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
     "proof::outcome::TransactionResult::committed": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
     "proof::commit_result::CommitResult::committed": "rust/crates/session/src/session/commit_result.rs",
@@ -725,6 +726,23 @@
         {
           "file": "rust/crates/session/src/settings/clock.rs",
           "function": "fixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "submitted_id_uses_system_time": {
+      "defect": "A submission reports the commit timestamp as its transaction identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
+          "find": "self.result.tx_key().tx_id",
+          "replace": "TxId(self.result.tx_key().system_time.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
+          "function": "tx_id",
           "category": "postcondition not satisfied"
         }
       ]

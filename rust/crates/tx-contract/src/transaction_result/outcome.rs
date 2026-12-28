@@ -6,7 +6,7 @@
 use vstd::prelude::*;
 
 use crate::diagnostic::RetainedAnomaly;
-use rtdb_value::{coord::DatabaseId, position::TransactionKey};
+use rtdb_value::{coord::DatabaseId, position::{TransactionKey, TxId}};
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -19,6 +19,15 @@ pub struct SubmittedTx {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TransactionResult { Committed { tx_key: TransactionKey }, Aborted { tx_key: TransactionKey, error: Option<RetainedAnomaly> } }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl SubmittedTx {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self.result {
+        TransactionResult::Committed { tx_key } => out == tx_key.tx_id,
+        TransactionResult::Aborted { tx_key, .. } => out == tx_key.tx_id,
+    }))]
+    pub fn tx_id(&self) -> TxId { self.result.tx_key().tx_id }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TransactionResult {
@@ -48,5 +57,17 @@ impl TransactionResult {
             Self::Committed { .. } => None,
             Self::Aborted { error, .. } => error.as_ref(),
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn the_submitted_id_survives_commit_and_abort() {
+    use rtdb_value::timestamp::Timestamp;
+
+    let tx_key = TransactionKey { tx_id: TxId(i64::MAX), system_time: Timestamp(11) };
+    for result in [TransactionResult::Committed { tx_key }, TransactionResult::Aborted { tx_key, error: None }] {
+        let submitted = SubmittedTx { database: DatabaseId([6; 16]), result };
+        assert_eq!(submitted.tx_id(), tx_key.tx_id);
     }
 }
