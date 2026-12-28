@@ -5126,6 +5126,7 @@ dependencies = [
  "rtdb-ipc",
  "rtdb-keys",
  "rtdb-lineage",
+ "rtdb-local-log",
  "rtdb-log",
  "rtdb-observe",
  "rtdb-reclaim",
@@ -5152,6 +5153,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -6225,6 +6227,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "futures",
  "rtdb-blob",
@@ -6233,6 +6236,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-frame-evidence",
  "rtdb-keys",
+ "rtdb-local-log",
  "rtdb-log",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
@@ -6853,6 +6857,7 @@ dependencies = [
  "arrow-buffer",
  "arrow-schema",
  "async-trait",
+ "bijection-effects",
  "bytes",
  "futures",
  "prost",
@@ -6876,6 +6881,7 @@ dependencies = [
  "rtdb-index-witness",
  "rtdb-ipc",
  "rtdb-keys",
+ "rtdb-local-log",
  "rtdb-log",
  "rtdb-query",
  "rtdb-reclaim-ledger",
@@ -6898,6 +6904,8 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zeroize",
+ "zstd 0.13.6",
 ]
 
 [[package]]

@@ -13,7 +13,7 @@ use rtdb_fold_persisted::{
 use rtdb_format::catalog::entry::{DroppedSketches, TableEntry};
 use rtdb_format_keys::{log_record::ContinuingRecord as Record, table_keys::TableSlug};
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
-use rtdb_log::segment_log::Entry;
+use rtdb_tx::record_codec::Entry;
 use rtdb_tx::replay::Committed;
 use rtdb_storage_encoding::{coord::{Cut, Lsn as RootLsn, TimedCut, Version, WriterEpoch}, id::Iid};
 use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};

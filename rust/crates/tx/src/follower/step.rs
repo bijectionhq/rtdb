@@ -28,25 +28,6 @@ pub(super) fn progress(prefix: Option<(u64, u64)>) -> (u64, u64) {
     }
 }
 
-pub(super) enum Head<T> {
-    Stay(T),
-    Read(Option<T>),
-}
-
-/// Without a log seat, a loaded prefix is already the head.
-/// A follower without a prefix still has to load one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Stay <==> (prefix is Some && !seated),
-    out matches Head::Stay(held) ==> prefix == Some(held),
-    out matches Head::Read(previous) ==> previous == prefix,
-))]
-pub(super) fn head<T>(prefix: Option<T>, seated: bool) -> Head<T> {
-    match prefix {
-        Some(held) if !seated => Head::Stay(held),
-        previous => Head::Read(previous),
-    }
-}
-
 pub(super) enum Stop<T> {
     Regressed,
     Failed { equivocated: bool, resume: Option<T> },
@@ -88,15 +69,6 @@ mod tests {
         };
         assert_eq!(progress(prefix), (19, 3));
         assert_eq!(progress(None), (0, 0));
-    }
-
-    #[test]
-    fn only_a_loaded_unseated_follower_skips_the_read() {
-        assert!(matches!(head(Some(7), false), Head::Stay(7)));
-        assert!(matches!(head(Some(7), true), Head::Read(Some(7))));
-        for seated in [false, true] {
-            assert!(matches!(head::<u64>(None, seated), Head::Read(None)));
-        }
     }
 
     #[test]

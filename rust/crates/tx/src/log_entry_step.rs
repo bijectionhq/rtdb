@@ -146,29 +146,6 @@ pub fn can_use_continuing_hints(
     has_hints && is_beacon && !masks_older_cuts
 }
 
-/// An idle beacon may only encode a `Beacon` with empty sections.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (is_beacon && sections_empty),
-))]
-pub fn idle_beacon_encode_valid(is_beacon: bool, sections_empty: bool) -> bool {
-    is_beacon && sections_empty
-}
-
-/// Checks an idle witness header against its decoded beacon, sections, and folded witness samples.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (is_beacon && sections_empty && last_through_matches && max_lower_matches),
-))]
-pub fn idle_witness_valid(
-    is_beacon: bool,
-    sections_empty: bool,
-    last_through_matches: bool,
-    max_lower_matches: bool,
-) -> bool {
-    is_beacon && sections_empty && last_through_matches && max_lower_matches
-}
-
 /// Checks a `Birth::Created` genesis header against the database, LSN, epoch, and aligned version.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

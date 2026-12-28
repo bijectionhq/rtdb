@@ -1,8 +1,9 @@
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_frame_evidence::frame_facts::FrameFacts;
-use rtdb_history::lineage::restore::{ExactRestoreCut, RestoreCutProof};
-use rtdb_log::{physical::Replication, sealed_frame::{FrameProof, SealedBirth, SealedFrame}, writer_seal::WriterSeal};
-use rtdb_storage_encoding::coord::Version;
+use bytes::Bytes;
+use rtdb_frame_evidence::stored_frame::StoredFrame;
+use rtdb_history::lineage::{Restored, restore::{ExactRestoreCut, RestoreCutProof}};
+use rtdb_log::{CommittedPacket, RtdbLog, StorageRefusal};
+use rtdb_storage_encoding::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -22,32 +23,70 @@ pub(crate) fn matches_folded_basis(meta: &DbHead, proof: &RestoreCutProof, versi
     basis::agrees(evidence, meta.succeeds_loss().is_some(), meta.inherited_birth_version().map(|at| at.0), line_start.0, version.0)
 }
 
-pub fn authenticates_restore(
-    proof: &RestoreCutProof, database: [u8; 16], version: Version, time_micros: Option<i64>, facts: &dyn FrameFacts,
-    replication: Replication,
-) -> Result<()> {
-    let invalid = || Anomaly::from_code(rtdb_history::errors::INVALID_RESTORE, "The restore proof does not bind its surviving cut");
-    let authentic = match proof {
-        RestoreCutProof::Genesis => authentic_step::is_empty_cut(version.0, time_micros.is_some()),
-        RestoreCutProof::Exact(exact) => is_signed_cut(exact, database, version, facts, replication)?,
-        RestoreCutProof::ForkBirth(proof) => SealedBirth::authenticates_fork_birth(proof, database, version, time_micros, facts, replication)?,
-        RestoreCutProof::DeclaredLoss => true,
-    };
-    if authentic { Ok(()) } else { Err(invalid()) }
+/// Whether the cut that a restore in `sections` names is proven. An entry that restores nothing has nothing to prove.
+///
+/// Without a log, only a cut that needs no committed frame is proven.
+pub(crate) fn proves_restore(sections: &rtdb_history::Entry, log: Option<&dyn RtdbLog>) -> Result<bool> {
+    let Some(restored) = sections.decode_section::<Restored>()? else { return Ok(true) };
+    let Some(scope) = restored.scope_change else { return Ok(true) };
+    let Some(proof) = &scope.proof else { return Ok(false) };
+    is_authentic(proof, scope.database, restored.position, scope.cut_time_micros, log)
 }
 
-/// Whether `exact` holds the signed frame of `database` that ends at `version`. Evidence that does not decode holds none.
-fn is_signed_cut(
-    exact: &ExactRestoreCut, database: [u8; 16], version: Version, facts: &dyn FrameFacts, replication: Replication,
+/// Refuses a proof that does not bind the cut at `version` of `database`.
+pub fn authenticates_restore(
+    proof: &RestoreCutProof, database: [u8; 16], version: Version, time_micros: Option<i64>, log: &dyn RtdbLog,
+) -> Result<()> {
+    if is_authentic(proof, database, version, time_micros, Some(log))? { return Ok(()); }
+    Err(Anomaly::from_code(rtdb_history::errors::INVALID_RESTORE, "The restore proof does not bind its surviving cut"))
+}
+
+fn is_authentic(
+    proof: &RestoreCutProof, database: [u8; 16], version: Version, time_micros: Option<i64>, log: Option<&dyn RtdbLog>,
 ) -> Result<bool> {
-    let (Some(witness), Ok(frame)) = (WriterSeal::decode(&exact.seal.sealed), FrameProof::decode(&exact.frame, replication)) else {
-        return Ok(false);
-    };
-    let sealed = SealedFrame { witness, frame, commit: Default::default() };
-    Ok(authentic_step::may_have_frame(version.0)
-        && sealed.witness.genesis.log_ref.log.0.to_be_bytes() == database
-        && sealed.digest() == exact.seal.frame_digest
-        && sealed.home_version(facts)? == version)
+    match (proof, log) {
+        (RestoreCutProof::Genesis, _) => Ok(authentic_step::is_empty_cut(version.0, time_micros.is_some())),
+        (RestoreCutProof::DeclaredLoss, _) => Ok(true),
+        (RestoreCutProof::Exact(exact), Some(log)) => is_committed_cut(exact, database, version, log),
+        (RestoreCutProof::ForkBirth(packet), Some(log)) => is_committed_birth(packet, database, version, time_micros, log),
+        (RestoreCutProof::Exact(_) | RestoreCutProof::ForkBirth(_), None) => Ok(false),
+    }
+}
+
+/// The packet in `bytes`, where the log confirms that it committed it in `database`.
+fn committed(bytes: &[u8], database: [u8; 16], log: &dyn RtdbLog) -> Result<Option<CommittedPacket>> {
+    let Ok(packet) = CommittedPacket::decode(Bytes::copy_from_slice(bytes)) else { return Ok(None) };
+    if packet.database().0 != database { return Ok(None); }
+    match packet.verify(log) {
+        Ok(_) => Ok(Some(packet)),
+        Err(StorageRefusal::IntegrityFault | StorageRefusal::Invalid) => Ok(None),
+        Err(refusal) => Err(refusal.anomaly()),
+    }
+}
+
+/// Whether `exact` holds a committed packet of `database` with the frame that it names, and that frame ends at `version`.
+fn is_committed_cut(exact: &ExactRestoreCut, database: [u8; 16], version: Version, log: &dyn RtdbLog) -> Result<bool> {
+    if !authentic_step::may_have_frame(version.0) { return Ok(false); }
+    let Some(packet) = committed(&exact.seal.sealed, database, log)? else { return Ok(false) };
+    let Some(frame) = packet.frames().iter().find(|frame| frame.cut.version == version) else { return Ok(false) };
+    let opening = StoredFrame::decode(&frame.body)?.opening;
+    Ok(opening.header.digest() == exact.seal.frame_digest && opening.encode()? == exact.frame)
+}
+
+/// Whether `packet` holds the committed first frame of `database`, and that birth forked at `version` and `time_micros`.
+fn is_committed_birth(
+    packet: &[u8], database: [u8; 16], version: Version, time_micros: Option<i64>, log: &dyn RtdbLog,
+) -> Result<bool> {
+    let Some(packet) = committed(packet, database, log)? else { return Ok(false) };
+    let Some(frame) = packet.frame(Lsn(1)) else { return Ok(false) };
+    let header = StoredFrame::decode(&frame.body)?.opening.header;
+    // A header that this build does not read is refused as such, not taken for one without a birth.
+    header.coordinates()?;
+    let Some(fork) = header.birth().and_then(|birth| birth.forked()) else { return Ok(false) };
+    Ok(fork.child().0 == database && match fork.point() {
+        Some(point) => point.cut.basis.version() == version && point.time_micros() == time_micros,
+        None => authentic_step::is_empty_cut(version.0, time_micros.is_some()),
+    })
 }
 
 #[cfg(test)]
@@ -57,15 +96,15 @@ use rtdb_history::lineage::restore::RestoredCutSeal;
 #[test]
 fn a_structural_restore_record_still_requires_log_evidence() {
     let database = [3; 16];
-    let genesis = RestoreCutProof::Genesis;
-    let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
-    assert!(authenticates_restore(&genesis, database, Version(0), None, facts, Replication::Standard).is_ok());
-    assert!(authenticates_restore(&genesis, database, Version(1), None, facts, Replication::Standard).is_err());
+    let judge = |proof: &RestoreCutProof, version, time| is_authentic(proof, database, Version(version), time, None).unwrap();
+    assert!(judge(&RestoreCutProof::Genesis, 0, None));
+    assert!(!judge(&RestoreCutProof::Genesis, 1, None));
     let broken_seal = RestoreCutProof::Exact(ExactRestoreCut {
         seal: RestoredCutSeal { frame_digest: [4; 32], sealed: vec![5; 16] },
         frame: Vec::new(),
     });
-    assert!(authenticates_restore(&broken_seal, database, Version(1), Some(0), facts, Replication::Standard).is_err());
+    assert!(!judge(&broken_seal, 1, Some(0)));
+    assert!(!judge(&RestoreCutProof::ForkBirth(Vec::new()), 0, None));
 }
 
 #[cfg(test)]

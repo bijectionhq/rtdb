@@ -15,7 +15,7 @@ use rtdb_fold_persisted::{
     sections::{SqlTextWriteEdit, TextEraseCorrections, TextWriteEdit, TextWriteUpdates},
 };
 use rtdb_index::{router::CommittedRouter, section::{IndexDelta, SectionKey}};
-use rtdb_log::segment_log::{RecordRoom, record_excess};
+use crate::record_codec::{RecordRoom, record_excess};
 use rtdb_text_epochs::epochs::SourceDeltas;
 use rtdb_schema::model::TableName;
 use rtdb_storage_encoding::schema::Framed;
@@ -160,7 +160,7 @@ pub(crate) fn require_counts_fit(
     updates: &TextWriteUpdates, write: &StagedWrite, histories: &dyn RowHistories, meta: &DbHead,
 ) -> Result<()> {
     let Some((key, rows)) = most_counted(updates) else { return Ok(()) };
-    match rtdb_log::segment_log::require_record_fits(Framed::encode(updates)?.bytes()).map_err(count_failure) {
+    match crate::record_codec::require_record_fits(Framed::encode(updates)?.bytes()).map_err(count_failure) {
         Ok(()) => Ok(()),
         Err(CountFailure::Other(error)) => Err(error),
         Err(CountFailure::TooLarge(refused)) =>

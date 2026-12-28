@@ -1,7 +1,7 @@
 //! The requested and committed history floor and the hold that clamped it.
 
 use rtdb_history::history_pin::{FloorClamp, HoldingPins};
-use rtdb_log::restorable_floor::RestorableFloor;
+use rtdb_fold_persisted::restorable_floor::RestorableFloor;
 
 /// What a raise left in force.
 #[derive(Clone, Debug, PartialEq, Eq)]

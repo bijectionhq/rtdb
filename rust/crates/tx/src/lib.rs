@@ -23,6 +23,7 @@ mod text_name_step;
 mod text_place_step;
 pub mod text_room;
 pub mod request;
+pub mod record_codec;
 pub mod log_entry;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod log_entry_step;

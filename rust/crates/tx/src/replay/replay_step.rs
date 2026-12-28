@@ -20,15 +20,6 @@ pub fn resume_state_seeded(records_empty: bool, has_root: bool) -> bool {
     !records_empty || has_root
 }
 
-/// Whether a retained `RootCovered` observation lies at or above the log `floor` and belongs in `RootHistory`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> publication >= floor,
-))]
-pub fn root_covered_at_or_above_floor(publication: u64, floor: u64) -> bool {
-    publication >= floor
-}
-
 /// Whether a published root releases log segments below it (blocked only when batch times stay live).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -152,15 +143,6 @@ pub fn holds_non_upkeep_work(is_beacon: bool, sections_empty: bool, is_flush_wor
     !is_beacon || (!sections_empty && !is_flush_work)
 }
 
-/// Whether an opening at log floor 1 with no root and no fork fixes an ordinary zero-offset genesis stream.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> floor_lsn == 1 && !has_root && !has_forked,
-))]
-pub fn zero_offset_genesis_fixed(floor_lsn: u64, has_root: bool, has_forked: bool) -> bool {
-    floor_lsn == 1 && !has_root && !has_forked
-}
-
 /// Whether `ForkMaterialized` may localize inherited fork pages in `make_resident`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -261,13 +243,6 @@ pub(super) fn staged_carrier(root: bool, floor: bool, fork: bool, beacon: bool) 
 ))]
 pub(super) fn staged_coordinates(base: bool, same_stream: bool, aligned: bool, rooted: bool) -> bool {
     base && same_stream && aligned && !rooted
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (boundary || !same_staging),
-))]
-pub(super) fn staged_boundary(boundary: bool, same_staging: bool) -> bool {
-    !boundary && same_staging
 }
 
 /// Precheck before adopting a group of staged frames on the fast path.

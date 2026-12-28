@@ -10,26 +10,9 @@ pub(super) type Notice = (u64, Option<u64>);
 
 #[cfg(verus_keep_ghost)]
 verus! {
-// lean-link: replay_start = RTDB.System.Multi.PartialDrop.comparisonStart
-pub(super) open spec fn floor_at(floor: u64, through: u64) -> u64 {
-    if through < floor { through } else { floor }
-}
-
-// lean-link: replay_start = RTDB.System.Multi.PartialDrop.comparisonFailure
-pub(super) open spec fn replay_failure_spec<E>(collected: bool, failure: E) -> Result<(), E> {
-    if !collected { Err(failure) } else { Ok(()) }
-}
-
 pub(super) open spec fn disagrees(own: Option<Notice>, other: Option<Notice>) -> bool {
     own is Some && other is Some && own != other
 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == floor_at(floor, through),
-))]
-pub(super) fn replay_start(floor: u64, through: u64) -> u64 {
-    if floor < through { floor } else { through }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -82,11 +65,4 @@ pub(super) fn conflict(own: Option<Notice>, other: Option<Notice>) -> Option<(No
 ))]
 pub(super) fn head_differences(own: (u64, u64), replay: (u64, u64), same_erases: bool) -> (bool, bool, bool) {
     (end_differs(own.0, replay.0), version_differs(own.1, replay.1), !same_erases)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == replay_failure_spec(collected, failure),
-))]
-pub(super) fn replay_failure<E>(collected: bool, failure: E) -> Result<(), E> {
-    if collected { Ok(()) } else { Err(failure) }
 }

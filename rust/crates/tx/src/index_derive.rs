@@ -15,7 +15,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}};
-use rtdb_log::segment_log::RecordRoom;
+use crate::record_codec::RecordRoom;
 use rtdb_text_epochs::epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
 use {
     rtdb_storage_encoding::{coord::Version, id::{Iid, PlacementClass}, index_key::split_ordered_component},

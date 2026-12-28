@@ -103,7 +103,7 @@ mod held;
 mod index_change;
 mod record_floor;
 pub use record_floor::least_put_bytes;
-pub use rtdb_log::segment_log::RecordRoom;
+pub use crate::record_codec::RecordRoom;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_shape;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

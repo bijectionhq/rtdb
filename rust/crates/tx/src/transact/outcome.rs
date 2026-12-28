@@ -939,7 +939,7 @@ mod tests {
     fn a_dated_unit_keeps_its_ordered_stamp_and_fixed_expiry_in_the_transaction_batch() {
         use std::num::NonZeroU64;
         use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader};
-        use rtdb_log::segment_log::commitment::OpeningPurpose;
+        use crate::record_codec::OpeningPurpose;
         use rtdb_storage_encoding::coord::WriterEpoch;
         use rtdb_storage_encoding::list_value::ListValue;
         use crate::log_entry::{OpenedBody, agrees_with_header};
@@ -975,7 +975,7 @@ mod tests {
 
         let body = OpenedBody::Sections(entry);
         let header = ContinuingHeader {
-            segment: logkeeper_contract::SegmentId(0),
+            segment: rtdb_log::SegmentId(0),
             idle_rounds: Vec::new(),
             time: ContinuingTime::Committed(Timestamp(30)),
             coordinates: FrameCoordinates::aligned(1),
@@ -1009,11 +1009,10 @@ mod tests {
     #[tokio::test]
     async fn a_dated_unit_cannot_be_sealed_in_an_untimed_restore_frame() {
         use std::num::NonZeroU64;
-        use crate::log_entry::RecordLog;
         use rtdb_storage_encoding::coord::Lsn;
         use rtdb_format_keys::log_record::ContinuingRecord;
         use {rtdb_frame_evidence::frame_header::FrameCoordinates, rtdb_history::lineage::Restored};
-        use rtdb_log::segment_log::{Entry, SegmentLog};
+        use crate::{log_entry::{capture_continuing, encode_captured}, record_codec::{Entry, RecordCodec}};
         use rtdb_storage_encoding::{coord::WriterEpoch, schema::Framed};
         use rtdb_storage_encoding::list_value::ListValue;
 
@@ -1035,8 +1034,11 @@ mod tests {
             epoch: WriterEpoch(2), record: ContinuingRecord::Beacon, sections,
             witnessed: Vec::new(), fork: None, coordinates: FrameCoordinates::default(),
         };
-        let log = SegmentLog::aligned(uuid::Uuid::from_bytes([7; 16]), logkeeper_contract::Replication::Standard);
-        let error = log.encode(Lsn(2), FrameCoordinates::aligned(1), &mut entry).await.unwrap_err();
+        let codec = RecordCodec::aligned(uuid::Uuid::from_bytes([7; 16]));
+        let frame = capture_continuing(
+            &std::sync::Arc::new(codec), Lsn(2), FrameCoordinates::aligned(1), rtdb_log::SegmentId(3), &[], &entry,
+        ).unwrap();
+        let error = encode_captured(frame, &mut entry).await.unwrap_err();
         assert_eq!(error.code, crate::errors::INVALID_RESOLVED_TRANSACTION);
     }
 

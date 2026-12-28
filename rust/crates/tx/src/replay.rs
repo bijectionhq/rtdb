@@ -32,8 +32,8 @@ use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{Restore};
-use rtdb_storage_encoding::coord::Lsn;
-use rtdb_log::{ends::FreshEnd, SegmentLogError};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
+use rtdb_log::{CommittedPacket, DurableRoot, Frame, LogCursor, RtdbLog, StorageRefusal, VerifiedAppend};
 use rtdb_history::lineage::ForkedBirth;
 use rtdb_storage_encoding::coord::WriterEpoch;
 use rtdb_storage_encoding::walks;
@@ -62,10 +62,9 @@ impl std::ops::Deref for ReplayCatalogs {
     fn deref(&self) -> &Catalogs { &self.roots }
 }
 
-use rtdb_log::segment_log::{ConsumedTo, Entry, ExtensionKind, ImageEnd, PacketSettlement, Retained, RetainedEnd};
+use crate::record_codec::{Entry, ExtensionKind, FoldedWitness, OpeningPurpose, PreparedFrame, RecordCodec, frame_digest, require_record_fits};
 use {rtdb_history::{SectionFamily, admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}}, rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameStream}};
-use crate::log_entry::{DecodedEntry, RecordLog};
-use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error};
+use crate::log_entry::DecodedEntry;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod anchor;
@@ -76,9 +75,6 @@ mod birth;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod chain;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod checkpoint;
 #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "Verus proves that nothing here panics.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod charges;
@@ -90,8 +86,6 @@ mod control_order;
 mod cut;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decided;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod evidence;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_index;
@@ -103,8 +97,6 @@ mod quiet;
 mod replay_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod replay_w31_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod roots;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -127,8 +119,7 @@ pub use compared::Served;
 pub use staged::StagedFrame;
 pub(crate) use staged::BoundRows;
 pub use visit::Replayed;
-pub use cut::{BoundaryError, OwnTip, SegmentOpening, SegmentStart};
-use cut::{CutReplay, FrameSegment, Misplaced, OwnError};
+use cut::{CutReplay, Misplaced, OwnError};
 
 /// The chain of a database log's frame digests.
 pub type FrameChain = chain::FrameChain<rtdb_storage_encoding::hash::Digest>;
@@ -172,8 +163,8 @@ impl ReplayError {
         Self::Failed { error, resume }
     }
 
-    fn extension(state: Committed, at: Lsn, through: Lsn, kind: ExtensionKind, anchor: Option<u64>) -> Self {
-        if checkpoint::resumable(state.head.0, at.0, through.0, anchor) {
+    fn extension(state: Committed, at: Lsn, through: Lsn, kind: ExtensionKind) -> Self {
+        if replay_order::resumable(state.head.0, at.0, through.0) {
             Self::Extension { at, through, kind, resume: Box::new(state) }
         } else {
             Self::failed(refused_at(kind.anomaly(), at), None)
@@ -184,13 +175,49 @@ impl ReplayError {
 /// `error`, met by a replay at the record `at`.
 pub fn refused_at(error: Anomaly, at: Lsn) -> Anomaly { error.with_context(rtdb_tx_contract::errors::REFUSED_RECORD, at.0.into()) }
 
-fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayError {
-    match error {
-        ScanError::Trimmed { floor } => ReplayError::failed(segment_log_error(SegmentLogError::Trimmed { base: floor }), resume),
-        ScanError::Gap => ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), resume),
-        ScanError::Regressed => ReplayError::Regressed(rtdb_log::errors::regressed("the retained history moved backwards during replay")),
-        ScanError::Read(error) => ReplayError::failed(segment_log_error(error), resume),
+/// The frame of `database` at `at`. `None` where an installed root covers it, so the log let it go.
+async fn frame_at(log: &dyn RtdbLog, database: DatabaseId, at: Lsn) -> Result<Option<Frame>> {
+    let refusal = match log.read(database, at, at) {
+        Ok(mut frames) => match frames.next().await {
+            Some(Ok((found, frame))) if found == at => return Ok(Some(frame)),
+            Some(Err(refusal)) => refusal,
+            Some(Ok(_)) | None => StorageRefusal::IntegrityFault,
+        },
+        Err(refusal) => refusal,
+    };
+    match log.durable_root(database).await.map_err(StorageRefusal::anomaly)? {
+        Some(root) if root.cursor().through() >= at => Ok(None),
+        _ => Err(refusal.anomaly()),
     }
+}
+
+/// Why a read or an opening of the record at `next` ended. The log names no trim in a refusal, so its installed root is asked.
+async fn stopped(log: &dyn RtdbLog, database: DatabaseId, next: Lsn, error: Anomaly) -> WarmStop {
+    let Ok(Some(root)) = log.durable_root(database).await else { return WarmStop::Failed(error) };
+    match root.cursor().next() {
+        Some(floor) if next < floor => WarmStop::Trimmed(floor),
+        _ => WarmStop::Failed(error),
+    }
+}
+
+/// The key of a record goes only once an installed root covers it, so above the root an erased one is damage.
+fn erased_record(at: Lsn) -> Anomaly {
+    refused_at(Anomaly::from_code(rtdb_log::errors::RECORD_OPENING, "The key of a retained record was erased"), at)
+}
+
+fn trimmed(floor: Lsn) -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::HISTORY_WINDOW, format!("The log holds no record below {}", floor.0))
+}
+
+/// What a register says of a head that no writer serves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RecordedCut {
+    pub time_micros: Option<i64>,
+    pub frame_digest: Option<[u8; 32]>,
+}
+
+impl RecordedCut {
+    pub fn parked(time_micros: Option<i64>, frame_digest: Option<[u8; 32]>) -> Self { Self { time_micros, frame_digest } }
 }
 
 /// The buffers those reads go through.
@@ -219,8 +246,6 @@ enum CensusTransition {
 /// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the log above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
 pub struct Committed {
     pub transactions: TransactState,
-    frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-    replication: rtdb_log::physical::Replication,
     head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
     readable_schemas: SchemaInventory,
     wal_schemas: Arc<rtdb_format::batch_ipc::SchemaRegistry>,
@@ -231,21 +256,14 @@ pub struct Committed {
     /// ([`TransactState::apply_prefetched`]).
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     /// The first position this state retains, never above `head + 1`. An opening sets `head` right below it
-    /// ([`Committed::over`]). A trim moves it only to a floor the log reported on a read of a position at or below
-    /// `head + 1`: a delivered record lies at or above its page's floor (`replay_order::admits_page_position`), and a
-    /// trimmed read keeps the prefix only when the floor is `head + 1` (`replay_order::after_trim`). Applying a record
-    /// only raises `head`. Lean `RTDB.System.Multi.SuccessionTokens.floor_bound`.
+    /// ([`Committed::over`]). Only an installed root moves it, to the position after its cut ([`Committed::observe_root`]).
+    /// Lean `RTDB.System.Multi.SuccessionTokens.floor_bound`.
     pub floor: Lsn,
     /// See [`Self::last_masking`].
     last_masking: Lsn,
-    /// Where the log began when this state opened or was last trimmed, never above `floor`. It lies below `floor` after an
-    /// open that left out the records under its image ([`checkpoint::first_replayed`]), and where a state opened from a root
-    /// object read a log that begins below it. This state holds no record from here to `floor`. A user that needs one reads
-    /// the log, and then the archive, and never takes its absence here for an answer.
-    pub log_floor: Lsn,
     pub head: Lsn,
     /// The register's time evidence when this state was opened at a cold head.
-    recorded_cut: Option<rtdb_log::scoped_head::RecordedCut>,
+    recorded_cut: Option<RecordedCut>,
     pub epoch: WriterEpoch,
     /// The records applied since the image opened, and the cut they give the head. `head` and `epoch` move only with it
     /// ([`Committed::reach`]).
@@ -283,8 +301,9 @@ pub struct Committed {
     pub witnessed: Option<rtdb_domain::lapse::DurableTimeFact>,
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
-    /// The last signed packet whose records this state consumed, read from the log or acknowledged to its writer.
-    consumed: Option<ConsumedTo>,
+    /// The newest verified position of the log that this state applied through: that of the installed root it opened from, or
+    /// of a packet that was acknowledged to its writer.
+    consumed: Option<LogCursor>,
     /// The position this state opened at, before it took a record.
     opened: Lsn,
     resident_frames: frame_index::Index,
@@ -315,12 +334,12 @@ impl Binding {
 /// Encode a recorded decision. The header states and the body records the one decision given, whatever `entry` held before.
 /// A decision whose body already went into `entry` is read back from it.
 pub async fn encode_decided(
-    frame: rtdb_log::segment_log::CapturedFrame,
-    entry: &mut rtdb_log::segment_log::Entry<rtdb_format_keys::log_record::ContinuingRecord>,
+    frame: crate::log_entry::CapturedFrame,
+    entry: &mut Entry<Record>,
     decision: RecordedDecision,
-) -> Result<(rtdb_log::segment_log::PreparedFrame, RecordedDecision)> {
+) -> Result<(PreparedFrame, RecordedDecision)> {
     let basis = rtdb_storage_encoding::coord::Cut::new(
-        frame.log().database.into_bytes(),
+        frame.database().into_bytes(),
         frame.coordinates().version(frame.at())?.0,
     );
     let (decision, sealed) = decision.materialize()?.seal(|tx| crate::log_entry::tx_continuing_hints(tx, basis))?;
@@ -415,7 +434,7 @@ fn require_fits(body: &rtdb_history::Entry) -> Result<()> {
         replay_step::extend_small_record(prefix, section.bytes().len())
     });
     if small.is_some() { return Ok(()); }
-    rtdb_log::segment_log::require_record_fits(&crate::log_entry::encode_continuing(&Record::Beacon, body)?)
+    require_record_fits(&crate::log_entry::encode_continuing(&Record::Beacon, body)?)
 }
 
 /// Says of an erase that fits no record that it did nothing and that no setting changes that. A caller would otherwise repeat it.
@@ -532,15 +551,14 @@ fn bound_section_schema(bound: rtdb_history::BoundSection) -> rtdb_storage_encod
 }
 
 enum WarmStop {
-    Scan(ScanError),
+    /// The log begins at this position, above the next one that was wanted.
+    Trimmed(Lsn),
     Failed(Anomaly),
     Regressed(Anomaly),
     Extension(Lsn, ExtensionKind),
-    Reopen,
-    Unseeded(Anomaly),
+    /// This state cannot go on, and one that opens from a newer root can.
+    Reopen(Anomaly),
 }
-
-type ReplayCheckpoint = (Lsn, AdmittedSchemas, [u8; 32], Lsn);
 
 #[derive(Default)]
 struct FrameEffects {
@@ -549,38 +567,26 @@ struct FrameEffects {
     receipt: Option<Receipt>,
 }
 
+/// A log with the codec of the database whose frames it is asked for.
+#[derive(Clone, Copy)]
+struct LogView<'a> {
+    log: &'a dyn RtdbLog,
+    codec: &'a RecordCodec,
+}
+
 struct CheckedEntry {
     /// This entry as the next record of the prefix. Only an entry at the next position under no older epoch has one.
     due: standing::Due,
     admission: Option<SchemaAdmitted>,
     batch: Option<EntryBatch>,
-    segment: FrameSegment,
-}
-
-impl SegmentStart {
-    /// Project the same genesis facts for a writer and a seated replay.
-    pub fn of(genesis: &rtdb_log::physical::SegmentGenesis) -> Self {
-        cut::segment_start(
-            rtdb_storage_encoding::coord::Lsn(genesis.base.0),
-            matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Segment { .. }),
-        )
-    }
-}
-
-impl FrameSegment {
-    /// Where `lsn` lies among the segments `log`'s seat reads.
-    fn of(log: &SegmentLog, lsn: Lsn) -> Self {
-        let Some(seat) = log.seat() else { return Self::Unknown };
-        let stand = seat.stand();
-        let Some((segment, _)) = stand.segment_holding(lsn) else { return Self::Unknown };
-        SegmentStart::of(&segment.genesis).locate(rtdb_storage_encoding::coord::Lsn(lsn.0))
-    }
+    /// Whether the cut that a restore names is proven. True of an entry that restores nothing.
+    proven: bool,
 }
 
 impl CheckedEntry {
     fn check_sections(
         due: standing::Due, entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, inventory: &SchemaInventory,
-        cell: Option<&str>,
+        log: Option<LogView<'_>>,
     ) -> Result<Self> {
         require_base_entry(entry)?;
         let admission = entry.sections.decode_section::<SchemaAdmitted>()?;
@@ -588,24 +594,9 @@ impl CheckedEntry {
             inventory.require_reads(admission)?;
         }
         let batch = open_entry_batch(entry, predecessor)?;
-        let batch = check_trust_batch(entry, batch, cell)?;
-        Ok(Self { due, admission, batch, segment: FrameSegment::Unknown })
-    }
-
-    fn next_admissions(
-        &self, sections: &rtdb_history::Entry, previous: &AdmittedSchemas, inventory: &SchemaInventory,
-    ) -> Result<AdmittedSchemas> {
-        use rtdb_history::lineage::Restored;
-        use rtdb_storage_encoding::schema::Schema;
-
-        let mut next = match &self.admission {
-            Some(admission) => previous.apply(admission.clone(), inventory)?,
-            None => previous.clone(),
-        };
-        if let Some(EntryBatch::Application(_)) = &self.batch {
-            next = admit_application_sections(sections, next, inventory)?;
-        }
-        Ok(next)
+        let batch = check_trust_batch(entry, batch, log.and_then(|view| view.codec.cell()))?;
+        let proven = crate::restore_proof::proves_restore(&entry.sections, log.map(|view| view.log))?;
+        Ok(Self { due, admission, batch, proven })
     }
 }
 
@@ -635,74 +626,8 @@ fn check_trust_batch(entry: &Entry<Record>, batch: Option<EntryBatch>, cell: Opt
     Ok(batch)
 }
 
-fn admit_application_sections(
-    sections: &rtdb_history::Entry, mut next: AdmittedSchemas, inventory: &SchemaInventory,
-) -> Result<AdmittedSchemas> {
-    use rtdb_fold_persisted::history::{InstantSeriesDelta, OwnerCounterEdit, SetGlobals};
-    if let Some(edit) = sections.decode_section::<InstantSeriesDelta>()? { next = edit.admit(&next, inventory)?; }
-    if let Some(edit) = sections.decode_section::<SetGlobals>()? { next = edit.admit(&next, inventory)?; }
-    if let Some(edit) = sections.decode_section::<OwnerCounterEdit>()? { next = edit.admit(&next, inventory)?; }
-    Ok(next)
-}
-
 fn no_retained_admission_basis() -> Anomaly {
     invalid("Retained trust replay requires the authenticated admission basis at its predecessor")
-}
-
-/// What the frames an opened root covers are checked from: the admissions and the frame chain at their predecessor.
-/// `map` is `None` over a fork child's birth, whose inherited admissions no record of its own log names.
-struct RetainedAdmissions {
-    map: Option<AdmittedSchemas>,
-    chain: [u8; 32],
-}
-
-impl RetainedAdmissions {
-    fn new(map: AdmittedSchemas, chain: [u8; 32]) -> Self { Self { map: Some(map), chain } }
-
-    fn forked(database: Uuid) -> Self { Self { map: None, chain: chain_seed(database) } }
-
-    /// The basis of a log whose first retained frame is its database's first record. An imported birth starts from the
-    /// admissions and the chain of its image, which that record binds; any other birth starts from none and the seed.
-    async fn born(
-        database: Uuid, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, first: Option<&Retained<DecodedEntry>>,
-    ) -> Result<Self> {
-        let Some(first) = first.filter(|first| first.entry.imported.is_some()) else {
-            return Ok(Self::new(AdmittedSchemas::default(), chain_seed(database)));
-        };
-        let born = birth_root(database, catalogs).await?;
-        let birth = Committed::from_cold(database, catalogs, receipt_retention, born.root()).await?;
-        first.entry.check_import(first.at, &birth)?;
-        let root = birth.newest_root().ok_or_else(no_retained_admission_basis)?;
-        Ok(Self::new(birth.transactions.head().meta.admitted_schemas().clone(), root.root_publish.chain))
-    }
-
-    // A publication beyond the requested end is represented at its covered cut.
-    // That position can also be the real publication position of the floor basis.
-    async fn at_basis(
-        database: Uuid, basis: &RootPublish, selected: &RootPublish, head: &HeadState, catalogs: &ReplayCatalogs,
-    ) -> Result<Self> {
-        let map = if basis == selected {
-            head.meta.admitted_schemas().clone()
-        } else {
-            let object = rtdb_fold_persisted::catalog::roots::root(database, basis);
-            rtdb_fold_persisted::catalog::roots::open(object, basis, catalogs).await?
-                .meta.admitted_schemas().clone()
-        };
-        Ok(Self::new(map, basis.chain))
-    }
-
-    fn advance(
-        &mut self, checked: &CheckedEntry, sections: &rtdb_history::Entry, inventory: &SchemaInventory, digest: [u8; 32],
-    ) -> Result<()> {
-        if let Some(map) = &mut self.map { *map = checked.next_admissions(sections, map, inventory)?; }
-        self.chain = rtdb_fold_core::digest::chain_link(self.chain, digest);
-        Ok(())
-    }
-
-    fn confirm(&self, map: &AdmittedSchemas, chain: &[u8; 32]) -> Result<()> {
-        if self.map.as_ref().is_none_or(|replayed| replayed == map) && &self.chain == chain { return Ok(()); }
-        Err(invalid("The retained admission history disagrees with its catalog checkpoint"))
-    }
 }
 
 enum ReplayPreparation {
@@ -785,17 +710,16 @@ pub struct PendingCut {
     pub tip: CutTip,
     /// The frame chain at [`Self::through`], which the cut's root must name.
     chain: Option<FrameChain>,
-    /// Where the records the image holds end on the keeper chain.
-    pub consumed: ImageEnd,
+    /// The verified position of the log at [`Self::through`], where this state holds one.
+    pub consumed: Option<LogCursor>,
 }
 
 /// What a pending cut's root covers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CutTip {
-    /// The cutting writer's own tip, with its committed seal over it: the replay check of an `Own` cut.
-    Own(rtdb_log::physical::BatchSeal),
-    /// The boundary `end` a claim's first record follows: the root is the replay basis at the end of the sealed segment
-    /// its segment continues, checkpointed by that segment's fence.
+    /// The cutting writer's own tip.
+    Own,
+    /// The boundary `end` that the first record of a takeover follows: the root is the replay basis there.
     Boundary { end: Lsn },
 }
 
@@ -840,13 +764,13 @@ pub enum RootCover {
     Opened,
     /// This node applied the publication with no row and no batch time live at or below its cut.
     Complete(Covered),
-    /// This node applied the publication while a batch time it claims was in no file. The log holds that time, so no
-    /// segment goes for this root. The next cut writes the time, and its root covers it.
+    /// This node applied the publication while a batch time it claims was in no file. The log holds that time, so it is
+    /// not trimmed for this root. The next cut writes the time, and its root covers it.
     TimesLive,
 }
 
 impl RootPublished {
-    /// Whether a segment below the root may go once its coverage is durable.
+    /// Whether the log below the root may go once its coverage is durable.
     pub fn releases_log(&self) -> bool { replay_step::root_releases_log(matches!(self.cover, RootCover::TimesLive)) }
 
     /// Whether `publish` names this root again: a root is its `through` and its digest together, and an equal image
@@ -892,33 +816,10 @@ impl DecodedEntry {
     }
 }
 
-/// The root publications and the coverage that `frames` record, which a replay leaves out of a log that begins at `floor`.
-/// The newest root can be published and not yet covered. Its own records then name no covered root, and a takeover would be
-/// refused for a covered root that only these frames name.
-///
-/// A coverage whose publication lies below `floor` is left out. A drop goes no further than a covered root, and the
-/// publication of that root lies above it, so the newest covered root always keeps both its records.
-fn observed_roots(
-    frames: impl Iterator<Item = Retained<DecodedEntry>>, floor: Lsn,
-) -> Result<rtdb_reclaim_ledger::root_history::RootHistory> {
-    let mut history = rtdb_reclaim_ledger::root_history::RootHistory::default();
-    for Retained { at, entry, .. } in frames {
-        let sections = &entry.entry.sections;
-        if let Some(publish) = sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()? {
-            history.publish(at.0, (publish.0.through.0, publish.0.root))?;
-        } else if let Some(covered) = sections.decode_section::<rtdb_fold_persisted::sections::RootCovered>()?
-            && replay_step::root_covered_at_or_above_floor(covered.publication, floor.0)
-        {
-            history.cover(at.0, covered.publication, (covered.through, covered.root))?;
-        }
-    }
-    Ok(history)
-}
-
 /// Folds one witness of a frame into the `newest` fact and answers the bound of a head that held `bound` before
 /// ([`newest_fact::fold`]). The already-widened lower bound never falls, as the writer that folded it kept it.
 fn fold_fact(
-    newest: &mut Option<rtdb_domain::lapse::DurableTimeFact>, bound: Option<Timestamp>, folded: &rtdb_log::FoldedWitness,
+    newest: &mut Option<rtdb_domain::lapse::DurableTimeFact>, bound: Option<Timestamp>, folded: &FoldedWitness,
 ) -> Timestamp {
     let fact = folded.durable_fact();
     newest_fact::fold(newest, bound, fact, fact.safe_lower_us(), rtdb_domain::lapse::DurableTimeFact::max_floor)
@@ -946,18 +847,10 @@ fn invalid_import(reason: birth::Refusal) -> Anomaly {
     })
 }
 
-/// The birth root of a log that starts at its first position and names no other root. Its creator wrote that object before
-/// the log, so an absent one is a lost object and not a new database.
-async fn birth_root(
-    database: Uuid, catalogs: &ReplayCatalogs,
-) -> Result<birth::Opening<rtdb_fold_persisted::durable_roots::Opened<rtdb_fold_persisted::durable_roots::ColdRoot>>> {
-    use rtdb_fold_persisted::durable_roots::{ColdRoot, Opened, birth_object};
-    let stored = birth_object(catalogs.store.as_ref(), database).await?.map(|image| image.opened()).transpose()?;
-    birth::opening(stored, |root: &Opened<ColdRoot>| matches!(root.root(), ColdRoot::Empty { .. } | ColdRoot::Imported(_)))
-        .map_err(|refused| invalid(match refused {
-            birth::Unopened::Missing => "The birth root of a log with no published root is missing",
-            birth::Unopened::Foreign => "The birth root of a log with no published root begins another log",
-        }))
+/// The root that the log of `database` goes on from. A log has one from its birth on.
+async fn installed_root(log: &dyn RtdbLog, database: DatabaseId) -> Result<DurableRoot> {
+    log.durable_root(database).await.map_err(StorageRefusal::anomaly)?
+        .ok_or_else(|| invalid("The log of the database names no root"))
 }
 
 /// A single-owner publication records its history readers at this root.
@@ -972,13 +865,6 @@ impl Committed {
     /// The lower bound on now that the head folded from every witness of its log, equal wherever the replay began.
     pub fn witnessed_bound(&self) -> Option<rtdb_domain::lapse::WitnessedLower> {
         self.transactions.head().meta.witnessed_lo().map(rtdb_domain::lapse::WitnessedLower::from_persisted_widened)
-    }
-
-    /// The state as one of `db_log`: what its frames assert, and the replication its seals are verified under.
-    pub fn with_log_shape(mut self, db_log: &SegmentLog) -> Self {
-        self.frame_facts = db_log.facts();
-        self.replication = db_log.replication();
-        self
     }
 
     /// Compact Schema-ID registry retained across WAL replay, recovery, and follower catch-up.
@@ -1158,23 +1044,22 @@ impl Committed {
         )
     }
 
-    /// Certify an unchanged complete prefix without moving it into replay. The answer is the round that found the head there.
-    pub async fn verify_unchanged_head(&self, db_log: &SegmentLog) -> Result<Option<FreshEnd>> {
+    /// Certify an unchanged complete prefix without moving it into replay. The answer is the end of the log that was found there.
+    pub async fn verify_unchanged_head(&self, log: &dyn RtdbLog, codec: &RecordCodec) -> Result<Option<Lsn>> {
         if self.tail.is_none() {
             return Ok(None);
         }
-        let end = db_log.held_end().await.map_err(segment_log_error)?;
-        let head = Lsn(end.head());
+        let head = log.tip(codec.database_id()).await.map_err(StorageRefusal::anomaly)?;
         match replay_order::resume(self.head.0, head.0, false) {
             replay_order::Resume::Regressed => return Err(rtdb_log::errors::tip_regressed(head, self.head)),
             replay_order::Resume::Current => (),
             replay_order::Resume::Verify | replay_order::Resume::Advance(_) => return Ok(None),
         }
-        let Some(bytes) = db_log.unchanged_tail(self.head, self.log_floor).await? else { return Ok(None); };
-        if self.replayed_anchor(db_log, self.head, &bytes)?.is_none() {
+        let Some(frame) = frame_at(log, codec.database_id(), self.head).await? else { return Ok(None); };
+        if self.replayed_anchor(codec, self.head, &frame).await?.is_none() {
             return Err(rtdb_log::errors::record_changed(self.head));
         }
-        Ok(Some(end))
+        Ok(Some(head))
     }
 
     /// Evidence of a journalled publication for promotion from a different opening.
@@ -1188,19 +1073,15 @@ impl Committed {
         })
     }
 
-    /// Whether this pre-warmed prefix's committed tip frame matches `db_log` at `self.head` (non-trimmed and exact
-    /// frame/digest continuity), proving `db_log` continues the same branch rather than a restored or replaced one.
-    pub async fn verify_branch_prefix(&self, db_log: &SegmentLog) -> Result<bool> {
+    /// Whether this pre-warmed prefix's committed tip frame is the one that the log holds at `self.head`, so the log
+    /// continues the same branch rather than a restored or replaced one.
+    pub async fn verify_branch_prefix(&self, log: &dyn RtdbLog, codec: &RecordCodec) -> Result<bool> {
         // The caller can reuse an exact opening root separately. An extension requires a retained tip.
         if self.records.is_empty() {
             return Ok(false);
         }
-        let mut records = db_log.records_for_replay(self.head..=self.head);
-        match records.next().await {
-            Some(Ok((lsn, bytes))) => self.replayed_anchor(db_log, lsn, &bytes).map(|digest| digest.is_some()),
-            None | Some(Err(ScanError::Trimmed { .. })) => Ok(false),
-            Some(Err(error)) => Err(replay_scan_failure(error, None).into_anomaly()),
-        }
+        let Some(frame) = frame_at(log, codec.database_id(), self.head).await? else { return Ok(false) };
+        self.replayed_anchor(codec, self.head, &frame).await.map(|digest| digest.is_some())
     }
 
     /// A state over `head`, with no log record applied yet.
@@ -1243,12 +1124,11 @@ impl Committed {
         ));
         Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory)).with_reports(Arc::clone(&catalogs.reports)).with_adapter_receipt_retention(receipt_retention),
-            frame_facts: &rtdb_frame_evidence::frame_facts::AlignedFacts, replication: rtdb_log::physical::Replication::Standard,
             head_extension: catalogs.head_extension,
             readable_schemas: catalogs.schemas()?, wal_schemas: Arc::new(rtdb_format::batch_ipc::SchemaRegistry::new()),
             wal_emitted: Arc::new(std::sync::RwLock::new(std::collections::BTreeSet::new())),
             prepared_census: None, erase_reader: Arc::clone(&catalogs.erase_reader), buffers,
-            floor, last_masking: predecessor, log_floor: floor, head: predecessor, recorded_cut: None, imported_digest: None,
+            floor, last_masking: predecessor, head: predecessor, recorded_cut: None, imported_digest: None,
             epoch: WriterEpoch(0), standing, forked: None, pending_fork: None,
             records: Vec::new(), entry_sections: Vec::new(), charges: charges::empty(),
             stream: fixed.unwrap_or_default(),
@@ -1392,141 +1272,156 @@ impl Committed {
     }
 
     pub async fn read_through(
-        db_log: &SegmentLog,
+        log: &dyn RtdbLog, codec: &RecordCodec,
         catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
-        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await
+        let Some(state) = previous else {
+            let state = Self::open(log, codec, catalogs, receipt_retention, end, None).await
+                .map_err(|error| ReplayError::failed(error, None))?;
+            return state.read_on(log, codec, catalogs, receipt_retention, end, None).await;
+        };
+        match replay_order::resume(state.head.0, end.0, !state.records.is_empty()) {
+            replay_order::Resume::Regressed => Err(ReplayError::Regressed(rtdb_log::errors::tip_regressed(end, state.head))),
+            replay_order::Resume::Current => Ok(state),
+            replay_order::Resume::Verify => {
+                let verify = Some(state.head);
+                state.read_on(log, codec, catalogs, receipt_retention, end, verify).await
+            }
+            replay_order::Resume::Advance(_) => state.read_on(log, codec, catalogs, receipt_retention, end, None).await,
+        }
     }
 
-    /// Reads the log to its end, and answers the round that gave the end it read to. No other reading of the head says what the prefix holds.
+    /// Reads the log to its end, and answers the end it read to. No other reading of the log says what the prefix holds.
     pub async fn read_head(
-        db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, previous: Option<Self>,
-    ) -> std::result::Result<(Self, FreshEnd), ReplayError> {
-        let end = match db_log.held_end().await {
-            Ok(end) => end,
-            Err(error) => return Err(ReplayError::failed(segment_log_error(error), previous)),
-        };
-        Self::read_prefix(db_log, catalogs, receipt_retention, Lsn(end.head()), previous).await.map(|state| (state, end))
-    }
-
-    /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `RootPublish` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.
-    async fn read_prefix(
-        db_log: &SegmentLog,
-        catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
-        end: Lsn,
+        log: &dyn RtdbLog, codec: &RecordCodec, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
         previous: Option<Self>,
-    ) -> std::result::Result<Self, ReplayError> {
-        let Some(mut state) = previous else {
-            return Self::open(db_log, catalogs, receipt_retention, end, None).await;
+    ) -> std::result::Result<(Self, Lsn), ReplayError> {
+        let end = match log.tip(codec.database_id()).await {
+            Ok(end) => end,
+            Err(refusal) => return Err(ReplayError::failed(refusal.anomaly(), previous)),
         };
-        state = state.with_log_shape(db_log);
-        let advance = match replay_order::resume(state.head.0, end.0, !state.records.is_empty()) {
-            replay_order::Resume::Regressed => return Err(ReplayError::Regressed(rtdb_log::errors::tip_regressed(end, state.head))),
-            replay_order::Resume::Current => return Ok(state),
-            replay_order::Resume::Verify => None,
-            replay_order::Resume::Advance(from) => Some(from),
-        };
-        let (verify, from) = replay_w50_step::warm_start(state.head.0, advance);
-        state.read_warm(db_log, catalogs, receipt_retention, end, Lsn(from), verify.map(Lsn)).await
+        Self::read_through(log, codec, catalogs, receipt_retention, end, previous).await.map(|state| (state, end))
     }
 
-    async fn read_warm(
-        self, db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
-        end: Lsn, from: Lsn, mut verify: Option<Lsn>,
+    /// Applies the records above the head through `end`. `verify` is the head itself, where the record that the log holds
+    /// there is compared first.
+    async fn read_on(
+        self, log: &dyn RtdbLog, codec: &RecordCodec, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
+        end: Lsn, mut verify: Option<Lsn>,
     ) -> std::result::Result<Self, ReplayError> {
         let mut state = self;
-        match state.resume_warm(db_log, from, end, &mut verify).await {
-            Ok(()) => state.finish_read(end, verify.is_some()),
-            Err(WarmStop::Reopen) => {
-                let expected = state.stream_fixed.then_some(state.stream);
-                Self::open(db_log, catalogs, receipt_retention, end, expected).await
-            }
-            Err(WarmStop::Scan(error)) => Err(replay_scan_failure(error, Some(state))),
-            Err(WarmStop::Failed(error)) => Err(ReplayError::failed(error, Some(state))),
-            Err(WarmStop::Unseeded(error)) => Err(ReplayError::failed(error, None)),
-            Err(WarmStop::Regressed(error)) => Err(ReplayError::Regressed(error)),
-            Err(WarmStop::Extension(lsn, kind)) => Err(ReplayError::extension(state, lsn, end, kind, None)),
+        loop {
+            let error = match state.resume(log, codec, end, &mut verify).await {
+                Ok(()) => return state.finish_read(end, verify.is_some()),
+                Err(WarmStop::Trimmed(floor)) => trimmed(floor),
+                Err(WarmStop::Reopen(error)) => error,
+                Err(WarmStop::Failed(error)) => return Err(ReplayError::failed(error, Some(state))),
+                Err(WarmStop::Regressed(error)) => return Err(ReplayError::Regressed(error)),
+                Err(WarmStop::Extension(at, kind)) => return Err(ReplayError::extension(state, at, end, kind)),
+            };
+            let expected = state.stream_fixed.then_some(state.stream);
+            let newer = Self::open(log, codec, catalogs, receipt_retention, end, expected).await
+                .map_err(|error| ReplayError::failed(error, None))?;
+            // Each opening starts from a newer root than the last, so this ends.
+            if newer.opened <= state.opened { return Err(ReplayError::failed(error, None)); }
+            state = newer;
+            verify = None;
         }
     }
 
-    async fn resume_warm(
-        &mut self, db_log: &SegmentLog, mut from: Lsn, end: Lsn, verify: &mut Option<Lsn>,
+    async fn resume(
+        &mut self, log: &dyn RtdbLog, codec: &RecordCodec, end: Lsn, verify: &mut Option<Lsn>,
     ) -> std::result::Result<(), WarmStop> {
-        loop {
-            match self.scan_warm(db_log, from, end, verify).await {
-                Err(WarmStop::Scan(ScanError::Trimmed { floor })) => {
+        let started = self.head;
+        while verify.is_some() || self.head < end {
+            match self.scan(log, codec, end, verify).await {
+                Ok(()) => break,
+                Err(WarmStop::Trimmed(floor)) => {
                     self.retain_after_trim(*verify, end, floor)?;
                     *verify = None;
-                    from = floor;
                     self.trim_to(floor);
                 }
-                Err(WarmStop::Scan(ScanError::Read(SegmentLogError::Extension { at, kind }))) => {
-                    return Err(if verify.is_some() { WarmStop::Unseeded(kind.anomaly()) }
-                        else { WarmStop::Extension(at, kind) });
-                }
-                outcome => return outcome,
+                Err(stop) => return Err(stop),
             }
         }
+        // Only a root that this state knows can have been installed, so nothing else asks the log for one.
+        let published = self.newest_root().map(|root| root.root_publish.through);
+        if self.head > started && published.is_some_and(|through| through >= self.floor)
+            && let Ok(Some(root)) = log.durable_root(codec.database_id()).await
+        {
+            self.observe_root(&root);
+        }
+        Ok(())
     }
 
     fn retain_after_trim(&self, verify: Option<Lsn>, end: Lsn, floor: Lsn) -> std::result::Result<(), WarmStop> {
         let unread = match verify {
             Some(at) => at,
-            None => self.head.next().ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Unseeded)?,
+            None => self.head.next().ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?,
         };
         match replay_order::after_trim(unread.0, verify.map(|at| at.0), end.0, floor.0) {
             replay_order::TrimProgress::RetainPrefix => Ok(()),
-            replay_order::TrimProgress::Restart => Err(WarmStop::Reopen),
-            replay_order::TrimProgress::Unavailable => Err(WarmStop::Scan(ScanError::Trimmed { floor })),
+            replay_order::TrimProgress::Restart => Err(WarmStop::Reopen(trimmed(floor))),
+            replay_order::TrimProgress::Unavailable => Err(WarmStop::Failed(trimmed(floor))),
         }
     }
 
-    async fn scan_warm(
-        &mut self, db_log: &SegmentLog, from: Lsn, end: Lsn, verify: &mut Option<Lsn>,
+    async fn scan(
+        &mut self, log: &dyn RtdbLog, codec: &RecordCodec, end: Lsn, verify: &mut Option<Lsn>,
     ) -> std::result::Result<(), WarmStop> {
-        let mut records = db_log.records_for_replay(from..=end);
-        while let Some(record) = records.next().await {
-            let (lsn, bytes) = record.map_err(WarmStop::Scan)?;
-            self.observe_floor(records.floor());
+        let database = codec.database_id();
+        let mut next = match *verify {
+            Some(at) => at,
+            None => self.head.next().ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?,
+        };
+        let mut frames = match log.read(database, next, end) {
+            Ok(frames) => frames,
+            Err(refusal) => return Err(stopped(log, database, next, refusal.anomaly()).await),
+        };
+        while next <= end {
+            let frame = match frames.next().await {
+                Some(Ok((at, frame))) if at == next => frame,
+                Some(Err(refusal)) => return Err(stopped(log, database, next, refusal.anomaly()).await),
+                Some(Ok(_)) | None => return Err(stopped(log, database, next, StorageRefusal::Transient.anomaly()).await),
+            };
             if let Some(at) = verify.take() {
-                let digest = self.replayed_anchor(db_log, lsn, &bytes).map_err(WarmStop::Failed)?
-                    .ok_or_else(|| WarmStop::Regressed(rtdb_log::errors::record_changed(at)))?;
-                self.tail = Some(digest);
+                match self.replayed_anchor(codec, at, &frame).await {
+                    Ok(Some(digest)) => self.tail = Some(digest),
+                    Ok(None) => return Err(WarmStop::Regressed(rtdb_log::errors::record_changed(at))),
+                    Err(error) => {
+                        *verify = Some(at);
+                        return Err(stopped(log, database, at, error).await);
+                    }
+                }
             } else {
-                Self::apply_warm(self, db_log, lsn, &bytes).await?;
+                self.apply_frame(LogView { log, codec }, next, &frame).await?;
             }
-            self.stand_on(records.consumed()).map_err(WarmStop::Regressed)?;
+            if next == end { break; }
+            next = next.next().ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?;
         }
         Ok(())
     }
 
-    fn observe_floor(&mut self, floor: Option<Lsn>) {
-        if let Some(floor) = floor {
-            if replay_w31_step::raises_floor(self.floor.0, floor.0) {
-                self.trim_to(floor);
-            }
-            self.log_floor = floor;
-        }
-    }
-
-    async fn apply_warm(state: &mut Self, db_log: &SegmentLog, lsn: Lsn, bytes: &[u8]) -> std::result::Result<(), WarmStop> {
+    async fn apply_frame(&mut self, view: LogView<'_>, at: Lsn, frame: &Frame) -> std::result::Result<(), WarmStop> {
         let refuse = |error| match ExtensionKind::from_anomaly(&error) {
-            Some(kind) => WarmStop::Extension(lsn, kind),
-            None => WarmStop::Failed(refused_at(error, lsn)),
+            Some(kind) => WarmStop::Extension(at, kind),
+            None => WarmStop::Failed(refused_at(error, at)),
         };
-        let opening = db_log.decode_charged(lsn, bytes).map_err(refuse)?;
-        let stored = <[u8; 32]>::from(Sha256::digest(bytes));
-        opening.check_import(lsn, state).map_err(|error| WarmStop::Failed(refused_at(error, lsn)))?;
-        if let Err(error) = state.apply_log(db_log, lsn, opening.entry, opening.charge).await {
-            // A newer root may cover this cut beyond the requested end.
+        let Some(opening) = view.codec.decode(at, frame, OpeningPurpose::OrderedReplay).await.map_err(refuse)? else {
+            return Err(stopped(view.log, view.codec.database_id(), at, erased_record(at)).await);
+        };
+        let stored = <[u8; 32]>::from(Sha256::digest(&frame.body));
+        opening.check_import(at, self).map_err(|error| WarmStop::Failed(refused_at(error, at)))?;
+        if let Err(error) = self.apply_log(view.log, view.codec, at, opening.entry, opening.charge).await {
+            // The objects of an older root go once a newer one is installed.
             if error.code == rtdb_fold_persisted::errors::ROOT_COLLECTED {
-                return Err(WarmStop::Reopen);
+                return Err(WarmStop::Reopen(error));
             }
             return Err(refuse(error));
         }
-        state.read_back(stored, opening.digest).map_err(WarmStop::Regressed)
+        self.read_back(stored, opening.digest).map_err(WarmStop::Regressed)
     }
 
     /// An exhausted stream can release a read only at its exact target
@@ -1536,272 +1431,30 @@ impl Committed {
             replay_order::Resume::Current => Ok(self),
             replay_order::Resume::Regressed => Err(ReplayError::Regressed(rtdb_log::errors::tip_regressed(end, self.head))),
             replay_order::Resume::Verify | replay_order::Resume::Advance(_) =>
-                Err(ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), Some(self))),
+                Err(ReplayError::failed(StorageRefusal::Transient.anomaly(), Some(self))),
         }
     }
 
-    /// Opens at `end` (§2.9) from the newest root whose `through` is at or below `end`, found anywhere in the retained
-    /// log: a checkpoint at `p` serves every read at or after `p` (`Logkeeper.Fold.Fold.clean_reads`), and a root's
-    /// `RootPublish` lies after its `through`. A root published after `end` opens as its root object at its cut's tip
-    /// ([`Self::from_root_object`]). The retained suffix is at most one flush cut plus the unpublished budget, so reading
-    /// all of it before choosing the root is bounded by configuration.
+    /// Opens the image of the root that the log goes on from, which serves every read at or after its cut
+    /// (`Logkeeper.Fold.Fold.clean_reads`). The records above it are at most one flush cut and the unpublished budget. A
+    /// root that the log records above the installed one is replayed as any other record.
     async fn open(
-        db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, end: Lsn,
+        log: &dyn RtdbLog, codec: &RecordCodec, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, end: Lsn,
         expected: Option<FrameCoordinates>,
-    ) -> std::result::Result<Self, ReplayError> {
-        let (floor, mut decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
-            db_log.decode_charged(lsn, bytes).map_err(|error| refused_at(error, lsn))
-        }).await
-            .map_err(|error| ReplayError::failed(error, None))?;
-        let predecessor = floor.previous().ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?;
-        let opened = Self::select_checkpoint(&mut decoded, predecessor, end, &retained_end)?;
-        let (selected, earlier) = (opened.image, opened.basis);
-        let before_publish = selected.as_ref().is_some_and(|image| image.before_publish);
-        let root = selected.map(|image| RootPublished {
-            at: Lsn(image.anchor),
-            root: rtdb_fold_persisted::catalog::roots::root(db_log.database, &image.root),
-            root_publish: image.root,
-            cover: RootCover::Opened,
-        });
-        let retained_end = if opened.interrupted { retained_end } else { RetainedEnd::Complete };
-        let forked = Self::first_fork(&decoded, floor);
-        Self::require_opening(&root, forked.is_some(), floor, &retained_end)?;
-        // A regional replacement with no root of its own opens from its imported birth root at position zero, which
-        // fixes its stream at the certified cut's version.
-        let born = match (&root, forked) {
-            (None, None) => Some(birth_root(db_log.database, catalogs).await.map_err(|error| ReplayError::failed(error, None))?),
-            _ => None,
-        };
-        let imported = born.as_ref().map(|born| born.root().root()).filter(|cold| cold.imported().is_some());
-        let (head, pending_fork) = Self::open_head(db_log, catalogs, receipt_retention, &root, forked, born.as_ref()).await?;
-        let opened_root = imported.and_then(|cold| cold.imported()).map(imported_root);
-        let covered = Self::covered_admissions(db_log, catalogs, receipt_retention, &head, &root, earlier,
-            forked.is_some(), predecessor, &decoded).await?;
-        let (mut state, checkpoint) = Self::install_checkpoint(head, catalogs, receipt_retention, floor, predecessor,
-            root, opened_root, &covered, &mut decoded).await?;
-        state.bind_opening(before_publish, imported, floor, forked.is_some(), expected)?;
-        state = state.with_log_shape(db_log);
-        state.pending_fork = pending_fork;
-        if replay_w31_step::inherits_base(state.root.is_some(), forked.is_some()) {
-            // The child's first cut writes its pages as a delta over the inherited catalog.
-            state.since_root.delta_base = Some(Arc::clone(state.transactions.head().catalog()));
+    ) -> Result<Self> {
+        let root = installed_root(log, codec.database_id()).await?;
+        let through = root.cursor().through();
+        if !replay_order::admits_checkpoint(through.0, end.0) {
+            return Err(trimmed(through.next().ok_or_else(rtdb_log::errors::exhausted)?));
         }
-        state.read_retained(db_log, end, decoded, checkpoint, covered, retained_end).await
-    }
-
-    fn first_fork(decoded: &[Retained<DecodedEntry>], floor: Lsn) -> Option<ForkedBirth> {
-        decoded.first().filter(|first| first.at == floor && floor == Lsn(1)).and_then(|first| first.entry.entry.fork)
-    }
-
-    fn select_checkpoint(
-        decoded: &mut Vec<Retained<DecodedEntry>>, predecessor: Lsn, end: Lsn, retained_end: &RetainedEnd,
-    ) -> std::result::Result<checkpoint::Opened<RootPublish>, ReplayError> {
-        let extension = match retained_end {
-            RetainedEnd::Complete => None,
-            RetainedEnd::Extension { at, .. } => Some(at.0),
-        };
-        let (scan, extent) = checkpoint::prepare(decoded, predecessor.0, end.0, extension, |frame| {
-            let entry = &frame.entry.entry;
-            let published = entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()?;
-            checkpoint::announced(
-                frame.at.0, published.map(|published| published.0), |root| root.through.0,
-                |root| -> Result<bool> {
-                    Ok(matches!(entry.record, Record::Beacon) && entry.sections.sections().len() == 1
-                        && entry.coordinates.earlier_cut(frame.at, Lsn(root.through.0), root.frontier)?)
-                },
-                || invalid("The retained frame is not an exact catalog publication"),
-            )
-        }).map_err(|error| ReplayError::failed(error, None))?;
-        checkpoint::opening(scan, extent).map_err(|refused| match refused {
-            checkpoint::Refused::NoBasis => ReplayError::failed(no_retained_admission_basis(), None),
-            checkpoint::Refused::Unavailable => ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), None),
-        })
-    }
-
-    fn require_opening(
-        root: &Option<RootPublished>, forked: bool, floor: Lsn, retained_end: &RetainedEnd,
-    ) -> std::result::Result<(), ReplayError> {
-        if replay_w50_step::missing_basis(root.is_some(), forked, floor.0) {
-            if let RetainedEnd::Extension { at, kind } = retained_end {
-                let error = SegmentLogError::Extension { at: *at, kind: *kind };
-                return Err(ReplayError::failed(segment_log_error(error), None));
-            }
-            return Err(ReplayError::failed(invalid("The retained log names no published catalog root"), None));
-        }
-        Ok(())
-    }
-
-    async fn open_head(
-        db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
-        root: &Option<RootPublished>, forked: Option<ForkedBirth>,
-        born: Option<&birth::Opening<rtdb_fold_persisted::durable_roots::Opened<rtdb_fold_persisted::durable_roots::ColdRoot>>>,
-    ) -> std::result::Result<(HeadState, Option<ForkedBirth>), ReplayError> {
-        Ok(match (root, forked) {
-            (Some(root), _) => (rtdb_fold_persisted::catalog::roots::open(root.root, &root.root_publish, catalogs).await
-                .map_err(|error| ReplayError::failed(error, None))?, None),
-            (None, Some(origin)) => {
-                let birth = Self::open_fork_birth(db_log, catalogs, receipt_retention, origin).await?;
-                (birth.transactions.head().clone(), birth.pending_fork)
-            }
-            (None, None) => {
-                let Some(born) = born else {
-                    return Err(ReplayError::failed(invalid("The retained log names no published catalog root"), None));
-                };
-                let state = Self::from_cold(db_log.database, catalogs, receipt_retention, born.root()).await
-                    .map_err(|error| ReplayError::failed(error, None))?;
-                (state.transactions.head().clone(), None)
-            }
-        })
-    }
-
-    async fn open_fork_birth(
-        db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, origin: ForkedBirth,
-    ) -> std::result::Result<Self, ReplayError> {
-        let cold = rtdb_fold_persisted::durable_roots::birth_object(catalogs.store.as_ref(), db_log.database).await
-            .and_then(|image| image.ok_or_else(|| invalid("A fork child has no birth root")))
-            .and_then(|image| image.opened()).map_err(|error| ReplayError::failed(error, None))?;
-        if !matches!(cold.root(), rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_)) {
-            return Err(ReplayError::failed(invalid("The child has no registered fork birth"), None));
-        }
-        let state = Self::from_cold(db_log.database, catalogs, receipt_retention, &cold).await
-            .map_err(|error| ReplayError::failed(error, None))?;
-        if state.pending_fork != Some(origin) {
-            return Err(ReplayError::failed(invalid("The signed fork disagrees with its registered birth"), None));
-        }
+        let image = rtdb_fold_persisted::durable_roots::StoredRoots(catalogs.store.as_ref())
+            .image_of_root(codec.database(), &root).await?
+            .ok_or_else(|| invalid("The installed root of the log names no image"))?;
+        let mut state = Self::from_cold(codec.database(), catalogs, receipt_retention, &image.opened()?).await?;
+        if state.head != through { return Err(invalid("The image of the installed root ends at another position")); }
+        if let Some(stream) = expected { stream.check_aligned(state.head, state.version_at(state.head)?)?; }
+        state.consumed = Some(root.cursor().clone());
         Ok(state)
-    }
-
-    async fn covered_admissions(
-        db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
-        head: &HeadState, root: &Option<RootPublished>, earlier: Option<RootPublish>, forked: bool, predecessor: Lsn,
-        decoded: &[Retained<DecodedEntry>],
-    ) -> std::result::Result<Option<RetainedAdmissions>, ReplayError> {
-        let exact_basis = earlier.as_ref().or_else(|| root.as_ref().map(|image| &image.root_publish)
-            .filter(|publish| publish.through.0 == predecessor.0));
-        Ok(match (root, exact_basis) {
-            (Some(root), Some(basis)) => Some(
-                RetainedAdmissions::at_basis(db_log.database, basis, &root.root_publish, head, catalogs).await
-                    .map_err(|error| ReplayError::failed(error, None))?,
-            ),
-            (Some(_), None) if forked => Some(RetainedAdmissions::forked(db_log.database)),
-            (Some(_), None) if predecessor == Lsn(0) => Some(
-                RetainedAdmissions::born(db_log.database, catalogs, receipt_retention, decoded.first()).await
-                    .map_err(|error| ReplayError::failed(error, None))?,
-            ),
-            _ => None,
-        })
-    }
-
-    async fn install_checkpoint(
-        head: HeadState, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, floor: Lsn, predecessor: Lsn,
-        root: Option<RootPublished>, opened_root: Option<RootPublished>, covered: &Option<RetainedAdmissions>,
-        decoded: &mut Vec<Retained<DecodedEntry>>,
-    ) -> std::result::Result<(Self, Option<ReplayCheckpoint>), ReplayError> {
-        let first = match &root {
-            Some(root) => checkpoint::first_replayed(floor.0, root.root_publish.through.0, covered.is_some())
-                .map(Lsn).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?,
-            None => floor,
-        };
-        let below = decoded.partition_point(|frame| frame.at < first);
-        // Nothing here tells of the records below the retained log, so its predecessor bounds them.
-        let last_masking = decoded[..below].iter().rev().find(|frame| frame.entry.masking).map_or(predecessor, |frame| frame.at);
-        let observed = observed_roots(decoded.drain(..below), floor).map_err(|error| ReplayError::failed(error, None))?;
-        let checkpoint = root.as_ref().map(|root| (
-            Lsn(root.root_publish.through.0), head.meta.admitted_schemas().clone(), root.root_publish.chain, root.at,
-        ));
-        if let (Some((through, expected, chain, _)), Some(admitted)) = (&checkpoint, covered)
-            && *through == predecessor
-        {
-            admitted.confirm(expected, chain).map_err(|error| ReplayError::failed(error, None))?;
-        }
-        let mut state = Self::over(head, catalogs, receipt_retention, first, root.or(opened_root)).await
-            .map_err(|error| ReplayError::failed(error, None))?;
-        state.log_floor = floor;
-        state.last_masking = last_masking;
-        if first > floor { state.inherit_roots(observed); }
-        Ok((state, checkpoint))
-    }
-
-    fn bind_opening(
-        &mut self, before_publish: bool, imported: Option<&rtdb_fold_persisted::durable_roots::ColdRoot>,
-        floor: Lsn, forked: bool, expected: Option<FrameCoordinates>,
-    ) -> std::result::Result<(), ReplayError> {
-        self.opened_before_publish = before_publish;
-        if let Some(cold) = imported && let Some(birth) = cold.imported() {
-            self.imported_digest = Some(rtdb_log::root_digest(&cold.encode().map_err(|error| ReplayError::failed(error, None))?));
-            self.inherit_roots(rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(birth.root_publish.root));
-        }
-        // The only remaining birth at the beginning of the log is an ordinary zero-offset genesis.
-        if replay_step::zero_offset_genesis_fixed(floor.0, self.root.is_some(), forked) {
-            self.stream_fixed = true;
-        }
-        if let Some(stream) = expected {
-            stream.check_aligned(self.head, self.version_at(self.head).map_err(|error| ReplayError::failed(error, None))?)
-                .map_err(|error| ReplayError::failed(error, None))?;
-        }
-        Ok(())
-    }
-
-    async fn read_retained(
-        self, db_log: &SegmentLog, end: Lsn, decoded: Vec<Retained<DecodedEntry>>,
-        checkpoint: Option<ReplayCheckpoint>, mut covered: Option<RetainedAdmissions>, retained_end: RetainedEnd,
-    ) -> std::result::Result<Self, ReplayError> {
-        let mut state = self;
-        let scope = db_log.seat().map(|seat| seat.log.scope());
-        let cell = scope.as_ref().map(|scope| scope.cell.as_str());
-        let anchor = checkpoint.as_ref().map(|(_, _, _, publication)| publication.0);
-        for Retained { at, entry: opening, digest, consumed } in decoded {
-            let exact = opening.digest;
-            let (entry, charge, checked) = state.check_retained(db_log, at, opening, cell, &checkpoint, &mut covered)?;
-            if let Err(error) = state.apply_checked(at, entry, charge, checked, ReplayPreparation::LoadResidency, Self::read_stream).await {
-                if let Some(kind) = ExtensionKind::from_anomaly(&error) {
-                    return Err(ReplayError::extension(state, at, end, kind, anchor));
-                }
-                return Err(ReplayError::failed(refused_at(error, at), None));
-            }
-            state.read_back(digest, exact).map_err(ReplayError::Regressed)?;
-            state.stand_on(consumed).map_err(ReplayError::Regressed)?;
-        }
-        if let RetainedEnd::Extension { at, kind } = retained_end {
-            return Err(ReplayError::extension(state, at, end, kind, anchor));
-        }
-        state.finish_read(end, false)
-    }
-
-    fn check_retained(
-        &self, db_log: &SegmentLog, at: Lsn, opening: DecodedEntry, cell: Option<&str>,
-        checkpoint: &Option<ReplayCheckpoint>, covered: &mut Option<RetainedAdmissions>,
-    ) -> std::result::Result<(Entry<Record>, u64, CheckedEntry), ReplayError> {
-        let is_covered = checkpoint.as_ref().is_some_and(|(through, _, _, _)| at <= *through);
-        if !is_covered {
-            opening.check_import(at, self).map_err(|error| ReplayError::failed(refused_at(error, at), None))?;
-        }
-        let exact = opening.digest;
-        let previous = if is_covered {
-            covered.as_ref().and_then(|admitted| admitted.map.as_ref())
-        } else {
-            Some(self.transactions.head().meta.admitted_schemas())
-        };
-        let DecodedEntry { entry, charge, .. } = opening;
-        let mut checked = self.check_entry(at, &entry, previous, cell)
-            .map_err(|error| ReplayError::failed(refused_at(error, at), None))?;
-        checked.segment = FrameSegment::of(db_log, at);
-        Self::advance_covered(is_covered, covered, &checked, &entry, &self.readable_schemas, exact, checkpoint, at)?;
-        Ok((entry, charge, checked))
-    }
-
-    fn advance_covered(
-        is_covered: bool, covered: &mut Option<RetainedAdmissions>, checked: &CheckedEntry, entry: &Entry<Record>,
-        inventory: &SchemaInventory, exact: [u8; 32], checkpoint: &Option<ReplayCheckpoint>, at: Lsn,
-    ) -> std::result::Result<(), ReplayError> {
-        if is_covered && let Some(admitted) = covered {
-            admitted.advance(checked, &entry.sections, inventory, exact)
-                .map_err(|error| ReplayError::failed(error, None))?;
-            if let Some((through, expected, chain, _)) = checkpoint && at == *through {
-                admitted.confirm(expected, chain).map_err(|error| ReplayError::failed(error, None))?;
-            }
-        }
-        Ok(())
     }
 
     /// The log position a restorable floor at `version` lies at in this database's own log (engine audit A9): the physical
@@ -1816,6 +1469,14 @@ impl Committed {
         self.stream.own_lsn(version)
     }
 
+    /// Lets go of the records that `root` covers. The log goes on from it, so it holds them no longer. A root above the head
+    /// is left to the replay that reaches it.
+    pub fn observe_root(&mut self, root: &DurableRoot) {
+        let cursor = root.cursor();
+        if cursor.database().0 != self.transactions.cut().basis.database_id() || cursor.through() > self.head { return; }
+        if let Some(floor) = cursor.next().filter(|floor| *floor > self.floor) { self.trim_to(floor); }
+    }
+
     /// Drops the records a trim below `floor` removed.
     fn trim_to(&mut self, floor: Lsn) {
         let removed = rows_below::rows_below(self.floor.0, floor.0, self.records.len());
@@ -1824,7 +1485,6 @@ impl Committed {
         self.root_history.trim(floor.0);
         self.charges.trim(removed);
         self.floor = floor;
-        self.log_floor = floor;
         self.resident_frames.trim(floor.0);
         if let Some((previous, _)) = self.root_publishes.as_mut()
             && previous.as_ref().is_some_and(|previous| !roots::keeps_older(previous.at.0, floor.0))
@@ -1923,78 +1583,59 @@ impl Committed {
         Ok(())
     }
 
-    /// Moves to the end of the packet whose last record was just applied at the head. A packet that stands on another chain
-    /// than the records already applied is another history.
-    fn stand_on(&mut self, end: Option<ConsumedTo>) -> Result<()> {
-        let Some(end) = end else { return Ok(()) };
-        let continues = self.consumed.map(|prior| end.is(&prior) || end.extends(&prior));
-        if !packet::admits(end.last().0, self.head.0, continues) {
+    /// Moves to a verified position of this database's log at or below the head.
+    fn stand_on(&mut self, end: &LogCursor) -> Result<()> {
+        let continues = self.consumed.as_ref().map(|prior| end.through() >= prior.through());
+        if end.database().0 != self.transactions.cut().basis.database_id()
+            || !packet::admits(end.through().0, self.head.0, continues)
+        {
             return Err(rtdb_log::errors::record_changed(self.head));
         }
-        self.consumed = Some(end);
+        self.consumed = Some(end.clone());
         Ok(())
     }
 
-    /// Moves over every packet of the writer's own group whose records are applied. The packets are the ones a quorum
-    /// acknowledged for exactly the records the group prepared, and each must continue the chain this state stands on.
-    /// A read that settled a lost acknowledgement may already stand on some of them.
-    pub fn stand_on_acknowledged(&mut self, packets: &[PacketSettlement]) -> Result<()> {
-        for packet in packets {
-            match packet::turn(packet.end().0, self.head.0, self.consumed.map(|prior| prior.last().0)) {
+    /// Moves over every packet of the writer's own appends whose records are applied, in the order of the log.
+    pub fn stand_on_acknowledged(&mut self, appends: &[VerifiedAppend]) -> Result<()> {
+        for append in appends {
+            let end = append.cursor();
+            match packet::turn(end.through().0, self.head.0, self.consumed.as_ref().map(|prior| prior.through().0)) {
                 packet::Turn::Later => break,
                 packet::Turn::Behind => {}
-                packet::Turn::Due => {
-                    let end = ConsumedTo::acknowledged(packet).ok_or_else(|| rtdb_log::errors::record_changed(self.head))?;
-                    self.stand_on(Some(end))?;
-                }
+                packet::Turn::Due => self.stand_on(end)?,
             }
         }
         Ok(())
     }
 
-    /// Moves over the record a restore committed and applied, once its seal is checked.
-    pub fn stand_on_restore(&mut self, segment: &rtdb_log::physical::SegmentRef, seal: &rtdb_log::physical::BatchSeal) -> Result<()> {
-        self.stand_on(Some(ConsumedTo::restored(segment, seal)))
+    /// The verified position of the log at the head, where this state holds one. A follower holds none for the records it read.
+    pub fn consumed(&self) -> Option<LogCursor> { self.consumed_at(self.head) }
+
+    fn consumed_at(&self, at: Lsn) -> Option<LogCursor> {
+        self.consumed.as_ref().filter(|end| end.through() == at).cloned()
     }
 
-    /// Where the applied records end on the keeper chain.
-    pub fn consumed(&self) -> ImageEnd { self.consumed_at(self.head) }
-
-    fn consumed_at(&self, at: Lsn) -> ImageEnd {
-        match self.consumed {
-            Some(end) if end.last() == at => ImageEnd::Packet(end),
-            _ if self.opened == at => ImageEnd::Opened,
-            _ => ImageEnd::Unnamed,
-        }
-    }
-
-    /// Takeover may fill in an older segment after a prefix was prewarmed.
+    /// Takeover may fill in older records after a prefix was prewarmed.
     /// Re-reading it must agree with every digest the prefix already holds.
     pub fn index_frame(&mut self, at: Lsn, digest: [u8; 32]) -> Result<()> {
-        if at.0 == 0 { return Err(segment_log_error(SegmentLogError::Corrupted)); }
+        if at.0 == 0 { return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A record has no position zero")); }
         if !self.resident_frames.bind(at.0, &digest) { return Err(rtdb_log::errors::record_changed(at)); }
         self.chain = self.chain.and_then(|chain| chain.read(at.0, digest, rtdb_fold_core::digest::chain_link));
         Ok(())
     }
 
-    /// Fill a recovered prefix from the packet that covers `first`. Each
-    /// physical position comes from the signed span and its frame index.
-    /// Return the next packet's first position only if more work remains.
-    pub fn index_retained_batch(
-        &mut self, packet: &rtdb_log::sealed_frame::SealedFrames, first: Lsn, through: Lsn,
-    ) -> Result<Option<Lsn>> {
+    /// Fill a recovered prefix from the packet that covers `first`, which the caller has verified
+    /// ([`CommittedPacket::verify`]). Return the next packet's first position only if more work remains.
+    pub fn index_retained_batch(&mut self, packet: &CommittedPacket, first: Lsn, through: Lsn) -> Result<Option<Lsn>> {
         use frame_index::Backfill;
-        use rtdb_log::seal_pack::malformed;
+        let malformed = || Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The packet does not hold the records asked for");
 
-        let witness = packet.witness();
-        if through > self.head || witness.genesis.log_ref.log.0.to_be_bytes() != self.transactions.cut().basis.database_id() {
+        if through > self.head || packet.database().0 != self.transactions.cut().basis.database_id() {
             return Err(malformed());
         }
-        let seal = witness.seal.ok_or_else(malformed)?;
-        match self.resident_frames.backfill(
-            seal.previous_last.0, seal.last.0, packet.frames(), first.0, through.0,
-            |frame| frame.opening.header.digest(),
-        ) {
+        let digests = packet.frames().iter().map(frame_digest).collect::<Result<Vec<_>>>()?;
+        let before = packet.first().previous().ok_or_else(malformed)?;
+        match self.resident_frames.backfill(before.0, packet.last().0, &digests, first.0, through.0, |digest| *digest) {
             Backfill::Invalid => Err(malformed()),
             Backfill::Conflict(at) => Err(rtdb_log::errors::record_changed(Lsn(at))),
             Backfill::Continue(at) => Ok(Some(Lsn(at))),
@@ -2008,9 +1649,14 @@ impl Committed {
     }
 
     /// Only a match at this exact head supplies a digest for later comparisons.
-    fn replayed_anchor(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &[u8]) -> Result<Option<[u8; 32]>> {
-        anchor::readback(self.head.0, lsn.0, self.epoch.0, self.tail, Sha256::digest(bytes).into(), || {
-            let entry = db_log.decode(lsn, bytes)?;
+    async fn replayed_anchor(&self, codec: &RecordCodec, at: Lsn, frame: &Frame) -> Result<Option<[u8; 32]>> {
+        let read = if self.tail.is_none() && at == self.head {
+            Some(codec.decode(at, frame, OpeningPurpose::OrderedReplay).await?.ok_or_else(|| erased_record(at))?.entry)
+        } else {
+            None
+        };
+        anchor::readback(self.head.0, at.0, self.epoch.0, self.tail, Sha256::digest(&frame.body).into(), || {
+            let entry = read.as_ref().ok_or_else(|| erased_record(at))?;
             Ok((
                 entry.epoch.0,
                 self.records.last() == Some(&entry.record),
@@ -2034,9 +1680,9 @@ impl Committed {
         self.stream.version(lsn)
     }
 
-    pub fn recorded_cut(&self) -> Option<rtdb_log::scoped_head::RecordedCut> { self.recorded_cut }
+    pub fn recorded_cut(&self) -> Option<RecordedCut> { self.recorded_cut }
 
-    pub fn set_recorded_cut(&mut self, cut: Option<rtdb_log::scoped_head::RecordedCut>) {
+    pub fn set_recorded_cut(&mut self, cut: Option<RecordedCut>) {
         self.recorded_cut = cut;
     }
 
@@ -2282,17 +1928,17 @@ impl Committed {
     }
 
     pub async fn apply(&mut self, lsn: Lsn, entry: Entry<Record>, charge: u64) -> Result<Option<Receipt>> {
-        self.apply_with_version(lsn, entry, charge, None, Self::read_stream).await
+        self.apply_with_version(lsn, entry, charge, Self::read_stream).await
     }
 
-    /// Applies a frame through its log and checks recorded trust-only batches against the log's cell.
+    /// Applies a record of `log`. It checks a trust-only batch against the cell of the codec, and the cut that a restore names
+    /// against its committed packet. [`Self::apply`] asks no log, so it refuses a restore that needs one.
     pub async fn apply_log(
-        &mut self, log: &SegmentLog, lsn: Lsn, entry: Entry<Record>, charge: u64,
+        &mut self, log: &dyn RtdbLog, codec: &RecordCodec, lsn: Lsn, entry: Entry<Record>, charge: u64,
     ) -> Result<Option<Receipt>> {
-        let scope = log.seat().map(|seat| seat.log.scope());
-        let cell = scope.as_ref().map(|scope| scope.cell.as_str());
-        let mut checked = self.check_entry(lsn, &entry, Some(self.transactions.head().meta.admitted_schemas()), cell)?;
-        checked.segment = FrameSegment::of(log, lsn);
+        let checked = self.check_entry(
+            lsn, &entry, Some(self.transactions.head().meta.admitted_schemas()), Some(LogView { log, codec }),
+        )?;
         self.apply_checked(lsn, entry, charge, checked, ReplayPreparation::LoadResidency, Self::read_stream).await
     }
 
@@ -2305,7 +1951,7 @@ impl Committed {
         })
     }
 
-    fn staged_standing(&self, log: &SegmentLog, frames: &[StagedFrame<'_>]) -> Option<(standing::Standing, Version)> {
+    fn staged_standing(&self, frames: &[StagedFrame<'_>]) -> Option<(standing::Standing, Version)> {
         let last = frames.last()?;
         if !self.can_promote_group(frames) { return None; }
         let mut standing = self.standing;
@@ -2321,7 +1967,7 @@ impl Committed {
                 staging = &edit.next;
             }
             let due = standing.due(frame.at.0, frame.entry.epoch.0)?;
-            if !self.can_promote_frame(log, frame, version, frame.meta.staging_root() == staging) { return None; }
+            if !self.can_promote_frame(frame, version, frame.meta.staging_root() == staging) { return None; }
             predecessor = Some(frame.batch.write().tx_key());
             standing = due.folded(true, version.0);
         }
@@ -2335,9 +1981,9 @@ impl Committed {
         replay_step::staged_group_precheck(self.prepared_census.is_some(), self.stream_fixed, multi_with_erase)
     }
 
-    fn can_promote_frame(&self, log: &SegmentLog, frame: &StagedFrame<'_>, version: Version, same_staging: bool) -> bool {
+    fn can_promote_frame(&self, frame: &StagedFrame<'_>, version: Version, same_staging: bool) -> bool {
         let entry = &*frame.entry;
-        if !replay_step::staged_carrier(self.root.is_some(), frame.at == self.log_floor, entry.fork.is_some(), entry.record == Record::Beacon) {
+        if !replay_step::staged_carrier(self.root.is_some(), frame.at == self.floor, entry.fork.is_some(), entry.record == Record::Beacon) {
             return false;
         }
         if !replay_step::staged_coordinates(
@@ -2346,13 +1992,12 @@ impl Committed {
         ) {
             return false;
         }
-        let boundary = matches!(FrameSegment::of(log, frame.at), FrameSegment::First { boundary: Some(_) });
-        replay_step::staged_boundary(boundary, same_staging)
+        same_staging
     }
 
     /// Check the entire group before consuming any sections. None leaves every frame available for ordinary replay.
-    pub fn apply_staged_group(&mut self, log: &SegmentLog, frames: &mut [StagedFrame<'_>]) -> Result<Option<Vec<Receipt>>> {
-        let Some((standing, last_version)) = self.staged_standing(log, frames) else { return Ok(None); };
+    pub fn apply_staged_group(&mut self, frames: &mut [StagedFrame<'_>]) -> Result<Option<Vec<Receipt>>> {
+        let Some((standing, last_version)) = self.staged_standing(frames) else { return Ok(None); };
         let Some(rows) = staged::bound(frames, |frame| frame.batch.matches(&frame.entry.sections)) else { return Ok(None); };
 
         // One rollback point covers all charges, witnesses and transaction adoptions.
@@ -2381,24 +2026,23 @@ impl Committed {
     pub async fn apply_at(
         &mut self, lsn: Lsn, version: Version, entry: Entry<Record>, charge: u64,
     ) -> Result<Option<Receipt>> {
-        self.apply_with_version(lsn, entry, charge, None, |_, _, _| Ok(version)).await
+        self.apply_with_version(lsn, entry, charge, |_, _, _| Ok(version)).await
     }
 
     async fn apply_with_version(
         &mut self, lsn: Lsn, entry: Entry<Record>, charge: u64,
-        cell: Option<&str>,
         resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
     ) -> Result<Option<Receipt>> {
-        let checked = self.check_entry(lsn, &entry, Some(self.transactions.head().meta.admitted_schemas()), cell)?;
+        let checked = self.check_entry(lsn, &entry, Some(self.transactions.head().meta.admitted_schemas()), None)?;
         self.apply_checked(lsn, entry, charge, checked, ReplayPreparation::AlreadyPrepared, resolve_version).await
     }
 
     fn check_entry(
-        &self, lsn: Lsn, entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, cell: Option<&str>,
+        &self, lsn: Lsn, entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, log: Option<LogView<'_>>,
     ) -> Result<CheckedEntry> {
         let due = self.standing.due(lsn.0, entry.epoch.0)
             .ok_or_else(|| invalid("The log records are out of order"))?;
-        CheckedEntry::check_sections(due, entry, predecessor, &self.readable_schemas, cell)
+        CheckedEntry::check_sections(due, entry, predecessor, &self.readable_schemas, log)
     }
 
     async fn apply_checked(
@@ -2416,7 +2060,7 @@ impl Committed {
     }
 
     async fn fold_entry(
-        &mut self, lsn: Lsn, entry: Entry<Record>, CheckedEntry { due, mut admission, mut batch, segment }: CheckedEntry,
+        &mut self, lsn: Lsn, entry: Entry<Record>, CheckedEntry { due, mut admission, mut batch, proven }: CheckedEntry,
         resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
     ) -> Result<Option<Receipt>> {
         self.require_prepared(&entry)?;
@@ -2425,12 +2069,12 @@ impl Committed {
         self.fold_witnesses(&entry)?;
         let moves_cut = matches!(batch, Some(EntryBatch::Application(_)));
         let standing = due.folded(moves_cut, frame_version.0);
-        self.check_segment(lsn, segment, &entry)?;
+        self.check_fork(&entry)?;
         self.fold_genesis(lsn, frame_version, &entry, &admission)?;
         let mut effects = FrameEffects::default();
         for section in entry.sections.sections() {
             let family = Self::section_family(section)?;
-            self.fold_section(lsn, frame_version, segment, &entry, section, family,
+            self.fold_section(lsn, frame_version, proven, &entry, section, family,
                 &mut admission, &mut batch, &mut effects).await?;
         }
         self.fold_record(&entry, frame_version)?;
@@ -2449,15 +2093,7 @@ impl Committed {
             || matches!(batch, Some(EntryBatch::Application(tx)) if tx.effects().iter().any(crate::record_effect::Effect::is_erase))
     }
 
-    fn check_segment(&self, lsn: Lsn, segment: FrameSegment, entry: &Entry<Record>) -> Result<()> {
-        // A segment that continues a sealed one opens with the boundary cut its claim appended, unless it holds a birth's
-        // first record, whose birth root is the basis at its predecessor's end.
-        let physical = rtdb_storage_encoding::coord::Lsn(lsn.0);
-        if let Some(end) = segment.required(physical, entry.fork.is_some())
-            && !cut::opens(end, entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>()?)
-        {
-            return Err(invalid("A segment that continues a sealed one must open with its boundary cut"));
-        }
+    fn check_fork(&self, entry: &Entry<Record>) -> Result<()> {
         if entry.fork != self.pending_fork {
             return Err(invalid("The fork genesis must match its registered parent cut"));
         }
@@ -2505,7 +2141,7 @@ impl Committed {
     }
 
     async fn fold_section(
-        &mut self, lsn: Lsn, frame_version: Version, segment: FrameSegment, entry: &Entry<Record>,
+        &mut self, lsn: Lsn, frame_version: Version, proven: bool, entry: &Entry<Record>,
         section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily,
         admission: &mut Option<SchemaAdmitted>, batch: &mut Option<EntryBatch>, effects: &mut FrameEffects,
     ) -> Result<()> {
@@ -2515,9 +2151,9 @@ impl Committed {
             | Family::HistoryPinReleased | Family::HistoryPinRequestRefused | Family::HistoryPinRejected | Family::HistoryWindow | Family::HistoryFloorRaised
             | Family::TextSamplePublished => self.fold_schema_control(entry, section, family, admission, frame_version),
             Family::Punctured | Family::CensusSnapshot | Family::LineageMask => self.fold_mask_section(entry, section, family, frame_version),
-            Family::Restored => self.fold_restore(entry, section, lsn, frame_version).await,
+            Family::Restored => self.fold_restore(entry, section, lsn, frame_version, proven).await,
             Family::CatalogPublish | Family::Removed | Family::SketchesDropped => self.fold_catalog_section(lsn, frame_version, section, family),
-            Family::FlushCut => self.fold_flush_cut(lsn, frame_version, segment, section),
+            Family::FlushCut => self.fold_flush_cut(lsn, frame_version, section),
             Family::RootCovered | Family::RootPublish => self.fold_root_section(lsn, section, family, effects).await,
             Family::TxBatch => self.fold_tx_section(frame_version, batch, effects).await,
             Family::TableDefinitions | Family::ScopedHoldEdit | Family::InstantSeriesDelta | Family::SetGlobals | Family::OwnerCounterEdit
@@ -2578,6 +2214,7 @@ impl Committed {
 
     async fn fold_restore(
         &mut self, entry: &Entry<Record>, section: &rtdb_storage_encoding::schema::Framed, lsn: Lsn, frame_version: Version,
+        proven: bool,
     ) -> Result<()> {
         let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, scope_change, previous_marker } = section.decode()?;
         if !self.rooted(frame_version) {
@@ -2586,6 +2223,7 @@ impl Committed {
             }
             if let Some(scope) = &scope_change {
                 self.check_restore_scope(scope, entry, position, at, cap, lsn)?;
+                if !proven { return Err(invalid("A restore frame disagrees with its scope or cut")); }
             }
             let restore = Restore {
                 position: position.0, cap: Timestamp(cap), marker_commit: Some(Timestamp(marker_commit_micros)), at: frame_version.0, through: at.0, root,
@@ -2619,11 +2257,6 @@ impl Committed {
         {
             return Err(invalid("A restore frame disagrees with its scope or cut"));
         }
-        crate::restore_proof::authenticates_restore(proof, scope.database, position, scope.cut_time_micros, self.frame_facts, self.replication)
-            .map_err(|error| {
-                if error.code == rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED { error }
-                else { invalid("A restore frame disagrees with its scope or cut") }
-            })?;
         Ok(())
     }
 
@@ -2691,22 +2324,21 @@ impl Committed {
     }
 
     fn fold_flush_cut(
-        &mut self, lsn: Lsn, frame_version: Version, segment: FrameSegment, section: &rtdb_storage_encoding::schema::Framed,
+        &mut self, lsn: Lsn, frame_version: Version, section: &rtdb_storage_encoding::schema::Framed,
     ) -> Result<()> {
-        let physical = rtdb_storage_encoding::coord::Lsn(lsn.0);
         let cut: rtdb_fold_persisted::sections::FlushCut = section.decode()?;
         let position = frame_version.0;
-        let action = segment.replay(
-            &cut, physical, frame_version, self.rooted_through(),
+        let action = cut::replay(
+            &cut, lsn, frame_version, self.rooted_through(),
             self.opened_before_publish || self.rooted_catalog(lsn),
         )
             .map_err(Self::misplaced_cut)?;
         let rooted = self.rooted_catalog(lsn);
         self.opened_before_publish = replay_w50_step::keep_opening(rooted, self.opened_before_publish, matches!(action, CutReplay::Opening));
         if !rooted && matches!(action, CutReplay::Pending) {
-            // An own tip and a sealed boundary are both the record before the cut.
-            let consumed = self.consumed_at(Lsn(rtdb_storage_encoding::counter::previous_or_first(physical.0)));
-            let (head, tip, hi) = self.freeze_cut(cut, segment, physical, &consumed)?;
+            // An own tip and a boundary are both the record before the cut.
+            let consumed = self.consumed_at(Lsn(rtdb_storage_encoding::counter::previous_or_first(lsn.0)));
+            let (head, tip, hi) = self.freeze_cut(cut)?;
             self.cut = Some(PendingCut { at: position, hi, meta: Arc::clone(&head.meta), tip, chain: self.chain, consumed });
             self.transactions.rebase(head)?;
         }
@@ -2715,26 +2347,19 @@ impl Committed {
 
     fn misplaced_cut(why: Misplaced) -> Anomaly {
         match why {
-            Misplaced::OwnFirst => invalid("A writer cuts its own tip only after its segment's first record"),
             Misplaced::Exhausted => rtdb_log::errors::exhausted(),
             Misplaced::NotAdjacent => invalid("A boundary cut is not the record after the boundary it names"),
-            Misplaced::NotFirst => invalid("A boundary cut is not the first record of a segment that continues a sealed one"),
         }
     }
 
     fn freeze_cut(
-        &self, cut: rtdb_fold_persisted::sections::FlushCut, segment: FrameSegment, physical: rtdb_storage_encoding::coord::Lsn,
-        consumed: &ImageEnd,
+        &self, cut: rtdb_fold_persisted::sections::FlushCut,
     ) -> Result<(HeadState, CutTip, Option<TransactionKey>)> {
         Ok(match cut {
-            rtdb_fold_persisted::sections::FlushCut::Own { through_tx, seal } => {
-                let (hi, seal) = segment.restore_own(
-                    physical, self.transactions.head().live().latest_completed_tx(), through_tx, self.cut.is_some(), &seal,
-                ).map_err(Self::own_cut_error)?;
-                if consumed.packet().is_some_and(|end| !end.sealed_by(&seal)) {
-                    return Err(invalid("A flush cut's seal names another chain than the records before it"));
-                }
-                (self.transactions.head().seal_live(), CutTip::Own(seal), Some(hi))
+            rtdb_fold_persisted::sections::FlushCut::Own { through_tx } => {
+                let latest = self.transactions.head().live().latest_completed_tx();
+                let hi = cut::own(latest, through_tx, self.cut.is_some()).map_err(Self::own_cut_error)?;
+                (self.transactions.head().seal_live(), CutTip::Own, Some(hi))
             }
             // A boundary cut supersedes any unpublished cut and freezes every row not yet in files.
             rtdb_fold_persisted::sections::FlushCut::Boundary { end, through_tx } => {
@@ -2757,9 +2382,6 @@ impl Committed {
         match why {
             OwnError::WrongHead => invalid("A flush cut must freeze the live head"),
             OwnError::Pending => invalid("A flush cut begins while another is unpublished"),
-            OwnError::Evidence(BoundaryError::Exhausted) => rtdb_log::errors::exhausted(),
-            OwnError::Evidence(BoundaryError::Misplaced) =>
-                invalid("A flush cut's seal does not commit the tip it follows"),
         }
     }
 
@@ -3041,66 +2663,6 @@ mod schema_admission_tests {
     use rtdb_value::error::Result;
     use rtdb_storage_encoding::schema::{Framed, SchemaId};
     use rtdb_history::admission::SchemaAdmitted;
-
-    #[test]
-    fn a_continuing_segment_opens_with_its_boundary_cut_or_a_birth() {
-        use super::cut;
-        use rtdb_fold_persisted::sections::FlushCut;
-        use rtdb_storage_encoding::coord::Lsn;
-
-        let boundary = |end| Some(FlushCut::Boundary { end: Lsn(end), through_tx: None });
-        let continues = cut::segment_start(Lsn(10), true);
-        assert!(continues.admits(Lsn(10), false, boundary(9)));
-        assert!(!continues.admits(Lsn(10), false, boundary(8)));
-        assert!(!continues.admits(Lsn(10), false, None));
-        assert!(continues.admits(Lsn(10), true, None));
-        assert!(continues.admits(Lsn(11), false, None));
-        assert!(cut::segment_start(Lsn(10), false).admits(Lsn(10), false, None));
-        assert!(cut::segment_start(Lsn(1), true).admits(Lsn(1), false, None));
-    }
-
-    #[test]
-    fn own_cut_binds_a_nonempty_committed_batch_to_the_frozen_head() {
-        use super::{BoundaryError, FrameSegment, OwnError, cut};
-        use logkeeper_contract::{BatchSeal, Lsn as Physical, MAX_APPEND_RECORDS, Signature};
-        use rtdb_fold_persisted::sections::FlushCut;
-        use rtdb_storage_encoding::{coord::{Lsn, Version}, position::{TransactionKey, TxId}};
-        use rtdb_value::timestamp::Timestamp;
-
-        let segment = cut::segment_start(Lsn(10), true);
-        let through_tx = Version(53);
-        let head = TransactionKey { tx_id: TxId(53), system_time: Timestamp(77) };
-        let batch = |previous, last, commit| BatchSeal {
-            previous_last: Physical(previous), last: Physical(last), commit: Physical(commit),
-            previous: [1; 32], chain: [2; 32], plain_root: [3; 32], signature: Signature([4; 64]),
-        };
-        assert!(matches!(segment.own_tip(Lsn(9), through_tx), Err(BoundaryError::Misplaced)));
-        assert!(matches!(segment.own_tip(Lsn(u64::MAX), through_tx), Err(BoundaryError::Exhausted)));
-        let place = segment.locate(Lsn(13));
-        for (previous, last, commit, expected) in [
-            (9, 12, 12, true), (11, 12, 14, true), (8, 12, 12, false),
-            (12, 12, 12, false), (13, 12, 13, false), (9, 11, 12, false), (9, 12, 11, false),
-        ] {
-            let Ok(tip) = segment.own_tip(Lsn(12), through_tx) else { panic!("missing own tip"); };
-            let signed = batch(previous, last, commit);
-            let section = tip.with_seal(&signed);
-            assert_eq!(section, expected.then_some(FlushCut::Own { through_tx, seal: signed.bytes() }));
-            let restored = place.restore_own(Lsn(13), Some(head), through_tx, false, &signed.bytes());
-            assert_eq!(restored.ok(), expected.then_some((head, signed)));
-        }
-        let unseated = FrameSegment::Unknown;
-        let bytes = batch(8, 12, 12).bytes();
-        assert!(unseated.restore_own(Lsn(13), Some(head), through_tx, false, &bytes).is_ok());
-        assert!(matches!(unseated.restore_own(Lsn(13), Some(head), through_tx, true, &bytes), Err(OwnError::Pending)));
-        assert!(matches!(unseated.restore_own(Lsn(13), Some(head), Version(12), true, &bytes), Err(OwnError::WrongHead)));
-        for size in [0, MAX_APPEND_RECORDS as u64, MAX_APPEND_RECORDS as u64 + 1] {
-            let signed = batch(10, 10 + size, 10 + size);
-            let Ok(tip) = segment.own_tip(Lsn(10 + size), through_tx) else { panic!("missing own tip"); };
-            let read = unseated.restore_own(Lsn(11 + size), Some(head), through_tx, false, &signed.bytes());
-            assert_eq!(tip.with_seal(&signed).is_some(), read.is_ok());
-            assert_eq!(read.is_ok(), size == MAX_APPEND_RECORDS as u64);
-        }
-    }
 
     #[test]
     fn takeover_binds_only_the_requested_part_of_each_packet() {
@@ -3401,9 +2963,9 @@ mod schema_admission_tests {
     }
 
     /// A log can hold a root published over a group that lacked its batch-time row. The database opens over it, the time
-    /// stays live here, and no segment that alone holds the time may go for that root.
+    /// stays live here, and no record that alone holds the time may go for that root.
     #[tokio::test]
-    async fn a_root_over_a_live_batch_time_applies_and_releases_no_segment() -> Result<()> {
+    async fn a_root_over_a_live_batch_time_applies_and_releases_no_record() -> Result<()> {
         use super::*;
         use rtdb_fold_persisted::{catalog::roots, live::LiveIndex, sections::RootPublish as Publication};
         use rtdb_storage_encoding::coord::{Cut, Lsn as RootLsn, TimedCut};
@@ -3523,34 +3085,6 @@ mod schema_admission_tests {
     }
 
     #[tokio::test]
-    async fn a_future_root_at_the_basis_publication_position_cannot_supply_missing_admissions() -> Result<()> {
-        use super::{RetainedAdmissions, checkpoint};
-        use rtdb_catalog::publish::RootPublish;
-        use rtdb_storage_encoding::coord::Version;
-        use rtdb_value::timestamp::Timestamp;
-        use uuid::Uuid;
-
-        let catalogs = crate::follower::tests::test_catalogs();
-        let db = Uuid::from_u128(42);
-        let head = rtdb_fold_persisted::catalog::roots::empty(db, &catalogs);
-        let publish = |through| RootPublish {
-            through: rtdb_storage_encoding::coord::Lsn(through), frontier: Version(through), root: [1; 32],
-            chain: [through as u8; 32], fold: [2; 32], t_through: Timestamp::MIN,
-            reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
-        };
-        let scan = checkpoint::select(&[(10, 12), (12, 14)], 10, 13, |&(through, at)| -> Result<_> {
-            Ok(Some(checkpoint::Announcement { through, at, root: publish(through) }))
-        })?;
-        let checkpoint::Scan::Later(image, Some(missing)) = scan else { panic!("missing predecessor basis"); };
-        assert!(image.before_publish);
-        assert_eq!(image.anchor, 12);
-        assert_eq!(missing.through.0, 10);
-        assert!(RetainedAdmissions::at_basis(db, &missing, &image.root, &head, &catalogs).await.is_err());
-        let same = RetainedAdmissions::at_basis(db, &missing, &missing, &head, &catalogs).await?;
-        same.confirm(head.meta.admitted_schemas(), &missing.chain)
-    }
-
-    #[tokio::test]
     async fn retained_trust_checks_the_overlapping_and_adjacent_predecessors() -> Result<()> {
         use super::*;
         use rtdb_fold_persisted::{history::{PrincipalRevocationCheckpoint, TrustRevocations}, sections::TxBatch};
@@ -3561,6 +3095,10 @@ mod schema_admission_tests {
         let db = Uuid::from_u128(42);
         let duration = std::time::Duration::from_secs(60);
         let inventory = catalogs.schemas()?;
+        let client = super::log_tests::memory_log();
+        let log = client.backend();
+        let codec = RecordCodec::aligned(db).in_cell("cell");
+        let view = LogView { log: &log, codec: &codec };
         let row = TerminalPrincipalRevocation::new("cell".into(), [1; 32], Uuid::from_u128(9))?;
         let observation = crate::transact::trust_only_entry(&TrustRevocations::new(vec![row.clone()])?.unwrap())?;
         let beacon = |sections| Entry {
@@ -3602,8 +3140,7 @@ mod schema_admission_tests {
             };
             let mut entry = beacon(rtdb_history::Entry::single(&cut)?);
             entry.coordinates = coordinates;
-            let mut checked = mapped.check_entry(Lsn(4), &entry, Some(&enrolled), Some("cell"))?;
-            checked.segment = FrameSegment::First { boundary: Some(rtdb_storage_encoding::coord::Lsn(3)) };
+            let checked = mapped.check_entry(Lsn(4), &entry, Some(&enrolled), Some(view))?;
             let result = mapped.apply_checked(Lsn(4), entry, 0, checked, ReplayPreparation::AlreadyPrepared, Committed::read_stream).await;
             assert_eq!(result.err().map(|error| error.code), expected);
         }
@@ -3612,7 +3149,7 @@ mod schema_admission_tests {
         control.coordinates = FrameCoordinates::aligned(41);
         assert_eq!(mapped.read_stream(Lsn(5), &control).unwrap_err().code, rtdb_frame_evidence::errors::STREAM_MISALIGNED);
         control.coordinates = FrameCoordinates::aligned(40);
-        let checked = mapped.check_entry(Lsn(5), &control, Some(&enrolled), Some("cell"))?;
+        let checked = mapped.check_entry(Lsn(5), &control, Some(&enrolled), Some(view))?;
         assert!(mapped.apply_checked(Lsn(5), control, 0, checked, ReplayPreparation::AlreadyPrepared, Committed::read_stream).await?.is_none());
         assert_eq!(mapped.version_at(mapped.head)?, Version(45));
         assert!(mapped.transactions.head().meta.principal_revocations().is_empty());
@@ -3620,20 +3157,17 @@ mod schema_admission_tests {
         let mut state = Committed::over(head.clone(), &catalogs, duration, Lsn(9), Some(root.clone())).await?;
 
         let covered = beacon(observation.clone());
-        assert_eq!(state.check_entry(Lsn(9), &covered, Some(&absent), Some("cell")).err().unwrap().code,
+        assert_eq!(state.check_entry(Lsn(9), &covered, Some(&absent), Some(view)).err().unwrap().code,
             rtdb_value::errors::BEHIND_SCHEMA);
-        assert_eq!(state.check_entry(Lsn(9), &covered, None, Some("cell")).err().unwrap().code,
+        assert_eq!(state.check_entry(Lsn(9), &covered, None, Some(view)).err().unwrap().code,
             rtdb_tx_contract::errors::MULTI_REPLAY);
         assert_eq!(state.head, Lsn(8));
 
-        let mut history = RetainedAdmissions::new(enrolled.clone(), [4; 32]);
-        let checked = state.check_entry(Lsn(9), &covered, history.map.as_ref(), Some("cell"))?;
-        history.advance(&checked, &covered.sections, &inventory, [5; 32])?;
+        let checked = state.check_entry(Lsn(9), &covered, Some(&enrolled), Some(view))?;
         assert!(state.apply_checked(Lsn(9), covered, 0, checked, ReplayPreparation::AlreadyPrepared, Committed::read_stream).await?.is_none());
         assert!(state.transactions.head().meta.principal_revocations().is_empty());
         let exact_repeat = beacon(rtdb_history::Entry::single(&enrollment)?);
-        let checked = state.check_entry(Lsn(10), &exact_repeat, history.map.as_ref(), Some("cell"))?;
-        history.advance(&checked, &exact_repeat.sections, &inventory, [6; 32])?;
+        state.check_entry(Lsn(10), &exact_repeat, Some(&enrolled), Some(view))?;
         let chain = rtdb_fold_core::digest::chain_link(rtdb_fold_core::digest::chain_link([4; 32], [5; 32]), [6; 32]);
         let base = FrameChain::anchored([4; 32], 8);
         let frames = [[5; 32], [6; 32]].concat();
@@ -3645,13 +3179,11 @@ mod schema_admission_tests {
         assert_eq!(next.read(10, [6; 32], link).unwrap().covering(10), Some(chain));
         assert_eq!(suffix.read(9, [5; 32], link).unwrap().covering(10), Some(chain));
         assert!(base.read(10, [6; 32], link).is_none());
-        history.confirm(&enrolled, &chain)?;
-        assert!(history.confirm(&enrolled, &[0; 32]).is_err());
 
         let mut adjacent = Committed::over(head, &catalogs, duration, Lsn(11), Some(root)).await?;
         let adjacent_observation = beacon(observation);
-        let checked = adjacent.check_entry(Lsn(11), &adjacent_observation, Some(&enrolled), Some("cell"))?;
-        assert!(adjacent.check_entry(Lsn(11), &adjacent_observation, Some(&absent), Some("cell")).is_err());
+        let checked = adjacent.check_entry(Lsn(11), &adjacent_observation, Some(&enrolled), Some(view))?;
+        assert!(adjacent.check_entry(Lsn(11), &adjacent_observation, Some(&absent), Some(view)).is_err());
         assert!(adjacent.apply_checked(Lsn(11), adjacent_observation, 0, checked, ReplayPreparation::AlreadyPrepared, Committed::read_stream).await?.is_none());
         assert_eq!(adjacent.transactions.head().meta.principal_revocations().receipt(&row.principal()), Some((&row, Version(11))));
         Ok(())
@@ -3739,13 +3271,16 @@ mod schema_admission_tests {
         let row = TerminalPrincipalRevocation::new("cell".into(), [1; 32], Uuid::from_u128(9)).unwrap();
         let edit = TrustRevocations::new(vec![row.clone()]).unwrap().unwrap();
         let sections = crate::transact::trust_only_entry(&edit).unwrap();
-        let wrong_cell = state.apply_with_version(Lsn(3), beacon(sections.clone()), 0, Some("other"), Committed::read_stream)
+        let client = super::log_tests::memory_log();
+        let log = client.backend();
+        let in_cell = |cell| RecordCodec::aligned(database).in_cell(cell);
+        let wrong_cell = state.apply_log(&log, &in_cell("other"), Lsn(3), beacon(sections.clone()), 0)
             .await.unwrap_err();
         assert_eq!(wrong_cell.code, rtdb_tx_contract::errors::MULTI_REPLAY);
         assert_eq!(state.head, Lsn(2));
         assert!(state.transactions.head().meta.principal_revocations().is_empty());
 
-        let receipt = state.apply_with_version(Lsn(3), beacon(sections), 0, Some("cell"), Committed::read_stream)
+        let receipt = state.apply_log(&log, &in_cell("cell"), Lsn(3), beacon(sections), 0)
             .await.unwrap();
         assert!(receipt.is_none());
         assert_eq!(state.head, Lsn(3));
@@ -3785,6 +3320,9 @@ mod schema_admission_tests {
 }
 
 #[cfg(test)]
+mod log_tests;
+
+#[cfg(test)]
 mod stage_2_tests {
     use super::*;
 
@@ -3804,29 +3342,6 @@ mod stage_2_tests {
     }
 
 
-}
-
-#[cfg(test)]
-mod scan_tests {
-    use super::*;
-
-    #[test]
-    fn record_scan_replay_distinguishes_retryable_gaps_from_regression() {
-        let ReplayError::Regressed(error) = replay_scan_failure(ScanError::Regressed, None) else {
-            panic!("a backward read withdraws the writer");
-        };
-        assert_eq!(error.code.name, "rtdb/log-regressed");
-        for (error, code) in [
-            (ScanError::Gap, "rtdb/log-unavailable"),
-            (ScanError::Trimmed { floor: Lsn(3) }, rtdb_value::error::HISTORY_WINDOW),
-            (ScanError::Read(SegmentLogError::Corrupted), "rtdb/log-corrupted"),
-        ] {
-            let ReplayError::Failed { error, resume: None } = replay_scan_failure(error, None) else {
-                panic!("the failed replay has no sealed prefix to resume");
-            };
-            assert_eq!(error.code.name, code);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -4039,14 +3554,9 @@ mod stream_index_tests {
 
     #[tokio::test]
     async fn a_fork_child_begins_at_log_position_one_with_versions_above_its_parents() {
-        use {logkeeper_contract::{
-    BatchSeal, Checkpoint, CheckpointEvidence, KeeperId, LOG_FORMAT, Member, NodeId, Signer, Zone, chain_base, root_digest,
-}, logkeeper_proto::{Predecessor, SegmentGenesis}};
-        use rtdb_domain::placement::{DbRef, Scope};
-        use rtdb_log::{RootBasis, log_address, memory::named};
         use rtdb_fold_persisted::{
             catalog::roots,
-            durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, publication, put_birth_root},
+            durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootBasis, RootCut, RootRef, publication, put_birth_root},
         };
         use rtdb_history::lineage::{ForkOrigin, ForkedBirth};
         use rtdb_storage_encoding::coord::{Cut, Lsn as RootLsn, TimedCut};
@@ -4067,43 +3577,26 @@ mod stream_index_tests {
         put_birth_root(store, parent, &parent_birth, None).await.unwrap();
         let through = Lsn(root_lsn.0);
         let last_masking = Lsn(0);
-        let signer = Signer::from_seed(&[1; 32]);
-        let Scope { cell, pool } = named("test", "pool");
-        let log_ref = log_address::log_ref(&DbRef { cell, pool, db: parent });
-        let genesis = SegmentGenesis {
-            writer_binding: logkeeper_contract::IdentitySignature::new(logkeeper_contract::SignerCredential::CertChain(Vec::new()), logkeeper_contract::ED25519, Vec::new()).unwrap(),
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0,
-            log_ref: log_ref.clone(), writer: [1; 32], writer_node: NodeId(1), segment_key: signer.public_key(),
-            base: Lsn(1), predecessor: Predecessor::Empty { opaque_root_digest: root_digest(&parent_birth.root) }, nonce: 1,
-            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
-            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
-        };
-        let batch_seal = BatchSeal::sign_batch(&signer, genesis.id(), through, Lsn(0), chain_base(genesis.id()), [2; 32], [3; 32], through);
         let published = RootRef {
             history: Default::default(),
             root_publish: RootPublish {
-                frontier: parent_version, through: root_lsn, root: root.digest, chain: batch_seal.chain,
+                frontier: parent_version, through: root_lsn, root: root.digest, chain: [2; 32],
                 fold: sealed.fold_digest(root_lsn).unwrap(), t_through: system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
             },
             through, last_masking, depth: 0, owed: Vec::new(),
         };
         let parent_root = ColdRoot::Root(published.clone()).encode().unwrap();
-        let checkpoint = Checkpoint {
-            log_ref, through, chain: batch_seal.chain, opaque_root_digest: root_digest(&parent_root),
-            evidence: CheckpointEvidence::Committed { genesis: genesis.header(), batch_seal },
-        };
-        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
-        let (author, registered) = (rtdb_log::AppendAuthority::fixture(1), (root_lsn.0, root.digest));
-        records.stage_boundary(parent, author, registered).await.unwrap();
-        publication::put_unstaged_root(store, parent, 1, &published, checkpoint.clone()).await.unwrap();
-        assert_eq!(records.cover_boundary(parent, author, registered, &checkpoint).await.unwrap(), Some(registered));
+        let installed = super::log_tests::trimmed_log(parent, through, rtdb_log::root_digest(&parent_root)).await;
+        publication::put_unstaged_root(store, parent, 1, &published).await.unwrap();
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
+            .wake_checkpoint(parent, WriterEpoch(1), (root_lsn.0, root.digest), &installed).await.unwrap().unwrap();
         let cold = ColdRoot::Fork(ForkRoot {
             parent, at: root_lsn.0, frontier: parent_version, root: root.digest, cut: ForkCut::Head,
             depth: 1, window, birth_time: Timestamp(200), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
             shared: None,
             owed: Vec::new(), witnessed_floor: None,
         });
-        let birth = ColdImage::of(&cold, RootBasis::Fork { parent: Box::new(checkpoint) }).unwrap();
+        let birth = ColdImage::of(&cold, RootBasis::Fork { parent: RootCut::installed(&installed) }).unwrap();
         put_birth_root(store, child, &birth, None).await.unwrap();
         let mut state = Committed::from_cold(child, &catalogs, window, &birth.opened().unwrap()).await.unwrap();
         assert_eq!((state.head, state.last_masking()), (Lsn(0), Lsn(0)), "the child's own log holds nothing");
@@ -4181,147 +3674,5 @@ mod stream_index_tests {
         state.apply(marker_lsn, accepted, 0).await.unwrap();
         assert_eq!((state.head, state.last_masking()), (marker_lsn, marker_lsn), "a restore masks");
         assert_eq!(state.transactions.head().meta.last_restore_marker(), Some(marker_version));
-    }
-}
-
-#[cfg(test)]
-mod idle_witness_replay_tests {
-    pub mod source;
-
-use std::sync::Arc;
-
-    use {rtdb_domain::lapse::ClockBounds, logkeeper_contract::{
-    ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId, PositionState, SegmentId, SignKind, SignedPosition, Signer,
-}, logkeeper_proto::Stamps};
-    use {rtdb_history::Entry as HistoryEntry, rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, IdleRound}};
-    use rtdb_log::segment_log::{Entry, SegmentLog, unframe_frame_payload};
-    use rtdb_storage_encoding::coord::{Cut, TimedCut, WriterEpoch};
-    use rtdb_value::timestamp::Timestamp;
-    use uuid::Uuid;
-
-    use super::{Committed, Record};
-    use crate::log_entry::encode_continuing;
-
-    struct TestSigner {
-        id: KeeperId,
-        signer: Signer,
-    }
-
-    impl IdentitySigner for TestSigner {
-        fn node(&self) -> NodeId {
-            NodeId(self.id.0)
-        }
-
-        fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> {
-            IdentitySignature::new(
-                logkeeper_contract::SignerCredential::RawPublicKey(self.signer.public_key()),
-                ED25519,
-                self.signer.sign(kind, bytes).to_vec(),
-            )
-        }
-    }
-
-    /// Independent replay regression (F14-1):
-    /// Replaying idle Beacons produced under differing signed `ClockBounds` policies folds each
-    /// already-widened `ContinuingTime::Idle` lower bound into `DbHead.witnessed_lo()` and
-    /// `Committed.witnessed` with zero double subtraction and preserves monotonicity when a
-    /// subsequent idle Beacon carries a lower bound (e.g. wider policy or lagging quorum).
-    #[tokio::test]
-    async fn idle_beacon_replay_folds_widened_lower_bound_monotonically_without_double_margin() {
-        let database = Uuid::from_u128(77);
-        let catalogs = crate::follower::tests::test_catalogs();
-        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
-        let meta = head.meta.advance(TimedCut {
-            basis: Cut::new(*database.as_bytes(), 1),
-            system_time: Timestamp(1_000_000),
-        }).unwrap();
-        let head = head.with_meta(Arc::new(meta));
-        let coordinates = FrameCoordinates::aligned(0);
-        let mut state = Committed::over(
-            head,
-            &catalogs,
-            std::time::Duration::from_secs(60),
-            Lsn(2),
-            None,
-        )
-        .await
-        .unwrap();
-
-        let log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
-        let segment = SegmentId(42);
-        let epoch = WriterEpoch(1);
-        let beacon_bytes = encode_continuing(&Record::Beacon, &HistoryEntry::default()).unwrap();
-        let wide = ClockBounds { max_behind_us: 10_000_000, max_ahead_us: 10_000_000, max_rate_ppm: 500 };
-        let floor_3s = ClockBounds { max_behind_us: 3_000_000, max_ahead_us: 3_000_000, max_rate_ppm: 500 };
-
-        let idle_entry = |at: Lsn, lo: Timestamp, signed_bounds: ClockBounds, floor: ClockBounds| {
-            let nonce = [0x5a; 32];
-            let effective = signed_bounds.union(floor).unwrap();
-            let raw_at = lo.0 + i64::try_from(effective.max_ahead_us).unwrap();
-            let stamps = [1u8, 2, 3]
-                .into_iter()
-                .map(|k| {
-                    let signer = TestSigner {
-                        id: KeeperId(u128::from(k)),
-                        signer: Signer::from_seed(&[k; 32]),
-                    };
-                    SignedPosition::sign(
-                        &signer,
-                        logkeeper_contract::StoreIncarnation::volatile_for(&signer),
-                        segment,
-                        PositionState::Open,
-                        Lsn(at.0 - 1),
-                        [0xaa; 32],
-                        raw_at,
-                        signed_bounds,
-                        nonce,
-                    )
-                    .expect("valid test SignedPosition")
-                })
-                .collect();
-            let header = FrameHeader::Continuing(ContinuingHeader {
-                segment,
-                idle_rounds: vec![IdleRound {
-                    through: at,
-                    stamps: Stamps { segment, nonce: Some(nonce), stamps },
-                }],
-                time: ContinuingTime::Idle(lo),
-                coordinates,
-                digest: [0x22; 32],
-                commitment: rtdb_frame_evidence::frame_header::HeaderCommitment::idle(floor, Default::default()),
-            });
-            let plain = log.prepare_plain(at, epoch, &beacon_bytes, false, false).unwrap();
-            let framed = unframe_frame_payload(plain.bytes(), &header).unwrap();
-            assert_eq!(framed.witnessed[0].durable_fact().widened_under(), effective);
-            Entry {
-                epoch: framed.epoch,
-                record: Record::Beacon,
-                witnessed: framed.witnessed,
-                fork: None,
-                sections: HistoryEntry::default(),
-                coordinates,
-            }
-        };
-
-        // Step 1: idle Beacon widened under a 10 s signed policy (raw 20 s -> lo 10 s).
-        state.apply(Lsn(2), idle_entry(Lsn(2), Timestamp(10_000_000), wide, ClockBounds::EXACT), 0).await.unwrap();
-        assert_eq!(state.transactions.head().meta.witnessed_lo(), Some(Timestamp(10_000_000)));
-        assert_eq!(state.witnessed.map(|fact| fact.safe_lower_us()), Some(10_000_000));
-        assert_eq!(state.witnessed.map(|fact| fact.widened_under()), Some(wide));
-
-        // Step 2: subsequent idle Beacon with a lower bound (9 s) must never lower witnessed_lo.
-        state.apply(Lsn(3), idle_entry(Lsn(3), Timestamp(9_000_000), wide, ClockBounds::EXACT), 0).await.unwrap();
-        assert_eq!(state.transactions.head().meta.witnessed_lo(), Some(Timestamp(10_000_000)));
-        assert_eq!(state.witnessed.map(|fact| fact.safe_lower_us()), Some(10_000_000));
-
-        // Step 3: idle Beacon with durable 3 s floor over 1.5 s signed stamps (raw 20 s -> lo 17 s).
-        state.apply(Lsn(4), idle_entry(Lsn(4), Timestamp(17_000_000), ClockBounds::DEFAULT, floor_3s), 0).await.unwrap();
-        assert_eq!(state.transactions.head().meta.witnessed_lo(), Some(Timestamp(17_000_000)));
-        assert_eq!(state.witnessed.map(|fact| fact.safe_lower_us()), Some(17_000_000));
-
-        // Step 4: idle Beacon under a 1.5 s signed policy (raw 20 s -> lo 18.5 s) advances cleanly.
-        state.apply(Lsn(5), idle_entry(Lsn(5), Timestamp(18_500_000), ClockBounds::DEFAULT, ClockBounds::EXACT), 0).await.unwrap();
-        assert_eq!(state.transactions.head().meta.witnessed_lo(), Some(Timestamp(18_500_000)));
-        assert_eq!(state.witnessed.map(|fact| fact.safe_lower_us()), Some(18_500_000));
     }
 }

@@ -1,9 +1,11 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
-//! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
+//! [`RecordCodec`] frames and seals the bytes; what a record means is the writer's.
 
 use rtdb_storage_encoding::coord::{Cut as Basis, HOME_OWNER};
 use rtdb_format_keys::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::{ReservationEvent, ReservationRecord}};
-use {rtdb_storage_encoding::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, CapturedFrame, PreparedFrame, commitment::StoredFrame}};
+use rtdb_storage_encoding::coord::WriterEpoch;
+use rtdb_log::{Frame, SegmentId};
+use crate::record_codec::{Entry, FoldedWitness, FrameSlot, OpenedFrame, OpeningPurpose, PreparedFrame, RecordCodec, unframe_payload};
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_frame_evidence::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
 use rtdb_storage_encoding::schema::Schema;
@@ -128,59 +130,21 @@ pub struct DecodedEntry {
     pub(crate) imported: Option<Box<rtdb_history::lineage::Imported>>,
 }
 
-/// A database log read and written in the writer's records.
-#[async_trait::async_trait]
-pub trait RecordLog {
-    /// The entry takes the witnesses the log folds into it.
-    /// A `RootPublish` carries none: its root was cut from the fold metadata before it, which replay checks it against
-    /// after folding the entry's witness, so the next entry carries the witness instead.
-    /// `stream` is the writer's map, which places the frame at `lsn` on the version line (SHARD-v1 §11 F2).
-    async fn encode(
-        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
-    ) -> Result<PreparedFrame>;
-
+impl RecordCodec {
     /// Seals the first frame and its lineage sections under the signed birth.
-    async fn encode_genesis(
-        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend,
-    ) -> Result<PreparedFrame>;
-
-    fn decode_charged(&self, at: Lsn, bytes: &[u8]) -> Result<DecodedEntry>;
-
-    fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>> {
-        self.decode_charged(at, bytes).map(|opened| opened.entry)
-    }
-}
-
-#[async_trait::async_trait]
-impl RecordLog for SegmentLog {
-    async fn encode(
-        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
+    pub async fn encode_genesis(
+        &self, slot: FrameSlot, entry: &mut Entry<Record>, genesis: &GenesisAppend,
     ) -> Result<PreparedFrame> {
-        let coordinates = stream.require_aligned()?;
-        let body = continuing_body(self, lsn, coordinates, entry)?;
-        let frame = self.frame(
-            lsn, coordinates, entry.epoch, &body.payload, folds_witness(&entry.sections), body.masks, body.header,
-        ).await?;
-        entry.witnessed = frame.witnessed.clone();
-        entry.coordinates = coordinates;
-        Ok(frame)
-    }
-
-    async fn encode_genesis(
-        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend,
-    ) -> Result<PreparedFrame> {
-        let coordinates = stream.require_aligned()?;
+        let (at, coordinates) = (slot.at, slot.coordinates.require_aligned()?);
         let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked))?;
-        let (birth, fork, body) = match genesis {
-            GenesisAppend::Created { terms } => (
-                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch, terms: *terms },
-                None, sections,
-            ),
-            GenesisAppend::EmptyLoss => (Birth::Forked(empty_loss_birth(self)?), None, sections),
+        let (birth, fork) = match genesis {
+            GenesisAppend::Created { terms } =>
+                (Birth::Created { database: self.database().into(), writer_epoch: entry.epoch, terms: *terms }, None),
+            GenesisAppend::EmptyLoss => (Birth::Forked(empty_loss_birth(self)?), None),
             GenesisAppend::Imported => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The replacement has no authenticated birth"))?;
-                birth.open_import(lsn.0, coordinates.place()).ok_or_else(invalid_genesis)?;
-                (Birth::Forked(birth), None, sections)
+                birth.open_import(at.0, coordinates.place()).ok_or_else(invalid_genesis)?;
+                (Birth::Forked(birth), None)
             }
             GenesisAppend::Forked => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(
@@ -188,41 +152,49 @@ impl RecordLog for SegmentLog {
                 ))?;
                 let birth = log_entry_step::fork_origin(birth, birth.point().is_some(), birth.import_cut().is_some())
                     .ok_or_else(invalid_genesis)?;
-                (Birth::Forked(birth), Some(birth), sections)
+                (Birth::Forked(birth), Some(birth))
             }
         };
-        GenesisAppend::require_place(lsn, coordinates, entry, birth)?;
-        require_birth_fields(self.database, lsn, entry.epoch, birth)?;
-        let header = HeaderInput::Genesis { birth };
-        let frame = self.frame(lsn, coordinates, entry.epoch, &body.encode()?, true, false, header).await?;
+        GenesisAppend::require_place(at, coordinates, entry, birth)?;
+        require_birth_fields(self.database(), at, entry.epoch, birth)?;
+        let frame = self.seal(slot, entry.epoch, &sections.encode()?, false, HeaderInput::Genesis { birth }).await?;
         entry.witnessed = frame.witnessed.clone();
         entry.coordinates = coordinates;
         entry.fork = fork;
         Ok(frame)
     }
 
-    fn decode_charged(&self, at: Lsn, bytes: &[u8]) -> Result<DecodedEntry> {
-        let (header, coordinates, framed, charge) = self.decode_record_frame(bytes)?;
-        if !created_header_matches(self.database, at, framed.epoch, &header)? { return Err(invalid_genesis()); }
-        let (record, fork, sections, imported) = if header.is_genesis() {
-            let (fork, sections, imported) = genesis_parts(decode_body(&framed.record, &header, at)?)?;
-            (Record::Beacon, fork, sections, imported)
-        } else {
-            let body = decode_admitted_continuing(&framed.record, coordinates)?;
-            let (record, sections) = continuing_parts(self, body, &header, at)?;
-            (record, None, sections, None)
-        };
-        check_idle_witness(&header, at, &framed.witnessed, &record, &sections)?;
-        let observed = match &record {
-            Record::Extension(_) => None,
-            Record::Beacon | Record::Reservation(_) => Some(sections_masking(&sections)?),
-        };
-        let masking = log_entry_step::checked_masking(framed.masking, observed).ok_or_else(|| {
-            Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The masking byte of a frame disagrees with its record")
-        })?;
-        let entry = Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates };
-        Ok(DecodedEntry { entry, charge, digest: header.digest(), masking, imported })
+    /// Opens the entry that the log delivered at `at`. `None` where the key of its record was erased.
+    pub async fn decode(&self, at: Lsn, frame: &Frame, purpose: OpeningPurpose) -> Result<Option<DecodedEntry>> {
+        self.open(at, frame, purpose).await?.map(|opened| decoded(self, at, opened)).transpose()
     }
+
+    /// Reads the entry at `at` of a recovery image ([`RecordCodec::open_for_image`]).
+    pub fn decode_image(&self, at: Lsn, image: &[u8]) -> Result<DecodedEntry> {
+        decoded(self, at, self.open_image(at, image)?)
+    }
+}
+
+fn decoded(codec: &RecordCodec, at: Lsn, opened: OpenedFrame) -> Result<DecodedEntry> {
+    let OpenedFrame { header, coordinates, framed, charge } = opened;
+    if !created_header_matches(codec.database(), at, framed.epoch, &header)? { return Err(invalid_genesis()); }
+    let (record, fork, sections, imported) = if header.is_genesis() {
+        let (fork, sections, imported) = genesis_parts(decode_body(&framed.record, &header, at)?)?;
+        (Record::Beacon, fork, sections, imported)
+    } else {
+        let body = decode_admitted_continuing(&framed.record, coordinates)?;
+        let (record, sections) = continuing_parts(codec, body, &header, at)?;
+        (record, None, sections, None)
+    };
+    let observed = match &record {
+        Record::Extension(_) => None,
+        Record::Beacon | Record::Reservation(_) => Some(sections_masking(&sections)?),
+    };
+    let masking = log_entry_step::checked_masking(framed.masking, observed).ok_or_else(|| {
+        Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The masking byte of a frame disagrees with its record")
+    })?;
+    let entry = Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates };
+    Ok(DecodedEntry { entry, charge, digest: header.digest(), masking, imported })
 }
 
 fn genesis_parts(body: OpenedBody) -> Result<(Option<ForkedBirth>, HistoryEntry, Option<Box<rtdb_history::lineage::Imported>>)> {
@@ -234,21 +206,21 @@ fn genesis_parts(body: OpenedBody) -> Result<(Option<ForkedBirth>, HistoryEntry,
     }
 }
 
-fn continuing_parts(log: &SegmentLog, body: ContinuingBody, header: &FrameHeader, at: Lsn) -> Result<(Record, HistoryEntry)> {
+fn continuing_parts(codec: &RecordCodec, body: ContinuingBody, header: &FrameHeader, at: Lsn) -> Result<(Record, HistoryEntry)> {
     match body {
         ContinuingBody::Sections(sections) => Ok((Record::Beacon, sections)),
         ContinuingBody::Reservation(edit, sections) => Ok((Record::Reservation(edit), sections)),
         ContinuingBody::Extension(operation) => {
-            log.validate_retained_operation(&operation, header, at)?;
+            codec.validate_retained_operation(&operation, header, at)?;
             Ok((Record::Extension(operation), HistoryEntry::default()))
         }
     }
 }
 
 /// The authenticated birth of a successor that starts empty after a declared loss.
-fn empty_loss_birth(log: &SegmentLog) -> Result<rtdb_history::lineage::ForkedBirth> {
+fn empty_loss_birth(codec: &RecordCodec) -> Result<rtdb_history::lineage::ForkedBirth> {
     use rtdb_history::lineage::{ForkOrigin, LossStart};
-    let birth = log.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The loss successor has no authenticated birth"))?;
+    let birth = codec.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The loss successor has no authenticated birth"))?;
     if !matches!(birth.origin(), ForkOrigin::SucceedsLoss { start: LossStart::Empty, .. }) {
         return Err(invalid_genesis());
     }
@@ -281,11 +253,33 @@ fn folds_witness(sections: &HistoryEntry) -> bool {
     sections.section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME).is_none()
 }
 
-/// Capture in LSN order, including the RootPublish exception to witness folding.
+/// A continuing frame whose place is frozen in the order of the log, so that its encoding can leave the writer.
+#[derive(Clone)]
+pub struct CapturedFrame {
+    codec: std::sync::Arc<RecordCodec>,
+    slot: FrameSlot,
+}
+
+impl CapturedFrame {
+    pub fn database(&self) -> uuid::Uuid { self.codec.database() }
+    pub fn at(&self) -> Lsn { self.slot.at }
+    pub fn coordinates(&self) -> FrameCoordinates { self.slot.coordinates }
+    /// The witnesses that the frame folds. A writer drops them from its outstanding ones when it captures the frame.
+    pub fn witnessed(&self) -> &[FoldedWitness] { &self.slot.witnessed }
+}
+
+/// Freezes the place of `entry` at `at`, in the order of the log. `outstanding` are the witnesses that no frame carries yet.
+///
+/// A `RootPublish` carries none: its root was cut from the fold metadata before it, which replay checks it against
+/// after folding the entry's witness, so the next entry carries the witness instead.
+/// `stream` is the writer's map, which places the frame at `at` on the version line (SHARD-v1 §11 F2).
 pub fn capture_continuing(
-    log: &std::sync::Arc<SegmentLog>, at: Lsn, stream: FrameCoordinates, entry: &Entry<Record>,
+    codec: &std::sync::Arc<RecordCodec>, at: Lsn, stream: FrameCoordinates, segment: SegmentId, outstanding: &[FoldedWitness],
+    entry: &Entry<Record>,
 ) -> Result<CapturedFrame> {
-    log.capture_frame(at, stream.require_aligned()?, folds_witness(&entry.sections))
+    let witnessed = if folds_witness(&entry.sections) { outstanding.to_vec() } else { Vec::new() };
+    let slot = FrameSlot { at, coordinates: stream.require_aligned()?, segment, witnessed };
+    Ok(CapturedFrame { codec: std::sync::Arc::clone(codec), slot })
 }
 
 /// Precomputed continuing frame metadata for a writer-authored application transaction,
@@ -323,9 +317,10 @@ pub async fn encode_captured(frame: CapturedFrame, entry: &mut Entry<Record>) ->
 pub(crate) async fn encode_captured_with_hints(
     frame: CapturedFrame, entry: &mut Entry<Record>, hints: Option<ContinuingHints>,
 ) -> Result<PreparedFrame> {
-    let coordinates = frame.coordinates();
-    let body = continuing_body_with_hints(frame.log(), frame.at(), coordinates, entry, hints)?;
-    let frame = frame.seal(entry.epoch, &body.payload, body.masks, body.header).await?;
+    let CapturedFrame { codec, slot } = frame;
+    let coordinates = slot.coordinates;
+    let body = continuing_body_with_hints(&codec, slot.at, coordinates, entry, hints)?;
+    let frame = codec.seal(slot, entry.epoch, &body.payload, body.masks, body.header).await?;
     entry.witnessed = frame.witnessed.clone();
     entry.coordinates = coordinates;
     Ok(frame)
@@ -337,14 +332,8 @@ struct ContinuingPayload {
     header: HeaderInput,
 }
 
-fn continuing_body(
-    log: &SegmentLog, at: Lsn, coordinates: FrameCoordinates, entry: &Entry<Record>,
-) -> Result<ContinuingPayload> {
-    continuing_body_with_hints(log, at, coordinates, entry, None)
-}
-
 fn continuing_body_with_hints(
-    log: &SegmentLog, at: Lsn, coordinates: FrameCoordinates, entry: &Entry<Record>,
+    codec: &RecordCodec, at: Lsn, coordinates: FrameCoordinates, entry: &Entry<Record>,
     hints: Option<ContinuingHints>,
 ) -> Result<ContinuingPayload> {
     if log_entry_step::can_use_continuing_hints(
@@ -362,7 +351,7 @@ fn continuing_body_with_hints(
     }
     let (time, decision) = match &entry.record {
         Record::Beacon | Record::Reservation(_) => {
-            let basis = Basis::new(log.database.into_bytes(), coordinates.version(at)?.0);
+            let basis = Basis::new(codec.database().into_bytes(), coordinates.version(at)?.0);
             sections_facts(&entry.sections, basis)?
         }
         Record::Extension(_) => return Err(rtdb_format_keys::log_record::extension_unsupported()),
@@ -376,39 +365,6 @@ fn continuing_body_with_hints(
     Ok(ContinuingPayload { payload, masks, header })
 }
 
-/// Encodes the singleton idle Beacon on the aligned Home stream.
-pub async fn encode_idle_beacon(
-    log: &SegmentLog, at: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
-    sample: rtdb_log::segment_log::IdleTimeSample,
-) -> Result<PreparedFrame> {
-    let coordinates = stream.require_aligned()?;
-    if !log_entry_step::idle_beacon_encode_valid(matches!(entry.record, Record::Beacon), entry.sections.is_empty()) {
-        return Err(invalid_idle_witness());
-    }
-    let payload = encode_continuing(&entry.record, &entry.sections)?;
-    let frame = log.frame_idle_beacon(at, coordinates, entry.epoch, &payload, sample).await?;
-    entry.witnessed = frame.witnessed.clone();
-    entry.coordinates = coordinates;
-    Ok(frame)
-}
-
-fn check_idle_witness(
-    header: &FrameHeader, at: Lsn, witnesses: &[rtdb_log::FoldedWitness], record: &Record, sections: &HistoryEntry,
-) -> Result<()> {
-    if let Some(lo) = header.idle_witness() {
-        let last_ok = witnesses.last().is_some_and(|sample| sample.through == at);
-        let max_ok = witnesses.iter().map(|folded| folded.safe_lower().as_micros()).max() == Some(lo.0);
-        if !log_entry_step::idle_witness_valid(matches!(record, Record::Beacon), sections.is_empty(), last_ok, max_ok) {
-            return Err(invalid_idle_witness());
-        }
-    }
-    Ok(())
-}
-
-fn invalid_idle_witness() -> Anomaly {
-    Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "An idle Beacon must open its folded keeper lower bound")
-}
-
 /// What a continuing header states of the transaction its sections carry: its time and its decision commitment.
 pub(crate) fn sections_facts(
     sections: &HistoryEntry, frame_basis: Basis,
@@ -420,13 +376,8 @@ pub(crate) fn sections_facts(
 }
 
 pub fn payload_body(plain: &[u8], header: &FrameHeader, at: Lsn) -> Result<(WriterEpoch, OpenedBody)> {
-    let framed = rtdb_log::segment_log::unframe_frame_payload(plain, header)?;
-    let body = decode_body(&framed.record, header, at)?;
-    if header.idle_witness().is_some() {
-        let OpenedBody::Sections(sections) = &body else { return Err(invalid_idle_witness()); };
-        check_idle_witness(header, at, &framed.witnessed, &Record::Beacon, sections)?;
-    }
-    Ok((framed.epoch, body))
+    let framed = unframe_payload(plain)?;
+    Ok((framed.epoch, decode_body(&framed.record, header, at)?))
 }
 
 fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry> {
@@ -513,7 +464,7 @@ pub fn restored_control_fields(
 
 pub fn agrees_with_header(
     database: uuid::Uuid, at: u64, epoch: WriterEpoch, body: &OpenedBody, header: &FrameHeader,
-    purpose: rtdb_log::segment_log::commitment::OpeningPurpose,
+    purpose: OpeningPurpose,
     restore_digest: impl FnOnce(&rtdb_frame_evidence::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
 ) -> Result<bool> {
     match (body, header) {
@@ -551,14 +502,13 @@ fn fork_header_agrees(
 
 fn section_header_agrees(
     database: uuid::Uuid, at: u64, sections: &HistoryEntry, next: &rtdb_frame_evidence::frame_header::ContinuingHeader,
-    purpose: rtdb_log::segment_log::commitment::OpeningPurpose,
+    purpose: OpeningPurpose,
     restore_digest: impl FnOnce(&rtdb_frame_evidence::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
 ) -> Result<bool> {
-    if matches!(next.time, ContinuingTime::Idle(_)) {
-        return Ok(log_entry_step::header_agreement(sections.is_empty(), next.idle_only_commitment()));
-    }
+    // Only keepers prove an idle bound, and the log keeps their rounds to itself.
+    if matches!(next.time, ContinuingTime::Idle(_)) { return Ok(false); }
     // Positioned replay checks the trust carrier against its exact predecessor.
-    if purpose == rtdb_log::segment_log::commitment::OpeningPurpose::OrderedReplay
+    if purpose == OpeningPurpose::OrderedReplay
         && crate::transact::has_trust_batch(sections)?
     {
         return Ok(log_entry_step::header_agreement(next.time == ContinuingTime::Untimed, next.commitment.is_none()));
@@ -860,7 +810,6 @@ mod tests {
         Ok(())
     }
 
-    use rtdb_fold_persisted::sections::BATCH_SEAL_BYTES;
     use rtdb_storage_encoding::coord::Version;
 
     use super::*;
@@ -923,7 +872,7 @@ mod tests {
     fn created_genesis_refuses_a_body_or_a_mismatched_epoch() {
         let database = uuid::Uuid::from_u128(1);
         let epoch = WriterEpoch(2);
-        let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0),
+        let header = FrameHeader::Genesis { segment: SegmentId(0),
             birth: Birth::Created { database: database.into(), writer_epoch: epoch, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
             coordinates: FrameCoordinates::default(),
             digest: [0; 32],
@@ -953,10 +902,10 @@ mod tests {
         let admitted = empty.apply(empty.lazy_admissions_for(&inventory, |_| true)?.unwrap(), &inventory)?;
         let admission = admitted.repeat_for_birth(&[<rtdb_fold_persisted::history::GlobalGenerations as rtdb_storage_encoding::schema::Schema>::NAME])?;
         let mut sections = vec![Framed::encode(&admission)?];
-        let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: FrameCoordinates::aligned(4), digest: [0; 32] };
+        let header = FrameHeader::Genesis { segment: SegmentId(0), birth: Birth::Forked(birth), coordinates: FrameCoordinates::aligned(4), digest: [0; 32] };
 
         let body = decode_body(&HistoryEntry::new(sections.clone())?.encode()?, &header, Lsn(1))?;
-        assert!(agrees_with_header(database, 1, WriterEpoch(2), &body, &header, rtdb_log::segment_log::commitment::OpeningPurpose::Read, |_| unreachable!())?);
+        assert!(agrees_with_header(database, 1, WriterEpoch(2), &body, &header, OpeningPurpose::Read, |_| unreachable!())?);
         let OpenedBody::Forked { genesis, sections: qualifiers } = body else {
             panic!("the genesis carries the admission");
         };
@@ -982,47 +931,46 @@ mod tests {
         let point = ForkPoint { cut: TimedCut { basis: Cut::new(*source.as_bytes(), 40), system_time: Timestamp(10) } };
         let birth = ForkedBirth::imported(database.into(), source.into(), point, [8; 32], rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?;
         let aligned = FrameCoordinates::aligned_at(Lsn(0), Version(40))?;
-        let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: aligned, digest: [0; 32] };
+        let header = FrameHeader::Genesis { segment: SegmentId(0), birth: Birth::Forked(birth), coordinates: aligned, digest: [0; 32] };
         let body = decode_body(&HistoryEntry::default().encode()?, &header, Lsn(1))?;
         assert!(matches!(&body, OpenedBody::Imported(opened, sections) if Some(*opened) == birth.import_cut() && sections.is_empty()));
-        let read = rtdb_log::segment_log::commitment::OpeningPurpose::Read;
+        let read = OpeningPurpose::Read;
         assert!(agrees_with_header(database, 1, WriterEpoch(2), &body, &header, read, |_| unreachable!())?);
         assert!(!agrees_with_header(database, 2, WriterEpoch(2), &body, &header, read, |_| unreachable!())?);
-        let unaligned = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: FrameCoordinates::default(), digest: [0; 32] };
+        let unaligned = FrameHeader::Genesis { segment: SegmentId(0), birth: Birth::Forked(birth), coordinates: FrameCoordinates::default(), digest: [0; 32] };
         assert!(!agrees_with_header(database, 1, WriterEpoch(2), &body, &unaligned, read, |_| unreachable!())?);
 
         let ordinary = ForkedBirth::new(database.into(), birth.origin(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?;
-        let ordinary_header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(ordinary), coordinates: aligned, digest: [0; 32] };
+        let ordinary_header = FrameHeader::Genesis { segment: SegmentId(0), birth: Birth::Forked(ordinary), coordinates: aligned, digest: [0; 32] };
         assert!(matches!(decode_body(&[], &ordinary_header, Lsn(1))?, OpenedBody::Forked { .. }));
 
-        let mut log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
-        log.set_fork_birth(birth);
+        let codec = RecordCodec::aligned(database).with_fork_birth(birth);
         let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
-        let error = log.encode_genesis(Lsn(1), FrameCoordinates::default(), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
+        let error = codec.encode_genesis(slot(1, FrameCoordinates::default()), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
         let bad_birth = invalid_genesis();
-        assert_eq!(log.encode_genesis(Lsn(1), aligned, &mut entry(), &GenesisAppend::Forked).await.unwrap_err().code, bad_birth.code);
+        assert_eq!(codec.encode_genesis(slot(1, aligned), &mut entry(), &GenesisAppend::Forked).await.unwrap_err().code, bad_birth.code);
         assert_eq!(error.code, bad_birth.code, "an imported genesis below its cut");
         assert_eq!(error.message, bad_birth.message);
-        let error = log.encode_genesis(Lsn(2), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
+        let error = codec.encode_genesis(slot(2, aligned), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
         assert_eq!(error.code, bad_birth.code, "an imported genesis past its first position");
         assert_eq!(error.message, bad_birth.message);
         for offset in [39, 41] {
             let coordinates = FrameCoordinates::aligned(offset);
             let moved = FrameHeader::Genesis {
-                segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates, digest: [0; 32],
+                segment: SegmentId(0), birth: Birth::Forked(birth), coordinates, digest: [0; 32],
             };
             assert!(!agrees_with_header(database, 1, WriterEpoch(2), &body, &moved, read, |_| unreachable!())?);
             assert_eq!(decode_body(&HistoryEntry::default().encode()?, &moved, Lsn(1)).unwrap_err().code, bad_birth.code);
-            let error = log.encode_genesis(Lsn(1), coordinates, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
+            let error = codec.encode_genesis(slot(1, coordinates), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
             assert_eq!(error.code, bad_birth.code);
         }
         let unrelated = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss {
             lost: uuid::Uuid::from_u128(3).into(), start: LossStart::At(point),
         }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?;
         assert!(unrelated.open_import(1, aligned.place()).is_none());
-        // At position one above the cut the birth is valid, and sealing requires a seat.
-        let error = log.encode_genesis(Lsn(1), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
-        assert_eq!(error.code, rtdb_log::errors::LOG_UNAVAILABLE);
+        // At position one above the cut the birth is valid, and sealing requires a protection.
+        let error = codec.encode_genesis(slot(1, aligned), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
+        assert_eq!(error.code, rtdb_log::errors::RECORD_OPENING);
         Ok(())
     }
 
@@ -1037,28 +985,28 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         let point = ForkPoint { cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) } };
         let successor = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss { lost: uuid::Uuid::from_bytes([2; 16]).into(), start: LossStart::At(point) }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-        let mut log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
-        log.set_fork_birth(successor);
+        let codec = RecordCodec::aligned(database).with_fork_birth(successor);
         let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
         let forked = GenesisAppend::Forked;
         // The aligned offset passes the genesis checks and reaches sealing, which this unprotected log refuses for another reason.
-        let error = log.encode_genesis(Lsn(1), FrameCoordinates::aligned(50), &mut entry(), &forked).await.unwrap_err();
+        let error = codec.encode_genesis(slot(1, FrameCoordinates::aligned(50)), &mut entry(), &forked).await.unwrap_err();
         assert_ne!(error.code.name, "rtdb.log/plain-commitment", "F′ = 51 at log position 1");
     }
 
     #[test]
     fn a_beacon_does_not_carry_a_system_time() {
         use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
-        use rtdb_log::segment_log::commitment::frame_digest;
+        use {crate::record_codec::frame_digest, rtdb_frame_evidence::stored_frame::StoredFrame};
 
         let beacon = Record::Beacon;
         let time = sections_facts(&HistoryEntry::default(), Basis::new([1; 16], 1)).unwrap().0;
-        let header = FrameHeader::Continuing(rtdb_frame_evidence::frame_header::ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), time, coordinates: Default::default(), digest: [3; 32], commitment: None });
+        let header = FrameHeader::Continuing(rtdb_frame_evidence::frame_header::ContinuingHeader { segment: SegmentId(0), idle_rounds: Vec::new(), time, coordinates: Default::default(), digest: [3; 32], commitment: None });
         let opening = FrameOpening { header, record_leaf: [7; 32] };
-        let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
+        let frame = StoredFrame { opening, ciphertext: bytes::Bytes::from_static(b"ciphertext") }.encode().unwrap();
         let FrameHeader::Continuing(decoded) = StoredFrame::decode(&frame).unwrap().opening.header else { panic!("continuing frame") };
         assert_eq!(decoded.system_time(), None);
         assert_eq!(encode_continuing(&beacon, &HistoryEntry::default()).unwrap(), Vec::<u8>::new());
+        let frame = Frame { cut: Basis::new([1; 16], 1), epoch: WriterEpoch(1), body: frame };
         assert_eq!(frame_digest(&frame).unwrap(), [3; 32]);
     }
 
@@ -1074,7 +1022,7 @@ mod tests {
         assert!(!Effect::is_erase(&Effect::Delete { table, id, valid: Interval::ALL, units: Default::default() }));
 
         for entry in [
-            section_entry(&rtdb_fold_persisted::sections::FlushCut::Own { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }),
+            section_entry(&rtdb_fold_persisted::sections::FlushCut::Own { through_tx: Version(1) }),
             section_entry(&rtdb_fold_persisted::sections::Removed { table_oid: 1, names: Vec::new() }),
             section_entry(&root_publish()),
         ] {
@@ -1150,6 +1098,10 @@ mod tests {
         }
     }
 
+    fn slot(at: u64, coordinates: FrameCoordinates) -> FrameSlot {
+        FrameSlot { at: Lsn(at), coordinates, segment: SegmentId(0), witnessed: Vec::new() }
+    }
+
     fn entry_of(record: Record) -> Entry<Record> {
         Entry { epoch: WriterEpoch(1), record, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() }
     }
@@ -1170,7 +1122,7 @@ mod tests {
     #[test]
     fn an_unplaced_database_seals_the_single_log_header() {
         use rtdb_frame_evidence::frame_header::ContinuingHeader;
-        let header = FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
+        let header = FrameHeader::Continuing(ContinuingHeader { segment: SegmentId(0), idle_rounds: Vec::new(),
             time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(5)), coordinates: FrameCoordinates::default(),
             digest: [3; 32], commitment: None,
         });
@@ -1193,7 +1145,7 @@ mod tests {
             .unwrap_or(committed - 1);
         let floor_raises = [
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
-            section_entry(&rtdb_fold_persisted::sections::FlushCut::Own { through_tx: Version(11), seal: [0; BATCH_SEAL_BYTES] }),
+            section_entry(&rtdb_fold_persisted::sections::FlushCut::Own { through_tx: Version(11) }),
             section_entry(&root_publish()),
         ];
         assert_eq!(last_masking(&floor_raises), committed - 1);
@@ -1222,11 +1174,10 @@ mod tests {
     fn a_flush_control_opens_only_under_the_untimed_header_its_sections_determine() {
         use rtdb_fold_persisted::sections::{FlushCut, RootCovered};
         use rtdb_frame_evidence::frame_header::ContinuingHeader;
-        use rtdb_log::segment_log::commitment::OpeningPurpose;
 
         let database = uuid::Uuid::from_u128(7);
         for entry in [
-            section_entry(&FlushCut::Own { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }),
+            section_entry(&FlushCut::Own { through_tx: Version(1) }),
             section_entry(&FlushCut::Boundary { end: rtdb_storage_encoding::coord::Lsn(9), through_tx: None }),
             section_entry(&root_publish()),
             section_entry(&RootCovered { publication: 3, through: 1, root: [1; 32] }),
@@ -1234,7 +1185,7 @@ mod tests {
             let body = OpenedBody::Sections(entry.sections);
             let agrees = |time, purpose| {
                 let header = FrameHeader::Continuing(ContinuingHeader {
-                    segment: logkeeper_contract::SegmentId(1), idle_rounds: Vec::new(), time,
+                    segment: SegmentId(1), idle_rounds: Vec::new(), time,
                     coordinates: FrameCoordinates::aligned(0), digest: [3; 32], commitment: None,
                 });
                 agrees_with_header(database, 10, WriterEpoch(2), &body, &header, purpose, |_| unreachable!()).unwrap()
@@ -1639,220 +1590,5 @@ mod wal_batch_codec_tests {
 
         drop((legacy, d1, d2, d3, row1, row2, row3));
         assert_eq!(memory.used_bytes(), 0);
-    }
-}
-
-#[cfg(test)]
-mod idle_witness_tests {
-    use {rtdb_domain::lapse::ClockBounds, logkeeper_contract::{
-    ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId, PositionState, SegmentId, SignKind, SignedPosition, Signer,
-}, logkeeper_proto::Stamps};
-    use rtdb_fold_persisted::sections::HistoryPinReleased;
-    use rtdb_format_keys::log_record::reservation::{ReservationEvent, ReservationRecord};
-    use {rtdb_history::Entry as HistoryEntry, rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, HeaderCommitment, IdleRound}};
-    use rtdb_log::segment_log::{
-        SegmentLog, commitment::OpeningPurpose, unframe_frame_payload,
-    };
-    use rtdb_storage_encoding::coord::WriterEpoch;
-    use rtdb_value::timestamp::Timestamp;
-    use uuid::Uuid;
-
-    use super::{
-        OpenedBody, Record, agrees_with_header, check_idle_witness, encode_continuing, payload_body,
-    };
-
-    struct TestSigner {
-        id: KeeperId,
-        signer: Signer,
-    }
-
-    impl IdentitySigner for TestSigner {
-        fn node(&self) -> NodeId {
-            NodeId(self.id.0)
-        }
-
-        fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> {
-            IdentitySignature::new(
-                logkeeper_contract::SignerCredential::RawPublicKey(self.signer.public_key()),
-                ED25519,
-                self.signer.sign(kind, bytes).to_vec(),
-            )
-        }
-    }
-
-    fn idle_header(
-        segment: SegmentId,
-        at: Lsn,
-        lo: Timestamp,
-        bounds: ClockBounds,
-        commitment: Option<HeaderCommitment>,
-    ) -> FrameHeader {
-        let nonce = [0x7a; 32];
-        let floor = match &commitment {
-            Some(HeaderCommitment::IdleTail(evidence)) => evidence.floor,
-            _ => ClockBounds::EXACT,
-        };
-        let effective = bounds.union(floor).unwrap();
-        let raw_at = lo.0 + i64::try_from(effective.max_ahead_us).unwrap();
-        let stamps = [1u8, 2, 3]
-            .into_iter()
-            .map(|k| {
-                let signer = TestSigner {
-                    id: KeeperId(u128::from(k)),
-                    signer: Signer::from_seed(&[k; 32]),
-                };
-                SignedPosition::sign(
-                    &signer,
-                    logkeeper_contract::StoreIncarnation::volatile_for(&signer),
-                    segment,
-                    PositionState::Open,
-                    Lsn(at.0.saturating_sub(1)),
-                    [0xaa; 32],
-                    raw_at,
-                    bounds,
-                    nonce,
-                )
-                .expect("valid test SignedPosition")
-            })
-            .collect();
-        FrameHeader::Continuing(ContinuingHeader {
-            segment,
-            idle_rounds: vec![IdleRound {
-                through: at,
-                stamps: Stamps { segment, nonce: Some(nonce), stamps },
-            }],
-            time: ContinuingTime::Idle(lo),
-            coordinates: FrameCoordinates::aligned(0),
-            digest: [0x11; 32],
-            commitment,
-        })
-    }
-
-    /// Independent consumer regression for idle Beacon decode, `unframe_frame_payload`,
-    /// `payload_body`, `check_idle_witness`, and `agrees_with_header` across differing
-    /// widened lower bounds and paired negative controls.
-    #[test]
-    fn idle_beacon_payload_body_and_check_idle_witness_enforce_exact_widened_lower_bound() {
-        let database = Uuid::from_u128(55);
-        let log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
-        let segment = SegmentId(9);
-        let at = Lsn(4);
-        let epoch = WriterEpoch(2);
-        let empty_sections = HistoryEntry::default();
-        let beacon_bytes = encode_continuing(&Record::Beacon, &empty_sections).unwrap();
-        let plain = log.prepare_plain(at, epoch, &beacon_bytes, false, false).unwrap();
-        let wide = ClockBounds { max_behind_us: 10_000_000, max_ahead_us: 10_000_000, max_rate_ppm: 500 };
-        let floor_3s = ClockBounds { max_behind_us: 3_000_000, max_ahead_us: 3_000_000, max_rate_ppm: 500 };
-
-        // Positive: differing widened bounds (10 s signed -> 10_000_000, 1.5 s signed -> 18_500_000,
-        // and durable 3 s floor over 1.5 s signed -> 17_000_000) round-trip through
-        // unframe_frame_payload -> payload_body -> agrees_with_header with zero double margin
-        // and preserve exact `widened_under()` provenance (F15-P8-9).
-        for (lo, signed_bounds, commitment, expected_widened_under) in [
-            (Timestamp(10_000_000), wide, None, wide),
-            (Timestamp(18_500_000), ClockBounds::DEFAULT, None, ClockBounds::DEFAULT),
-            (Timestamp(17_000_000), ClockBounds::DEFAULT, HeaderCommitment::idle(floor_3s, Default::default()), floor_3s),
-        ] {
-            let header = idle_header(segment, at, lo, signed_bounds, commitment);
-            let framed = unframe_frame_payload(plain.bytes(), &header).unwrap();
-            assert_eq!(framed.epoch, epoch);
-            assert_eq!(framed.witnessed.len(), 1);
-            assert_eq!(framed.witnessed[0].through, at);
-            assert_eq!(framed.witnessed[0].safe_lower().as_micros(), lo.0);
-            assert_eq!(framed.witnessed[0].durable_fact().widened_under(), expected_widened_under);
-
-            let (opened_epoch, body) = payload_body(plain.bytes(), &header, at).unwrap();
-            assert_eq!(opened_epoch, epoch);
-            assert!(matches!(&body, OpenedBody::Sections(sections) if sections.is_empty()));
-            assert!(agrees_with_header(
-                database,
-                at.0,
-                epoch,
-                &body,
-                &header,
-                OpeningPurpose::Read,
-                || [0; 32],
-                |_| Ok([0; 32]),
-            ).unwrap());
-        }
-
-        // Negative 1: wrong fresh round position (`through != at`) rejected by payload_body / check_idle_witness.
-        let wrong_pos_header = idle_header(segment, Lsn(at.0 - 1), Timestamp(18_500_000), ClockBounds::DEFAULT, None);
-        let err = payload_body(plain.bytes(), &wrong_pos_header, at).unwrap_err();
-        assert_eq!(err.code, rtdb_log::errors::LOG_CORRUPTED);
-
-        // Negative 2: perturbed header idle_witness (+1 us / -1 us) rejected by check_idle_witness.
-        let valid_header = idle_header(segment, at, Timestamp(18_500_000), ClockBounds::DEFAULT, None);
-        let framed = unframe_frame_payload(plain.bytes(), &valid_header).unwrap();
-        for perturbed in [Timestamp(18_500_001), Timestamp(18_499_999)] {
-            let perturbed_header = idle_header(segment, at, perturbed, ClockBounds::DEFAULT, None);
-            let err = check_idle_witness(&perturbed_header, at, &framed.witnessed, &Record::Beacon, &empty_sections)
-                .unwrap_err();
-            assert_eq!(err.code, rtdb_log::errors::LOG_CORRUPTED);
-        }
-
-        // Negative 3: non-empty sections on an idle Beacon rejected by both payload_body and agrees_with_header.
-        let non_empty_sections = HistoryEntry::single(&HistoryPinReleased { name: "p".into() }).unwrap();
-        let non_empty_bytes = encode_continuing(&Record::Beacon, &non_empty_sections).unwrap();
-        let non_empty_plain = log.prepare_plain(at, epoch, &non_empty_bytes, false, false).unwrap();
-        let err = payload_body(non_empty_plain.bytes(), &valid_header, at).unwrap_err();
-        assert_eq!(err.code, rtdb_log::errors::LOG_CORRUPTED);
-        assert!(!agrees_with_header(
-            database,
-            at.0,
-            epoch,
-            &OpenedBody::Sections(non_empty_sections.clone()),
-            &valid_header,
-            OpeningPurpose::Read,
-            || [0; 32],
-            |_| Ok([0; 32]),
-        ).unwrap());
-
-        // Negative 4: non-Beacon record (Reservation) on an idle Beacon rejected by payload_body,
-        // check_idle_witness, and agrees_with_header.
-        let reservation = Record::Reservation(ReservationRecord {
-            sequence: 7,
-            event: ReservationEvent::Ended,
-        });
-        let reservation_bytes = encode_continuing(&reservation, &empty_sections).unwrap();
-        let reservation_plain = log.prepare_plain(at, epoch, &reservation_bytes, false, false).unwrap();
-        let err = payload_body(reservation_plain.bytes(), &valid_header, at).unwrap_err();
-        assert_eq!(err.code, rtdb_log::errors::LOG_CORRUPTED);
-        assert_eq!(
-            check_idle_witness(&valid_header, at, &framed.witnessed, &reservation, &empty_sections)
-                .unwrap_err()
-                .code,
-            rtdb_log::errors::LOG_CORRUPTED,
-        );
-
-        // Negative 5: non-idle HeaderCommitment::Restore on an idle Beacon refused by agrees_with_header.
-        let restore_header = idle_header(
-            segment,
-            at,
-            Timestamp(18_500_000),
-            ClockBounds::DEFAULT,
-            Some(HeaderCommitment::Restore([0x33; 32])),
-        );
-        assert!(!agrees_with_header(
-            database,
-            at.0,
-            epoch,
-            &OpenedBody::Sections(empty_sections),
-            &restore_header,
-            OpeningPurpose::Read,
-            || [0; 32],
-            |_| Ok([0; 32]),
-        ).unwrap());
-
-        // Negative 6: idle Beacon carrying non-empty RTE\x05 payload witnesses rejected by unframe_frame_payload.
-        let mut with_payload_witness = b"RTE\x05\x00".to_vec();
-        with_payload_witness.extend_from_slice(&epoch.0.to_be_bytes());
-        with_payload_witness.extend_from_slice(&1u32.to_be_bytes());
-        with_payload_witness.extend_from_slice(&3u64.to_be_bytes());
-        with_payload_witness.extend_from_slice(&18_500_000i64.to_be_bytes());
-        with_payload_witness.extend_from_slice(&21_500_000i64.to_be_bytes());
-        with_payload_witness.extend_from_slice(&beacon_bytes);
-        let err = unframe_frame_payload(&with_payload_witness, &valid_header).unwrap_err();
-        assert_eq!(err.code, rtdb_log::errors::LOG_ENTRY);
     }
 }

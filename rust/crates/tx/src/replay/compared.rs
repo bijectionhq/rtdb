@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use super::ReplayCatalogs;
 use rtdb_fold_persisted::{head::HeadState, persisted::{ReadKey, prefetch, replay_admission}};
-use rtdb_log::segment_log::SegmentLog;
+use rtdb_log::RtdbLog;
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 
@@ -32,9 +32,9 @@ impl Committed {
         let Self {
             transactions, head,
             // The settings of the log and the process, its buffers and its readers.
-            frame_facts: _, replication: _, head_extension: _, readable_schemas: _, wal_schemas: _, wal_emitted: _, erase_reader: _, buffers: _,
+            head_extension: _, readable_schemas: _, wal_schemas: _, wal_emitted: _, erase_reader: _, buffers: _,
             // How far and from which image this state read its log. A replay from another root answers otherwise.
-            floor: _, last_masking: _, log_floor: _, recorded_cut: _, forked: _, pending_fork: _, records: _, entry_sections: _, charges: _,
+            floor: _, last_masking: _, recorded_cut: _, forked: _, pending_fork: _, records: _, entry_sections: _, charges: _,
             stream_fixed: _, root: _, imported_digest: _, root_history: _, root_publishes: _, opened_before_publish: _,
             unrooted_publication: _, since_root: _, tail: _, consumed: _, opened: _, resident_frames: _, chain: _, prepared_census: _,
             // They move only with `head`, and each record is checked against them.
@@ -48,35 +48,21 @@ impl Committed {
 }
 
 impl Served {
-    /// The parts that differ from a replay of `db_log` through the same position. The log is replayed twice: from the newest
-    /// root, and from the beginning of the log through every root in it. The second one is left out where a root that it needs
-    /// is collected already.
+    /// The parts that differ from a replay of `log` through the same position, which opens from the installed root.
     ///
     /// Every version of every row is compared, by its meaning and not by the file or batch that holds it.
     ///
     /// The newest witness of the state itself is not compared: a replay from a root folds only the records above the root, so
     /// it knows an equal or an older one, or none. The bound that the head folded is compared, and it has to be equal.
     pub async fn differences(
-        &self, db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
+        &self, log: &dyn RtdbLog, codec: &crate::record_codec::RecordCodec, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
     ) -> Result<Vec<String>> {
-        let read = |end, previous| Committed::read_through(db_log, catalogs, receipt_retention, end, previous);
-        let newest = read(self.through, None).await.map_err(super::ReplayError::into_anomaly)?;
-        let mut found = self.unlike("the newest root", &newest).await?;
-        let begin = Lsn(compared_step::replay_start(newest.log_floor.0, self.through.0));
-        let whole = match read(begin, None).await {
-            Ok(first) => read(self.through, Some(first)).await,
-            refused => refused,
-        };
-        match whole.map_err(super::ReplayError::into_anomaly) {
-            Ok(whole) => found.extend(self.unlike("the beginning of the log", &whole).await?),
-            Err(refused) => compared_step::replay_failure(
-                refused.code == rtdb_fold_persisted::errors::ROOT_COLLECTED, refused,
-            )?,
-        }
-        Ok(found)
+        let replayed = Committed::read_through(log, codec, catalogs, receipt_retention, self.through, None).await
+            .map_err(super::ReplayError::into_anomaly)?;
+        self.unlike(&replayed).await
     }
 
-    async fn unlike(&self, opened: &str, replayed: &Committed) -> Result<Vec<String>> {
+    async fn unlike(&self, replayed: &Committed) -> Result<Vec<String>> {
         let other = replayed.served();
         let mut parts = self.head.meta.differences(&other.head.meta)?;
         self.compare_head(&other, &mut parts);
@@ -84,7 +70,7 @@ impl Served {
             let (own, replay) = (versions(&self.head, &replayed.buffers, table).await?, versions(&other.head, &replayed.buffers, table).await?);
             if let Some(part) = row_difference(table, &own, &replay) { parts.push(part); }
         }
-        Ok(parts.into_iter().map(|part| format!("replayed from {opened}: {part}")).collect())
+        Ok(parts.into_iter().map(|part| format!("replayed from the installed root: {part}")).collect())
     }
 
     fn compare_head(&self, other: &Self, parts: &mut Vec<String>) {
@@ -122,7 +108,7 @@ async fn versions(head: &HeadState, buffers: &Arc<BufferPool>, table: &TableRef)
 
 #[cfg(test)]
 mod tests {
-    use super::compared_step::{conflict, replay_failure, replay_start};
+    use super::compared_step::conflict;
 
     #[test]
     fn only_jointly_owed_erases_are_compared() {
@@ -131,8 +117,5 @@ mod tests {
         assert_eq!(conflict(Some(own), None), None);
         assert_eq!(conflict(Some(own), Some(own)), None);
         assert_eq!(conflict(Some(own), Some(other)), Some((own, other)));
-        assert_eq!(replay_start(8, 3), 3);
-        assert_eq!(replay_failure(false, 7), Err(7));
-        assert_eq!(replay_failure(true, 7), Ok(()));
     }
 }

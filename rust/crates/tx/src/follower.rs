@@ -5,7 +5,7 @@
 //! Active Object outside `rtdb-writer` drives it to publish an applied head for
 //! readers, and moves the `Follower` by value into `Writer::open` on promotion.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_fold_persisted::{
@@ -13,20 +13,21 @@ use rtdb_fold_persisted::{
     head::HeadState,
     durable_roots::{ColdRoot, Opened},
 };
-use rtdb_log::segment_log::SegmentLog;
+use rtdb_log::RtdbLog;
 use rtdb_storage_encoding::coord::WriterEpoch;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::replay::{Committed, ReplayError};
+use crate::{record_codec::RecordCodec, replay::{Committed, RecordedCut, ReplayError}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
-use step::{Head, Recovery, Stop};
+use step::{Recovery, Stop};
 
 /// Passive replay fold for a single database, owned by a `Replica` while
 /// following and moved into `Writer::open` on promotion.
 pub struct Follower {
-    db_log: SegmentLog,
+    log: Arc<dyn RtdbLog>,
+    codec: Arc<RecordCodec>,
     catalogs: crate::replay::ReplayCatalogs,
     receipt_retention: Duration,
     committed: Option<Committed>,
@@ -35,9 +36,12 @@ pub struct Follower {
 
 impl Follower {
     /// Creates an empty follower positioned before the first log record.
-    pub fn new(db_log: SegmentLog, catalogs: crate::replay::ReplayCatalogs, receipt_retention: Duration) -> Self {
+    pub fn new(
+        log: Arc<dyn RtdbLog>, codec: Arc<RecordCodec>, catalogs: crate::replay::ReplayCatalogs, receipt_retention: Duration,
+    ) -> Self {
         Self {
-            db_log,
+            log,
+            codec,
             catalogs,
             receipt_retention,
             committed: None,
@@ -48,13 +52,14 @@ impl Follower {
     /// Creates a follower initialized from an already-folded [`Committed`] state.
     pub fn from_committed(
         committed: Committed,
-        db_log: SegmentLog,
+        log: Arc<dyn RtdbLog>,
+        codec: Arc<RecordCodec>,
         catalogs: crate::replay::ReplayCatalogs,
         receipt_retention: Duration,
     ) -> Self {
-        let committed = committed.with_log_shape(&db_log);
         Self {
-            db_log,
+            log,
+            codec,
             catalogs,
             receipt_retention,
             committed: Some(committed),
@@ -65,12 +70,13 @@ impl Follower {
     /// Opens a follower from a `Cold` head's root without reading the log yet.
     pub async fn from_cold(
         cold: &Opened<ColdRoot>,
-        db_log: SegmentLog,
+        log: Arc<dyn RtdbLog>,
+        codec: Arc<RecordCodec>,
         catalogs: crate::replay::ReplayCatalogs,
         receipt_retention: Duration,
     ) -> Result<Self> {
-        let committed = Committed::from_cold(db_log.database, &catalogs, receipt_retention, cold).await?;
-        Ok(Self::from_committed(committed, db_log, catalogs, receipt_retention))
+        let committed = Committed::from_cold(codec.database(), &catalogs, receipt_retention, cold).await?;
+        Ok(Self::from_committed(committed, log, codec, catalogs, receipt_retention))
     }
 
     /// Advances the follower to the current log head.
@@ -79,11 +85,9 @@ impl Follower {
     /// On log regression or writer equivocation, latches the sticky fault.
     pub async fn catch_up_head(&mut self) -> Result<&Committed> {
         step::permit(self.regressed.clone())?;
-        let result = match step::head(self.committed.take(), self.db_log.seat().is_some()) {
-            Head::Stay(committed) => Ok(committed),
-            Head::Read(previous) => Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous)
-                .await.map(|(state, _)| state),
-        };
+        let previous = self.committed.take();
+        let result = Committed::read_head(self.log.as_ref(), &self.codec, &self.catalogs, self.receipt_retention, previous)
+            .await.map(|(state, _)| state);
         self.finish_step(result)
     }
 
@@ -91,7 +95,9 @@ impl Follower {
     pub async fn catch_up_to(&mut self, end: Lsn) -> Result<&Committed> {
         step::permit(self.regressed.clone())?;
         let previous = self.committed.take();
-        let result = Committed::read_through(&self.db_log, &self.catalogs, self.receipt_retention, end, previous).await;
+        let result = Committed::read_through(
+            self.log.as_ref(), &self.codec, &self.catalogs, self.receipt_retention, end, previous,
+        ).await;
         self.finish_step(result)
     }
 
@@ -105,7 +111,7 @@ impl Follower {
         self.committed.as_ref().map(Committed::wal_batch_codec)
     }
 
-    pub fn set_recorded_cut(&mut self, cut: Option<rtdb_log::scoped_head::RecordedCut>) {
+    pub fn set_recorded_cut(&mut self, cut: Option<RecordedCut>) {
         if let Some(state) = self.committed.as_mut() {
             state.set_recorded_cut(cut);
         }
@@ -135,9 +141,12 @@ impl Follower {
         self.regressed.as_ref()
     }
 
-    /// The underlying segment log handle.
-    pub fn db_log(&self) -> &SegmentLog {
-        &self.db_log
+    pub fn log(&self) -> &Arc<dyn RtdbLog> {
+        &self.log
+    }
+
+    pub fn codec(&self) -> &Arc<RecordCodec> {
+        &self.codec
     }
 
     fn finish_step(&mut self, result: std::result::Result<Committed, ReplayError>) -> Result<&Committed> {
@@ -164,8 +173,6 @@ impl Follower {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::sync::Arc;
-
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_catalog::{NoSuccessors, Successors};
     use rtdb_fold_persisted::{catalog::{PageCache, roots::FollowedSuccessors}, history::DbHead, meta::HeadLimits};
@@ -178,6 +185,17 @@ pub(crate) mod tests {
         fn of(&self, _: &DbHead) -> Arc<dyn Successors> { Arc::new(NoSuccessors) }
     }
 
+    fn unread(database: Uuid) -> Follower {
+        let medium = rtdb_local_log::Medium::Memory(
+            Arc::new(rtdb_local_log::LogDisk::new(0, rtdb_local_log::DiskFaults::NONE)), None,
+        );
+        let client = rtdb_local_log::Client::open(
+            &medium, bijection_effects::Key32::new([7; 32]), rtdb_local_log::own_installation(&[1; 16]).unwrap(),
+            rtdb_effects::system::effects(), rtdb_local_log::Opening::Create,
+        ).unwrap();
+        let codec = Arc::new(RecordCodec::aligned(database));
+        Follower::new(Arc::new(client.backend()), codec, test_catalogs(), Duration::from_secs(60))
+    }
 
     pub(crate) fn test_catalogs() -> crate::replay::ReplayCatalogs {
         let memory = MemoryBudget::new(1 << 24);
@@ -202,7 +220,7 @@ pub(crate) mod tests {
     #[test]
     fn new_follower_starts_empty_and_latches_regression() {
         let db = Uuid::from_u128(42);
-        let mut follower = Follower::new(SegmentLog::aligned(db, logkeeper_contract::Replication::Standard), test_catalogs(), Duration::from_secs(60));
+        let mut follower = unread(db);
         assert_eq!(follower.position(), Lsn(0));
         assert_eq!(follower.epoch(), WriterEpoch(0));
         assert!(follower.head().is_none());
@@ -220,7 +238,7 @@ pub(crate) mod tests {
         assert_eq!(follower.regressed().map(|e| e.code.name), Some("rtdb/log-regressed"));
         assert_eq!(step::permit(follower.regressed()).unwrap_err().code.name, "rtdb/log-regressed");
 
-        let mut other = Follower::new(SegmentLog::aligned(db, logkeeper_contract::Replication::Standard), test_catalogs(), Duration::from_secs(60));
+        let mut other = unread(db);
         let error = Anomaly::from_code(rtdb_log::errors::WRITER_EQUIVOCATED, "writer equivocated");
         assert!(other.finish_step(Err(ReplayError::Failed { error, resume: None })).is_err());
         assert_eq!(step::permit(other.regressed()).unwrap_err().code, rtdb_log::errors::WRITER_EQUIVOCATED);

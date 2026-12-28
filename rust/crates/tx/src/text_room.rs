@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_index::section::SectionKey;
-use rtdb_log::segment_log::RecordRoom;
+use crate::record_codec::RecordRoom;
 use rtdb_text_epochs::epochs::Counted;
 use rtdb_storage_encoding::id::TableRef;
 

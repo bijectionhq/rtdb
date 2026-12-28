@@ -59,8 +59,12 @@ bytes.workspace = true
 prost.workspace = true
 sha2.workspace = true
 uuid.workspace = true
+zeroize.workspace = true
+zstd.workspace = true
 
 [dev-dependencies]
+bijection-effects.workspace = true
+rtdb-local-log = { workspace = true, features = ["sim"] }
 rtdb-store = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
 rtdb-effects = { workspace = true, features = ["host"] }

@@ -1206,11 +1206,11 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
 #[tokio::test]
 async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Result<()> {
     use crate::replay::{Committed, StagedBatch, StagedFrame};
-    use logkeeper_contract::{Lsn, Replication};
+    use rtdb_storage_encoding::coord::Lsn;
     use rtdb_catalog::publish::RootPublish;
     use rtdb_fold_persisted::{catalog::roots, sections::{FlushCut, RootPublish as Publication}};
     use rtdb_format_keys::log_record::ContinuingRecord;
-    use rtdb_log::segment_log::{Entry, SegmentLog};
+    use crate::record_codec::Entry;
     use rtdb_storage_encoding::coord::{Lsn as RootLsn, Version, WriterEpoch};
 
     let catalogs = crate::follower::tests::test_catalogs();
@@ -1267,22 +1267,21 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
     let (batch, decision) = StagedBatch::from_decision(append)?;
     let sections = decision.materialize()?.body().unwrap().clone();
     let mut entry = beacon(sections.clone());
-    let log = SegmentLog::aligned(db, Replication::Standard);
     let before = staged.transactions.cut();
     let previous = Arc::clone(&staged.transactions.head().meta);
     let stale = StagedFrame { at: Lsn(3), entry: &mut entry, charge: 0, batch: &batch, meta: &previous };
-    assert!(staged.apply_staged_group(&log, &mut [stale])?.is_none());
+    assert!(staged.apply_staged_group(&mut [stale])?.is_none());
     assert_eq!(staged.transactions.cut(), before);
     assert!(entry.sections == sections);
 
     // The acknowledged entry is not the one this decision emitted, so the decision's rows are not installed for it.
     let mut other = beacon(boundary(2)?);
     let foreign = StagedFrame { at: Lsn(3), entry: &mut other, charge: 0, batch: &batch, meta: &meta };
-    assert!(staged.apply_staged_group(&log, &mut [foreign])?.is_none());
+    assert!(staged.apply_staged_group(&mut [foreign])?.is_none());
     assert_eq!(staged.transactions.cut(), before);
 
     let frame = StagedFrame { at: Lsn(3), entry: &mut entry, charge: 0, batch: &batch, meta: &meta };
-    assert!(staged.apply_staged_group(&log, &mut [frame])?.is_some());
+    assert!(staged.apply_staged_group(&mut [frame])?.is_some());
     assert_eq!(staged.transactions.cut(), cut);
 
     let mut replayed = open().await?;
@@ -1305,11 +1304,11 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
 #[tokio::test]
 async fn a_group_that_holds_a_definition_is_left_whole_for_the_ordinary_replay() -> Result<()> {
     use crate::replay::{Committed, StagedBatch, StagedFrame};
-    use logkeeper_contract::{Lsn, Replication};
+    use rtdb_storage_encoding::coord::Lsn;
     use rtdb_catalog::publish::RootPublish;
     use rtdb_fold_persisted::{catalog::roots, sections::FlushCut};
     use rtdb_format_keys::log_record::ContinuingRecord;
-    use rtdb_log::segment_log::{Entry, SegmentLog};
+    use crate::record_codec::Entry;
     use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
     use rtdb_submit::submit::{Mutation, PutRow, Term};
     use rtdb_storage_encoding::coord::{Lsn as RootLsn, Version, WriterEpoch};
@@ -1363,10 +1362,9 @@ async fn a_group_that_holds_a_definition_is_left_whole_for_the_ordinary_replay()
         replayed.apply(Lsn(position), beacon(sections), 0).await?.expect("a decision answers its receipt");
     }
 
-    let log = SegmentLog::aligned(db, Replication::Standard);
     let mut frames: Vec<_> = decided.iter_mut()
         .map(|(at, entry, batch, meta)| StagedFrame { at: *at, entry, charge: 0, batch, meta }).collect();
-    assert!(grouped.apply_staged_group(&log, &mut frames)?.is_none(), "the binding of a staged batch takes no definition");
+    assert!(grouped.apply_staged_group(&mut frames)?.is_none(), "the binding of a staged batch takes no definition");
     for (at, entry, ..) in decided {
         grouped.apply(at, entry, 0).await?.expect("a frame of the group keeps its sections");
     }
@@ -1589,14 +1587,14 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
-    let entry_of = |metadata: Metadata| -> Result<rtdb_log::segment_log::Entry<rtdb_format_keys::log_record::ContinuingRecord>> {
+    let entry_of = |metadata: Metadata| -> Result<crate::record_codec::Entry<rtdb_format_keys::log_record::ContinuingRecord>> {
         let sections = metadata.sections(Timestamp(0), &head.snapshot().addresses())?;
         let tx = ResolvedTransact {
             receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects: Vec::new(), receipt_namespace: None, admitted_at: Timestamp(30),
             census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, opened: Default::default(), appended: None,
         };
-        Ok(rtdb_log::segment_log::Entry {
+        Ok(crate::record_codec::Entry {
             epoch: rtdb_storage_encoding::coord::WriterEpoch(1), record: rtdb_format_keys::log_record::ContinuingRecord::Beacon, fork: None,
             sections: TransactionRecord::Tx(tx).entry(&sections)?, witnessed: Vec::new(),
             coordinates: rtdb_frame_evidence::frame_header::FrameCoordinates::default(),

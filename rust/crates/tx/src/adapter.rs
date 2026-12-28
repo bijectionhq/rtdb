@@ -17,7 +17,7 @@ pub use frame::SubmitFrame;
 
 const _: () = assert!(
     (SUBMIT_ENVELOPE.max_guards + SUBMIT_ENVELOPE.max_mutations) as usize
-        == rtdb_log::physical::MAX_APPEND_RECORDS
+        == rtdb_log::MAX_APPEND_RECORDS
 );
 
 impl From<TimeRefusal> for Refusal {

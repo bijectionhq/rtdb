@@ -484,7 +484,7 @@ pub(crate) fn counts_held(meta: &rtdb_fold_persisted::history::DbHead, key: &Sec
 
 /// Adds the counts `sources` of one row. Of two counts of one version it keeps the larger.
 pub(crate) fn add_uncounted(
-    uncounted: &mut UncountedRows, key: &SectionKey, place: Vec<u8>, sources: SourceDeltas, room: &mut rtdb_log::segment_log::RecordRoom,
+    uncounted: &mut UncountedRows, key: &SectionKey, place: Vec<u8>, sources: SourceDeltas, room: &mut crate::record_codec::RecordRoom,
 ) -> Result<()> {
     let held = uncounted.entry(key.clone()).or_default().entry(place).or_default();
     for (version, counted) in sources {
@@ -500,7 +500,7 @@ fn collect_uncounted_history(
     defined: &Defined, table: &TableRef, generation: u64, history: &[StoredEvent],
     targets: &[IndexTarget<'_, ColumnDef>], visibility: Option<&ScopeTagColumn>, snapshot: &Snapshot,
     meta: &rtdb_fold_persisted::history::DbHead, at: TimedCut,
-    uncounted: &mut UncountedRows, room: &mut rtdb_log::segment_log::RecordRoom,
+    uncounted: &mut UncountedRows, room: &mut crate::record_codec::RecordRoom,
 ) -> Result<()> {
     let column = visibility.map(|held| held.column.as_str());
     let position = at.basis.position();
@@ -525,7 +525,7 @@ fn collect_uncounted_history(
 /// without counts.
 pub(crate) fn uncounted_rows(
     defined: &Defined, histories: &dyn RowHistories, base: &HeadState, meta: &rtdb_fold_persisted::history::DbHead, time: i64,
-    room: &mut rtdb_log::segment_log::RecordRoom,
+    room: &mut crate::record_codec::RecordRoom,
 ) -> Result<UncountedRows> {
     let (snapshot, table, at) = (base.snapshot(), defined.def.table.table_ref(), base.cut());
     let mut uncounted = UncountedRows::new();

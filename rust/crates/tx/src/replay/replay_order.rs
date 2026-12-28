@@ -67,6 +67,14 @@ pub(super) fn admits_entry(next: u64, position: u64, current_epoch: u64, entry_e
     position == next && current_epoch <= entry_epoch
 }
 
+/// A state returned with an unsupported frame stops exactly at the frame's predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (applied + 1 == at && at <= target),
+))]
+pub(super) fn resumable(applied: u64, at: u64, target: u64) -> bool {
+    at <= target && following(applied) == Some(at)
+}
+
 pub(super) enum TrimProgress {
     RetainPrefix,
     Restart,
