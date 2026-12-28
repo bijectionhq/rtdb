@@ -1,6 +1,7 @@
 //! No read of the archive passes over a run with a row that it wants.
 
 use super::archive_step::{Spans, archived};
+use super::cold_tier_step;
 use vstd::prelude::*;
 
 verus! {
@@ -27,6 +28,18 @@ fn a_run_of_the_warm_window_stays(
     ensures out is None,
 {
     archived(level, Some(ceiling), now, warm, known)
+}
+
+proof fn only_aged_dated_runs_above_level_zero_promote(level: u32, dated: bool, aged: bool)
+    ensures cold_tier_step::promote(cold_tier_step::historical(level, dated), level, aged)
+        == (level > 0 && dated && aged),
+{
+}
+
+proof fn an_index_overrides_archive_sizing(accelerated: bool)
+    requires accelerated,
+    ensures !cold_tier_step::archive(accelerated, true),
+{
 }
 
 }

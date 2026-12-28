@@ -6271,8 +6271,7 @@ rust/crates/maintenance/src/compact/cohort_step.rs	w27_c02_steps	verus	keep	r-w1
 rust/crates/maintenance/src/compact/cold_target.rs	data_format	verus	keep	math-core-rtdb-coverage	RTDB.Recovery.CanonicalPages.formatOf identifies the format of warm pages and cold row groups at their canonical magic bytes.	design	active
 rust/crates/maintenance/src/compact/cold_tier.rs	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
 rust/crates/maintenance/src/compact/cold_tier.rs	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	inferred	active
-rust/crates/maintenance/src/compact/cold_tier.rs	w20_c13_steps	verus	keep	r-w1-core	W20-C13: Slice bounds, deadline sweeps, node settings, gRPC framing and cold-tier selection. (w20_c13_steps)	inferred	active
-rust/crates/maintenance/src/compact/cold_tier_step.rs	w20_c13_steps	verus	keep	r-w1-core	W20-C13: Slice bounds, deadline sweeps, node settings, gRPC framing and cold-tier selection. (w20_c13_steps)	design	active
+rust/crates/maintenance/src/compact/cold_tier_step.rs	archive_spans	verus	keep	r-w1-core	Cold file limits, promotion of aged historical runs, page sizing and archive profile selection.	design	active
 rust/crates/maintenance/src/compact/decision_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/maintenance/src/compact/fate_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Read.PageLaws (KeepsNewest, merged_is_readable), RTDB.Read.DatedFile	design	active
 rust/crates/maintenance/src/compact/horizon_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active

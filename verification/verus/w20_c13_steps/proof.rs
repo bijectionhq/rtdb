@@ -4,8 +4,6 @@
 mod node_step;
 #[path = "../../../rust/crates/grpc/src/request_body_step.rs"]
 mod request_body_step;
-#[path = "../../../rust/crates/maintenance/src/compact/cold_tier_step.rs"]
-mod cold_tier_step;
 
 mod laws;
 

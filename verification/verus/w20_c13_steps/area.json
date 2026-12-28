@@ -1,9 +1,8 @@
 {
-  "summary": "Deadline sweeps, node settings, gRPC framing and cold-tier selection.",
+  "summary": "Deadline sweeps, node settings and gRPC framing.",
   "caller_sources": [
     "rust/crates/host/src/config/node.rs",
-    "rust/crates/grpc/src/request_body.rs",
-    "rust/crates/maintenance/src/compact/cold_tier.rs"
+    "rust/crates/grpc/src/request_body.rs"
   ],
   "flags": [
     "--edition",
@@ -39,24 +38,11 @@
     "proof::request_body_step::needs_timer": "rust/crates/grpc/src/request_body_step.rs",
     "proof::request_body_step::first_bytes": "rust/crates/grpc/src/request_body_step.rs",
     "proof::request_body_step::reset_timer": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::cold_tier_step::file_size": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-    "proof::cold_tier_step::patch_share": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-    "proof::cold_tier_step::group_sizes": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-    "proof::cold_tier_step::warm_micros": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-    "proof::cold_tier_step::cold_output": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-    "proof::cold_tier_step::warm_rows": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-    "proof::cold_tier_step::trie_level": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-    "proof::cold_tier_step::historical_trie": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-    "proof::cold_tier_step::ceiling_micros": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-    "proof::cold_tier_step::archive_profile": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-    "proof::cold_tier_step::manifest_room": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
     "proof::laws::an_unscoped_expiry_search_stops_at_its_first_hit": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::inherited_memory_still_fits_a_page": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::a_stateless_reader_needs_flight": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::an_empty_message_finishes_at_its_prefix": "verification/verus/w20_c13_steps/laws.rs",
-    "proof::laws::a_whole_quantum_renews_the_timer": "verification/verus/w20_c13_steps/laws.rs",
-    "proof::laws::only_aged_dated_runs_above_level_zero_promote": "verification/verus/w20_c13_steps/laws.rs",
-    "proof::laws::an_index_overrides_archive_sizing": "verification/verus/w20_c13_steps/laws.rs"
+    "proof::laws::a_whole_quantum_renews_the_timer": "verification/verus/w20_c13_steps/laws.rs"
   },
   "controls": {
     "grpc_framing_starts_mid_prefix": {
@@ -551,193 +537,6 @@
         {
           "file": "rust/crates/grpc/src/request_body_step.rs",
           "function": "reset_timer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_cold_tier_file_size": {
-      "defect": "Rejects a file at the upper bound.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    low <= bytes && bytes <= high",
-          "replace": "    low <= bytes && bytes < high"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "function": "file_size",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_cold_tier_patch_share": {
-      "defect": "Rejects a full patch share.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    bps as u64 <= denominator",
-          "replace": "    (bps as u64) < denominator"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "function": "patch_share",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_cold_tier_group_sizes": {
-      "defect": "Accepts a zero row group.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    indexed != 0 && archive != 0",
-          "replace": "    indexed != 0 || archive != 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "function": "group_sizes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_cold_tier_warm_micros": {
-      "defect": "Rejects the largest signed warm window.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    if micros > i64::MAX as u128 { None } else { Some(micros as i64) }",
-          "replace": "    if micros >= i64::MAX as u128 { None } else { Some(micros as i64) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "function": "warm_micros",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_cold_tier_cold_output": {
-      "defect": "Promotes level zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    history && level != 0 && aged",
-          "replace": "    history && level == 0 && aged"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "function": "cold_output",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_cold_tier_warm_rows": {
-      "defect": "Allows an empty small warm page.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    if !small { rows } else if rows == 0 { 1 } else if rows > 16 { 16 } else { rows }",
-          "replace": "    if !small { rows } else if rows == 0 { 0 } else if rows > 16 { 16 } else { rows }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "function": "warm_rows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_cold_tier_trie_level": {
-      "defect": "Classifies out-of-range levels as level zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    if level < 0 || level > u32::MAX as i64 { u32::MAX } else { level as u32 }",
-          "replace": "    if level < 0 || level > u32::MAX as i64 { 0 } else { level as u32 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "function": "trie_level",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_cold_tier_historical_trie": {
-      "defect": "Treats a dated L0 run as historical.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    dated && level != 0",
-          "replace": "    dated"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "function": "historical_trie",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_cold_tier_ceiling_micros": {
-      "defect": "Drops the ceiling of year zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    if year < 0 { None } else { day.checked_mul(86_400_000_000) }",
-          "replace": "    if year <= 0 { None } else { day.checked_mul(86_400_000_000) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "function": "ceiling_micros",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_cold_tier_archive_profile": {
-      "defect": "Chooses archive groups for an accelerated index.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    !accelerated && requested",
-          "replace": "    requested"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "function": "archive_profile",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_cold_tier_manifest_room": {
-      "defect": "Overfills a cold manifest.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    used < capacity",
-          "replace": "    used <= capacity"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "function": "manifest_room",
           "category": "postcondition not satisfied"
         }
       ]
