@@ -12,29 +12,14 @@
 #[path = "cancel_step.rs"]
 mod cancel_step;
 
+pub use cancel_step::Cut;
+
 use std::future::Future;
 use std::pin::pin;
 use std::task::Poll;
 
 /// More waits than any work under test has. One that goes on for longer waits for something that never comes.
 const MOST: usize = 10_000;
-
-/// How one run of the work ended.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Cut<T> {
-    /// It was dropped where it waited.
-    Dropped,
-    Ended(T),
-}
-
-impl<T> Cut<T> {
-    pub fn ended(self) -> Option<T> {
-        match self {
-            Self::Dropped => None,
-            Self::Ended(answer) => Some(answer),
-        }
-    }
-}
 
 /// Runs `work` and drops it where it waits for the `waits`-th time. With zero it is dropped before its first poll.
 pub async fn drop_at<T>(waits: usize, work: impl Future<Output = T>) -> Cut<T> {
@@ -58,9 +43,9 @@ pub async fn at_every_await<W, T>(
     loop {
         let made = world().await;
         let cut = drop_at(waits, work(&made)).await;
-        let ended = matches!(cut, Cut::Ended(_));
+        let completed = cut.completed(waits);
         check(made, cut).await;
-        if let Some(count) = cancel_step::completed(ended, waits) { return count; }
+        if let Some(count) = completed { return count; }
         waits = cancel_step::next_cut(waits);
         assert!(cancel_step::below_limit(waits, MOST), "the work still waits after {MOST} waits");
     }
@@ -71,6 +56,18 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+
+    #[tokio::test]
+    async fn immediately_ready_work_returns_its_answer_after_the_unpolled_cut() {
+        let mut answers = Vec::new();
+        let waits = at_every_await(
+            async || (),
+            async |_| String::from("ready"),
+            async |_, cut| answers.push(cut.ended()),
+        ).await;
+        assert_eq!(waits, 0);
+        assert_eq!(answers, [None, Some(String::from("ready"))]);
+    }
 
     /// Takes a claim, waits twice, and gives it back in code after the last await.
     async fn gives_back_late(claims: &Cell<u32>) {

@@ -30266,7 +30266,8 @@
         "rtdb_effects::actor::tla::tla_step::within_limit": "rust/crates/effects/src/actor/tla_step.rs",
         "rtdb_effects::cancel::cancel_step::after_wait": "rust/crates/effects/src/cancel_step.rs",
         "rtdb_effects::cancel::cancel_step::below_limit": "rust/crates/effects/src/cancel_step.rs",
-        "rtdb_effects::cancel::cancel_step::completed": "rust/crates/effects/src/cancel_step.rs",
+        "rtdb_effects::cancel::cancel_step::Cut::completed": "rust/crates/effects/src/cancel_step.rs",
+        "rtdb_effects::cancel::cancel_step::Cut::ended": "rust/crates/effects/src/cancel_step.rs",
         "rtdb_effects::cancel::cancel_step::drop_now": "rust/crates/effects/src/cancel_step.rs",
         "rtdb_effects::cancel::cancel_step::first_cut": "rust/crates/effects/src/cancel_step.rs",
         "rtdb_effects::cancel::cancel_step::next_cut": "rust/crates/effects/src/cancel_step.rs",
@@ -30522,10 +30523,16 @@
           "replace": "    waits <= limit\n"
         },
         "w27_c15_cancel_completed": {
-          "function": "rtdb_effects::cancel::cancel_step::completed",
+          "function": "rtdb_effects::cancel::cancel_step::Cut::completed",
           "file": "rust/crates/effects/src/cancel_step.rs",
-          "find": "    if ended { Some(wait_count(waits)) } else { None }\n",
-          "replace": "    if !ended { Some(wait_count(waits)) } else { None }\n"
+          "find": "Self::Ended(_) => Some(wait_count(waits)),",
+          "replace": "Self::Ended(_) => None,"
+        },
+        "w27_c15_cancel_ended": {
+          "function": "rtdb_effects::cancel::cancel_step::Cut::ended",
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "find": "Self::Ended(answer) => Some(answer),",
+          "replace": "Self::Ended(_) => None,"
         },
         "w27_c15_cancel_drop_now": {
           "function": "rtdb_effects::cancel::cancel_step::drop_now",

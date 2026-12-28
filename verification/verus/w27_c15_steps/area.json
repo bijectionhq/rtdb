@@ -30,7 +30,8 @@
     "proof::cancel_step::wait_count": "rust/crates/effects/src/cancel_step.rs",
     "proof::cancel_step::below_limit": "rust/crates/effects/src/cancel_step.rs",
     "proof::cancel_step::next_cut": "rust/crates/effects/src/cancel_step.rs",
-    "proof::cancel_step::completed": "rust/crates/effects/src/cancel_step.rs",
+    "proof::cancel_step::Cut::completed": "rust/crates/effects/src/cancel_step.rs",
+    "proof::cancel_step::Cut::ended": "rust/crates/effects/src/cancel_step.rs",
     "proof::trim_basis_step::has_successor": "rust/crates/log/src/trim_basis_step.rs",
     "proof::trim_basis_step::successor": "rust/crates/log/src/trim_basis_step.rs",
     "proof::trim_basis_step::retain_from": "rust/crates/log/src/trim_basis_step.rs",
@@ -317,18 +318,35 @@
       ]
     },
     "w27_c15_cancel_completed": {
-      "defect": "Stops the sweep when the work was dropped.",
+      "defect": "Continues the sweep after the work returned an answer.",
       "mutate": [
         {
           "file": "rust/crates/effects/src/cancel_step.rs",
-          "find": "    if ended { Some(wait_count(waits)) } else { None }\n",
-          "replace": "    if !ended { Some(wait_count(waits)) } else { None }\n"
+          "find": "Self::Ended(_) => Some(wait_count(waits)),",
+          "replace": "Self::Ended(_) => None,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/effects/src/cancel_step.rs",
           "function": "completed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_cancel_ended": {
+      "defect": "Discards the completed answer as if the work had been dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "find": "Self::Ended(answer) => Some(answer),",
+          "replace": "Self::Ended(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "function": "ended",
           "category": "postcondition not satisfied"
         }
       ]

@@ -67,10 +67,36 @@ pub(super) fn next_cut(waits: usize) -> usize {
     if waits == usize::MAX { waits } else { waits + 1 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out is Some <==> ended,
+/// How one run of the work ended.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Cut<T> {
+    /// It was dropped where it waited.
+    Dropped,
+    Ended(T),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T> Cut<T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> self is Ended,
+        out matches Some(answer) ==> self == Cut::Ended(answer),
+    ))]
+    pub fn ended(self) -> Option<T> {
+        match self {
+            Self::Dropped => None,
+            Self::Ended(answer) => Some(answer),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> *self is Ended,
         out matches Some(count) ==> count == remaining(waits),
-))]
-pub(super) fn completed(ended: bool, waits: usize) -> Option<usize> {
-    if ended { Some(wait_count(waits)) } else { None }
+    ))]
+    pub(super) fn completed(&self, waits: usize) -> Option<usize> {
+        match self {
+            Self::Dropped => None,
+            Self::Ended(_) => Some(wait_count(waits)),
+        }
+    }
 }
