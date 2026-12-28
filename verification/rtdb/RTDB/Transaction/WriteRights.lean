@@ -1,35 +1,35 @@
 /-!
 # The rights that a write needs
 
-These are the decisions of `rust/crates/trust/src/rights/write_step.rs`, and of `rust/crates/tx/src/model/effect_use.rs`,
+These are the decisions of `rust/crates/trust/src/rights/set.rs`, and of `rust/crates/tx/src/model/effect_use.rs`,
 which counts what the effects of a write do.
 The link area `write_rights` compares them with the contracts of those files.
 -/
 
 namespace RTDB.Transaction.WriteRights
 
-/-- `WritePath` of `trust/src/rights/write_step.rs`. -/
+/-- `WritePath` of `trust/src/rights/set.rs`. -/
 inductive WritePath where
   | native
   | session
   | typed
   deriving DecidableEq, Repr
 
-/-- `WriteUse` of `trust/src/rights/write_step.rs`. -/
+/-- `WriteUse` of `trust/src/rights/set.rs`. -/
 structure WriteUse where
   erases : Bool
   writes : Bool
   reads : Bool
   deriving DecidableEq, Repr
 
-/-- `WriteNeeds` of `trust/src/rights/write_step.rs`. -/
+/-- `WriteNeeds` of `verification/verus/write_rights/laws.rs`. -/
 structure WriteNeeds where
   erase : Bool
   write : Bool
   read : Bool
   deriving DecidableEq, Repr
 
-/-- `needs` of `trust/src/rights/write_step.rs`. -/
+/-- `needs` of `verification/verus/write_rights/laws.rs`. -/
 def needs (path : WritePath) (used : WriteUse) : WriteNeeds where
   erase := used.erases
   write := used.writes || path == .session

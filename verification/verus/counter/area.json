@@ -10,7 +10,6 @@
     "rust/crates/plan/src/catalog.rs",
     "rust/crates/plan/src/rewrite.rs",
     "rust/crates/sql/src/plan_ids.rs",
-    "rust/crates/trust/src/capability.rs",
     "rust/crates/xtql/src/bind.rs",
     "rust/crates/typed-model/src/submit.rs",
     "rust/crates/typed-engine/src/read/work.rs"

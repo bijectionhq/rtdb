@@ -2,7 +2,6 @@
   "summary": "The CBOR items of signed statements and recovery images. Each has one form: its number stands in the fewest bytes. An item is read as the one that was written, a refusal takes nothing, and a list or map claims no more than the bytes that are left can hold. So bytes that a decoder accepts to their end are the bytes that its value is written as. That a text is read as its bytes is the promise of from_utf8.",
   "caller_sources": [
     "rust/crates/crypto/src/signed.rs",
-    "rust/crates/trust/src/capability.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/image.rs"
   ],
   "flags": [

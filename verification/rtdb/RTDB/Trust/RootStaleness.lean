@@ -9,7 +9,7 @@ was removed goes on admitting until the node reads again. Two rules limit that.
   seen the removal, no Permit given before it orders anything, however long the write waited
   (`a_seen_removal_stops_every_earlier_permit`). No clock is in that law.
 * **Time.** Nothing tells a node of a removal that it has not read, and a read of rows orders nothing that could be fenced.
-  So an observation serves for `window` after its read began (`rtdb_trust::trust_roots::ROOT_SET_REFRESH`, 30 s), counted
+  So an observation serves for `window` after its read began (`rtdb_auth::policy_cache::POLICY_REFRESH`, 30 s), counted
   through a host suspend (`rtdb_effects::HeldSince`), and nothing leaves under it later (`nothing_is_admitted_after_the_window`).
 
 So a removed root admits no read and releases no answer `window` after its removal, and no write is decided under it later
@@ -47,7 +47,7 @@ def Observation.Serves (o : Observation) (window drift now : Nat) : Prop :=
 /-- The writer's rule. `permit` is the version that the Permit was given under. -/
 def Current (permit : Nat) (o : Observation) : Prop := o.seen ≤ permit
 
-/-- `ROOT_SET_REFRESH`, in seconds. -/
+/-- `POLICY_REFRESH`, in seconds. -/
 def window : Nat := 30
 
 /-- An observation whose read began at or after the removal shows it. `removed` is the first version without the root. -/

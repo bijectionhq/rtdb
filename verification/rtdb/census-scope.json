@@ -1632,17 +1632,17 @@
     "rust/crates/testkit/src/lib.rs::start_node": {
       "test": "rust/crates/testkit/tests/hosted.rs::hosted_cut_survives_a_keeper_restart_and_a_client_partition"
     },
-    "rust/crates/trust/src/trust_roots.rs::for_version": {
+    "rust/crates/auth/src/policy_cache.rs::for_version": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/trust/src/trust_roots/signer_watch.rs::one_register_read_publishes_the_cursor_and_custody_uses_the_remaining_budget"
+      "test": "rust/crates/auth/src/policy_cache/signer_watch.rs::one_register_read_publishes_the_cursor_and_custody_uses_the_remaining_budget"
     },
-    "rust/crates/trust/src/trust_roots/signer_watch.rs::follow": {
+    "rust/crates/auth/src/policy_cache/signer_watch.rs::follow": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/trust/src/trust_roots/signer_watch.rs::followers_publish_roots_before_custody_and_requests_sign_only_from_the_observation"
+      "test": "rust/crates/auth/src/policy_cache/signer_watch.rs::followers_publish_roots_before_custody_and_requests_sign_only_from_the_observation"
     },
-    "rust/crates/trust/src/trust_roots/signer_watch.rs::refresh": {
+    "rust/crates/auth/src/policy_cache/signer_watch.rs::refresh": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/trust/src/trust_roots/signer_watch.rs::a_register_read_past_the_deadline_cannot_publish_roots"
+      "test": "rust/crates/auth/src/policy_cache/signer_watch.rs::a_register_read_past_the_deadline_cannot_publish_roots"
     },
     "rust/crates/typed-memory/src/memory/source.rs::select_samples": {
       "model": "DatabaseAndSessionConcurrency",

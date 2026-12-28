@@ -12397,6 +12397,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `cargo check --locked -p rtdb-trust --all-targets` after the database policy cutover.
     Confirm the removed root rotation codes and RootRef variants have no active wire consumers.
 
+- fix(verification): follow policy cache and write rights sources (unverified)
+  - [ ] Recheck the identity and membership concurrency census for the three policy cache schedules.
+    Verify the write rights link, policy freshness law and the counter and CBOR caller inventories.
+
 - refactor(log): keep stream discovery at process roots (unverified)
   - [ ] Run `cargo check --locked -p rtdb-log -p rtdb-cell-custody` in isolation from the host, `cargo test --locked -p rtdb-cell-custody logkeeper_logs` and `cargo check --locked -p rtdb-host --features servers`.
 
