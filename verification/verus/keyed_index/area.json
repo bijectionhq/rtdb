@@ -46,6 +46,23 @@
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
   "controls": {
+    "a_new_group_contains_the_default_key": {
+      "defect": "The standard group starts with a sentinel key instead of being empty. The concrete keys used in the group law all have defaults.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "where S: Ord, T: Stored<S> {\n    fn none() -> Self { BTreeSet::new() }",
+          "replace": "where S: Ord + Default, T: Stored<S> {\n    fn none() -> Self {\n        let mut group = BTreeSet::new();\n        group.insert(S::default());\n        group\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "distinct_database_numbers_can_tie": {
       "defect": "The purge index allows distinct database numbers to compare equal.",
       "mutate": [{
