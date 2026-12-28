@@ -87811,6 +87811,188 @@
           "file": "rust/crates/pool-feed/src/page_step.rs",
           "find": "!owed && all_done\n}",
           "replace": "all_done\n}"
+        },
+        "the_first_refusal_does_not_grow_the_pause": {
+          "function": "rtdb_pool_feed::feed_step::backoff_shift",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "        refusals - 1\n    } else {\n        16",
+          "replace": "        refusals\n    } else {\n        16",
+          "defect": "Doubles the pause at the first refusal already."
+        },
+        "a_page_with_changes_is_told_to_all": {
+          "function": "rtdb_pool_feed::feed_step::page_disposition",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "tells: !changes_empty || stale,",
+          "replace": "tells: !changes_empty && stale,",
+          "defect": "Tells the changes of a page only to a subscriber that needs its position."
+        },
+        "a_head_is_of_its_database_and_its_pool": {
+          "function": "rtdb_pool_feed::feed_step::head_binding_matches",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    same_db && same_pool\n}",
+          "replace": "    same_db || same_pool\n}",
+          "defect": "Accepts the head of another database of the pool."
+        },
+        "a_hot_genesis_is_of_its_segment_and_its_writer": {
+          "function": "rtdb_pool_feed::feed_step::hot_genesis_matches",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    same_db && same_segment && same_writer\n}",
+          "replace": "    same_db && (same_segment || same_writer)\n}",
+          "defect": "Accepts the genesis of another segment of the same writer."
+        },
+        "a_genesis_is_of_its_cell_and_its_pool": {
+          "function": "rtdb_pool_feed::feed_step::genesis_scope_valid",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    authenticated && same_cell && same_pool\n}",
+          "replace": "    authenticated && (same_cell || same_pool)\n}",
+          "defect": "Accepts a genesis of another pool of the cell."
+        },
+        "a_sealed_end_keeps_the_cut_and_the_proof": {
+          "function": "rtdb_pool_feed::feed_step::sealed_end_matches",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    same_cut && same_proof\n}",
+          "replace": "    same_cut || same_proof\n}",
+          "defect": "Accepts an end that keeps only one of the cut and the proof."
+        },
+        "a_first_segment_opens_on_the_stated_birth": {
+          "function": "rtdb_pool_feed::feed_step::birth_predecessor_matches",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    at_birth && same_digest\n}",
+          "replace": "    at_birth || same_digest\n}",
+          "defect": "Accepts a segment that opens at a birth that the sealed head does not state."
+        },
+        "a_seal_that_is_recorded_is_a_duplicate": {
+          "function": "rtdb_pool_feed::feed_step::non_hot_seal_is_duplicate",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    is_lost_end || recorded_ge_seal\n}",
+          "replace": "    is_lost_end && recorded_ge_seal\n}",
+          "defect": "Waits for a seal that is recorded already."
+        },
+        "a_time_page_has_every_record": {
+          "function": "rtdb_pool_feed::feed_step::time_at_page_exact",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    page_from == expected_from && records_len == expected_count\n}",
+          "replace": "    page_from == expected_from && records_len <= expected_count\n}",
+          "defect": "Accepts a page that leaves out its last records."
+        },
+        "a_subscription_begins_with_a_read": {
+          "function": "rtdb_pool_feed::following::Following::new",
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "find": "Self { phase: Phase::Reading, refusals: 0, most }",
+          "replace": "Self { phase: Phase::Waiting, refusals: 0, most }",
+          "defect": "Waits for a commit before the first page is read."
+        },
+        "a_subscription_tells_its_own_end": {
+          "function": "rtdb_pool_feed::following::Following::end",
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "find": "Phase::Ended(end) => Some(end),\n            _ => None,",
+          "replace": "Phase::Ended(_) => Some(End::Cancelled),\n            _ => None,",
+          "defect": "Tells every end as a cancellation."
+        },
+        "the_last_refusal_ends_the_subscription": {
+          "function": "rtdb_pool_feed::following::Following::turn",
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "find": "if self.refusals >= self.most || self.most - self.refusals == 1 {",
+          "replace": "if self.refusals >= self.most {",
+          "defect": "Pauses once more at the refusal that reaches the limit."
+        },
+        "a_page_that_was_taken_in_forgets_its_refusals": {
+          "function": "rtdb_pool_feed::following::Following::settling",
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "find": "        } else {\n            Self { phase: Phase::Reading, refusals: 0, ..self }",
+          "replace": "        } else {\n            Self { phase: Phase::Reading, ..self }",
+          "defect": "Counts the refusals before a page against the next one."
+        },
+        "an_end_keeps_the_count_of_refusals": {
+          "function": "rtdb_pool_feed::following::Following::ending",
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "find": "Self { phase: Phase::Ended(end), ..self }",
+          "replace": "Self { phase: Phase::Ended(end), refusals: 0, ..self }",
+          "defect": "Forgets at the end how many refusals led to it."
+        },
+        "a_point_covers_itself": {
+          "function": "rtdb_pool_feed::head_read::FeedPoint::covers",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "other.version <= self.version && other.committed <= self.committed",
+          "replace": "other.version < self.version && other.committed <= self.committed",
+          "defect": "Finds an advance in the version that the follower holds."
+        },
+        "no_point_is_seen_before_the_first_read": {
+          "function": "rtdb_pool_feed::head_read::HeadReads::new",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "Self { seen: None, unread: false }",
+          "replace": "Self { seen: Some(FeedPoint { version: 0, committed: 0 }), unread: false }",
+          "defect": "Begins with a point that no read saw."
+        },
+        "a_delivered_point_is_not_overdue": {
+          "function": "rtdb_pool_feed::head_read::HeadReads::overdue",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "Some(seen) => !held.covers(seen),",
+          "replace": "Some(seen) => held.covers(seen),",
+          "defect": "Tells a follower that a point it was given is missing."
+        },
+        "a_read_keeps_the_point_that_it_saw": {
+          "function": "rtdb_pool_feed::head_read::HeadReads::read",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "        self.seen = Some(read);\n        true",
+          "replace": "        self.seen = Some(held);\n        true",
+          "defect": "Keeps the point that the follower holds in place of the one that was read."
+        },
+        "a_claim_without_pages_tells_its_time": {
+          "function": "rtdb_pool_feed::head_read::Claim::through_us",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "pub fn through_us(&self) -> i64 { self.through_us }",
+          "replace": "pub fn through_us(&self) -> i64 { if self.pages == 0 { 0 } else { self.through_us } }",
+          "defect": "Tells no time for the databases that the follower was resumed with."
+        },
+        "a_claim_counts_its_last_page": {
+          "function": "rtdb_pool_feed::head_read::Claim::pages",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "pub fn pages(&self) -> u64 { self.pages }",
+          "replace": "pub fn pages(&self) -> u64 { if self.pages > 0 { self.pages - 1 } else { 0 } }",
+          "defect": "Leaves out the last page that named databases."
+        },
+        "nothing_is_proved_before_the_first_sweep": {
+          "function": "rtdb_pool_feed::head_read::HeadSweeps::new",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "Self { proved: None, running: None }",
+          "replace": "Self { proved: Some(Claim { through_us: 0, pages: 0 }), running: None }",
+          "defect": "Claims completeness before any sweep."
+        },
+        "a_new_sweep_keeps_the_last_claim": {
+          "function": "rtdb_pool_feed::head_read::HeadSweeps::begin",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "        self.running = Some(Sweep { at_us, pages, left: followed });",
+          "replace": "        self.proved = None;\n        self.running = Some(Sweep { at_us, pages, left: followed });",
+          "defect": "Forgets the last claim when a sweep starts."
+        },
+        "a_delivered_head_is_counted": {
+          "function": "rtdb_pool_feed::head_read::HeadSweeps::settled",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "if sweep.left == 0 || reads.overdue(held) {",
+          "replace": "if sweep.left == 0 || !reads.overdue(held) {",
+          "defect": "Ends a sweep at a head that was delivered, and goes on past one that was not."
+        },
+        "an_unread_head_keeps_the_last_claim": {
+          "function": "rtdb_pool_feed::head_read::HeadSweeps::missed",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "pub fn missed(&mut self) { self.running = None; }",
+          "replace": "pub fn missed(&mut self) {\n        self.running = None;\n        self.proved = None;\n    }",
+          "defect": "Takes the last claim back when a head cannot be read."
+        },
+        "a_sweep_at_the_same_time_changes_no_claim": {
+          "function": "rtdb_pool_feed::head_read::HeadSweeps::finish",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "Some(before) => before.through_us < sweep.at_us,",
+          "replace": "Some(before) => before.through_us <= sweep.at_us,",
+          "defect": "Replaces a claim by one of the same time."
+        },
+        "a_claim_stands_during_the_next_sweep": {
+          "function": "rtdb_pool_feed::head_read::HeadSweeps::claim",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "pub fn claim(&self) -> Option<Claim> { self.proved }",
+          "replace": "pub fn claim(&self) -> Option<Claim> { if self.running.is_some() { None } else { self.proved } }",
+          "defect": "Claims nothing while a sweep is under way."
         }
       }
     },
