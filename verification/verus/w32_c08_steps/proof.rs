@@ -1,5 +1,11 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_domain;
+
+#[path = "../../../rust/crates/domain/src/cell/interval.rs"]
+mod interval;
+mod cell { pub use crate::interval::CellRange; }
+
 #[path = "../../../rust/crates/journal/src/journal_step.rs"]
 mod journal_step;
 #[path = "../../../rust/crates/gc/src/collection_w32_step.rs"]

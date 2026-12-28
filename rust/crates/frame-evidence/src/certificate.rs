@@ -30,9 +30,7 @@ pub use logkeeper_contract::EvidenceVerifier;
 use {logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentId}, logkeeper_proto::SegmentGenesis};
 use rtdb_storage_encoding::coord::{HOME_OWNER, Lsn as HomeLsn, Version};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
-use rtdb_domain::{cell::CellRange};
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use rtdb_domain::cell::CellRange;
 
 use crate::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, is_local_cell};
 use crate::writer_evidence::authenticate_frame;
@@ -416,20 +414,9 @@ pub struct ClientState {
     pub incarnation_lsn: HomeLsn,
 }
 
-/// Whether the page over `window` goes on where the pages before it ended, holds a cell, and holds none that was not asked for.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == {
-    &&& window.start == covered_from
-    &&& window.stands()
-    &&& forall|cell: int| #[trigger] window.holds(cell) ==> requested.holds(cell)
-}))]
-fn page_continues(requested: CellRange, window: CellRange, covered_from: u64) -> bool {
-    window.start == covered_from && u128::from(window.start) < window.end_wide() && requested.covers(&window)
-}
-
 /// Checks that this page continues at `covered_from` and lies wholly inside the requested window.
 pub fn scan_page_selection(selection: &Selection, window: CellRange, covered_from: u64) -> Result<Selection, Invalid> {
-    let [requested] = selection.windows.as_slice() else { return Err(Invalid::ScanWindow) };
-    if selection.tables.len() != 1 || !page_continues(*requested, window, covered_from) {
+    if !page_step::page_continues(selection.tables.len(), &selection.windows, window, covered_from) {
         return Err(Invalid::ScanWindow);
     }
     Ok(Selection { tables: selection.tables.clone(), windows: vec![window] })
@@ -1712,6 +1699,28 @@ mod tests {
             assert_eq!(writer.open_frame(&batch, &encoded, leaf, 0, &[[0; 32]; 65]), Err(Invalid::Seal));
             assert_eq!(writer.open_frame(&batch, &[], leaf, 0, &[]), Err(Invalid::Malformed));
         }
+    }
+
+    #[test]
+    fn scan_selection_requires_one_table_and_one_nonempty_contained_page() {
+        let requested = CellRange { start: 5, end: Some(12) };
+        let selection = Selection { tables: vec![7], windows: vec![requested] };
+        let page = CellRange { start: 9, end: Some(12) };
+        let select = |selection: &Selection, window| super::scan_page_selection(selection, window, 9);
+        assert_eq!(select(&selection, page), Ok(Selection { tables: vec![7], windows: vec![page] }));
+        for end in [Some(8), Some(9), Some(13), None] {
+            assert_eq!(select(&selection, CellRange { start: 9, end }), Err(Invalid::ScanWindow));
+        }
+        for other in [
+            Selection { tables: vec![], ..selection.clone() },
+            Selection { tables: vec![7, 8], ..selection.clone() },
+            Selection { windows: vec![], ..selection.clone() },
+            Selection { windows: vec![requested, requested], ..selection.clone() },
+        ] {
+            assert_eq!(select(&other, page), Err(Invalid::ScanWindow));
+        }
+        let top = CellRange { start: u64::MAX, end: None };
+        assert_eq!(super::scan_page_selection(&default_selection(), top, u64::MAX).unwrap().windows, vec![top]);
     }
 
     #[test]

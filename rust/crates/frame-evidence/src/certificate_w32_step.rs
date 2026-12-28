@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use rtdb_domain::cell::CellRange;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -113,6 +114,20 @@ pub(super) fn holds_a_cell(start: u64, end: u128) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> tables == 1))]
 pub(super) fn is_of_one_table(tables: usize) -> bool {
     tables == 1
+}
+
+/// A scan covers one requested window of one table, beginning each nonempty page at the held boundary.
+#[allow(clippy::indexing_slicing, reason = "The singleton check guards the only index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == {
+    &&& tables == 1
+    &&& requested@.len() == 1
+    &&& window.start == covered_from
+    &&& window.stands()
+    &&& forall|cell: int| #[trigger] window.holds(cell) ==> requested@[0].holds(cell)
+}))]
+pub(super) fn page_continues(tables: usize, requested: &[CellRange], window: CellRange, covered_from: u64) -> bool {
+    is_of_one_table(tables) && requested.len() == 1 && window.start == covered_from
+        && holds_a_cell(window.start, window.end_wide()) && requested[0].covers(&window)
 }
 
 /// Whether a frame shows that its database committed the version `asked`. A stationary decision does not.

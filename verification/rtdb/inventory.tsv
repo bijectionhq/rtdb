@@ -2287,6 +2287,7 @@ rust/crates/domain/src/cell.rs	w27_c16_steps	verus	keep	r-w1-core	W27-C16: Fligh
 rust/crates/domain/src/cell/hash_range.rs	placement_intervals	verus	keep	r-w1-core	Lifting a half-open hash window into one physical place preserves membership (placement_intervals)	design	active
 rust/crates/domain/src/cell/interval.rs	placement_intervals	verus	keep	r-w1-core	The canonical end, overlap and intersection of cell ranges (placement_intervals)	design	active
 rust/crates/domain/src/cell/interval.rs	w21_c02_steps	verus	keep	r-w1-core	The cells of a place occupy exactly the range from its anchor up to the next anchor or the top of the space (w21_c02_steps)	design	active
+rust/crates/domain/src/cell/interval.rs	w32_c08_steps	verus	keep	r-w1-core	CellRange supplies the exclusive end and inclusion check for certified scan pages (w32_c08_steps)	design	active
 rust/crates/domain/src/cell/number.rs	placement_intervals	verus	keep	r-w1-core	A place and its coordinate form one 64-bit cell (placement_intervals)	design	active
 rust/crates/domain/src/cell/number.rs	w21_c02_steps	verus	keep	r-w1-core	The cells of a place occupy exactly the range from its anchor up to the next anchor or the top of the space (w21_c02_steps)	design	active
 rust/crates/domain/src/cell/number.rs	w21_c03_steps	verus	keep	r-w1-core	Physical cell number and prefix projection	design	active

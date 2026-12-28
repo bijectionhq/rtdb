@@ -49457,11 +49457,11 @@
         "rtdb_frame_evidence::certificate::certificate_w32_step::holds_a_cell": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
         "rtdb_frame_evidence::certificate::certificate_w32_step::is_of_one_table": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
         "rtdb_frame_evidence::certificate::certificate_w32_step::is_within": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::page_continues": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
         "rtdb_frame_evidence::certificate::certificate_w32_step::page_turn": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
         "rtdb_frame_evidence::certificate::certificate_w32_step::same_end": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
         "rtdb_frame_evidence::certificate::certificate_w32_step::scan_start": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
         "rtdb_frame_evidence::certificate::certificate_w32_step::shows_version": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
-        "rtdb_frame_evidence::certificate::page_continues": "rust/crates/frame-evidence/src/certificate.rs",
         "rtdb_frame_evidence::chain_page::ChainPage::finish": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::chain_page::ChainPage::open": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::chain_page::ChainPage::read": "rust/crates/frame-evidence/src/chain_page.rs",
@@ -49694,7 +49694,6 @@
         "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs"
       ],
       "in_part": [
-        "rust/crates/frame-evidence/src/certificate.rs",
         "rust/crates/frame-evidence/src/writer_evidence/path.rs"
       ],
       "controls": {
@@ -49747,9 +49746,9 @@
           "replace": "FRAME_HEADER, \"A log position"
         },
         "a_page_leaves_the_asked_window": {
-          "function": "rtdb_frame_evidence::certificate::page_continues",
-          "file": "rust/crates/frame-evidence/src/certificate.rs",
-          "find": " && requested.covers(&window)\n",
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::page_continues",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": " && requested[0].covers(&window)\n",
           "replace": "\n"
         },
         "a_seal_ends_before_its_batch": {

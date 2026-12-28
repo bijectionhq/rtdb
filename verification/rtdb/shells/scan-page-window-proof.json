@@ -5,7 +5,7 @@
         "rust/crates/frame-evidence/src/certificate.rs"
       ],
       "require": {
-        "R105 every scan proof starts at the covered boundary and stays within the requested cells": "selection\\.tables\\.len\\(\\)\\s+!=\\s+1\\s+\\|\\|\\s+!page_continues\\(\\*requested,\\s+window,\\s+covered_from\\)\\s+\\{\\s*return\\s+Err\\(Invalid::ScanWindow\\);"
+        "R105 every scan proof starts at the covered boundary and stays within the requested cells": "if\\s+!page_step::page_continues\\(selection\\.tables\\.len\\(\\),\\s+&selection\\.windows,\\s+window,\\s+covered_from\\)\\s+\\{\\s*return\\s+Err\\(Invalid::ScanWindow\\);"
       }
     }
   ]

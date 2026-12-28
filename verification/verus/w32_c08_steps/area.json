@@ -32,6 +32,7 @@
     "proof::certificate_w32_step::scan_start": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::hold_stands": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::same_end": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+    "proof::certificate_w32_step::page_continues": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::page_turn": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::is_within": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::holds_a_cell": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
@@ -332,6 +333,74 @@
         {
           "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
           "function": "same_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_page_boundary": {
+      "defect": "Accepts a gap after the preceding page.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "window.start == covered_from\n        && holds_a_cell",
+          "replace": "window.start >= covered_from\n        && holds_a_cell"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "function": "page_continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_page_containment": {
+      "defect": "Accepts a page extending past the requested window.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": " && requested[0].covers(&window)\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "function": "page_continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_page_singleton": {
+      "defect": "Accepts a scan over multiple requested windows.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "requested.len() == 1 && window.start",
+          "replace": "requested.len() >= 1 && window.start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "function": "page_continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_page_nonempty": {
+      "defect": "Accepts a page that makes no progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "holds_a_cell(window.start, window.end_wide()) && requested[0]",
+          "replace": "requested[0]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "function": "page_continues",
           "category": "postcondition not satisfied"
         }
       ]

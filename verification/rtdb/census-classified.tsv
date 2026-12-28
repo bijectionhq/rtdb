@@ -18232,13 +18232,12 @@ rust/crates/frame-evidence/src/certificate.rs	judge_embedded	shell	embedded_cut 
 rust/crates/frame-evidence/src/certificate.rs	open	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	open_single_log	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	opened_after	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
-rust/crates/frame-evidence/src/certificate.rs	page_continues	shell	Checks the covered boundary and delegates window inclusion to CellRange.
 rust/crates/frame-evidence/src/certificate.rs	position	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	require_birth_place	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	require_cells	shell	holds_a_cell decides
 rust/crates/frame-evidence/src/certificate.rs	require_hosted	shell	refuses a certificate of a local cell
 rust/crates/frame-evidence/src/certificate.rs	same_policy	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
-rust/crates/frame-evidence/src/certificate.rs	scan_page_selection	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
+rust/crates/frame-evidence/src/certificate.rs	scan_page_selection	shell	Passes the table count, requested windows, page and covered boundary to page_continues and returns the selected page or Invalid::ScanWindow.
 rust/crates/frame-evidence/src/certificate.rs	signed_version_floor	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	signed_versions	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	single_log	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
