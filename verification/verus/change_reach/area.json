@@ -13,6 +13,7 @@
     "90"
   ],
   "required_functions": {
+    "proof::keys::entry_row": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::keys::places_key": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::keys::row_point": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::keys::split_expires_key": "rust/crates/typed-model/src/seek/keys.rs",
@@ -48,6 +49,40 @@
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },
   "controls": {
+    "entry_row_loses_place": {
+      "defect": "Returns the opaque id without its ordered place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "    Some(row)\n}",
+          "replace": "    Some(id.to_vec())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "function": "entry_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_row_rejects_empty_id": {
+      "defect": "Rejects an entry ending immediately after the stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "    Some(row)\n}",
+          "replace": "    if id.is_empty() { None } else { Some(row) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "function": "entry_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "places_key_drops_escaping": {
       "defect": "Indexes the raw place without escaping zeros or adding its terminator.",
       "mutate": [

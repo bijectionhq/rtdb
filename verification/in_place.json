@@ -130328,7 +130328,8 @@
         "rtdb_typed_model::seek::keys::unit_row": "rust/crates/typed-model/src/seek/keys.rs",
         "rtdb_typed_model::seek::keys::whole_range": "rust/crates/typed-model/src/seek/keys.rs",
         "rtdb_typed_model::submit::incarnation::DatabaseIncarnation::from_bytes": "rust/crates/typed-model/src/submit/incarnation.rs",
-        "rtdb_typed_model::submit::incarnation::DatabaseIncarnation::bytes": "rust/crates/typed-model/src/submit/incarnation.rs"
+        "rtdb_typed_model::submit::incarnation::DatabaseIncarnation::bytes": "rust/crates/typed-model/src/submit/incarnation.rs",
+        "rtdb_typed_model::seek::keys::entry_row": "rust/crates/typed-model/src/seek/keys.rs"
       },
       "areas_only": [
         "rust/crates/typed-model/src/changes/prior_slices.rs",
@@ -130337,6 +130338,7 @@
         "rust/crates/typed-model/src/filter/meaning.rs",
         "rust/crates/typed-model/src/filter/needs.rs",
         "rust/crates/typed-model/src/filter/shape.rs",
+        "rust/crates/typed-model/src/interest/ordered_key.rs",
         "rust/crates/typed-model/src/model/index_value.rs",
         "rust/crates/typed-model/src/ordered_merge/keyset.rs",
         "rust/crates/typed-model/src/ordered_merge/position.rs",
@@ -135150,6 +135152,20 @@
           "find": "version: self.marker }.to_bytes()",
           "replace": "version: Version(0) }.to_bytes()",
           "defect": "Writes the genesis marker for every incarnation."
+        },
+        "entry_row_loses_place": {
+          "function": "rtdb_typed_model::seek::keys::entry_row",
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "    Some(row)\n}",
+          "replace": "    Some(id.to_vec())\n}",
+          "defect": "Returns the opaque id without its ordered place."
+        },
+        "entry_row_rejects_empty_id": {
+          "function": "rtdb_typed_model::seek::keys::entry_row",
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "    Some(row)\n}",
+          "replace": "    if id.is_empty() { None } else { Some(row) }\n}",
+          "defect": "Rejects an entry ending immediately after the stamp."
         }
       }
     },

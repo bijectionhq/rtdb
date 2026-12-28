@@ -3,7 +3,7 @@
 use crate::key_span::after_row;
 use rtdb_storage_encoding::{
     index_key::{KeyRange, ordered_component},
-    row_key::split_key,
+    row_key::{row_key_into, split_key},
     signed_word::split_instant,
 };
 #[cfg(verus_keep_ghost)]
@@ -34,6 +34,38 @@ pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> { crate::key_span::entry_row(en
 /// Every key: the whole of a table or an index as one range.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0@.len() == 0, out.1@.len() == 0))]
 pub fn whole_range() -> KeyRange { (Vec::new(), Vec::new()) }
+
+/// Recover the row key by removing the stamp between the ordered place and the opaque id.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(row) ==> exists|p: Seq<u8>, tail: Seq<u8>|
+            key@ == #[trigger] row_key_spec(p, tail) && skip <= tail.len()
+                && row@ == row_key_spec(p, tail.skip(skip as int)),
+        out is None ==> forall|p: Seq<u8>, tail: Seq<u8>|
+            key@ == #[trigger] row_key_spec(p, tail) ==> tail.len() < skip,
+))]
+pub fn entry_row(key: &[u8], skip: usize) -> Option<Vec<u8>> {
+    let (place, rest) = split_key(key)?;
+    if rest.len() < skip {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|p: Seq<u8>, tail: Seq<u8>| key@ == #[trigger] row_key_spec(p, tail)
+                implies tail.len() < skip by {
+                one_row(place@, rest@, p, tail);
+            }
+        }
+        return None;
+    }
+    let (_, id) = rest.split_at(skip);
+    let mut row = Vec::new();
+    row_key_into(&place, id, &mut row);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(id@ =~= rest@.skip(skip as int));
+        assert(row@ == row_key_spec(place@, rest@.skip(skip as int)));
+    }
+    Some(row)
+}
 
 /// The place, the expiry and the row id an `expires` entry names ([`super::expires_key`]).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -38491,24 +38491,23 @@ rust/crates/typed-model/src/reservation.rs	footprint	shell	hands out the held fo
 rust/crates/typed-model/src/reservation.rs	image_touch	shell	checks the prepared spatial tests on each image and projects signed rows into touches, returning no verdict on a read error
 rust/crates/typed-model/src/reservation.rs	predicate	shell	borrows the predicate shared by both footprint variants
 rust/crates/typed-model/src/reservation.rs	widened	shell	collects the named tables and sections and materializes whole table and range predicates
-rust/crates/typed-model/src/seek.rs	aggregate_prefix	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed-model/src/seek.rs	aggregate_prefix	shell	decodes the projected fields and optional id and passes the unread suffix to consumed
 rust/crates/typed-model/src/seek.rs	digest	shell	names a unit by its key id
-rust/crates/typed-model/src/seek.rs	digest_entries_at	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed-model/src/seek.rs	digest_entries_at	shell	orders the borrowed places by length and bytes for reach::unit_ranges
 rust/crates/typed-model/src/seek.rs	entries	shell	the range of one digest
 rust/crates/typed-model/src/seek.rs	entries_at	shell	the ranges of one digest at the places, by digest_entries_at
 rust/crates/typed-model/src/seek.rs	entry	shell	the entry of one digest on a row
-rust/crates/typed-model/src/seek.rs	entry_row	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed-model/src/seek.rs	expiry_range	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed-model/src/seek.rs	expiry_table	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed-model/src/seek.rs	expiry_range	shell	collects timestamp comparisons from conjuncts for term::expiry_window
+rust/crates/typed-model/src/seek.rs	expiry_table	shell	splits an expiry index name and delegates table name validation to TableName::new
 rust/crates/typed-model/src/seek.rs	is_on	shell	asks a row for the unit
-rust/crates/typed-model/src/seek.rs	matches	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed-model/src/seek.rs	named	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed-model/src/seek.rs	matches	shell	supplies indexed fields and id to the filter column matcher
+rust/crates/typed-model/src/seek.rs	named	shell	resolves a storage suffix against Index::ALL and passes the base name to TableName::new
 rust/crates/typed-model/src/seek.rs	of	shell	builds a table reference from the schema, name and suffix of the index
-rust/crates/typed-model/src/seek.rs	ordered_prefix	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed-model/src/seek.rs	ordered_tuple_key	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed-model/src/seek.rs	ordered_prefix	shell	pairs the ordered tuple key with its storage successor
+rust/crates/typed-model/src/seek.rs	ordered_tuple_key	shell	appends each field with ordered_field after the ordered place
 rust/crates/typed-model/src/seek.rs	prefix	shell	passes the entry and index columns to aggregate_prefix
-rust/crates/typed-model/src/seek.rs	row_of	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed-model/src/seek.rs	sought_posting	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed-model/src/seek.rs	row_of	shell	dispatches storage row recovery to unit_row or entry_row for row-bearing indexes
+rust/crates/typed-model/src/seek.rs	sought_posting	shell	extracts the first binary units containment from the top-level conjuncts
 rust/crates/typed-model/src/seek.rs	suffix	shell	supplies the storage suffix of each built-in index for of and named
 rust/crates/typed-model/src/series_buckets.rs	absorb	shell	charges what first_bytes says and merges the terms in order
 rust/crates/typed-model/src/series_buckets.rs	as_f64	shell	converts each kind of number to a double

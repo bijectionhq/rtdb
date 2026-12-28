@@ -3,7 +3,6 @@ use std::collections::BTreeSet;
 
 use rtdb_domain::typed_tables::UNITS_SUFFIX;
 use rtdb_storage_encoding::index_key::{ordered_field, ordered_component, skip_ordered_component, split_ordered_component, successor, KeyRange, KeySpan};
-use rtdb_storage_encoding::row_key::row_key;
 use serde::{Deserialize, Serialize};
 use rtdb_storage_encoding::id::TableRef;
 
@@ -12,7 +11,7 @@ use rtdb_storage_encoding::key_id::KeyId;
 pub use super::filter::needs::conjuncts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod keys;
-pub use keys::{places_key, posted_key, row_point, split_expires_key, unit_row, whole_range};
+pub use keys::{entry_row, places_key, posted_key, row_point, split_expires_key, unit_row, whole_range};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod prefix;
 use prefix::consumed;
@@ -127,13 +126,6 @@ pub use reach::{changed_after, expiring_at, prefix_entries};
 pub use row_postings::expires_key;
 use reach::prefixed;
 
-/// The storage key of the row a `changes` or `expires` entry at `key` names: its ordered place, then `skip` bytes, then
-/// the id.
-pub fn entry_row(key: &[u8], skip: usize) -> Option<Vec<u8>> {
-    let (place, rest) = split_ordered_component(key)?;
-    Some(row_key(&place, rest.get(skip..)?))
-}
-
 /// The expiry range `[from, to)` a filter's top-level conjunction bounds `_expires` to, when it requires a timestamp: the
 /// rows outside it never match, so an `expires` seek finds every row it can match.
 pub fn expiry_range(filter: &Filter) -> Option<(Option<i64>, Option<i64>)> {
@@ -212,6 +204,7 @@ pub fn ordered_tuple_key<'a>(place: &[u8], values: impl IntoIterator<Item = &'a 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_storage_encoding::row_key::row_key;
 
     fn within(range: &KeyRange, key: &[u8]) -> bool { KeySpan::of(range).holds(key) }
 
@@ -223,6 +216,17 @@ mod tests {
         assert_eq!(&entry[..32], &digest);
         assert_eq!(unit_row(&entry), Some(b"\0row".to_vec()));
         assert_eq!(whole_range(), (Vec::new(), Vec::new()));
+    }
+
+    #[test]
+    fn entry_rows_skip_only_the_stamp_and_reject_a_truncated_stamp() {
+        let key = changes_key(b"a\0b", 9, b"\0id");
+        assert_eq!(entry_row(&key, 8), Some(row_key(b"a\0b", b"\0id")));
+        assert_eq!(entry_row(&key, 0), Some(key.clone()));
+        let no_id = expires_key(b"x", -7, b"");
+        assert_eq!(entry_row(&no_id, 8), Some(row_key(b"x", b"")));
+        assert_eq!(entry_row(&no_id, 9), None);
+        assert_eq!(entry_row(b"x\0\x02abcdefgh", 8), None);
     }
 
     #[test]
