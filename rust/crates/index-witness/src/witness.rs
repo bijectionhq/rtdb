@@ -538,13 +538,7 @@ impl<A: Clone> DerivedFootprint<A> {
             Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
                 Self::visit_ranged_watch_places(section, &projection.keys, visit);
             }
-            other => Self::visit_watch_other(other, visit),
-        }
-    }
-
-    fn visit_watch_other(sections: &Sections<A>, visit: &mut impl FnMut(&SectionKey, Option<&[u8]>)) {
-        match sections {
-            _ => {}
+            Sections::Rows { .. } => {}
         }
     }
 
@@ -1279,6 +1273,16 @@ mod tests {
         assert_eq!(cover.len(), ranges.len() / 2);
         assert!(ranges.iter().all(|(lo, hi)| cover.iter().any(|(start, end)| start <= lo && hi <= end)));
         assert!(cover.iter().all(|(lo, hi)| !(lo <= &key(6) && &key(6) < hi)));
+    }
+
+    #[test]
+    fn row_history_adds_no_section_to_a_range_watch() {
+        let section = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
+        let footprint = DerivedFootprint::<()>::rows(BTreeSet::from([b"row".to_vec()]), None)
+            .combine(DerivedFootprint::ranges(section.clone(), vec![prefix_range(ordered_component(b"range"))]));
+        let mut postings = Vec::new();
+        footprint.visit_watch_places(|key, place| postings.push((key.clone(), place.map(<[u8]>::to_vec))));
+        assert_eq!(postings, [(section, Some(b"range".to_vec()))]);
     }
 
     #[test]

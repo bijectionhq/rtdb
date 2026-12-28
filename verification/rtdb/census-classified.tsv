@@ -20891,11 +20891,10 @@ rust/crates/index-witness/src/witness.rs	summary_places	shell	Decodes places fro
 rust/crates/index-witness/src/witness.rs	try_encode	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	try_encode_as	shell	Uses witness_payload_fits before allocating the tagged payload and serializing the evidence.
 rust/crates/index-witness/src/witness.rs	visit_partitioned_ranges	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	visit_ranged_watch_places	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
+rust/crates/index-witness/src/witness.rs	visit_ranged_watch_places	shell	Uses watch_place_range_bounded to choose between a single place and the whole section for each range.
 rust/crates/index-witness/src/witness.rs	visit_ranges	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	visit_watch_other	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	visit_watch_places	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	visit_watch_projection	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
+rust/crates/index-witness/src/witness.rs	visit_watch_places	shell	Emits recorded epoch addresses and visits each projection for its section postings.
+rust/crates/index-witness/src/witness.rs	visit_watch_projection	shell	Dispatches registry addresses, partition places and ranged watches. Row histories have no section posting.
 rust/crates/index-witness/src/witness.rs	with_membership	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	with_text_epochs	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	witness_encoding	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
