@@ -7542,6 +7542,7 @@
         "rtdb_auth::auth_step::remote_place_kind": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::resolve_prefix_length": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::single_root_password_admits": "rust/crates/auth/src/auth_step.rs",
+        "rtdb_auth::auth_step::password_check": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::user_list_password_admits": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::embedded_owner": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::needs_secret_transport": "rust/crates/auth/src/auth_step.rs",
@@ -7628,6 +7629,13 @@
         "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs"
       },
       "controls": {
+        "auth_unlisted_skips_check": {
+          "function": "rtdb_auth::auth_step::password_check",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "Some(hash) => Some(PasswordCheck::Decoy(hash)),",
+          "replace": "Some(_) => None,",
+          "defect": "Skip password work for an unlisted name despite a configured account."
+        },
         "oidc_json_missing_header": {
           "function": "rtdb_auth::oidc::oidc_step::json_storage",
           "file": "rust/crates/auth/src/oidc/oidc_step.rs",
@@ -7803,8 +7811,8 @@
         "auth_step_user_list_password_admits": {
           "function": "rtdb_auth::auth_step::user_list_password_admits",
           "file": "rust/crates/auth/src/auth_step.rs",
-          "find": "    is_listed && verified\n",
-          "replace": "    is_listed\n",
+          "find": "PasswordCheck::Listed(_, id) if verified => Some(id),",
+          "replace": "PasswordCheck::Listed(_, id) if !verified => Some(id),",
           "defect": "Accept a listed user after a failed password check."
         },
         "login_step_deciding_rule": {

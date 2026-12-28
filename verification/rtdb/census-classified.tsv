@@ -2964,7 +2964,7 @@ rust/crates/auth/src/lib.rs	password_failed	shell	Builds the typed FAILED refusa
 rust/crates/auth/src/lib.rs	password_login	shell	Wraps the account returned by prove_password with its login method, typed name and peer.
 rust/crates/auth/src/lib.rs	policy_digest	shell	Collects IDs through policy_digest_route and hashes the sorted IDs.
 rust/crates/auth/src/lib.rs	prove_password	shell	Dispatches via password_auth_route and uses single_root_password_admits, the user list verifier or the OIDC provider.
-rust/crates/auth/src/lib.rs	prove_user_list_password	shell	Runs a password check for an unlisted name when an account exists and applies user_list_password_admits before binding the incarnation.
+rust/crates/auth/src/lib.rs	prove_user_list_password	shell	Looks up the named and first hashes for password_check, verifies the selected hash and binds only the incarnation returned by user_list_password_admits.
 rust/crates/auth/src/lib.rs	require_secret_transport	shell	Translates the listener transport into success for TLS or the typed PLAIN_LISTENER_SECRET refusal.
 rust/crates/auth/src/lib.rs	resolve_client_credentials	shell	Passes the client credentials to the configured provider and wraps the resulting login, or reports unsupported authentication.
 rust/crates/auth/src/lib.rs	resolve_password	shell	Dispatches the method selected by method_for to name_trusted or password_login and reports missing or unsupported rules.

@@ -24,6 +24,7 @@
     "proof::auth_step::parse_cidr_prefix": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::resolve_prefix_length": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::single_root_password_admits": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::password_check": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::user_list_password_admits": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::password_auth_route": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::embedded_owner": "rust/crates/auth/src/auth_step.rs",
@@ -273,23 +274,6 @@
         {
           "file": "rust/crates/auth/src/auth_step.rs",
           "function": "single_root_password_admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "user_list_password_ignores_listed": {
-      "defect": "User-list password admits unlisted user.",
-      "mutate": [
-        {
-          "file": "rust/crates/auth/src/auth_step.rs",
-          "find": "{\n    is_listed && verified\n}",
-          "replace": "{\n    verified\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/auth/src/auth_step.rs",
-          "function": "user_list_password_admits",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1276,6 +1260,40 @@
         {
           "file": "rust/crates/trust/src/principal/principal_step.rs",
           "function": "has_subject",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "auth_unlisted_skips_check": {
+      "defect": "Skip password work for an unlisted name despite a configured account.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "Some(hash) => Some(PasswordCheck::Decoy(hash)),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "password_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "user_list_password_ignores_verification": {
+      "defect": "A failed hash check returns the listed incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "PasswordCheck::Listed(_, _) | PasswordCheck::Decoy(_) => None,",
+          "replace": "PasswordCheck::Listed(_, id) => Some(id),\n        PasswordCheck::Decoy(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "user_list_password_admits",
           "category": "postcondition not satisfied"
         }
       ]

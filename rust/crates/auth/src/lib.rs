@@ -681,17 +681,18 @@ impl Authenticator {
         user: &str,
         password: &str,
     ) -> Result<ProvedAccount> {
-        let listed = users.get(user);
-        // A name that is not listed costs a check too, so the time of the answer does not tell which names are.
-        let Some(checked) = listed.or_else(|| users.values().next()) else { return Err(password_failed(user)) };
-        let verified = passwords.verify(&checked.password, password).await?;
-        if auth_step::user_list_password_admits(listed.is_some(), verified)
-            && let Some(account) = listed
-        {
-            let identity = AccountIdentity::Local { name: UserName::new(user)?, incarnation: Some(account.incarnation) };
-            return Ok(ProvedAccount { identity, refresh: None, entry: None });
-        }
-        Err(password_failed(user))
+        use auth_step::PasswordCheck;
+        let check = auth_step::password_check(
+            users.get(user).map(|account| (&account.password, account.incarnation)),
+            users.values().next().map(|account| &account.password),
+        ).ok_or_else(|| password_failed(user))?;
+        let hash = match &check {
+            PasswordCheck::Listed(hash, _) | PasswordCheck::Decoy(hash) => *hash,
+        };
+        let verified = passwords.verify(hash, password).await?;
+        let incarnation = auth_step::user_list_password_admits(check, verified).ok_or_else(|| password_failed(user))?;
+        let identity = AccountIdentity::Local { name: UserName::new(user)?, incarnation: Some(incarnation) };
+        Ok(ProvedAccount { identity, refresh: None, entry: None })
     }
 
     /// Checks a password and no login rule. A listener asks [`Self::password_login`].
@@ -826,6 +827,20 @@ mod tests {
         assert_eq!(auth_step::trusted_name(InsecureLocalRoot, Some("alice"), ROOT_USERNAME), Some("alice"));
         assert_eq!(auth_step::rule_name(true, Some("client")), None);
         assert_eq!(auth_step::rule_name(false, Some("alice")), Some("alice"));
+    }
+
+    #[test]
+    fn a_matching_decoy_password_never_proves_an_incarnation() {
+        use auth_step::{PasswordCheck, password_check, user_list_password_admits};
+        assert!(password_check::<u8, u8>(None, None).is_none());
+        let decoy = password_check::<u8, u8>(None, Some(1)).unwrap();
+        assert!(matches!(&decoy, PasswordCheck::Decoy(1)));
+        assert_eq!(user_list_password_admits(decoy, true), None);
+        for verified in [false, true] {
+            let check = password_check(Some((2, 42)), Some(1)).unwrap();
+            assert!(matches!(&check, PasswordCheck::Listed(2, 42)));
+            assert_eq!(user_list_password_admits(check, verified), verified.then_some(42));
+        }
     }
 
     #[test]

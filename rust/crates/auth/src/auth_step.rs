@@ -154,13 +154,40 @@ pub fn single_root_password_admits(digest_eq: bool, is_root_user: bool) -> bool 
     digest_eq && is_root_user
 }
 
-/// Whether a user-list password attempt succeeds after constant-work verification.
+/// A decoy supplies work for a missing name and carries no account identity.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum PasswordCheck<P, I> {
+    Listed(P, I),
+    Decoy(P),
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (is_listed && verified),
+        listed matches Some((hash, id)) ==> out == Some(PasswordCheck::Listed(hash, id)),
+        listed is None && first is None ==> out is None,
+        first matches Some(hash) ==> (listed is None ==> out == Some(PasswordCheck::Decoy(hash))),
 ))]
-pub fn user_list_password_admits(is_listed: bool, verified: bool) -> bool {
-    is_listed && verified
+pub(crate) fn password_check<P, I>(listed: Option<(P, I)>, first: Option<P>) -> Option<PasswordCheck<P, I>> {
+    match listed {
+        Some((hash, id)) => Some(PasswordCheck::Listed(hash, id)),
+        None => match first {
+            Some(hash) => Some(PasswordCheck::Decoy(hash)),
+            None => None,
+        },
+    }
+}
+
+/// A successful hash check proves only the incarnation bound to that name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (verified && check is Listed),
+        check matches PasswordCheck::Listed(_, id) ==> out == if verified { Some(id) } else { None },
+))]
+pub(crate) fn user_list_password_admits<P, I>(check: PasswordCheck<P, I>, verified: bool) -> Option<I> {
+    match check {
+        PasswordCheck::Listed(_, id) if verified => Some(id),
+        PasswordCheck::Listed(_, _) | PasswordCheck::Decoy(_) => None,
+    }
 }
 
 /// Routes a password login attempt according to the configured authentication mode.
