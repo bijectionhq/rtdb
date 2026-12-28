@@ -12534,6 +12534,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `python3 -I verification/verify_queue.py --plan` and qualify the affected caller inventories, shell checks and proofs on the final revision.
     Review new codec and page-source functions and run `python3 -I tools/crate-graph/tools/test_persisted.py` for reference codec extraction.
 
+- [ ] dev(gates): enforce six static contracts and guard client runtime capture (unverified)
+  - [ ] Run `dev/check-static.sh` with resolved Cargo metadata and `cargo test --locked -p rtdb-client release_from_another_thread_runs_on_the_captured_runtime`.
+  - [ ] Reconcile the upstream `link/row_image` registration with `contracts/verification.json` before adding the verification contract lint.
+
 - [ ] refactor(keys): isolate single-host key media in a provider leaf (unverified)
   - [ ] Run `cargo test --locked -p rtdb-keys-fs`, `cargo test --locked -p rtdb-keys contract`, `cargo test --locked -p rtdb-cell region_recovery::buckets` and `cargo check --locked -p rtdb-deploy -p rtdb-host --tests`.
   - [ ] Recheck the moved file decisions in w17_c01_steps and in-place Verus, regenerate census and inventory, and confirm the locked feature graph.

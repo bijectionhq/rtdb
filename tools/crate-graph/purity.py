@@ -375,6 +375,8 @@ def selftest():
     for source in ('tokio::task::spawn_blocking(f)', 'use tokio::task::{spawn_local, yield_now};'):
         mutants.append((source, 'rtdb-cell-registers', 'src/lib.rs', source, 'spawn'))
     mutants.append(('runtime handle', 'rtdb-unit-store', 'src/lib.rs', 'Handle::current()', 'runtime_access'))
+    mutants.append(('pin release captures the ambient runtime', 'rtdb-client', 'rust/crates/client/src/database/pins.rs',
+                    'tokio::runtime::Handle::try_current()', 'runtime_access'))
     mutants.append(('runtime probe', 'rtdb-blob', 'src/object.rs', 'tokio::runtime::Handle::try_current()', 'runtime_access'))
     for source, kind in [('std::fs::read(path)', 'fs'), ('tokio::fs::read(path).await', 'tokio_fs'),
                          ('use tokio::{sync, fs};', 'tokio_fs'), ('File::open(path)', 'fs')]:
