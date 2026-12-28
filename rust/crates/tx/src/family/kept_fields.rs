@@ -102,7 +102,7 @@ pub(crate) fn bound_message(limit: Option<Instant>) -> RetractBound {
 /// The stretch of a row's history that a stored removal takes.
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]
 pub(crate) fn retract(wire: &Retract) -> Ends<Instant> {
-    let Retract { table: _, place: _, id: _, from, to, scope_keys: _ } = wire;
+    let Retract { table: _, primary_key: _, from, to, scope_keys: _ } = wire;
     Ends { from: bound(*from), to: bound(*to) }
 }
 
@@ -164,7 +164,7 @@ pub(crate) fn total(wire: &Total) -> TotalForm<'_> {
     out.valid_from == wire.valid_from, out.valid_to == wire.valid_to, out.expires == wire.expires,
 ))]
 pub(crate) fn put_times(wire: &PutRow) -> PutTimes {
-    let PutRow { id: _, place: _, scope_keys: _, valid_from, valid_to, expires, columns: _ } = wire;
+    let PutRow { primary_key: _, scope_keys: _, valid_from, valid_to, expires, columns: _ } = wire;
     PutTimes { valid_from: *valid_from, valid_to: *valid_to, expires: *expires }
 }
 

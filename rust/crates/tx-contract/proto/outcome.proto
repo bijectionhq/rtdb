@@ -1126,8 +1126,8 @@ message TermColumn {
 
 // One row version to write; its units ascending and distinct, its columns in name order.
 message PutRow {
-  optional bytes id = 1;
-  optional bytes place = 2;
+  reserved 1, 2;
+  optional bytes primary_key = 8;
   repeated bytes scope_keys = 3;
   optional Instant valid_from = 4;
   optional Instant valid_to = 5;
@@ -1162,7 +1162,8 @@ message EraseScope {
 message UniqueCondition {
   optional TypedTable table = 1;
   optional string index = 2;
-  optional bytes place = 3;
+  reserved 3;
+  optional bytes partition_key = 5;
   repeated TypedValue values = 4;
 }
 
@@ -1208,14 +1209,14 @@ message Mutation {
   }
   message Delete {
     optional TypedTable table = 1;
-    optional bytes place = 2;
-    optional bytes id = 3;
+    reserved 2, 3;
+    optional bytes primary_key = 5;
     repeated bytes scope_keys = 4;
   }
   message Retract {
     optional TypedTable table = 1;
-    optional bytes place = 2;
-    optional bytes id = 3;
+    reserved 2, 3;
+    optional bytes primary_key = 9;
     reserved 4, 5;
     // Both are required. A bound that is lost never makes a removal of the whole history.
     optional RetractBound from = 7;
@@ -1622,8 +1623,8 @@ message VersionAt {
 
 // One typed row version; its units ascending and distinct, its columns in name order.
 message TypedRow {
-  optional bytes id = 1;
-  optional bytes place = 2;
+  reserved 1, 2;
+  optional bytes primary_key = 8;
   repeated bytes units = 3;
   optional TypedValidTime valid = 4;
   optional sint64 expires = 5;

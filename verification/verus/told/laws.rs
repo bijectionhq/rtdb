@@ -206,9 +206,9 @@ fn a_removal_crosses(row: u8, scope_keys: u8, from: Option<Instant>, to: Option<
 }
 
 /// And in the record of the submission, which a replay reads.
-fn a_kept_removal_crosses(table: u8, place: u8, id: u8, scope_keys: u8, from: Option<Instant>, to: Option<Instant>) {
+fn a_kept_removal_crosses(table: u8, primary_key: u8, scope_keys: u8, from: Option<Instant>, to: Option<Instant>) {
     let kept = KeptRetract {
-        table, place, id, from: Some(kept_fields::bound_message(from)), to: Some(kept_fields::bound_message(to)), scope_keys,
+        table, primary_key, from: Some(kept_fields::bound_message(from)), to: Some(kept_fields::bound_message(to)), scope_keys,
     };
     let told = kept_fields::retract(&kept);
     assert(says(told.from, from) && says(told.to, to));

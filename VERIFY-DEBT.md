@@ -12443,3 +12443,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(api): expose optional partition columns and partition query plans (unverified)
   - [ ] Regenerate v1 bindings and the persisted name and verification inventories. Typecheck, build and lint the definition, partition selection, vector router and query work consumers. Exercise omission and invalid columns, IN membership, prefix matching, ordered scans, witnesses, plan receipts, SDK and conformance cases. Recheck decision support, interest postings and footprint proofs and shell mutations.
+
+- [ ] refactor(transaction): persist primary keys for row images and point mutations (unverified)
+  - [ ] Regenerate transaction bindings and persistence inventories. Build, typecheck and lint transaction, writer, embedded, adapter and client consumers. Exercise stored row and operation round trips, missing and malformed primary keys, unique probes, fingerprints, WAL replay and checkpoints. Recheck Verus told and ordered-tuple-key shell coverage.

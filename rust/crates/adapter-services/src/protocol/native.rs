@@ -330,7 +330,7 @@ fn lower_unique(wire: &proto::UniqueCondition) -> Result<tx::UniqueCondition, St
     Ok(tx::UniqueCondition {
         table: typed_wire::table(wire.table.as_ref())?,
         index: wire.index.clone(),
-        place: wire.partition_key.to_vec(),
+        partition_key: wire.partition_key.to_vec(),
         values: wire.values.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?,
     })
 }
@@ -616,7 +616,7 @@ mod tests {
         assert_eq!(decoded.required_rights(), RightSet::only(Right::Write).with(Right::Read));
         assert_eq!(decoded.order.unwrap().transaction.unwrap().bind(db_log), single);
         let probe = tx::UniqueCondition {
-            table: table.clone(), index: "by_data".into(), place: b"home".to_vec(), values: vec![Value::Int64(42)],
+            table: table.clone(), index: "by_data".into(), partition_key: b"home".to_vec(), values: vec![Value::Int64(42)],
         };
         for (op, reads) in [
             (tx::Mutation::RequireUnique(probe), true),
@@ -644,7 +644,7 @@ mod tests {
                     delta.clone(),
                     tx::Mutation::Erase(tx::EraseScope { scope_keys: [first.clone(), second.clone()].into() }),
                     tx::Mutation::RequireUnique(tx::UniqueCondition {
-                        table: table.clone(), index: "by_data".into(), place: b"home".to_vec(), values: vec![Value::Int64(42)],
+                        table: table.clone(), index: "by_data".into(), partition_key: b"home".to_vec(), values: vec![Value::Int64(42)],
                     }),
                     make_put(
                         &table, b"scheduled", Value::List(vec![Value::Id(vec![5])]),

@@ -33,7 +33,7 @@ use rtdb_typed_model::filter::{
 };
 use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value},
+    model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, PrimaryKey, Row, StagedIndex, TableDef, TableName, ValidTime, Value},
 };
 
 pub(crate) fn table_name_of(table: Option<proto::TypedTable>) -> Result<TableName> {
@@ -604,11 +604,14 @@ fn instant_of(instant: proto::Instant) -> Result<Instant> {
     Ok(words::instant_said(required(instant.kind, "an instant's kind")?))
 }
 
+fn primary_key(bytes: Option<Vec<u8>>) -> Result<PrimaryKey> {
+    PrimaryKey::decode(&required(bytes, "a row primary key")?).ok_or_else(|| invalid("invalid row primary key"))
+}
+
 fn put_row(row: &PutRow) -> proto::PutRow {
     use proto::term::Kind;
     proto::PutRow {
-        id: Some(row.id.clone()),
-        place: Some(row.place.clone()),
+        primary_key: Some(rtdb_storage_encoding::row_key::row_key(&row.place, &row.id)),
         scope_keys: set(&row.units),
         valid_from: row.valid_from.map(instant),
         valid_to: row.valid_to.map(instant),
@@ -638,9 +641,9 @@ fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
         };
         Ok((required(column.name, "a column's name")?, term))
     }, BTreeMap::len, "a put's columns")?;
+    let PrimaryKey { prefix: place, suffix: id } = primary_key(row.primary_key)?;
     Ok(PutRow {
-        id: required(row.id, "a put's id")?,
-        place: required(row.place, "a put's place")?,
+        id, place,
         units: set_of(row.scope_keys, "a put's units")?,
         valid_from: valid_from.map(instant_of).transpose()?,
         valid_to: valid_to.map(instant_of).transpose()?,
@@ -684,10 +687,10 @@ fn encode_row_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind> {
     Some(match mutation {
         Mutation::Put { table: put, row } => Kind::Put(Put { table: Some(table(put)), row: Some(put_row(row)) }),
         Mutation::Delete { table: deleted, place, id, units } => Kind::Delete(Delete {
-            table: Some(table(deleted)), place: Some(place.clone()), id: Some(id.clone()), scope_keys: set(units),
+            table: Some(table(deleted)), primary_key: Some(rtdb_storage_encoding::row_key::row_key(place, id)), scope_keys: set(units),
         }),
         Mutation::Retract { table: retracted, place, id, from, to, units } => Kind::Retract(Retract {
-            table: Some(table(retracted)), place: Some(place.clone()), id: Some(id.clone()),
+            table: Some(table(retracted)), primary_key: Some(rtdb_storage_encoding::row_key::row_key(place, id)),
             from: Some(kept_fields::bound_message(*from)), to: Some(kept_fields::bound_message(*to)), scope_keys: set(units),
         }),
         Mutation::AtomicAdd(d) => Kind::AtomicAdd(proto::AtomicAdd {
@@ -760,9 +763,9 @@ fn decode_erase_mutation(erase: proto::EraseScope) -> Result<Mutation> {
 fn decode_retract_mutation(retract: proto::mutation::Retract) -> Result<Mutation> {
     let Ends { from, to } = kept_fields::retract(&retract);
     let limit = |field, told| limit_of(field, told).map_err(|refused| invalid(refused.to_string()));
+    let PrimaryKey { prefix: place, suffix: id } = primary_key(retract.primary_key)?;
     Ok(Mutation::Retract {
-        table: table_name_of(retract.table)?, place: required(retract.place, "a retract's place")?,
-        id: required(retract.id, "a retract's id")?, from: limit("a retract's start", from)?,
+        table: table_name_of(retract.table)?, place, id, from: limit("a retract's start", from)?,
         to: limit("a retract's end", to)?, units: removal_units(retract.scope_keys)?,
     })
 }
@@ -771,16 +774,15 @@ fn decode_row_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
     use proto::mutation::Kind;
     Ok(match kind {
         Kind::Put(put) => Mutation::Put { table: table_name_of(put.table)?, row: put_row_of(put.row)? },
-        Kind::Delete(delete) => Mutation::Delete {
-            table: table_name_of(delete.table)?, place: required(delete.place, "a delete's place")?,
-            id: required(delete.id, "a delete's id")?, units: removal_units(delete.scope_keys)?,
-        },
+        Kind::Delete(delete) => {
+            let PrimaryKey { prefix: place, suffix: id } = primary_key(delete.primary_key)?;
+            Mutation::Delete { table: table_name_of(delete.table)?, place, id, units: removal_units(delete.scope_keys)? }
+        }
         Kind::Retract(retract) => decode_retract_mutation(retract)?,
         Kind::AtomicAdd(d) => {
             let DeltaFields { delta, min, max } = kept_fields::delta(&d);
             Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-                table: table_name_of(d.table)?, key: rtdb_typed_model::model::PrimaryKey::decode(&required(d.primary_key, "delta primary key")?)
-                    .ok_or_else(|| invalid("invalid delta primary key"))?,
+                table: table_name_of(d.table)?, key: primary_key(d.primary_key)?,
                 column: required(d.column, "delta column")?, delta: required(delta, "delta amount")?, min, max,
             })
         }
@@ -853,7 +855,7 @@ fn unique(condition: &UniqueCondition) -> proto::UniqueCondition {
     proto::UniqueCondition {
         table: Some(table(&condition.table)),
         index: Some(condition.index.clone()),
-        place: Some(condition.place.clone()),
+        partition_key: Some(condition.partition_key.clone()),
         values: condition.values.iter().map(value).collect(),
     }
 }
@@ -862,7 +864,7 @@ fn unique_of(condition: proto::UniqueCondition) -> Result<UniqueCondition> {
     Ok(UniqueCondition {
         table: table_name_of(condition.table)?,
         index: required(condition.index, "a unique index")?,
-        place: required(condition.place, "a unique key's place")?,
+        partition_key: required(condition.partition_key, "a unique key's partition")?,
         values: values_of(condition.values)?,
     })
 }
@@ -921,8 +923,7 @@ fn columns_of(columns: Vec<proto::typed_value::Field>) -> Result<BTreeMap<String
 
 pub(crate) fn row(row: &Row) -> proto::TypedRow {
     proto::TypedRow {
-        id: Some(row.id.clone()),
-        place: Some(row.place.clone()),
+        primary_key: Some(row.key()),
         units_count: Some(row.units.len() as u64),
         units: set(&row.units),
         valid: Some(valid_time(row.valid)),
@@ -933,9 +934,9 @@ pub(crate) fn row(row: &Row) -> proto::TypedRow {
 
 pub(crate) fn row_of(row: Option<proto::TypedRow>) -> Result<Row> {
     let row = required(row, "a typed row")?;
+    let PrimaryKey { prefix: place, suffix: id } = primary_key(row.primary_key)?;
     Ok(Row {
-        id: required(row.id, "a row's id")?,
-        place: required(row.place, "a row's place")?,
+        id, place,
         units: set_of(listed(row.units_count, row.units, "a row's units")?, "a row's units")?,
         valid: valid_time_of(row.valid)?,
         expires: row.expires,
@@ -1451,6 +1452,15 @@ mod tests {
     }
 
     #[test]
+    fn stored_rows_require_a_complete_primary_key() {
+        let key = PrimaryKey { prefix: vec![0, 3], suffix: vec![0, 1, 2] };
+        assert_eq!(primary_key(Some(key.encoded())).unwrap(), key);
+        for bad in [None, Some(vec![1]), Some(vec![0, 0, 1]), Some(vec![1, 0, 0])] {
+            assert_eq!(primary_key(bad).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
+        }
+    }
+
+    #[test]
     fn a_submission_the_typed_model_does_not_admit_is_refused() {
         let mut empty_window = submit(&submit_value());
         empty_window.within = Some(proto::HistoryWindow {
@@ -1464,7 +1474,7 @@ mod tests {
         unknown_schema.guards.clear();
         unknown_schema.ops = vec![proto::Mutation { kind: Some(proto::mutation::Kind::Delete(proto::mutation::Delete {
             table: Some(proto::TypedTable { schema: Some("other".into()), name: Some("notes".into()) }),
-            place: Some(b"p".to_vec()), id: Some(b"a".to_vec()), scope_keys: Vec::new(),
+            primary_key: Some(rtdb_storage_encoding::row_key::row_key(b"p", b"a")), scope_keys: Vec::new(),
         })) }];
         for refused in [empty_window, twice, unknown_schema] {
             assert_eq!(submit_of(Some(refused)).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);

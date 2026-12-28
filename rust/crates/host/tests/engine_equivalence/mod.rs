@@ -1160,7 +1160,7 @@ pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
             from: Some(Instant::At(20)), to: Some(Instant::At(30)), units: BTreeSet::new(),
         };
         let unique = || Mutation::RequireUnique(UniqueCondition {
-            table: table(), index: "by_seq".into(), place: KEY_PREFIX.to_vec(), values: vec![Value::Int64(10)],
+            table: table(), index: "by_seq".into(), partition_key: KEY_PREFIX.to_vec(), values: vec![Value::Int64(10)],
         });
         let edit = |label: &[u8], op| Mutation::InstantSeries(Edit {
             table: samples.clone(), place: KEY_PREFIX.to_vec(), series_id: vec![7], key_payload: vec![7], label: label.to_vec(), op,
@@ -1493,7 +1493,7 @@ pub fn a_unique_claim_tells_nothing_of_a_hidden_holder<R: Reference>() {
         pair.apply(vec![put_labelled(1, 10, OTHER), put_labelled(2, 20, KEY_PREFIX)]).await;
         let caller = reader(&[KEY_PREFIX]).for_decision();
         let unique = |index: &str, values| Mutation::RequireUnique(UniqueCondition {
-            table: table(), index: index.into(), place: KEY_PREFIX.to_vec(), values,
+            table: table(), index: index.into(), partition_key: KEY_PREFIX.to_vec(), values,
         });
         let seq = |seq| vec![Value::Int64(seq)];
         let label = |label: &[u8], seq| vec![Value::Binary(label.to_vec()), Value::Int64(seq)];
