@@ -32,6 +32,15 @@
     "proof::edges::map_inputs_step": "rust/crates/plan/src/rewrite/edges.rs"
   },
   "controls": {
+    "rank_nodes_by_immediate_arity": {
+      "defect": "Counting only immediate children gives two consecutive unary nodes the same height.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/relation/relation_node.rs",
+        "find": "closed spec fn height(&self) -> nat { self.weight() }",
+        "replace": "closed spec fn height(&self) -> nat { self.node.inputs().len() }"
+      }],
+      "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "falls", "category": "assertion failed"}]
+    },
     "pushdown_crosses_effect": {
       "defect": "The pushdown pass rewrites the input of a hoisted effect.",
       "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "matches!(self, Self::PatchGaps { .. } | Self::Effect { .. })", "replace": "matches!(self, Self::PatchGaps { .. })"}],

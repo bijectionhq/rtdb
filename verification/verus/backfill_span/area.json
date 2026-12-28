@@ -18,6 +18,24 @@
     "proof::backfill_span::may_lack_column": "rust/crates/plan/src/backfill_span.rs"
   },
   "controls": {
+    "ignore_the_last_version_byte": {
+      "defect": "The witness for the first differing byte stops one byte early when only the low byte distinguishes two versions.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/backfill_span.rs",
+        "find": "else if x[6] != y[6] { 6 } else { 7 };",
+        "replace": "else { 6 };"
+      }],
+      "expect": [{"file": "rust/crates/plan/src/backfill_span.rs", "function": "the_lower_version_comes_first", "category": "assertion failed"}]
+    },
+    "order_equal_versions_strictly": {
+      "defect": "The reverse comparison claims strict byte order even at the same version.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/backfill_span.rs",
+        "find": "if b < a { the_lower_version_comes_first(b, a); }",
+        "replace": "if b <= a { the_lower_version_comes_first(b, a); }"
+      }],
+      "expect": [{"file": "rust/crates/plan/src/backfill_span.rs", "function": "versions_stand_as_their_bytes", "category": "precondition not satisfied"}]
+    },
     "plan_skip_stored_type": {
       "defect": "A backfilled column does not charge its stored type.",
       "mutate": [

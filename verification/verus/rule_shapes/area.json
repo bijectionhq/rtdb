@@ -37,6 +37,15 @@
     "proof::rule_shapes::select_membership": "rust/crates/plan/src/rule_shapes.rs"
   },
   "controls": {
+    "bind_a_stage_by_its_first_test": {
+      "defect": "Only the first conjunct is checked for binding on the selected side, leaving later conjuncts free to read the other input.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/rule_shapes.rs",
+        "find": "tests.len() > 0,\n        all_bind_side(tests, side),",
+        "replace": "tests.len() > 0,\n        binds_side(tests[0], side),"
+      }],
+      "expect": [{"file": "rust/crates/plan/src/rule_shapes.rs", "function": "together_binds", "category": "postcondition not satisfied"}]
+    },
     "cheapest_first_drops_a_test": {
       "defect": "Reordering selections by cost drops the last selection.",
       "mutate": [
