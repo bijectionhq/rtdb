@@ -61167,6 +61167,27 @@
           "file": "rust/crates/identity/src/urn/urn_step.rs",
           "find": "Err(PlacementFault::Unbound)",
           "replace": "Ok(place)"
+        },
+        "the_first_certificate_always_expires_first": {
+          "function": "rtdb_identity::peer_step::first_end",
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "    Some(first)\n",
+          "replace": "    Some(0)\n",
+          "defect": "Ignore an earlier expiry elsewhere in the chain."
+        },
+        "a_full_length_operator_name_is_refused": {
+          "function": "rtdb_identity::peer_step::is_operator_name",
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "    true\n",
+          "replace": "    name.len() < 64\n",
+          "defect": "Reject a valid operator name at the inclusive length limit."
+        },
+        "renewal_retries_never_back_off": {
+          "function": "rtdb_identity::renewal_step::longest_pause",
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "    wait\n",
+          "replace": "    first\n",
+          "defect": "Return the initial pause after every failure."
         }
       }
     },
