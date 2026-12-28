@@ -63,6 +63,7 @@
     "proof::served_step::owes": "rust/crates/served/src/served/served_step.rs",
     "proof::served_step::takes_log": "rust/crates/served/src/served/served_step.rs",
     "proof::served_step::waits_again": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::next_wait": "rust/crates/served/src/served/served_step.rs",
     "proof::served_step::wait_budget": "rust/crates/served/src/served/served_step.rs",
     "proof::served_step::fits_wait_budget": "rust/crates/served/src/served/served_step.rs",
     "proof::served_step::database_bytes": "rust/crates/served/src/served/served_step.rs",
@@ -809,6 +810,23 @@
         {
           "file": "rust/crates/served/src/served/served_step.rs",
           "function": "waits_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_served_next_wait": {
+      "defect": "Leaves the retry count unchanged after an accepted silence wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "if waits_again(waited) { Some(waited + 1) } else { None }",
+          "replace": "if waits_again(waited) { Some(waited) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "function": "next_wait",
           "category": "postcondition not satisfied"
         }
       ]

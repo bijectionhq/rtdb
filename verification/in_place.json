@@ -142825,7 +142825,7 @@
         "rtdb_served::served::journal::replay::replay_step::left": "rust/crates/served/src/served/journal/replay/replay_step.rs",
         "rtdb_served::served::journal::replay::replay_step::wants": "rust/crates/served/src/served/journal/replay/replay_step.rs",
         "rtdb_served::served::journal::rule::ended": "rust/crates/served/src/served/journal/rule.rs",
-        "rtdb_served::served::journal::rule::failed": "rust/crates/served/src/served/journal/rule.rs",
+        "rtdb_served::served::journal::rule::is_expired": "rust/crates/served/src/served/journal/rule.rs",
         "rtdb_served::served::journal::rule::is_own": "rust/crates/served/src/served/journal/rule.rs",
         "rtdb_served::served::journal::rule::is_raced": "rust/crates/served/src/served/journal/rule.rs",
         "rtdb_served::served::journal::rule::reported": "rust/crates/served/src/served/journal/rule.rs",
@@ -142895,6 +142895,7 @@
         "rtdb_served::served::served_step::left_to_settler": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::served_step::needs_claim": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::served_step::needs_replay": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::next_wait": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::served_step::owes": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::served_step::same_segment": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::served_step::standing_lapsed": "rust/crates/served/src/served/served_step.rs",
@@ -143048,6 +143049,13 @@
           "find": "{ writer.is_none() }",
           "replace": "{ writer.is_some() }",
           "defect": "Skips fenced replay after a failed or cancelled append leaves the turn without a writer."
+        },
+        "w14_c06_served_next_wait": {
+          "function": "rtdb_served::served::served_step::next_wait",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "if waits_again(waited) { Some(waited + 1) } else { None }",
+          "replace": "if waits_again(waited) { Some(waited) } else { None }",
+          "defect": "Leaves the retry count unchanged after an accepted silence wait."
         },
         "w14_c06_served_owes": {
           "function": "rtdb_served::served::served_step::owes",
@@ -143495,11 +143503,12 @@
           "find": "Err(unproved) => (Ended::Unproved,",
           "replace": "Err(unproved) => (Ended::Acknowledged,"
         },
-        "w37_c07_rule_failed_kept": {
-          "function": "rtdb_served::served::journal::rule::failed",
+        "w37_c07_rule_is_expired": {
+          "function": "rtdb_served::served::journal::rule::is_expired",
           "file": "rust/crates/served/src/served/journal/rule.rs",
-          "find": "Some(Cause::Expired) => Ended::Expired,",
-          "replace": "Some(Cause::Expired) => Ended::Failed,"
+          "find": "matches!(error, WriteFailure::Definite(Cause::Expired))",
+          "replace": "matches!(error, WriteFailure::Definite(Cause::Expired) | WriteFailure::Unknown(_))",
+          "defect": "Reseals and retries a batch whose outcome is unknown."
         },
         "w37_c07_rule_is_own_kept": {
           "function": "rtdb_served::served::journal::rule::is_own",

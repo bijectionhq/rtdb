@@ -30081,7 +30081,7 @@ rust/crates/seal/src/record.rs	open_bytes	shell	splits record envelope via recor
 rust/crates/seal/src/record.rs	record_parts	shell	splits record header and ciphertext using verified frame_step::record_header_len
 rust/crates/seal/src/record.rs	seal	shell	builds record header and seals via Aes256Siv over Binding AAD
 rust/crates/seal/src/record.rs	siv	shell	derives 64-byte AES-256-SIV key via HKDF-SHA256
-rust/crates/served/src/served.rs	append	shell	appends the records, once more after a self-seal at the same cursor, and folds them in order
+rust/crates/served/src/served.rs	append	shell	Retries the batch once when journal::is_expired identifies a definite expiry, then folds the records in order only on success.
 rust/crates/served/src/served.rs	append_owed	shell	appends the owed prefix where takes_log says so, and then drains it
 rust/crates/served/src/served.rs	attempt	shell	stores what Breaks::begin answers
 rust/crates/served/src/served.rs	budget_us	shell	gives wait_budget the interval that Logkeeper asks for after a whole quiet window
@@ -30094,7 +30094,7 @@ rust/crates/served/src/served.rs	leave_to_settler	shell	Wakes the settler when s
 rust/crates/served/src/served.rs	log	shell	Holds the turn while needs_replay selects a fenced open, records its outcome and on success replaces the ledger, reports untold incidents and installs the writer.
 rust/crates/served/src/served.rs	only_unended	shell	asks TailEnd::of about each open tail
 rust/crates/served/src/served.rs	open	shell	Holds the log turn while copying the ledger's open database IDs and leaves a failed opening to the settler.
-rust/crates/served/src/served.rs	open_after_silence	shell	Retries only the keeper silence response within waits_again and fence_wait, sleeping on the injected clock.
+rust/crates/served/src/served.rs	open_after_silence	shell	Forwards a definite NotSilent delay to fence_wait when next_wait grants another attempt and sleeps on the injected clock.
 rust/crates/served/src/served.rs	open_count	shell	counts the open tails of the ledger
 rust/crates/served/src/served.rs	open_databases	shell	copies the open databases of the ledger
 rust/crates/served/src/served.rs	over	shell	begins with an empty ledger and no open log
@@ -30128,8 +30128,8 @@ rust/crates/served/src/served/journal/replay.rs	fold_rows	shell	loops accept ove
 rust/crates/served/src/served/journal/replay.rs	needed	shell	names the position that wants asks for; its contract waits for an in-place run
 rust/crates/served/src/served/journal/replay.rs	remaining	shell	converts the count of left; its contract waits for an in-place run
 rust/crates/served/src/served/journal/replay.rs	start	shell	begins an empty ledger below a base that is_rooted takes; its contract waits for an in-place run
-rust/crates/served/src/served/journal/rule.rs	ended	shell	keeps its contract, which names errors of Logkeeper that no area mounts; maps each error to an ending
-rust/crates/served/src/served/journal/rule.rs	failed	shell	keeps its contract, which names a refusal of Logkeeper that no area mounts; tells an expiry from the others
+rust/crates/served/src/served/journal/rule.rs	ended	shell	Maps write errors through is_expired and preserves their payloads. An unproved acknowledgement reports an unknown outcome.
+rust/crates/served/src/served/journal/rule.rs	is_expired	shell	Projects the definite Expired variant of the Logkeeper write failure for reseal and retry. The in-place contract covers the projection.
 rust/crates/served/src/served/journal/rule.rs	is_own	shell	keeps its contract, which names types of Logkeeper that no area mounts; rule_step::owns decides
 rust/crates/served/src/served/journal/rule.rs	is_raced	shell	keeps its contract, which names a refusal of Logkeeper that no area mounts; tells that one refusal
 rust/crates/served/src/served/journal/rule.rs	reported	shell	keeps its contract, which names refusals of Logkeeper that no area mounts; maps each fault to what the opener learns

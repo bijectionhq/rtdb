@@ -46,6 +46,7 @@ mod laws;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rule;
 use replay::Replay;
+pub(super) use rule::is_expired;
 use rule::{Held, Room, asks_nothing, ended, is_own, is_raced, reported, room, seat_after, takes_seat, takes_writer};
 
 /// The root reference of a served log's birth: it is born empty and never parked, so the digest names only its kind.
@@ -280,6 +281,20 @@ mod tests {
         assert_eq!(again.above_loss(LogId(1), SegmentId(5), Lsn(8)), Some(Lsn(5)));
         assert_eq!(again.above_loss(LogId(1), SegmentId(6), Lsn(8)), None);
         assert_eq!(again.open(LogId(1)).map(|t| t.segment()).collect::<Vec<_>>(), [SegmentId(6)]);
+    }
+
+    #[test]
+    fn only_a_definite_expiry_permits_reseal_and_retry() {
+        use super::{VerifiedAppendError, ended, is_expired, rule::Ended};
+
+        for (error, expected) in [
+            (WriteFailure::Definite(Cause::Expired), Ended::Expired),
+            (WriteFailure::Definite(Cause::Busy), Ended::Failed),
+            (WriteFailure::unknown(UnknownCause::Append), Ended::Failed),
+        ] {
+            assert_eq!(is_expired(&error), expected == Ended::Expired);
+            assert_eq!(ended::<()>(Err(VerifiedAppendError::Write(error.clone()))), (expected, Err(error)));
+        }
     }
 
     #[tokio::test]

@@ -147,9 +147,10 @@ impl Opener {
                 // finishes; wait out the remaining silence and retry cleanly.
                 Err(error @ ServedLogError::Write(logkeeper_proto::WriteFailure::Definite(
                     logkeeper_proto::Cause::NotSilent { remaining_ms },
-                ))) if served_step::waits_again(attempt) => {
+                ))) => {
+                    let Some(next) = served_step::next_wait(attempt) else { return Err(error); };
                     let wait = fence_wait(&mut spent, remaining_ms, self.silence).ok_or(error)?;
-                    attempt += 1;
+                    attempt = next;
                     self.monotonic.sleep(wait).await;
                 }
                 Err(error) => return Err(error),
@@ -362,9 +363,7 @@ impl<D: ClaimDomain> Revocations<D> {
             // Logkeeper's `Cause::Expired` guarantees nothing landed on the expired segment, and
             // only a self-seal at the same cursor leaves a seat for this retry.
             // NoWriter discards the turn and forces fenced replay on the next call.
-            Err(ServedLogError::Write(logkeeper_proto::WriteFailure::Definite(
-                logkeeper_proto::Cause::Expired,
-            ))) => log.append(records).await,
+            Err(ServedLogError::Write(ref error)) if journal::is_expired(error) => log.append(records).await,
             answered => answered,
         };
         match appended {
@@ -644,10 +643,13 @@ mod tests {
                 let silence = Silence { quiet_ms, bounds: ClockBounds { max_rate_ppm, ..ClockBounds::DEFAULT } };
                 let mut spent = Duration::ZERO;
                 let mut waited = 0;
-                while served_step::waits_again(waited) {
+                for expected in 1..=4 {
+                    assert_eq!(served_step::next_wait(waited), Some(expected));
                     assert!(fence_wait(&mut spent, quiet_ms, silence).is_some(), "wait {waited} of {quiet_ms} ms");
-                    waited += 1;
+                    waited = expected;
                 }
+                assert_eq!(served_step::next_wait(waited), None);
+                assert_eq!(served_step::next_wait(u8::MAX), None);
                 assert_eq!(fence_wait(&mut spent, 0, silence), None, "nothing is left of {quiet_ms} ms");
             }
         }

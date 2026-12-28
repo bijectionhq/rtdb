@@ -74,17 +74,12 @@ pub(super) fn is_raced(refused: Option<&Cause>) -> bool {
     matches!(refused, Some(Cause::Exists))
 }
 
-/// How an append failed that the writer refused or did not settle. Only a
-/// definite expiry says that nothing was claimed. `refused` is a definite
-/// refusal; an unknown outcome has none.
+/// Only a definite expiry permits both resealing the writer and retrying the same batch.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if refused matches Some(why) && *why is Expired { Ended::Expired } else { Ended::Failed },
+    out <==> (*error matches WriteFailure::Definite(why) && why is Expired),
 ))]
-fn failed(refused: Option<&Cause>) -> Ended {
-    match refused {
-        Some(Cause::Expired) => Ended::Expired,
-        _ => Ended::Failed,
-    }
+pub(in crate::served) fn is_expired(error: &WriteFailure) -> bool {
+    matches!(error, WriteFailure::Definite(Cause::Expired))
 }
 
 /// How the append ended, and what its caller learns. An acknowledgement that
@@ -104,7 +99,10 @@ fn failed(refused: Option<&Cause>) -> Ended {
 pub(super) fn ended<T>(sent: Result<T, VerifiedAppendError>) -> (Ended, Result<(), WriteFailure>) {
     match sent {
         Ok(_) => (Ended::Acknowledged, Ok(())),
-        Err(VerifiedAppendError::Write(error)) => (failed(error.definite()), Err(error)),
+        Err(VerifiedAppendError::Write(error)) => {
+            let how = if is_expired(&error) { Ended::Expired } else { Ended::Failed };
+            (how, Err(error))
+        }
         Err(unproved) => (Ended::Unproved, Err(unproved.outcome())),
     }
 }

@@ -59,6 +59,16 @@ pub(super) fn takes_log(broken: bool, records: usize) -> bool { broken || record
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (waited < 4)))]
 pub fn waits_again(waited: u8) -> bool { waited < SILENT_WAITS }
 
+/// The count after accepting one more silence wait, or none when the opener must return the refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> waited < 4,
+        out matches Some(next) ==> next == waited + 1,
+))]
+pub(super) fn next_wait(waited: u8) -> Option<u8> {
+    if waits_again(waited) { Some(waited + 1) } else { None }
+}
+
 /// How long one opening or terminal seal sleeps in all: `SILENT_WAITS` whole intervals of `full_us`, the interval that
 /// Logkeeper asks for after a keeper heard the former writer just now.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == 4 * full_us))]
