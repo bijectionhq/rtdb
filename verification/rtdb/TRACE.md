@@ -1552,7 +1552,7 @@ The table says what is registered. A run record says what passed.
 | [`record_operation`](../verus/record_operation/area.json) | 5 | 3 | `rust/crates/format/src/log_record/operation.rs` |
 | [`record_replace`](../verus/record_replace/area.json) | 14 | 13 | `rust/crates/cell-registers/src/records/replace_step.rs` |
 | [`record_shape`](../verus/record_shape/area.json) | 13 | 16 | `rust/crates/tx/src/erased_units/posting.rs`, `rust/crates/tx/src/transact/record_shape.rs` |
-| [`record_witness`](../verus/record_witness/area.json) | 14 | 11 | `rust/crates/cell-registers/src/records/witness_step.rs` |
+| [`record_witness`](../verus/record_witness/area.json) | 15 | 12 | `rust/crates/cell-registers/src/records/witness_step.rs` |
 | [`recordable`](../verus/recordable/area.json) | 1 | 4 | `rust/crates/typed-model/src/recorded_answer/recordable.rs` |
 | [`recovery_bucket`](../verus/recovery_bucket/area.json) | 12 | 10 | `rust/crates/recovery-proof/src/bucket_step.rs` |
 | [`recovery_fence`](../verus/recovery_fence/area.json) | 5 | 2 | `rust/crates/recovery-proof/src/fence_step.rs` |

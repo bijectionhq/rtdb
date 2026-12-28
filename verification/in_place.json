@@ -125684,6 +125684,7 @@
         "rtdb_cell_registers::records::terminal_principal_revocations::revocations_step::may_act": "rust/crates/cell-registers/src/records/revocations_step.rs",
         "rtdb_cell_registers::records::terminal_principal_revocations::revocations_step::settled_row": "rust/crates/cell-registers/src/records/revocations_step.rs",
         "rtdb_cell_registers::records::witness_step::asked_at": "rust/crates/cell-registers/src/records/witness_step.rs",
+        "rtdb_cell_registers::records::witness_step::completes_listing": "rust/crates/cell-registers/src/records/witness_step.rs",
         "rtdb_cell_registers::records::witness_step::disposes": "rust/crates/cell-registers/src/records/witness_step.rs",
         "rtdb_cell_registers::records::witness_step::fence_covers": "rust/crates/cell-registers/src/records/witness_step.rs",
         "rtdb_cell_registers::records::witness_step::held_until": "rust/crates/cell-registers/src/records/witness_step.rs",
@@ -127894,6 +127895,12 @@
           "file": "rust/crates/cell-registers/src/records/terminal_evidence_cutover/terminal_evidence_cutover_w50_step.rs",
           "find": "    match watermark { None => i64::MIN, Some(through) => through }\n}",
           "replace": "    match watermark { None => 0, Some(through) => through }\n}"
+        },
+        "terminal_page_forgets_omissions": {
+          "function": "rtdb_cell_registers::records::witness_step::completes_listing",
+          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "find": "    terminal && !missing_names\n}",
+          "replace": "    terminal\n}"
         },
         "keep_delta_at_the_log_floor": {
           "function": "rtdb_cell_registers::records::roster_step::retire_delta",

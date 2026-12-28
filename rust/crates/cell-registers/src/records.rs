@@ -1440,7 +1440,7 @@ impl ControlRecords {
                             }
                             coverage.missing_names |= page.missing_names;
                             match page.end {
-                                Ok(exhaustive) => coverage.exhaustive |= exhaustive && !coverage.missing_names,
+                                Ok(exhaustive) => coverage.exhaustive |= witness_step::completes_listing(exhaustive, coverage.missing_names),
                                 Err(error) => { listing_error = Some(error); }
                             }
                             let nodes: Vec<_> = page.keys.into_iter().filter_map(|key| {

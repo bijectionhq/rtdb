@@ -16,6 +16,7 @@
     "proof::witness_step::owns_birth": "rust/crates/cell-registers/src/records/witness_step.rs",
     "proof::witness_step::held_until": "rust/crates/cell-registers/src/records/witness_step.rs",
     "proof::witness_step::asked_at": "rust/crates/cell-registers/src/records/witness_step.rs",
+    "proof::witness_step::completes_listing": "rust/crates/cell-registers/src/records/witness_step.rs",
     "proof::witness_step::proves_absence": "rust/crates/cell-registers/src/records/witness_step.rs",
     "proof::witness_step::disposes": "rust/crates/cell-registers/src/records/witness_step.rs",
     "proof::witness_step::fence_covers": "rust/crates/cell-registers/src/records/witness_step.rs",
@@ -76,6 +77,23 @@
         {
           "file": "rust/crates/cell-registers/src/records/witness_step.rs",
           "function": "asked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_terminal_page_forgets_omissions": {
+      "defect": "A terminal page establishes complete coverage even when an earlier page omitted names.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "find": "    terminal && !missing_names\n}",
+          "replace": "    terminal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "function": "completes_listing",
           "category": "postcondition not satisfied"
         }
       ]

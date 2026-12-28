@@ -27,6 +27,19 @@ Register tags are opaque; times are wall-clock milliseconds read as integers.
 
 namespace RTDB.Cell.Membership
 
+def completeListing (terminal missingNames : Bool) : Prop :=
+  terminal = true ∧ missingNames = false
+
+def settledAbsence (exhaustive : Bool) (unreadableNames unreadMembers : Nat) : Prop :=
+  exhaustive = true ∧ unreadableNames = 0 ∧ unreadMembers = 0
+
+theorem absence_requires_a_complete_scan (terminal priorMissing pageMissing : Bool)
+    (unreadableNames unreadMembers : Nat) :
+    settledAbsence (terminal && !(priorMissing || pageMissing)) unreadableNames unreadMembers ↔
+      completeListing terminal priorMissing ∧ pageMissing = false ∧
+        unreadableNames = 0 ∧ unreadMembers = 0 := by
+  cases terminal <;> cases priorMissing <;> cases pageMissing <;> simp [settledAbsence, completeListing]
+
 def retireDelta (version : Option Nat) (floor : Nat) : Prop :=
   ∃ entry, version = some entry ∧ entry ≤ floor
 

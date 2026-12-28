@@ -32,8 +32,16 @@ pub(crate) fn asked_at(until: i64, kept: i64) -> i64 {
     if asked > i64::MAX as i128 { i64::MAX } else if asked < i64::MIN as i128 { i64::MIN } else { asked as i64 }
 }
 
+/// A terminal page completes the listing only if no page has omitted a name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (terminal && !missing_names)))]
+// lean-link: control_words = RTDB.Cell.Membership.completeListing
+pub(crate) fn completes_listing(terminal: bool, missing_names: bool) -> bool {
+    terminal && !missing_names
+}
+
 /// Whether a listing of the members proves that one it does not name is absent.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> exhaustive && unreadable_names == 0 && unread_members == 0))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (exhaustive && unreadable_names == 0 && unread_members == 0)))]
+// lean-link: control_words = RTDB.Cell.Membership.settledAbsence
 pub(crate) fn proves_absence(exhaustive: bool, unreadable_names: u64, unread_members: usize) -> bool {
     exhaustive && unreadable_names == 0 && unread_members == 0
 }

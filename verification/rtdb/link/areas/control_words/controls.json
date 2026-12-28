@@ -1,5 +1,19 @@
 [
   {
+    "name": "last_page_erases_omissions",
+    "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+    "find": "ensures out == (terminal && !missing_names)",
+    "replace": "ensures out == terminal",
+    "theorem": "link_completes_listing"
+  },
+  {
+    "name": "unread_member_allows_absence",
+    "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+    "find": "ensures out == (exhaustive && unreadable_names == 0 && unread_members == 0)",
+    "replace": "ensures out == (exhaustive && unreadable_names == 0)",
+    "theorem": "link_proves_absence"
+  },
+  {
     "name": "delta_at_the_floor_remains",
     "file": "rust/crates/cell-registers/src/records/roster_step.rs",
     "find": "    Some(entry) => entry <= floor,\n}))]",

@@ -16,6 +16,21 @@ fn caller_chosen_birth_uses_the_public_reservation_horizon() {
     assert_eq!(Provisioned::held_from(i64::MIN), i64::MIN);
 }
 
+#[test]
+fn a_clean_last_page_cannot_certify_absence_after_an_omission() {
+    let mut coverage = MemberScanCoverage::default();
+    for (terminal, missing) in [(false, true), (true, false)] {
+        coverage.missing_names |= missing;
+        coverage.exhaustive |= witness_step::completes_listing(terminal, coverage.missing_names);
+        assert!(!coverage.proves_absence());
+    }
+    assert!(!witness_step::completes_listing(false, false));
+    let complete = witness_step::completes_listing(true, false);
+    assert!(witness_step::proves_absence(complete, 0, 0));
+    assert!(!witness_step::proves_absence(complete, 1, 0));
+    assert!(!witness_step::proves_absence(complete, 0, 1));
+}
+
 #[tokio::test]
 async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix() {
     let records = ControlRecords::on(RegisterStore::in_memory());

@@ -119,6 +119,14 @@ theorem link_settled_for_node {Node : Type} [DecidableEq Node] (row : Option Nod
     settled_for_node (row.map fun held => decide (held = asked)) ↔ Membership.logAuthority row asked := by
   cases row <;> simp [settled_for_node, Membership.logAuthority]
 
+theorem link_completes_listing (terminal missing : Bool) :
+    completes_listing terminal missing ↔ Membership.completeListing terminal missing := by
+  cases terminal <;> cases missing <;> simp [completes_listing, Membership.completeListing]
+
+theorem link_proves_absence (exhaustive : Bool) (names unread : Nat) :
+    proves_absence exhaustive names unread ↔ Membership.settledAbsence exhaustive names unread := by
+  simp [proves_absence, Membership.settledAbsence, and_assoc]
+
 theorem link_retire_delta (version : Option Nat) (floor : Nat) :
     retire_delta version floor ↔ Membership.retireDelta version floor := by
   cases version <;> simp [retire_delta, Membership.retireDelta]
@@ -161,6 +169,8 @@ theorem admission_excludes_older_appends (upper lower allowed : Int) (term behin
 #print axioms link_stays
 #print axioms link_lease_held
 #print axioms link_settled_for_node
+#print axioms link_completes_listing
+#print axioms link_proves_absence
 #print axioms link_retire_delta
 #print axioms link_retire_checkpoint
 #print axioms link_pending_key_order
