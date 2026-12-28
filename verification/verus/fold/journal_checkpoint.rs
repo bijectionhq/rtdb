@@ -510,8 +510,8 @@ fn takeover_packet(
     {
         *d
     };
-    let result = #[verus_spec(with Ghost(project))]
-        index.backfill(previous, last, packet, first, through, digest);
+    assert(crate::frame_index::digests_as(digest, project));
+    let result = index.backfill(previous, last, packet, first, through, digest);
     assert((result is Invalid) == !(previous < first <= last && first <= through
         && last == previous + packet@.len()));
     let stop = if through < last { through } else { last };
@@ -805,8 +805,8 @@ fn independent_admission_basis(basis: u64, selected: u64, stale: u64, future: u6
         Ok(Some(Announcement { through: row.0, at: row.1, root: row.2 }))
     };
     let ghost project = |row: (u64, u64, u64)| projected(row);
-    let found = #[verus_spec(with Ghost(project))]
-        crate::checkpoint::prepare(&mut rows, 24, 27, None, decode);
+    assert(crate::checkpoint::decodes_as(decode, project));
+    let found = crate::checkpoint::prepare(&mut rows, 24, 27, None, decode);
     proof {
         reveal_with_fuel(last, 6);
         assert forall |i: int| 0 <= i < original.len() implies
@@ -944,8 +944,8 @@ fn opens_the_newest_announcement(frames: &mut Vec<Kept>, predecessor: u64, targe
     };
     let ghost project: Projection<Kept, Published, u8> = |frame: Kept| projected_kept(frame);
     let ghost original = old(frames)@;
-    let prepared = #[verus_spec(with Ghost(project))]
-        crate::checkpoint::prepare(frames, predecessor, target, extension, decode);
+    assert(crate::checkpoint::decodes_as(decode, project));
+    let prepared = crate::checkpoint::prepare(frames, predecessor, target, extension, decode);
     if let Ok((scan, extent)) = prepared {
         let opened = crate::checkpoint::opening(scan, extent);
         proof {
@@ -982,8 +982,8 @@ fn installed_opening<F, T, E, D>(
 {
     let ghost original = old(frames)@;
     let ghost newest = last(original, project, original.len() as int, target, None);
-    let prepared = #[verus_spec(with Ghost(project))]
-        crate::checkpoint::prepare(frames, predecessor, target, extension, decode);
+    assert(crate::checkpoint::decodes_as(decode, project));
+    let prepared = crate::checkpoint::prepare(frames, predecessor, target, extension, decode);
     if let Ok((scan, extent)) = prepared {
         let ghost scanned = scan;
         let ghost extended = extent;

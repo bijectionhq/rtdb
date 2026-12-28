@@ -166,6 +166,13 @@ verus! {
 
 pub(super) type Projection<F, T, E> = spec_fn(F) -> Result<Option<Announcement<T>>, E>;
 
+pub(super) open spec fn decodes_as<F, T, E, D: Fn(&F) -> Result<Option<Announcement<T>>, E>>(
+    decode: D, project: Projection<F, T, E>,
+) -> bool {
+    forall |frame: &F, found: Result<Option<Announcement<T>>, E>|
+        #[trigger] decode.ensures((frame,), found) ==> found == project(*frame)
+}
+
 pub(super) open spec fn basis<T>(state: Scan<T>) -> Option<T> {
     match state {
         Scan::Empty => None,
@@ -268,12 +275,10 @@ where
 /// Visit even ineligible publications so that the first decoder error has
 /// priority over selection and floor refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(project): Ghost<Projection<F, T, E>>
     requires
         forall |frame: &F| #[trigger] decode.requires((frame,)),
-        forall |frame: &F, found: Result<Option<Announcement<T>>, E>|
-            #[trigger] decode.ensures((frame,), found) ==> found == project(*frame),
-    ensures match out {
+        exists |project: Projection<F, T, E>| #[trigger] decodes_as(decode, project),
+    ensures forall |project: Projection<F, T, E>| #[trigger] decodes_as(decode, project) ==> match out {
         Ok(state) => read_prefix(frames@, project, frames@.len() as int)
             && agrees(frames@, project, frames@.len() as int, predecessor, target, state),
         Err(error) => exists |i: int| 0 <= i < frames@.len() && read_prefix(frames@, project, i)
@@ -293,11 +298,10 @@ where
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= frames@.len(),
-            read_prefix(frames@, project, i as int),
-            agrees(frames@, project, i as int, predecessor, target, state),
             forall |frame: &F| #[trigger] decode.requires((frame,)),
-            forall |frame: &F, found: Result<Option<Announcement<T>>, E>|
-                #[trigger] decode.ensures((frame,), found) ==> found == project(*frame),
+            forall |project: Projection<F, T, E>| #[trigger] decodes_as(decode, project) ==>
+                read_prefix(frames@, project, i as int)
+                && agrees(frames@, project, i as int, predecessor, target, state),
         decreases frames@.len() - i,
     ))]
     while i < frames.len() {
@@ -306,7 +310,8 @@ where
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(decode.ensures((frame,), decoded));
-            assert(project(frames@[i as int]) == decoded);
+            assert forall |project: Projection<F, T, E>| #[trigger] decodes_as(decode, project) implies
+                project(frames@[i as int]) == decoded by {}
             reveal(last);
         }
         match decoded {
@@ -331,12 +336,10 @@ where
 /// last eligible image and its independent admission basis are selected
 /// from the original frames. A decoder error leaves the vector intact.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(project): Ghost<Projection<F, T, E>>
     requires
         forall |frame: &F| #[trigger] decode.requires((frame,)),
-        forall |frame: &F, found: Result<Option<Announcement<T>>, E>|
-            #[trigger] decode.ensures((frame,), found) ==> found == project(*frame),
-    ensures match out {
+        exists |project: Projection<F, T, E>| #[trigger] decodes_as(decode, project),
+    ensures forall |project: Projection<F, T, E>| #[trigger] decodes_as(decode, project) ==> match out {
         Ok((scan, extent)) =>
             read_prefix(old(frames)@, project, old(frames)@.len() as int)
             && agrees(old(frames)@, project, old(frames)@.len() as int, predecessor, target, scan)
@@ -352,8 +355,6 @@ pub(super) fn prepare<F, T, E, D>(
 where
     D: Fn(&F) -> Result<Option<Announcement<T>>, E>,
 {
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(project) }
     let scan = select(frames.as_slice(), predecessor, target, decode)?;
     let replay = clip(frames, predecessor, target, extension);
     Ok((scan, replay))
@@ -520,11 +521,14 @@ mod tests {
     #[test]
     fn a_decoder_error_past_the_cut_precedes_clipping_and_preserves_input() {
         let mut frames: Vec<Result<(u64, u64), u8>> = vec![Ok((2, 4)), Err(7), Err(8)];
+        let calls = std::cell::Cell::new(0);
         let selected = prepare(&mut frames, 3, 4, None, |row| {
+            calls.set(calls.get() + 1);
             let (through, at) = (*row)?;
             Ok::<_, u8>(Some(Announcement { through, at, root: () }))
         });
         assert!(matches!(selected, Err(7)));
+        assert_eq!(calls.get(), 2);
         assert_eq!(frames, [Ok((2, 4)), Err(7), Err(8)]);
     }
 

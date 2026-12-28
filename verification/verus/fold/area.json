@@ -1170,8 +1170,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "#[cfg(verus_keep_ghost)]\n    proof_with! { Ghost(project) }\n    let scan = select(frames.as_slice(), predecessor, target, decode)?;\n    let replay = clip(frames, predecessor, target, extension);",
-          "replace": "let replay = clip(frames, predecessor, target, extension);\n    #[cfg(verus_keep_ghost)]\n    proof_with! { Ghost(project) }\n    let scan = select(frames.as_slice(), predecessor, target, decode)?;"
+          "find": "let scan = select(frames.as_slice(), predecessor, target, decode)?;\n    let replay = clip(frames, predecessor, target, extension);",
+          "replace": "let replay = clip(frames, predecessor, target, extension);\n    let scan = select(frames.as_slice(), predecessor, target, decode)?;"
         }
       ],
       "expect": [

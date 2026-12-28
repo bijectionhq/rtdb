@@ -102603,6 +102603,27 @@
           "replace": "if at <= self.through { return None; }",
           "defect": "Drops the existing chain when replay revisits an earlier frame."
         },
+        "replay_checkpoint_loses_decode_error": {
+          "function": "rtdb_tx::replay::checkpoint::select",
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "Err(error) => return Err(error),",
+          "replace": "Err(_) => return Ok(state),",
+          "defect": "Keeps the last checkpoint when a later frame fails to decode."
+        },
+        "replay_checkpoint_drops_extension": {
+          "function": "rtdb_tx::replay::checkpoint::prepare",
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "let replay = clip(frames, predecessor, target, extension);",
+          "replace": "let replay = clip(frames, predecessor, target, None);",
+          "defect": "Ignores an extension when deciding whether replay must stop."
+        },
+        "replay_backfill_accepts_conflict": {
+          "function": "rtdb_tx::replay::frame_index::Index::backfill",
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "if !self.bind(at, &d) { return Backfill::Conflict(at); }",
+          "replace": "if !self.bind(at, &d) { return Backfill::Done; }",
+          "defect": "Reports completion at a conflicting resident digest."
+        },
         "replay_chain_fold_accepts_unaligned_bytes": {
           "function": "rtdb_tx::replay::chain::fold",
           "file": "rust/crates/tx/src/replay/chain.rs",

@@ -302,6 +302,10 @@ impl Index {
 
 pub(super) type Digest<T> = spec_fn(T) -> Seq<u8>;
 
+pub(super) open spec fn digests_as<T, F: Fn(&T) -> [u8; 32]>(digest: F, project: Digest<T>) -> bool {
+    forall |frame: &T, d: [u8; 32]| #[trigger] digest.ensures((frame,), d) ==> d@ == project(*frame)
+}
+
 pub(super) open spec fn filled<T>(
     before: Index, after: Index, frames: Seq<T>, project: Digest<T>, previous: u64,
     first: u64, until: int,
@@ -510,17 +514,15 @@ impl Index {
     /// A signed packet may straddle either edge of the requested prefix.
     /// Only bind the intersection, stopping before the first conflict.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(project): Ghost<Digest<T>>
         requires
             old(self).valid(),
             forall |frame: &T| #[trigger] digest.requires((frame,)),
-            forall |frame: &T, d: [u8; 32]| #[trigger] digest.ensures((frame,), d)
-                ==> d@ == project(*frame),
+            exists |project: Digest<T>| #[trigger] digests_as(digest, project),
         ensures
             final(self).valid(),
             (out is Invalid) == !(previous < first <= last && first <= through
                 && frames@.len() == last - previous),
-            match out {
+            forall |project: Digest<T>| #[trigger] digests_as(digest, project) ==> match out {
                 Backfill::Invalid => *final(self) == *old(self),
                 Backfill::Conflict(p) => first <= p <= last && p <= through
                     && old(self).get(p).is_some()
@@ -546,10 +548,10 @@ impl Index {
                 first <= at <= through,
                 at <= last + 1,
                 frames@.len() == last - previous,
-                filled(*old(self), *self, frames@, project, previous, first, at as int),
                 forall |frame: &T| #[trigger] digest.requires((frame,)),
-                forall |frame: &T, d: [u8; 32]| #[trigger] digest.ensures((frame,), d)
-                    ==> d@ == project(*frame),
+                exists |project: Digest<T>| #[trigger] digests_as(digest, project),
+                forall |project: Digest<T>| #[trigger] digests_as(digest, project) ==>
+                    filled(*old(self), *self, frames@, project, previous, first, at as int),
             decreases last + 1 - at,
         ))]
         while at <= last {
@@ -558,12 +560,19 @@ impl Index {
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(digest.ensures((frame,), d));
+                let witness = choose |project: Digest<T>| #[trigger] digests_as(digest, project);
+                assert(digests_as(digest, witness));
                 assert(self.get(at) == old(self).get(at));
+                assert forall |project: Digest<T>| #[trigger] digests_as(digest, project) implies
+                    d@ == project(frames@[at - previous - 1]) by {}
             }
             if !self.bind(at, &d) { return Backfill::Conflict(at); }
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(filled(*old(self), *self, frames@, project, previous, first, at + 1));
+                assert forall |project: Digest<T>| #[trigger] digests_as(digest, project) implies
+                    filled(*old(self), *self, frames@, project, previous, first, at + 1) by {
+                    assert(d@ == project(frames@[at - previous - 1]));
+                }
             }
             if at == through { return Backfill::Done; }
             at += 1;
