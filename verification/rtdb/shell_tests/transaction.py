@@ -254,9 +254,9 @@ class TransactionShellTests(ShellCase):
         condition = "the judge requires every submitted guard before selecting writes"
         basis = "the hosted image pass resolves one basis and refuses an ambiguous or regressing edit"
         for law, original, mutant in (
-            (posting, "rtdb_typed_engine::seek::put_row(batch, table, row, edit(valid, stored), note)", "Some(batch)"),
-            (posting, "rtdb_typed_engine::seek::remove_row(batch, table, key, false, units, edit, note)", "Some(batch)"),
-            (posting, "versions, expiries, Some(*permit), *ends_visible, self.is_placed(table)", "versions, expiries, None, *ends_visible, self.is_placed(table)"),
+            (posting, "rtdb_query::sections::seek::put_row(batch, table, row, edit(valid, stored), note)", "Some(batch)"),
+            (posting, "rtdb_query::sections::seek::remove_row(batch, table, key, false, units, edit, note)", "Some(batch)"),
+            (posting, "versions, expiries, *ends_visible, self.is_placed(table)", "versions, expiries, false, self.is_placed(table)"),
             (edges, "changes.images.push((Version(image.at),", "changes.images.push((since,"),
             (edges, "else { return Ok(false); };\n    for image in images", "else { return Ok(true); };\n    for image in images"),
             (told, "Masks::read(left(erasures.slot(&self.table, event.iid, source.time, source.version, source.ordinal)))", "Masks::read(Left::Whole)"),
@@ -4873,8 +4873,8 @@ class TransactionShellTests(ShellCase):
             ("a guard that no row matches judges the rows an index names as they stand",
              "walks::each(&mut rows, standing(view, table, keys)?.into_iter(),", "walks::each(&mut rows, points(view, table, keys)?.into_iter(),"),
             ("a moving total replays its rows as they stood at the cut of the witness",
-             "rows_since(view, table, &rtdb_typed_engine::operators::seek::place_rows(place), at.basis.version())",
-             "rows_since(view, table, &rtdb_typed_engine::operators::seek::place_rows(place), view.cut.basis.version())"),
+             "rows_since(view, table, &rtdb_query::sections::index_seek::place_rows(place), at.basis.version())",
+             "rows_since(view, table, &rtdb_query::sections::index_seek::place_rows(place), view.cut.basis.version())"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 

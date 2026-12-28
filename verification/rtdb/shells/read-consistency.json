@@ -227,7 +227,7 @@
         "rust/crates/adapter-services/src/protocol/pages.rs"
       ],
       "require": {
-        "the per-query wire report carries the admitted member root count": "(?s)fn query_work\\(work: &rtdb_typed_engine::read::QueryWork\\) -> proto::QueryWork.*?member_roots: work\\.member_roots,"
+        "the per-query wire report carries the admitted member root count": "(?s)fn query_work\\(work: &rtdb_query::sections::read::QueryWork\\) -> proto::QueryWork.*?member_roots: work\\.member_roots,"
       }
     },
     {

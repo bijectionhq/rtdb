@@ -2919,11 +2919,11 @@ class ProtocolsShellTests(ShellCase):
               "        let authority = read_release(admitted, call).await?;"),
              ("        let authority = read_release(admitted, call).await?;",)),
             ("the certifying call checks the caller and passes managed scope into its one round",
-             "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {\n"
+             "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_storage_encoding::coord::Cut> {\n"
              "        self.check_reader_authority().await?;",
-             ("    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {\n"
+             ("    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_storage_encoding::coord::Cut> {\n"
               "        self.bound_scope().await?;",
-              "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {")),
+              "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_storage_encoding::coord::Cut> {")),
             ("the certifying call checks the caller and passes managed scope into its one round",
              "self.attachment().adapter_read_index(scope).await",
              ("self.attachment().adapter_read_index(None).await",
