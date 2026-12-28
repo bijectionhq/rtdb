@@ -4,6 +4,7 @@
     "rust/crates/client/src/connections.rs",
     "rust/crates/client/src/feed.rs",
     "rust/crates/client-api/src/lib.rs",
+    "rust/crates/client-api/src/retry_key.rs",
     "rust/crates/client-api/src/feed.rs",
     "rust/crates/client-api/src/lease.rs",
     "rust/crates/log/src/database_scope/pool_clocks.rs",
@@ -43,7 +44,9 @@
     "proof::pin_step::Cleanup::settled": "rust/crates/client-api/src/lease/pin_step.rs",
     "proof::pin_step::Cleanup::release_due": "rust/crates/client-api/src/lease/pin_step.rs",
     "proof::client_api_step::page_start": "rust/crates/client-api/src/client_api_step.rs",
-    "proof::client_api_step::commit_cursor": "rust/crates/client-api/src/client_api_step.rs"
+    "proof::client_api_step::commit_cursor": "rust/crates/client-api/src/client_api_step.rs",
+    "proof::retry_step::spend": "rust/crates/client-api/src/retry_key/retry_step.rs",
+    "proof::retry_step::pin_effect": "rust/crates/client-api/src/retry_key/retry_step.rs"
   },
   "controls": {
     "w37_c09_connections_is_https": {
@@ -348,6 +351,40 @@
         {
           "file": "rust/crates/client-api/src/client_api_step.rs",
           "function": "commit_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_client_api_spend": {
+      "defect": "Ignores a one-nanosecond delay requested by the server.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/retry_key/retry_step.rs",
+          "find": "if delay > 0 { return false; }",
+          "replace": "if delay > 1 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/retry_key/retry_step.rs",
+          "function": "spend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_client_api_pin_effect": {
+      "defect": "Treats a forgotten answer as proof that no write applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/retry_key/retry_step.rs",
+          "find": "Terminal::Forgotten => None,",
+          "replace": "Terminal::Forgotten => Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/retry_key/retry_step.rs",
+          "function": "pin_effect",
           "category": "postcondition not satisfied"
         }
       ]

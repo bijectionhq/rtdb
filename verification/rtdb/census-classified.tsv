@@ -8016,7 +8016,15 @@ rust/crates/client-api/src/lib.rs	require_log	shell	same_log decides
 rust/crates/client-api/src/lib.rs	retire_scope	shell	writes the erase of a scope as a submission
 rust/crates/client-api/src/lib.rs	schema_status	shell	passes the call to schema::status
 rust/crates/client-api/src/lib.rs	settle	shell	sends the closing request, then the original where another request holds the key
+rust/crates/client-api/src/lib.rs	submit_settled	shell	Forwards the handle to RetryKey::send with the frozen request.
 rust/crates/client-api/src/retention.rs	from	shell	Copies the raised floor and clamp position and translates each history holder to its public counterpart.
+rust/crates/client-api/src/retry_key.rs	carry	shell	Borrows the ready list, checks the lease against the request with require_log and appends it.
+rust/crates/client-api/src/retry_key.rs	finish	shell	Applies retry_step::pin_effect to the sent leases and caches the terminal result.
+rust/crates/client-api/src/retry_key.rs	repeat	shell	Passes the retry class and optional nanosecond delay to retry_step::spend.
+rust/crates/client-api/src/retry_key.rs	send	shell	Checks the log, replays a cached result or hands off ready pins before submission and resumes settlement for sent keys.
+rust/crates/client-api/src/retry_key.rs	settle	shell	Calls Database::settle with the frozen request, repeating only when spend allows and retaining uncertainty on failure.
+rust/crates/client-api/src/retry_key.rs	submit	shell	Calls Database::submit under the immediate retry budget and hands unknown outcomes to settlement.
+rust/crates/client-api/src/retry_key.rs	terminal	shell	Projects the decision, settlement or definite refusal to the corresponding Terminal variant for pin_effect.
 rust/crates/client-api/src/schema.rs	apply	shell	runs rounds until no table waits; goes_on decides whether another one follows
 rust/crates/client-api/src/schema.rs	build_progress	shell	Reports the first build returned by stage_blocker_step and otherwise keeps waiting.
 rust/crates/client-api/src/schema.rs	define	shell	submits the definition; keeps decides whether a refused one can wait for its build

@@ -187,6 +187,33 @@ fn retry_key_bounds_immediate_retries_and_never_repeats_a_definite_refusal() {
 }
 
 #[test]
+fn retry_key_respects_even_a_submillisecond_delay_and_caches_the_refusal() {
+    let moved = Anomaly::moved("pool", 3);
+    let zero = SubmitError::NotApplied(moved.clone().with_retry_after(std::time::Duration::ZERO));
+    let delayed = SubmitError::NotApplied(moved.with_retry_after(std::time::Duration::from_nanos(1)));
+    let database = Scripted::new([Err(zero), Err(delayed.clone())]);
+    let mut key = RetryKey::new(request());
+    for _ in 0..2 {
+        assert_eq!(wait(database.submit_settled(&mut key)), Err(delayed.clone()));
+    }
+    assert_eq!(database.asked(), [request(), request()]);
+}
+
+#[test]
+fn retry_key_has_a_separate_budget_for_immediate_settlement_failures() {
+    let moved = || Err(SubmitError::NotApplied(Anomaly::moved("pool", 3)));
+    let database = Scripted::new([
+        moved(), moved(), moved(), Err(SubmitError::Unknown(lost())),
+        moved(), moved(), moved(), refused(late(), true),
+    ]);
+    let mut key = RetryKey::new(request());
+    assert_eq!(wait(database.submit_settled(&mut key)), Ok(Settlement::Excluded));
+    let mut asked = vec![request(); 4];
+    asked.extend(vec![closing_request(&request()); 4]);
+    assert_eq!(database.asked(), asked);
+}
+
+#[test]
 fn retry_key_retries_only_settlement_while_the_original_is_in_doubt() {
     let database = Scripted::new([Err(SubmitError::Unknown(lost())), refused(late(), false), refused(late(), true)]);
     let mut key = RetryKey::new(request());
