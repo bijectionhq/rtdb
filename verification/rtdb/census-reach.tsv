@@ -354,7 +354,6 @@ rust/crates/text-epochs/	rust/crates/text-epochs	kernel	reachable	writer, recove
 rust/crates/text/	rust/crates/text	kernel	reachable	typed index reads	10	1454	1183	93	0	rust/crates/typed-model and rust/crates/typed-engine use it
 rust/crates/trust/	rust/crates/trust	kernel	reachable	writer, recovery, reads and background jobs	19	4569	3695	96	97	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/tx/	rust/crates/tx	kernel	reachable	writer, recovery, reads and background jobs	113	32114	27117	96	739	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
-rust/crates/typed-memory/	rust/crates/typed-memory	kernel	reachable	embedded store	15	7966	7106	97	181	the embedded store; only tests linked it at this commit, and since then rust/crates/embedded/Cargo.toml:28 and rust/crates/ffi/Cargo.toml:23 do
 rust/crates/typed-model/src/operators/algebra	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	2162	1730	99	18	adapter-services data service
 rust/crates/typed-model/src/bound	rust/crates/typed-model	kernel	reachable	typed reads and submits	6	1629	1206	100	0	adapter-services data service
 rust/crates/typed-model/src/changes	rust/crates/typed-model	kernel	reachable	typed reads and submits	6	1410	1094	100	0	adapter-services data service

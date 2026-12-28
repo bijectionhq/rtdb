@@ -5,7 +5,9 @@ The surface is what RTDB itself ships: its programs, their listeners, the embedd
 It is source reading and text scans. Nothing was built, run or proved for it.
 
 Figures and line numbers here and in `census-reach.tsv` are for RTDB `fb30d07c21`, unless a line says otherwise.
-They were not measured again since. A crate that is younger, such as `rtdb-embedded`, has no row.
+The measurements predate `rtdb-embedded`, which has no row.
+The embedded store switched to the shared transaction fold in `317f8b8f67a`.
+The reach figures for the removed private store do not describe that fold.
 In `census-scope.json`, the line numbers of the six entries that "Exclusions that RTDB's source does not settle" covers are for `9133e60c0e`.
 
 A module that is compiled into a shipped program and has no known caller stays in scope.
@@ -22,7 +24,7 @@ Two groups are excluded on weaker grounds, a deployment choice and a conflict wi
 | `rtdb run` | control, ingress, node, worker and follower processes; a local process that joins control and node | `aws/terraform/rtdb-cell/main.tf:140`, `rust/crates/deploy/src/config.rs:41` |
 | `rtdb` operator verbs | `admin` and the other subcommands | `rust/crates/cli/src/main.rs` |
 | `rtdb-identity-issuer` | the issuance function | `aws/terraform/rtdb-cell/identity.tf` |
-| Embedded store | `rtdb-typed-memory`, opened in a host program through `rtdb-embedded` | `rust/crates/embedded/Cargo.toml:28` at `9133e60c0e` |
+| Embedded store | `rtdb-embedded` opens the local log and serves it through the shared transaction fold | `rust/crates/embedded/src/session.rs` calls `Standalone::open_local`, `database.rs` opens or creates `Local`, and `engine.rs` holds `TransactState` |
 | C library | `rtdb-ffi`, which also opens the embedded store | `rust/crates/ffi/Cargo.toml:23` at `9133e60c0e` |
 
 A node also runs work no client asks for: admission, the served log, recovery and region recovery, membership, timers and due rows, seats and handoff, collection, disposal, erasure, compaction on workers, caches and metrics export.
