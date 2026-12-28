@@ -11,6 +11,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::stated_grant::Contradiction::reason": "rust/crates/host/src/config/stated_grant.rs",
     "proof::stated_grant::give": "rust/crates/host/src/config/stated_grant.rs",
     "proof::laws::only_erase_erases": "verification/verus/stated_grant/laws.rs",
     "proof::laws::control_adds_the_footprint_alone": "verification/verus/stated_grant/laws.rs",
@@ -18,6 +19,23 @@
     "proof::laws::a_plain_grant_is_taken": "verification/verus/stated_grant/laws.rs"
   },
   "controls": {
+    "denied_erase_blames_false": {
+      "defect": "Reports a denied erase grant as a refusal of erase: false.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "find": "Self::EraseDenied => \"A grant with access: DENY cannot have erase: true\",",
+          "replace": "Self::EraseDenied => \"A grant with access: DENY cannot have erase: false\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "function": "reason",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "control_erases": {
       "defect": "Control with write access grants erase without an explicit request.",
       "mutate": [

@@ -121,9 +121,16 @@ pub(super) enum AnalyticalFault {
     ReaderDealsSlices,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl AnalyticalFault {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out@ == match self {
+            AnalyticalFault::NoMemory => "analytical.analyticalMemoryBytes must be positive"@,
+            AnalyticalFault::NoSlices => "analytical.parallelSlices must be positive"@,
+            AnalyticalFault::MemoryOfNoReader => "analytical.analyticalMemoryBytes requires analytical.mode 'stateless_reader'"@,
+            AnalyticalFault::ReaderDealsSlices => "analytical.parallelSlices and analytical.analyticalEndpoints require analytical.mode 'read_write'"@,
+        },
+    ))]
     pub(super) const fn reason(self) -> &'static str {
         match self {
             Self::NoMemory => "analytical.analyticalMemoryBytes must be positive",

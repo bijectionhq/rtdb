@@ -1,5 +1,5 @@
 {
-  "summary": "What a stated number of the node's configuration means. A cache size, a count of threads and the section of analytical readers are taken as they are written or refused, and the two parts of the node's memory fill its limit. The shell keeps how the YAML is read, the ratio, the durations, the texts of the refusals, and that a setting which nobody reads is refused by its name.",
+  "summary": "What a stated number of the node's configuration means. A cache size, a count of threads and the section of analytical readers are taken as they are written or refused, and the two parts of the node's memory fill its limit. Each analytical fault names the offending setting and its constraint. The shell keeps how the YAML is read, the ratio, the durations, and that a setting which nobody reads is refused by its name.",
   "caller_sources": [
     "rust/crates/host/src/config/mod.rs",
     "rust/crates/host/src/config/node.rs"
@@ -17,6 +17,7 @@
     "proof::setting_step::threads": "rust/crates/host/src/config/setting_step.rs",
     "proof::setting_step::execution_share": "rust/crates/host/src/config/setting_step.rs",
     "proof::setting_step::missing_bytes": "rust/crates/host/src/config/setting_step.rs",
+    "proof::setting_step::AnalyticalFault::reason": "rust/crates/host/src/config/setting_step.rs",
     "proof::setting_step::analytical_fault": "rust/crates/host/src/config/setting_step.rs",
     "proof::laws::a_stated_size_is_taken_or_refused": "verification/verus/stated_settings/laws.rs",
     "proof::laws::a_cache_that_fits_is_taken": "verification/verus/stated_settings/laws.rs",
@@ -25,6 +26,23 @@
     "proof::laws::a_plain_section_is_taken": "verification/verus/stated_settings/laws.rs"
   },
   "controls": {
+    "analytical_slices_blame_memory": {
+      "defect": "Reports a zero parallel slice count as a memory size error.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "Self::NoSlices => \"analytical.parallelSlices must be positive\",",
+          "replace": "Self::NoSlices => \"analytical.analyticalMemoryBytes must be positive\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "function": "reason",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "configured_authentication": {
       "defect": "Discard explicitly configured authentication.",
       "mutate": [

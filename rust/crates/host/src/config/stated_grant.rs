@@ -53,9 +53,11 @@ pub(super) enum Contradiction {
     EraseDenied,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Contradiction {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out@ == "A grant with access: DENY cannot have erase: true"@,
+    ))]
     pub(super) const fn reason(self) -> &'static str {
         match self {
             Self::EraseDenied => "A grant with access: DENY cannot have erase: true",

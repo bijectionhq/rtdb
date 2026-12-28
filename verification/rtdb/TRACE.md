@@ -1744,9 +1744,9 @@ The table says what is registered. A run record says what passed.
 | [`standing_discharge`](../verus/standing_discharge/area.json) | 4 | 9 | `rust/crates/erasure/src/receipt/standing.rs` |
 | [`standing_step`](../verus/standing_step/area.json) | 9 | 15 | `rust/crates/cell-registers/src/standing/lawful_step.rs` |
 | [`standing_turn`](../verus/standing_turn/area.json) | 5 | 7 | `rust/crates/fold-persisted/src/history/reservation/standing.rs` |
-| [`stated_grant`](../verus/stated_grant/area.json) | 5 | 11 | `rust/crates/host/src/config/stated_grant.rs` |
+| [`stated_grant`](../verus/stated_grant/area.json) | 6 | 14 | `rust/crates/host/src/config/stated_grant.rs` |
 | [`stated_length`](../verus/stated_length/area.json) | 8 | 11 | `rust/crates/storage-encoding/src/stated.rs` |
-| [`stated_settings`](../verus/stated_settings/area.json) | 11 | 14 | `rust/crates/host/src/config/setting_step.rs` |
+| [`stated_settings`](../verus/stated_settings/area.json) | 12 | 15 | `rust/crates/host/src/config/setting_step.rs` |
 | [`statement_choices`](../verus/statement_choices/area.json) | 23 | 17 | `rust/crates/session/src/connection/attached_connection/placement_step.rs`, `rust/crates/session/src/connection/control/show_step.rs`, `rust/crates/session/src/statement/prepared_result.rs`, `rust/crates/session/src/statement/rebind_step.rs`, `rust/crates/session/src/statement_read/arrow_step.rs` |
 | [`stepped_line`](../verus/stepped_line/area.json) | 14 | 11 | `rust/crates/fold-persisted/src/history/stepped_line.rs` |
 | [`stored_column_types`](../verus/stored_column_types/area.json) | 8 | 12 | `rust/crates/tx/src/family/column_types.rs`, `rust/crates/value/src/model/decimal_type.rs` |

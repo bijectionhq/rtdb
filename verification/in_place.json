@@ -58761,11 +58761,13 @@
         "rtdb_host::config::node::node_step::spill_limit": "rust/crates/host/src/config/node_step.rs",
         "rtdb_host::config::node::node_step::valid_budget": "rust/crates/host/src/config/node_step.rs",
         "rtdb_host::config::setting_step::authentication_step": "rust/crates/host/src/config/setting_step.rs",
+        "rtdb_host::config::setting_step::AnalyticalFault::reason": "rust/crates/host/src/config/setting_step.rs",
         "rtdb_host::config::setting_step::analytical_fault": "rust/crates/host/src/config/setting_step.rs",
         "rtdb_host::config::setting_step::cache_size": "rust/crates/host/src/config/setting_step.rs",
         "rtdb_host::config::setting_step::execution_share": "rust/crates/host/src/config/setting_step.rs",
         "rtdb_host::config::setting_step::missing_bytes": "rust/crates/host/src/config/setting_step.rs",
         "rtdb_host::config::setting_step::threads": "rust/crates/host/src/config/setting_step.rs",
+        "rtdb_host::config::stated_grant::Contradiction::reason": "rust/crates/host/src/config/stated_grant.rs",
         "rtdb_host::config::stated_grant::give": "rust/crates/host/src/config/stated_grant.rs",
         "rtdb_host::config::yaml::yaml_step::boolean": "rust/crates/host/src/config/yaml_step.rs",
         "rtdb_host::config::yaml::yaml_step::empty_mapping": "rust/crates/host/src/config/yaml_step.rs",
@@ -58953,6 +58955,13 @@
           "find": "} else if cache >= limit {",
           "replace": "} else if cache > limit {"
         },
+        "denied_erase_blames_false": {
+          "function": "rtdb_host::config::stated_grant::Contradiction::reason",
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "find": "Self::EraseDenied => \"A grant with access: DENY cannot have erase: true\",",
+          "replace": "Self::EraseDenied => \"A grant with access: DENY cannot have erase: false\",",
+          "defect": "Reports a denied erase grant as a refusal of erase: false."
+        },
         "a_denied_account_erases": {
           "function": "rtdb_host::config::stated_grant::give",
           "file": "rust/crates/host/src/config/stated_grant.rs",
@@ -58976,6 +58985,13 @@
           "file": "rust/crates/host/src/config/setting_step.rs",
           "find": "                Err(SizeFault::Twice)\n",
           "replace": "                Ok(None)\n"
+        },
+        "analytical_slices_blame_memory": {
+          "function": "rtdb_host::config::setting_step::AnalyticalFault::reason",
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "Self::NoSlices => \"analytical.parallelSlices must be positive\",",
+          "replace": "Self::NoSlices => \"analytical.analyticalMemoryBytes must be positive\",",
+          "defect": "Reports a zero parallel slice count as a memory size error."
         },
         "a_reader_deals_slices": {
           "function": "rtdb_host::config::setting_step::analytical_fault",
