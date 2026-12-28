@@ -33195,6 +33195,22 @@ rust/crates/trust/src/operator.rs	principal	shell	formats stable operator lifecy
 rust/crates/trust/src/operator.rs	request_digest	shell	sorts JSON object keys with serde_json, serializes the request and hashes it under SigningDomain::OperatorRequest
 rust/crates/trust/src/operator.rs	require_live	shell	delegates certificate cutoff check to verified operator_step::is_live
 rust/crates/trust/src/operator.rs	revocation_principal	shell	hashes cell and operator name with Sha256 under operator domain
+rust/crates/trust/src/policy.rs	genesis	shell	Constructs the default empty cell policy.
+rust/crates/trust/src/policy.rs	in_stream	shell	Attaches an authenticated stream to the observation.
+rust/crates/trust/src/policy.rs	invalid_transition	shell	Builds the grant root change refusal.
+rust/crates/trust/src/policy.rs	join	shell	Wraps the two high water marks returned by join_versions.
+rust/crates/trust/src/policy.rs	new	shell	Validates stream coordinates through stream_valid or constructs a pool observation outside a stream.
+rust/crates/trust/src/policy.rs	reach	shell	Passes both position pairs to advance within the same observation stream.
+rust/crates/trust/src/policy.rs	record_policy	shell	Asks records_revision about the digest, advances the checked counter and validates the successor.
+rust/crates/trust/src/policy.rs	record_revocations	shell	Folds rows with PrincipalRevocations::observe, checks the delta with extends_revocations and validates the successor.
+rust/crates/trust/src/policy.rs	require_policy	shell	Renders the agreement verdict as success, unavailability, missing revision or configuration drift.
+rust/crates/trust/src/policy.rs	revocations	shell	Replays each observed row through PrincipalRevocations::observe for this cell.
+rust/crates/trust/src/policy.rs	revocations_valid	shell	Scans adjacent principals with follows and projects the presence of revocation IDs.
+rust/crates/trust/src/policy.rs	try_from	shell	Builds the wire snapshot and maps a failed valid check to invalid_transition.
+rust/crates/trust/src/policy.rs	unavailable	shell	Builds the unavailable policy or signer anomaly.
+rust/crates/trust/src/policy.rs	valid	shell	Projects issuer, revision and revocation facts for snapshot_valid.
+rust/crates/trust/src/policy.rs	versions	shell	Pairs the cell version with the signer slot version, using zero for an absent signer.
+rust/crates/trust/src/policy.rs	with_issuer	shell	Installs the assignment key at version one only when installs_issuer admits the snapshot.
 rust/crates/trust/src/principal/mod.rs	account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/trust/src/principal/mod.rs	account_capability	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/trust/src/principal/mod.rs	account_member	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step

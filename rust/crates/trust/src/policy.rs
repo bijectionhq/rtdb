@@ -1,4 +1,8 @@
 //! The cell ACL revision, terminal revocations and evidence signer slot.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decision;
+
+use decision::Agreement;
 use std::future::Future;
 use rtdb_crypto::{PublicKey, evidence::PoolSignerSlot};
 use rtdb_domain::names::{CellName, PoolName};
@@ -81,7 +85,7 @@ impl CellPolicySnapshot {
     /// policy already current is refused, so each revision is created once.
     pub fn record_policy(&self, digest: [u8; 32]) -> Result<Self> {
         let already = self.configured_policy.is_some_and(|current| current.digest == digest);
-        if digest == [0; 32] || already {
+        if !decision::records_revision(digest != [0; 32], already) {
             return Err(invalid_transition());
         }
         let version = rtdb_storage_encoding::counter::next_u64(self.version, invalid_transition)?;
@@ -105,7 +109,7 @@ impl CellPolicySnapshot {
         for row in &self.revocations {
             carried.observe(row.clone())?;
         }
-        if carried.delta(accepted)?.is_empty() {
+        if !decision::extends_revocations(carried.delta(accepted)?.len()) {
             return Err(invalid_transition());
         }
         for row in accepted.rows() {
@@ -121,20 +125,20 @@ impl CellPolicySnapshot {
 
     pub fn valid(&self) -> bool {
         let (ordered, identified) = self.revocations_valid();
-        let policy_ok = self.configured_policy.is_none_or(|policy| {
-            policy.digest != [0; 32] && policy.version > 0 && policy.version <= self.version
-        });
-        ordered && identified && policy_ok && (self.issuer.is_none() || self.version >= 1)
+        let revision = self.configured_policy.map(|policy| (policy.digest != [0; 32], policy.version));
+        decision::snapshot_valid(self.version, self.issuer.is_some(), revision, ordered, identified)
     }
 
     fn revocations_valid(&self) -> (bool, bool) {
-        let ordered = self.revocations.is_sorted_by(|left, right| left.principal() < right.principal() && left.cell() == right.cell());
+        let ordered = self.revocations.is_sorted_by(|left, right| {
+            decision::follows(left.cell() == right.cell(), left.principal() < right.principal())
+        });
         let identified = self.revocations.iter().all(|row| !row.revocation_id().is_nil());
         (ordered, identified)
     }
 
     pub fn with_issuer(&self, issuer: &crate::access::AssignmentRoot) -> Result<Self> {
-        if self.version != 0 { return Err(invalid_transition()); }
+        if !decision::installs_issuer(self.version) { return Err(invalid_transition()); }
         let mut next = self.clone();
         next.version = 1;
         next.issuer = Some(issuer.key().clone());
@@ -149,9 +153,13 @@ pub struct PolicyVersions {
 }
 
 impl PolicyVersions {
-    pub fn reach(self, required: Self) -> bool { self.cell >= required.cell && self.signer >= required.signer }
+    pub fn reach(self, required: Self) -> bool {
+        crate::authorization::decision::advance(true, (required.cell, required.signer), (self.cell, self.signer))
+    }
+
     pub fn join(self, other: Self) -> Self {
-        Self { cell: self.cell.max(other.cell), signer: self.signer.max(other.signer) }
+        let (cell, signer) = decision::join_versions((self.cell, self.signer), (other.cell, other.signer));
+        Self { cell, signer }
     }
 }
 
@@ -164,7 +172,7 @@ pub struct PolicyStream {
 
 impl PolicyStream {
     pub fn new(source: [u8; 32], incarnation: [u8; 16]) -> Result<Self> {
-        if source == [0; 32] || incarnation == [0; 16] {
+        if !decision::stream_valid(source != [0; 32], incarnation != [0; 16]) {
             return Err(invalid_transition());
         }
         Ok(Self { source, incarnation })
@@ -209,12 +217,12 @@ impl PoolPolicy {
 
     pub fn require_policy(&self, digest: &[u8; 32]) -> Result<()> {
         let agrees = self.roots.configured_policy().map(|policy| policy.digest() == digest);
-        if self.stream.is_none() { return Err(unavailable()); }
-        match agrees {
-            Some(true) => Ok(()),
-            Some(false) => Err(Anomaly::from_code(crate::errors::CONFIGURATION_DRIFT,
+        match decision::agreement(self.stream.is_some(), agrees) {
+            Agreement::Inactive => Err(unavailable()),
+            Agreement::Current => Ok(()),
+            Agreement::Drift => Err(Anomaly::from_code(crate::errors::CONFIGURATION_DRIFT,
                 "The node's configured access policy differs from the cell's recorded revision")),
-            None => Err(Anomaly::from_code(crate::errors::GRANT_ROOTS,
+            Agreement::Missing => Err(Anomaly::from_code(crate::errors::GRANT_ROOTS,
                 "The cell has recorded no configured access policy revision")),
         }
     }
@@ -249,6 +257,16 @@ fn invalid_transition() -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_crypto::evidence::PoolSigner;
+
+    #[test]
+    fn joined_observations_keep_both_high_water_marks() {
+        let cell = PolicyVersions { cell: 7, signer: 2 };
+        let signer = PolicyVersions { cell: 4, signer: 8 };
+        let joined = cell.join(signer);
+        assert_eq!(joined, PolicyVersions { cell: 7, signer: 8 });
+        assert!(joined.reach(cell) && joined.reach(signer));
+        assert!(!cell.reach(joined) && !signer.reach(joined));
+    }
 
     #[test]
     fn issuer_installation_consumes_genesis() {

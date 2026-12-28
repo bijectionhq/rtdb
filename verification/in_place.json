@@ -109658,7 +109658,15 @@
         "rtdb_trust::rights::set::WriteUse::unknown": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::session::floor::raises_floor": "rust/crates/trust/src/session/floor.rs",
         "rtdb_trust::session::floor::stating": "rust/crates/trust/src/session/floor.rs",
-        "rtdb_trust::session::name::binds": "rust/crates/trust/src/session/name.rs"
+        "rtdb_trust::session::name::binds": "rust/crates/trust/src/session/name.rs",
+        "rtdb_trust::policy::decision::records_revision": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::policy::decision::extends_revocations": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::policy::decision::follows": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::policy::decision::snapshot_valid": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::policy::decision::installs_issuer": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::policy::decision::join_versions": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::policy::decision::stream_valid": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::policy::decision::agreement": "rust/crates/trust/src/policy/decision.rs"
       },
       "controls": {
         "access_bits_unknown_bit_accepted": {
@@ -109684,12 +109692,6 @@
           "file": "rust/crates/trust/src/authorization/decision.rs",
           "find": "    same_pool && signed_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
           "replace": "    signed_pool && exact_birth && covered && required != 0 && granted & required == required\n}"
-        },
-        "decision_export_ignores_labels": {
-          "function": "rtdb_trust::authorization::decision::export_admitted",
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    !needs_export || (admits_copy_export && all_labels)\n}",
-          "replace": "    !needs_export || admits_copy_export\n}"
         },
         "operator_step_expired_stands": {
           "function": "rtdb_trust::operator_step::is_live",
@@ -109796,6 +109798,68 @@
           "file": "rust/crates/trust/src/rights/set.rs",
           "find": "Self { erases: false, writes: true, reads: true } }",
           "replace": "Self { erases: false, writes: true, reads: false } }"
+        },
+        "trust_policy_records_revision": {
+          "function": "rtdb_trust::policy::decision::records_revision",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    nonzero && !current\n",
+          "replace": "    nonzero\n",
+          "defect": "Records an unchanged policy as a new revision."
+        },
+        "trust_policy_extends_revocations": {
+          "function": "rtdb_trust::policy::decision::extends_revocations",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    additions != 0\n",
+          "replace": "    additions == 0\n",
+          "defect": "Accepts an empty revocation delta."
+        },
+        "trust_policy_follows": {
+          "function": "rtdb_trust::policy::decision::follows",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    same_cell && strictly_increasing\n",
+          "replace": "    strictly_increasing\n",
+          "defect": "Combines revocations from different cells."
+        },
+        "trust_policy_snapshot_valid": {
+          "function": "rtdb_trust::policy::decision::snapshot_valid",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "nonzero && at != 0 && at <= version",
+          "replace": "nonzero && at != 0",
+          "defect": "Allows a revision from a future snapshot."
+        },
+        "trust_policy_installs_issuer": {
+          "function": "rtdb_trust::policy::decision::installs_issuer",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    version == 0\n",
+          "replace": "    version <= 1\n",
+          "defect": "Reinstalls an issuer after genesis."
+        },
+        "trust_policy_join_versions": {
+          "function": "rtdb_trust::policy::decision::join_versions",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    (cell, signer)\n",
+          "replace": "    (cell, left.1)\n",
+          "defect": "Loses a newer signer observation."
+        },
+        "trust_policy_stream_valid": {
+          "function": "rtdb_trust::policy::decision::stream_valid",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    source_present && incarnation_present\n",
+          "replace": "    source_present\n",
+          "defect": "Accepts an unnamed incarnation."
+        },
+        "trust_policy_agreement": {
+          "function": "rtdb_trust::policy::decision::agreement",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "if !active { return Agreement::Inactive; }",
+          "replace": "if !active { return Agreement::Current; }",
+          "defect": "Trusts a digest outside the active stream."
+        },
+        "decision_export_denies_permitted_copy": {
+          "function": "rtdb_trust::authorization::decision::export_admitted",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    !needs_export || admits_copy_export\n}",
+          "replace": "    !needs_export\n}"
         }
       },
       "areas_only": [

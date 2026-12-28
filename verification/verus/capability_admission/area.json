@@ -1,14 +1,17 @@
 {
   "summary": "Exact database capability admission and stream-local root advancement, with strict leaf expiry.",
   "caller_sources": [
-    "rust/crates/trust/src/authorization.rs"
+    "rust/crates/trust/src/authorization.rs",
+    "rust/crates/trust/src/policy.rs"
   ],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
     "production",
     "--verify-module",
-    "laws"
+    "laws",
+    "--verify-module",
+    "policy"
   ],
   "required_functions": {
     "proof::production::directory_admitted": "rust/crates/trust/src/authorization/decision.rs",
@@ -24,7 +27,15 @@
     "proof::production::export_admitted": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::copy_actor_bound": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::member_page_admitted": "rust/crates/trust/src/authorization/decision.rs",
-    "proof::laws::copy_export_requires_exact_rights_unrestricted_scope_and_member_key": "verification/verus/capability_admission/laws.rs"
+    "proof::laws::copy_export_requires_exact_rights_unrestricted_scope_and_member_key": "verification/verus/capability_admission/laws.rs",
+    "proof::policy::records_revision": "rust/crates/trust/src/policy/decision.rs",
+    "proof::policy::extends_revocations": "rust/crates/trust/src/policy/decision.rs",
+    "proof::policy::follows": "rust/crates/trust/src/policy/decision.rs",
+    "proof::policy::snapshot_valid": "rust/crates/trust/src/policy/decision.rs",
+    "proof::policy::installs_issuer": "rust/crates/trust/src/policy/decision.rs",
+    "proof::policy::join_versions": "rust/crates/trust/src/policy/decision.rs",
+    "proof::policy::stream_valid": "rust/crates/trust/src/policy/decision.rs",
+    "proof::policy::agreement": "rust/crates/trust/src/policy/decision.rs"
   },
   "controls": {
     "directory_accepts_unnamed_route": {
@@ -231,23 +242,6 @@
         }
       ]
     },
-    "export_without_all_labels_admitted": {
-      "defect": "An export request without whole-label coverage is admitted.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    !needs_export || (admits_copy_export && all_labels)\n}",
-          "replace": "    !needs_export || admits_copy_export\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "export_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "copy_actor_bound_with_mismatched_key": {
       "defect": "A copy export binds an actor whose key does not match the verified member.",
       "mutate": [
@@ -317,12 +311,165 @@
       ]
     },
     "copy_export_without_permission": {
-      "defect": "Complete label coverage substitutes for export permission.",
+      "defect": "An export request bypasses copy permission.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    !needs_export || (admits_copy_export && all_labels)\n}",
-          "replace": "    !needs_export || all_labels\n}"
+          "find": "    !needs_export || admits_copy_export\n}",
+          "replace": "    needs_export || admits_copy_export\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "export_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_records_revision": {
+      "defect": "Records an unchanged policy as a new revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    nonzero && !current\n",
+          "replace": "    nonzero\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "records_revision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_extends_revocations": {
+      "defect": "Accepts an empty revocation delta.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    additions != 0\n",
+          "replace": "    additions == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "extends_revocations",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_follows": {
+      "defect": "Combines revocations from different cells.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    same_cell && strictly_increasing\n",
+          "replace": "    strictly_increasing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_snapshot_valid": {
+      "defect": "Allows a revision from a future snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "nonzero && at != 0 && at <= version",
+          "replace": "nonzero && at != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "snapshot_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_installs_issuer": {
+      "defect": "Reinstalls an issuer after genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    version == 0\n",
+          "replace": "    version <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "installs_issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_join_versions": {
+      "defect": "Loses a newer signer observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    (cell, signer)\n",
+          "replace": "    (cell, left.1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "join_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_stream_valid": {
+      "defect": "Accepts an unnamed incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    source_present && incarnation_present\n",
+          "replace": "    source_present\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "stream_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_agreement": {
+      "defect": "Trusts a digest outside the active stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "if !active { return Agreement::Inactive; }",
+          "replace": "if !active { return Agreement::Current; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "agreement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "permitted_export_refused": {
+      "defect": "An authorized export is refused despite copy permission.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    !needs_export || admits_copy_export\n}",
+          "replace": "    !needs_export\n}"
         }
       ],
       "expect": [
