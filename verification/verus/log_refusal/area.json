@@ -73,7 +73,7 @@
       ]
     },
     "log_refusal_absent_read_as_gone": {
-      "defect": "A database that was never born is told as a history that is gone.",
+      "defect": "A refusal that found nothing is told as a history that is gone.",
       "mutate": [
         {
           "file": "rust/crates/log/src/refusal_step.rs",
@@ -85,6 +85,23 @@
         {
           "file": "rust/crates/log/src/refusal_step.rs",
           "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_refusal_says_there_is_no_database": {
+      "defect": "A refusal that found no segment says that there is no database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "            Self::NotFound | Self::Gone => errors::REFUSED_NOT_FOUND,\n",
+          "replace": "            Self::NotFound => Code { detail: Some(rtdb_value::error::public::NO_HEAD), name: \"rtdb/unknown-database\", kind: Kind::NotFound(NotFoundKind::NotFound) },\n            Self::Gone => errors::REFUSED_NOT_FOUND,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "function": "code",
           "category": "postcondition not satisfied"
         }
       ]

@@ -416,7 +416,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`timed-global`](shells/timed-global.json) | 5 | 0 | - | `tx`, `writer` |
 | [`top-page-salt`](shells/top-page-salt.json) | 6 | 0 | - | `fold-persisted` |
 | [`total-bound`](shells/total-bound.json) | 8 | 0 | - | `adapter-api`, `schema`, `tx` |
-| [`typed-busy`](shells/typed-busy.json) | 19 | 1 | - | `adapter-api`, `adapter-feeds`, `adapter-services`, `log`, `pgwire`, `wire` |
+| [`typed-busy`](shells/typed-busy.json) | 21 | 2 | - | `adapter-api`, `adapter-feeds`, `adapter-services`, `log`, `pgwire`, `served`, `wire` |
 | [`typed-place-hint`](shells/typed-place-hint.json) | 6 | 0 | - | `adapter-services`, `tx` |
 | [`typed-place`](shells/typed-place.json) | 14 | 2 | - | `adapter-api`, `cell-membership`, `cell-registers`, `cell`, `database`, `fold-persisted`, `query`, `restore-plan`, `schema`, `tx`, `typed-model`, `writer` |
 | [`typed-register-namespace`](shells/typed-register-namespace.json) | 8 | 0 | - | `blob`, `iam`, `register-schema`, `s3` |

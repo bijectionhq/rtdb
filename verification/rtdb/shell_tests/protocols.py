@@ -2777,15 +2777,23 @@ class ProtocolsShellTests(ShellCase):
             ("only an absent database is refused Gone",
              "        RequestFallback::NotFound(missing) => absent_reason(missing, error.code.detail),",
              ("        RequestFallback::NotFound(_) => Reason::Gone(Gone::default()),",)),
+            ("a refusal of the log says that nothing was found and never that a database has no head",
+             "Self::NotFound | Self::Gone => errors::REFUSED_NOT_FOUND,",
+             ("Self::NotFound => errors::UNKNOWN_DATABASE,\n            Self::Gone => errors::REFUSED_NOT_FOUND,",)),
             ("only the reader of the head register says that a database has no head",
-             "Writer::Log => crate::log_error(error),", ("Writer::Log => no_head(),",)),
-            ("only the reader of the head register says that a database has no head",
-             "RequestCode::NotFound => REFUSED_NOT_FOUND,", ("RequestCode::NotFound => crate::errors::UNKNOWN_DATABASE,",)),
+             "Anomaly::from_code(UNKNOWN_DATABASE,", ("Anomaly::from_code(REFUSED_NOT_FOUND,",)),
+            ("a claim is judged against no database only where the state of its log was read and is absent",
+             "None => return Err(rtdb_log::no_head()),", ("None => return Err(StorageRefusal::NotFound.anomaly()),",)),
             ("a missing object or gap is not read as a position below the feed floor",
              "matches!(error.code.detail, Some(public::CUT_RETIRED | public::UNKNOWN_BASIS))",
              ("rtdb_value::error::Kind::NotFound(_)",)),
         ):
             self.check_rejected_replacements("typed-busy", law, original, mutants)
+        self.check_forbidden_replacements(
+            "typed-busy", "a refusal of the log takes the code of an empty register",
+            "Self::NotFound | Self::Gone => errors::REFUSED_NOT_FOUND,",
+            ("Self::NotFound => errors::UNKNOWN_DATABASE,\n            Self::Gone => errors::REFUSED_NOT_FOUND,",),
+        )
         self.check_forbidden_replacements(
             "typed-busy", "an upstream resource refusal becoming watch admission overload",
             "Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Route, reason, true)),",

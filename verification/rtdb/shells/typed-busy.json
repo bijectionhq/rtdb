@@ -23,10 +23,29 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/refusal.rs"
+        "rust/crates/log/src/refusal_step.rs"
       ],
       "require": {
-        "only the reader of the head register says that a database has no head": "(?s)fn observation\\(error: &Cause\\).*?Cause::Trimmed \\{ \\.\\. \\} \\| Cause::Punctured\\s*\\| Cause::NotFound \\| Cause::NotLost \\| Cause::UnprovenLoss => history_observation\\(error\\),.*?fn history_observation\\(error: &Cause\\).*?Cause::Trimmed \\{ \\.\\. \\} => Observed::Trimmed,\\s*Cause::Punctured => Observed::Punctured,\\s*Cause::NotLost => Observed::NotLost,\\s*Cause::UnprovenLoss => Observed::UnprovenLoss,\\s*(?://[^\\n]*\\n\\s*)?_ => Observed::NotFound,.*?match refusal_w43_step::definite\\(observation\\(&error\\)\\).*?Definite::Request\\(code\\) => Anomaly::from_code\\(request_code\\(code\\),.*?RequestCode::NotFound => REFUSED_NOT_FOUND,.*?pub fn no_head\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::UNKNOWN_DATABASE,.*?match refusal_w43_step::writer\\(observation\\(&error\\)\\) \\{\\s*Writer::Log => crate::log_error\\(error\\),"
+        "a refusal of the log says that nothing was found and never that a database has no head": "fn code\\(self\\) -> Code \\{\\s*match self \\{(?:(?!\\n    \\}\\n)[\\s\\S])*?Self::NotFound \\| Self::Gone => errors::REFUSED_NOT_FOUND,"
+      },
+      "forbid": {
+        "a refusal of the log takes the code of an empty register": "\\b(?:UNKNOWN_DATABASE|NO_HEAD|no_head)\\b|rtdb/unknown-database"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/errors.rs"
+      ],
+      "require": {
+        "only the reader of the head register says that a database has no head": "pub const UNKNOWN_DATABASE: Code = public::NO_HEAD\\.named\\(\"rtdb/unknown-database\"\\);[\\s\\S]*?pub fn no_head\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(UNKNOWN_DATABASE,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/served/src/served.rs"
+      ],
+      "require": {
+        "a claim is judged against no database only where the state of its log was read and is absent": "async fn tail_end\\((?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.log\\.state\\(db\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?(?:(?!\\n    \\}\\n)[\\s\\S])*?None => return Err\\(rtdb_log::no_head\\(\\)\\),"
       }
     },
     {

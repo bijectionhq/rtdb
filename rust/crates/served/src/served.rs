@@ -184,7 +184,7 @@ impl Revocations {
                 Some(root) => TailEnd::Through { end: root.cursor().through() },
                 None => TailEnd::Unrelated,
             },
-            None => return Err(StorageRefusal::NotFound.anomaly()),
+            None => return Err(rtdb_log::no_head()),
         })
     }
 

@@ -27,6 +27,7 @@ mod stream;
 mod writer;
 
 pub use admin::{Admin, Operator, OperatorError, SourceId, StoreAdmin, StoreId, destruction_message};
+pub use errors::no_head;
 pub use frame::{AppendBatch, Frame, FRAME_HEADER_BYTES};
 pub use packet::CommittedPacket;
 pub use proof::{DurableRoot, LogCursor, LostCut, root_digest};

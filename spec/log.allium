@@ -248,3 +248,6 @@ invariant NoAppendWhileQuarantined {
 -- A store declaration uses an administrative client bound to the named cell and deployment domain.
 -- The operator supplies a separate signing seed matching the configured public key.
 -- The signing authority refuses every other cell, domain, keeper or store.
+
+-- Only a register that was read and holds no state says that there is no database.
+-- A log that answers "not found" says that it refused: it gives the same answer for a missing segment or seal, so nobody is told that the database is gone.

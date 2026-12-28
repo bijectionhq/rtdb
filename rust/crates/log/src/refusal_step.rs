@@ -87,12 +87,12 @@ impl StorageRefusal {
             Self::EndMismatch { .. } => says(code, "rtdb/end-mismatch"@, conflict, None),
             Self::TooLarge { .. } => says(code, "rtdb/log-record-too-large"@, Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RecordSize)), None),
             Self::StillNeeded { .. } => says(code, "rtdb/segment-needed"@, conflict, None),
-            Self::NotFound => says(code, "rtdb/unknown-database"@, Kind::NotFound(NotFoundKind::NotFound), Some(Detail::of_wire(76))),
             Self::AlreadyExists => says(code, "rtdb/database-exists"@, conflict, None),
             Self::Invalid => says(code, "rtdb.multi/log-refused-incorrect"@, Kind::Incorrect(IncorrectKind::Invalid), None),
             Self::Unsupported => says(code, "rtdb/log-format"@, fault, None),
             Self::Unauthorized => says(code, "rtdb/log-scope"@, Kind::Forbidden(ForbiddenKind::PermissionDenied), None),
-            Self::Gone => says(code, "rtdb.multi/log-refused-not-found"@, Kind::NotFound(NotFoundKind::NotFound), Some(Detail::of_wire(57))),
+            // The log also answers so for a missing segment or seal, so neither says that there is no database.
+            Self::NotFound | Self::Gone => says(code, "rtdb.multi/log-refused-not-found"@, Kind::NotFound(NotFoundKind::NotFound), Some(Detail::of_wire(57))),
             Self::IntegrityFault => says(code, "rtdb/log-corrupted"@, fault, None),
         }
     }
@@ -144,12 +144,11 @@ impl StorageRefusal {
             Self::PastEnd { .. } | Self::EndMismatch { .. } => errors::END_MISMATCH,
             Self::TooLarge { .. } => errors::RECORD_TOO_LARGE,
             Self::StillNeeded { .. } => errors::SEGMENT_NEEDED,
-            Self::NotFound => errors::UNKNOWN_DATABASE,
             Self::AlreadyExists => errors::DATABASE_EXISTS,
             Self::Invalid => errors::REFUSED_INCORRECT,
             Self::Unsupported => errors::LOG_FORMAT,
             Self::Unauthorized => errors::LOG_SCOPE,
-            Self::Gone => errors::REFUSED_NOT_FOUND,
+            Self::NotFound | Self::Gone => errors::REFUSED_NOT_FOUND,
             Self::IntegrityFault => errors::LOG_CORRUPTED,
         }
     }

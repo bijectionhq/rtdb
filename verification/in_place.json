@@ -85269,7 +85269,14 @@
           "file": "rust/crates/log/src/refusal_step.rs",
           "find": "                Precondition::NotFound => Self::NotFound,\n",
           "replace": "                Precondition::NotFound => Self::Gone,\n",
-          "defect": "A database that was never born is told as a history that is gone."
+          "defect": "A refusal that found nothing is told as a history that is gone."
+        },
+        "log_refusal_says_there_is_no_database": {
+          "function": "rtdb_log::refusal_step::StorageRefusal::code",
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "            Self::NotFound | Self::Gone => errors::REFUSED_NOT_FOUND,\n",
+          "replace": "            Self::NotFound => Code { detail: Some(rtdb_value::error::public::NO_HEAD), name: \"rtdb/unknown-database\", kind: Kind::NotFound(NotFoundKind::NotFound) },\n            Self::Gone => errors::REFUSED_NOT_FOUND,\n",
+          "defect": "A refusal that found no segment says that there is no database."
         },
         "log_unknown_write_read_as_transient": {
           "function": "rtdb_log::refusal_step::MutationError::of",

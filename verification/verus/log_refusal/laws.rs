@@ -14,7 +14,6 @@ proof fn spellings()
         "rtdb/end-mismatch"@ != "rtdb.multi/log-unknown"@,
         "rtdb/log-record-too-large"@ != "rtdb.multi/log-unknown"@,
         "rtdb/segment-needed"@ != "rtdb.multi/log-unknown"@,
-        "rtdb/unknown-database"@ != "rtdb.multi/log-unknown"@,
         "rtdb/database-exists"@ != "rtdb.multi/log-unknown"@,
         "rtdb.multi/log-refused-incorrect"@ != "rtdb.multi/log-unknown"@,
         "rtdb/log-format"@ != "rtdb.multi/log-unknown"@,
@@ -26,7 +25,6 @@ proof fn spellings()
         "rtdb/end-mismatch"@ != "rtdb/writer-fenced"@,
         "rtdb/log-record-too-large"@ != "rtdb/writer-fenced"@,
         "rtdb/segment-needed"@ != "rtdb/writer-fenced"@,
-        "rtdb/unknown-database"@ != "rtdb/writer-fenced"@,
         "rtdb/database-exists"@ != "rtdb/writer-fenced"@,
         "rtdb.multi/log-refused-incorrect"@ != "rtdb/writer-fenced"@,
         "rtdb/log-format"@ != "rtdb/writer-fenced"@,
@@ -40,7 +38,6 @@ proof fn spellings()
     reveal_strlit("rtdb/end-mismatch");
     reveal_strlit("rtdb/log-record-too-large");
     reveal_strlit("rtdb/segment-needed");
-    reveal_strlit("rtdb/unknown-database");
     reveal_strlit("rtdb/database-exists");
     reveal_strlit("rtdb.multi/log-refused-incorrect");
     reveal_strlit("rtdb/log-format");
@@ -54,7 +51,6 @@ proof fn spellings()
     assert("rtdb/end-mismatch"@.len() != "rtdb.multi/log-unknown"@.len());
     assert("rtdb/log-record-too-large"@.len() != "rtdb.multi/log-unknown"@.len());
     assert("rtdb/segment-needed"@.len() != "rtdb.multi/log-unknown"@.len());
-    assert("rtdb/unknown-database"@.len() != "rtdb.multi/log-unknown"@.len());
     assert("rtdb/database-exists"@.len() != "rtdb.multi/log-unknown"@.len());
     assert("rtdb.multi/log-refused-incorrect"@.len() != "rtdb.multi/log-unknown"@.len());
     assert("rtdb/log-format"@.len() != "rtdb.multi/log-unknown"@.len());
@@ -66,7 +62,6 @@ proof fn spellings()
     assert("rtdb/end-mismatch"@.len() != "rtdb/writer-fenced"@.len());
     assert("rtdb/log-record-too-large"@.len() != "rtdb/writer-fenced"@.len());
     assert("rtdb/segment-needed"@.len() != "rtdb/writer-fenced"@.len());
-    assert("rtdb/unknown-database"@.len() != "rtdb/writer-fenced"@.len());
     assert("rtdb/database-exists"@.len() != "rtdb/writer-fenced"@.len());
     assert("rtdb.multi/log-refused-incorrect"@.len() != "rtdb/writer-fenced"@.len());
     assert("rtdb/log-format"@.len() != "rtdb/writer-fenced"@.len());

@@ -70,11 +70,6 @@ pub const REFUSED_NOT_FOUND: Code = Code { detail: Some(public::INCOMPLETE_HISTO
 pub const SEGMENT_NEEDED: Code = Code::new("rtdb/segment-needed", Kind::Conflict(ConflictKind::Conflict));
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-    UNKNOWN_DATABASE.name@ == "rtdb/unknown-database"@, UNKNOWN_DATABASE.kind == Kind::NotFound(NotFoundKind::NotFound), UNKNOWN_DATABASE.detail == Some(Detail::of_wire(76)),
-))]
-pub const UNKNOWN_DATABASE: Code = Code { detail: Some(public::NO_HEAD), name: "rtdb/unknown-database", kind: Kind::NotFound(NotFoundKind::NotFound) };
-
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures
     WRITER_FENCED.name@ == "rtdb/writer-fenced"@, WRITER_FENCED.kind == Kind::Conflict(ConflictKind::Fenced), WRITER_FENCED.detail == None::<Detail>,
 ))]
 pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Fenced));

@@ -13477,3 +13477,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] `keyed_message` lacks the module `keyed_hmac` of `rtdb-crypto`.
   - [ ] `w21_c13_steps` reads the field `standalone`, which `genesis_step::Birth` no longer has.
   - [ ] `w41_c07_steps` names `submit_w41_step::selecting`, which is gone.
+
+- **fix(log,served): only an empty register says that there is no database (2026-12-29, by reading).** Since `3a5df80c88` every `NotFound` of the log was raised as `rtdb/unknown-database`, which a client reads as Gone. Logkeeper gives `NotFound` for a missing segment, seal or key quorum as well. It is `rtdb.multi/log-refused-not-found` again, and `rtdb_log::no_head`, which `rtdb-cell` still called, is back for a register that was read and is empty. `Revocations::tail_end` in `rtdb-served` uses it.
+  The law of `typed-busy` that was red for this follows the scoped log, with one law and one ban more on the refusal and one law on `tail_end`. The area `log_refusal` and the crate in place have one control more, `log_refusal_says_there_is_no_database`.
+  The laws of `restore-chain`, `inherited-restore`, `checkpoint-made`, `kept-evidence` and `seal-evidence` that name functions of the deleted `writer/src/recovery.rs` stay red: the scoped cutover has not given that behaviour back.
+  Nothing was compiled, tested or proved, no gate ran, and the rows in `TRACE.md` and `SHELL-LAWS.md` were written by hand.
+  - [ ] Run `cargo test --locked -p rtdb-log a_refusal_that_finds_nothing_never_says_that_there_is_no_database`, and `cargo check --locked -p rtdb-served -p rtdb-cell`.
+  - [ ] Run the Verus area `log_refusal` with its controls, and `python3 -B verification/in_place.py rust/crates/log --verify`.
+  - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 verification/rtdb/shell_gate.py` with `--selftest`.

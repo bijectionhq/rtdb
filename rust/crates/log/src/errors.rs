@@ -105,6 +105,8 @@ pub const SEGMENT_EXPIRED: Code = public::SEGMENT_EXPIRED.named("rtdb/segment-ex
 pub const SEGMENT_KEY_UNAVAILABLE: Code = Code::new("rtdb/segment-key-unavailable", Kind::Busy(BusyKind::Busy));
 pub const SEAL_UNAVAILABLE: Code = Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TAIL_BEYOND_ROOT: Code = Code::new("rtdb/tail-beyond-root", Kind::Conflict(ConflictKind::Conflict));
+/// The code of a database whose register was read and is empty ([`no_head`]). No refusal of the log has it.
+pub const UNKNOWN_DATABASE: Code = public::NO_HEAD.named("rtdb/unknown-database");
 pub const UNKNOWN_KEEPER: Code = Code::new("rtdb.log/unknown-keeper", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNPROVEN_LOSS: Code = Code::new("rtdb/unproven-loss", Kind::Incorrect(IncorrectKind::Invalid));
 /// The keepers agree on a time that lies further past the last known one than any right clock can tell. It is an incident:
@@ -115,6 +117,11 @@ pub const UNWITNESSED: Code = Code::new("rtdb.clock/unwitnessed", Kind::Unavaila
 pub const WRITER_EQUIVOCATED: Code = Code::new("rtdb/writer-equivocated", Kind::Interrupted(InterruptedKind::Equivocated));
 pub const NOT_ENDED: Code = public::NOT_ENDED.named("rtdb.multi/not-ended");
 pub const TERMINAL_REGISTER: Code = Code::new("rtdb/terminal-register", Kind::Fault(FaultKind::Internal));
+
+/// Only the reader of a register that is empty says that there is no database. A log that answers `NotFound` says only that it refused.
+pub fn no_head() -> Anomaly {
+    Anomaly::from_code(UNKNOWN_DATABASE, "The database has no head")
+}
 
 pub fn no_writer() -> Anomaly {
     Anomaly::from_code(NO_WRITER, "This node has no active writer epoch")
