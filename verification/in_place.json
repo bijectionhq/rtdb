@@ -7534,6 +7534,9 @@
         "oidc"
       ],
       "required": {
+        "rtdb_auth::oidc::proof_step::required_text": "rust/crates/auth/src/oidc/proof_step.rs",
+        "rtdb_auth::oidc::proof_step::grant_subject": "rust/crates/auth/src/oidc/proof_step.rs",
+        "rtdb_auth::oidc::proof_step::renewal_candidate": "rust/crates/auth/src/oidc/proof_step.rs",
         "rtdb_auth::auth_step::address_block_family_match": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::cidr_prefix_max": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::parse_cidr_prefix": "rust/crates/auth/src/auth_step.rs",
@@ -7629,6 +7632,27 @@
         "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs"
       },
       "controls": {
+        "oidc_empty_required_text": {
+          "function": "rtdb_auth::oidc::proof_step::required_text",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "Some(text) if !text.as_bytes().is_empty() => Some(text),",
+          "replace": "Some(text) => Some(text),",
+          "defect": "Accept an empty required field as a credential."
+        },
+        "oidc_grant_foreign_issuer": {
+          "function": "rtdb_auth::oidc::proof_step::grant_subject",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "if is_text(Some(issuer), configured) { Some(subject) } else { None }",
+          "replace": "Some(subject)",
+          "defect": "Use grants for a namesake from another issuer."
+        },
+        "oidc_replay_access": {
+          "function": "rtdb_auth::oidc::proof_step::renewal_candidate",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "if repeated { None } else { Some(candidate) }",
+          "replace": "Some(candidate)",
+          "defect": "Let a repeated access token acquire a new proof lifetime."
+        },
         "auth_unlisted_skips_check": {
           "function": "rtdb_auth::auth_step::password_check",
           "file": "rust/crates/auth/src/auth_step.rs",

@@ -1471,7 +1471,7 @@ The table says what is registered. A run record says what passed.
 | [`probe_rows`](../verus/probe_rows/area.json) | 15 | 17 | `rust/crates/columnar/src/join_growth.rs`, `rust/crates/columnar/src/probe_rows.rs` |
 | [`projection_step`](../verus/projection_step/area.json) | 23 | 22 | `rust/crates/format/src/batch/event_columns.rs`, `rust/crates/format/src/ipc/event_projection_step.rs`, `rust/crates/format/src/ipc/projection_step.rs` |
 | [`protocol_parser_steps`](../verus/protocol_parser_steps/area.json) | 132 | 151 | `rust/crates/flight-sql/src/flight_step.rs`, `rust/crates/pg-codec/src/codec_step.rs`, `rust/crates/sql/src/sql_step.rs`, `rust/crates/storage-encoding/src/pg_type/pg_type_step.rs`, `rust/crates/storage-encoding/src/temporal_text/interval_step.rs`, `rust/crates/text-epochs/src/epochs_step.rs`, `rust/crates/xtql/src/xtql_step.rs` |
-| [`provider_proof`](../verus/provider_proof/area.json) | 14 | 12 | `rust/crates/auth/src/oidc/proof_step.rs` |
+| [`provider_proof`](../verus/provider_proof/area.json) | 17 | 15 | `rust/crates/auth/src/oidc/proof_step.rs` |
 | [`provider_text`](../verus/provider_text/area.json) | 7 | 6 | `rust/crates/blob/src/object/provider_text.rs` |
 | [`publication_rule`](../verus/publication_rule/area.json) | 22 | 25 | `rust/crates/fold-core/src/forget_rule.rs`, `rust/crates/fold-core/src/publish_rule.rs` |
 | [`publication_step`](../verus/publication_step/area.json) | 15 | 15 | `rust/crates/writer-index/src/publication_step.rs` |

@@ -1,7 +1,8 @@
 {
   "summary": "A provider proves an account only for an active token of this issuer, this client and this audience, its claims and its answer about the user say the same, and the proof lasts no longer than the end of the token or its greatest age.",
   "caller_sources": [
-    "rust/crates/auth/src/oidc.rs"
+    "rust/crates/auth/src/oidc.rs",
+    "rust/crates/auth/src/oidc/jwt.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -9,6 +10,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::proof_step::required_text": "rust/crates/auth/src/oidc/proof_step.rs",
+    "proof::proof_step::grant_subject": "rust/crates/auth/src/oidc/proof_step.rs",
+    "proof::proof_step::renewal_candidate": "rust/crates/auth/src/oidc/proof_step.rs",
     "proof::proof_step::is_text": "rust/crates/auth/src/oidc/proof_step.rs",
     "proof::proof_step::vouched": "rust/crates/auth/src/oidc/proof_step.rs",
     "proof::proof_step::lifetime": "rust/crates/auth/src/oidc/proof_step.rs",
@@ -25,6 +29,57 @@
     "proof::laws::a_proof_never_outlives_its_age": "verification/verus/provider_proof/laws.rs"
   },
   "controls": {
+    "oidc_empty_required_text": {
+      "defect": "Accept an empty required field as a credential.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "Some(text) if !text.as_bytes().is_empty() => Some(text),",
+          "replace": "Some(text) => Some(text),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "required_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oidc_grant_foreign_issuer": {
+      "defect": "Use grants for a namesake from another issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "if is_text(Some(issuer), configured) { Some(subject) } else { None }",
+          "replace": "Some(subject)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "grant_subject",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oidc_replay_access": {
+      "defect": "Let a repeated access token acquire a new proof lifetime.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "if repeated { None } else { Some(candidate) }",
+          "replace": "Some(candidate)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "renewal_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "oidc_malformed_audience": {
       "defect": "Keeps an earlier audience match when a later member is not text.",
       "mutate": [

@@ -274,11 +274,10 @@ impl Credentials {
             RefreshGrant::Password => token.refresh.as_ref(),
             RefreshGrant::ClientCredentials { .. } => None,
         };
-        let mut next = Token::parse(&response.body, started_at, old_refresh, &self.provider.memory)
+        let next = Token::parse(&response.body, started_at, old_refresh, &self.provider.memory)
             .map_err(|error| unrefreshed(error, Some(response.status)))?;
-        if next.access.expose() == token.access.expose() {
-            return Err(refresh_failed(None));
-        }
+        let mut next = proof_step::renewal_candidate(next.access.expose() == token.access.expose(), next)
+            .ok_or_else(|| refresh_failed(None))?;
         let verified = self.provider.prove(&mut next, self.provider.client_for(&self.grant))
             .await.map_err(|error| unrefreshed(error, None))?;
         *token = proof_step::renewed(verified.as_str().as_bytes(), subject.as_bytes(), next)
@@ -369,7 +368,8 @@ impl Provider {
             return Err(discovery_failed("Failed to discover OIDC configuration")
                 .with_context("status", response.status.into()));
         }
-        if string(&response.body, "issuer").ok() != Some(config.issuer_url.as_str()) {
+        let issuer = string(&response.body, "issuer").ok().map(str::as_bytes);
+        if !proof_step::is_text(issuer, config.issuer_url.as_bytes()) {
             return Err(discovery_failed("OIDC discovery returned a different issuer"));
         }
         let endpoint = |name: &str| -> Result<IssuerEndpoint> {
@@ -539,7 +539,9 @@ impl Provider {
 
     pub(crate) fn configured_policy(&self, account: &AccountIdentity) -> AccessPolicy {
         let grants = match account {
-            AccountIdentity::Oidc { issuer, sub } if *issuer == self.issuer => self.grants.get(sub.as_str()),
+            AccountIdentity::Oidc { issuer, sub } =>
+                proof_step::grant_subject(issuer.as_bytes(), self.issuer.as_bytes(), sub.as_str())
+                    .and_then(|subject| self.grants.get(subject)),
             _ => None,
         };
         AccessPolicy::for_account(grants)
@@ -735,9 +737,7 @@ fn proof_refused() -> Anomaly {
 }
 
 fn string<'a>(body: &'a Value, field: &str) -> Result<&'a str> {
-    body.get(field)
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
+    proof_step::required_text(body.get(field).and_then(Value::as_str))
         .ok_or_else(|| invalid(format!("OIDC response missing required {field}")))
 }
 

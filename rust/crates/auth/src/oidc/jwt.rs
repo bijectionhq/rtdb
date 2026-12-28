@@ -2,7 +2,7 @@ use jsonwebtoken::{Algorithm, DecodingKey, Header, Validation, decode, decode_he
 use rtdb_value::error::Result;
 use serde_json::Value;
 
-use super::{proof_refused, string};
+use super::{proof_refused, proof_step, string};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod jwt_step;
@@ -43,7 +43,7 @@ fn admits_header(header: &Header) -> bool {
 /// The one key with the name `id` that the issuer published for RS256 signatures.
 fn signing_key<'a>(jwks: &'a Value, id: &str) -> Result<&'a Value> {
     let mut keys = jwks.get("keys").and_then(Value::as_array).ok_or_else(proof_refused)?
-        .iter().filter(|key| string(key, "kid").ok() == Some(id));
+        .iter().filter(|key| proof_step::is_text(string(key, "kid").ok().map(str::as_bytes), id.as_bytes()));
     let material = keys.next().ok_or_else(proof_refused)?;
     let rsa = string(material, "kty").ok() == Some("RSA");
     if !jwt_step::key_admitted(keys.next().is_some(), rsa, key_use(material)) {

@@ -96,7 +96,7 @@ class TrustShellTests(ShellCase):
     def test_oidc_active_proof_mutants(self):
         for law, original, mutant in (
             ("discovery binds the configured issuer and supplies the introspection endpoint",
-             'if string(&response.body, "issuer").ok() != Some(config.issuer_url.as_str()) {', 'if false {'),
+             'if !proof_step::is_text(issuer, config.issuer_url.as_bytes()) {', 'if false {'),
             ("introspection binds an authenticated request to the exact access token",
              '("token", token.access.expose())', '("token", client)'),
             ("introspection binds an authenticated request to the exact access token",
@@ -119,7 +119,7 @@ class TrustShellTests(ShellCase):
             ("provider proof expiry and age are distinct monotonic limits",
              'issued: time("iat")?', "issued: None"),
             ("a repeated token cannot renew beyond its existing proof cutoff",
-             "if next.access.expose() == token.access.expose() {", "if false {"),
+             "proof_step::renewal_candidate(next.access.expose() == token.access.expose(), next)", "Some(next)"),
             ("an access JWT is signed by the matching issuer RSA key",
              "decode::<Value>(access_token, &key, &validation)", "decode_unverified::<Value>(access_token)"),
             ("an access JWT is signed by the matching issuer RSA key",

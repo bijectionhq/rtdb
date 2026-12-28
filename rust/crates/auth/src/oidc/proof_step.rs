@@ -68,11 +68,43 @@ pub open spec fn until(end: int, now: int) -> int { if end > now { end - now } e
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == states(text, wanted@)))]
-fn is_text(text: Option<&[u8]>, wanted: &[u8]) -> bool {
+pub fn is_text(text: Option<&[u8]>, wanted: &[u8]) -> bool {
     match text {
         Some(text) => matches!(lex::compare(text, wanted), Ordering::Equal),
         None => false,
     }
+}
+
+/// A required JSON string must have at least one byte. Preserve its exact spelling.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match field {
+        Some(text) => if vstd::utf8::encode_utf8(text@).len() > 0 { Some(text) } else { None },
+        None => None,
+    },
+))]
+pub fn required_text(field: Option<&str>) -> Option<&str> {
+    match field {
+        Some(text) if !text.as_bytes().is_empty() => Some(text),
+        _ => None,
+    }
+}
+
+/// A subject identifies a grant only within the configured issuer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if issuer@ == configured@ { Some(subject) } else { None },
+))]
+pub fn grant_subject<T>(issuer: &[u8], configured: &[u8], subject: T) -> Option<T> {
+    if is_text(Some(issuer), configured) { Some(subject) } else { None }
+}
+
+/// Replaying the same access token must never start a fresh proof lifetime.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> repeated,
+        !repeated ==> out == Some(candidate),
+))]
+pub fn renewal_candidate<T>(repeated: bool, candidate: T) -> Option<T> {
+    if repeated { None } else { Some(candidate) }
 }
 
 /// An exchange must supply a positive lifetime. The caller checks that the deadline fits its clock.
@@ -199,7 +231,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn required_text_and_grant_subject_preserve_exact_spelling() {
+        assert_eq!(required_text(None), None);
+        assert_eq!(required_text(Some("")), None);
+        assert_eq!(required_text(Some(" é ")), Some(" é "));
+        assert_eq!(grant_subject(b"issuer", b"issuer", "alice"), Some("alice"));
+        assert_eq!(grant_subject(b"issuer/", b"issuer", "alice"), None);
+    }
+
+    #[test]
     fn only_a_dated_proof_for_the_original_subject_can_renew() {
+        assert_eq!(renewal_candidate(true, 42), None);
+        assert_eq!(renewal_candidate(false, 42), Some(42));
         let asked = Asked { issuer: b"issuer", client: b"client" };
         let said = Said { issuer: Some(asked.issuer), client: Some(asked.client), subject: Some(b"alice"), for_us: true };
         let times = Times { not_before: None, issued: Some(1), expires: Some(2) };

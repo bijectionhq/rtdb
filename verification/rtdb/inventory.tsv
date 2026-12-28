@@ -591,6 +591,7 @@ rust/crates/auth/src/lib.rs	write_rights	verus	keep	r-w10-system	Caller of write
 rust/crates/auth/src/login_step.rs	login_rules	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
 rust/crates/auth/src/oidc.rs	provider_proof	verus	keep	r-w10-system	what a provider proves [auth]	design	active
 rust/crates/auth/src/oidc.rs	w12_aigabw_steps	verus	keep	r-w1-core	W12E-AIGABW-1..9: pure Verus state machines for adapter-api (recovery_certificate), auth (oidc), identity (subject), geometry (relation, planar), blob (memory), (fired_dues), keys (recovery), and writer (directory) (w12_aigabw_steps)	inferred	active
+rust/crates/auth/src/oidc/jwt.rs	provider_proof	verus	keep	r-w10-system	what a provider proves [auth]	design	active
 rust/crates/auth/src/oidc/jwt.rs	w27_c02_steps	verus	keep	r-w1-core	W27-C02: Compacted rows, yearly zone changes, access-token headers and keys, idle rounds, the served-log settler and pages of global changes. (w27_c02_steps)	inferred	active
 rust/crates/auth/src/oidc/jwt/jwt_step.rs	w27_c02_steps	verus	keep	r-w1-core	W27-C02: Compacted rows, yearly zone changes, access-token headers and keys, idle rounds, the served-log settler and pages of global changes. (w27_c02_steps)	design	active
 rust/crates/auth/src/oidc/oidc_step.rs	w12_aigabw_steps	verus	keep	r-w1-core	W12E-AIGABW-1..9: pure Verus state machines for adapter-api (recovery_certificate), auth (oidc), identity (subject), geometry (relation, planar), blob (memory), (fired_dues), keys (recovery), and writer (directory) (w12_aigabw_steps)	design	active
