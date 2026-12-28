@@ -598,7 +598,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`version_line`](areas/version_line/Equivalences.lean) | `link_version`, `link_alignment` |
 | [`watch_opening`](areas/watch_opening/Equivalences.lean) | `link_can_advance`, `link_needs_proof`, `link_report_missing`, `link_cursor_scope`, `link_head_advances`, `link_head_progress`, `link_unheld_version`, `link_held_version`, `link_includes_database`, `link_unreported` |
 | [`weighted_cache`](areas/weighted_cache/Equivalences.lean) | `link_stores_spec`, `link_charged`, `link_is_admissible`, `link_is_crowded`, `link_compact_to` |
-| [`whole_answer`](areas/whole_answer/Equivalences.lean) | `link_count_fits`, `link_accepted`, `link_merge_sum_spec` |
+| [`whole_answer`](areas/whole_answer/Equivalences.lean) | `link_accepted`, `link_merge_sum_spec`, `link_count_fits` |
 | [`whole_change`](areas/whole_change/Equivalences.lean) | `link_defined_entry`, `link_counts` |
 | [`window_opening`](areas/window_opening/Equivalences.lean) | `link_ended`, `link_wait`, `link_crossed` |
 | [`window_target`](areas/window_target/Equivalences.lean) | `link_lead_reads`, `link_lag_reads`, `link_numbers`, `link_lead_refused`, `link_run_reads`, `link_stable_order`, `link_wins_slot`, `link_offset_fits` |
