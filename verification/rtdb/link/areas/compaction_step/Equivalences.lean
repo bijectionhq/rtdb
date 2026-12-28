@@ -27,6 +27,10 @@ theorem link_below_erase_position (position bound : Nat) :
     below_erase_position position bound ↔ RTDB.Repr.Exec.MergeStream.belowErasePosition position bound := by
   rfl
 
+theorem link_output_number (slot count : Nat) :
+    output_number slot count = RTDB.Repr.Account.outputNumber slot count := by
+  simp [output_number, RTDB.Repr.Account.outputNumber]
+
 theorem link_last_prunable_spec (first : Option Int) :
     last_prunable_spec first = RTDB.Repr.Merge.lastPrunable first := by
   cases first <;> rfl
@@ -342,6 +346,7 @@ end MergeLaw
 #print axioms a_merge_stands_for_its_inputs
 #print axioms a_merge_keeps_the_first_readable_instant
 #print axioms link_last_prunable_spec
+#print axioms link_output_number
 #print axioms a_dated_page_bounds_its_rows
 #print axioms link_bounds_hold
 #print axioms link_earlier

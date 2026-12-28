@@ -107,6 +107,7 @@
     "proof::visit_cells::a_merge_keeps_what_a_read_can_show": "verification/verus/compaction_step/visit_cells.rs",
     "proof::dealt::Dealt::none": "rust/crates/maintenance/src/merge/dealt.rs",
     "proof::dealt::Dealt::with": "rust/crates/maintenance/src/merge/dealt.rs",
+    "proof::dealt::Dealt::into_outputs": "rust/crates/maintenance/src/merge/dealt.rs",
     "proof::merge_order::one_more_row_is_dealt": "verification/verus/compaction_step/merge_order.rs",
     "proof::merge_order::the_outputs_hold_exactly_the_kept_rows": "verification/verus/compaction_step/merge_order.rs",
     "proof::laws::more_answers_add_no_fewer": "verification/verus/compaction_step/laws.rs",
@@ -1663,6 +1664,23 @@
           "file": "verification/verus/compaction_step/visit_cells.rs",
           "function": "a_visit_tells_what_the_newer_events_ended",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_rewrite_drops_the_last_group": {
+      "defect": "The last nonempty output disappears after the merge collects its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/dealt.rs",
+          "find": "        outputs\n    }",
+          "replace": "        let _ = outputs.pop();\n        outputs\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/dealt.rs",
+          "function": "into_outputs",
+          "category": "postcondition not satisfied"
         }
       ]
     },

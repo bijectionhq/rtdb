@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_nonempty_group_loses_its_slot",
+    "file": "rust/crates/maintenance/src/merge/dealt.rs",
+    "find": "if count == 0 { None } else { Some(slot) }",
+    "replace": "if count == 0 { None } else { Some(0) }",
+    "theorem": "link_output_number"
+  },
+  {
     "name": "a_missing_witness_permits_receipt_reclamation",
     "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
     "find": "Some(time) => floor <= time, None => false",

@@ -70740,6 +70740,7 @@
         "rtdb_maintenance::maintenance_step::invalid": "rust/crates/maintenance/src/maintenance_step.rs",
         "rtdb_maintenance::maintenance_step::invalid_report": "rust/crates/maintenance/src/maintenance_step.rs",
         "rtdb_maintenance::maintenance_step::report": "rust/crates/maintenance/src/maintenance_step.rs",
+        "rtdb_maintenance::merge::dealt::Dealt::into_outputs": "rust/crates/maintenance/src/merge/dealt.rs",
         "rtdb_maintenance::merge::dealt::Dealt::none": "rust/crates/maintenance/src/merge/dealt.rs",
         "rtdb_maintenance::merge::dealt::Dealt::with": "rust/crates/maintenance/src/merge/dealt.rs",
         "rtdb_maintenance::merge::input_io::input_step::copied_batch": "rust/crates/maintenance/src/merge/input_io/input_step.rs",
@@ -71020,6 +71021,12 @@
           "file": "rust/crates/maintenance/src/jobs/section_step.rs",
           "find": "if of_a_row { Verdict::Final } else { Verdict::Waits }",
           "replace": "if of_a_row { Verdict::Final } else { Verdict::Again }"
+        },
+        "a_rewrite_drops_the_last_group": {
+          "function": "rtdb_maintenance::merge::dealt::Dealt::into_outputs",
+          "file": "rust/crates/maintenance/src/merge/dealt.rs",
+          "find": "        outputs\n    }",
+          "replace": "        let _ = outputs.pop();\n        outputs\n    }"
         },
         "a_row_is_dealt_to_the_first_output": {
           "function": "rtdb_maintenance::merge::dealt::Dealt::with",

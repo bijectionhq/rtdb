@@ -17,10 +17,33 @@ pub(crate) struct Dealt<T> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: compaction_step = RTDB.Repr.Account.outputNumber
+pub open spec fn output_number(slot: usize, count: nat) -> Option<usize> {
+    if count == 0 { None } else { Some(slot) }
+}
+
+/// Nonempty outputs among the first `end` slots, in slot order.
+pub open spec fn listed<T>(slots: Seq<Vec<T>>, end: nat) -> Seq<(usize, Vec<T>)>
+    decreases end,
+{
+    if end == 0 || end > slots.len() {
+        Seq::empty()
+    } else {
+        let earlier = listed(slots, (end - 1) as nat);
+        let group = slots[end - 1];
+        match output_number((end - 1) as usize, group@.len()) {
+            None => earlier,
+            Some(slot) => earlier.push((slot, group)),
+        }
+    }
+}
+
 impl<T> Dealt<T> {
+    pub closed spec fn slots(self) -> Seq<Vec<T>> { self.rows@ }
+
     /// The rows of an output, none where it was dealt none.
-    pub closed spec fn of(self, output: int) -> Seq<T> {
-        if 0 <= output && output < self.rows@.len() { self.rows@[output]@ } else { Seq::empty() }
+    pub open spec fn of(self, output: int) -> Seq<T> {
+        if 0 <= output && output < self.slots().len() { self.slots()[output]@ } else { Seq::empty() }
     }
 }
 
@@ -55,14 +78,44 @@ impl<T> Dealt<T> {
         rows[output].push(row);
         Self { rows }
     }
-}
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl<T> Dealt<T> {
-    /// Each output that was dealt a row, with its rows.
+    /// Skip empty slots without renumbering the outputs that follow them.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out@ == listed(self.slots(), self.slots().len()),
+    ))]
     pub(crate) fn into_outputs(self) -> Vec<(usize, Vec<T>)> {
-        self.rows.into_iter().enumerate().filter(|(_, rows)| !rows.is_empty()).collect()
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost held = self.slots(); }
+        let mut rows = self.rows;
+        let mut outputs = Vec::new();
+        let mut slot = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                slot <= rows@.len(),
+                rows@.len() == held.len(),
+                forall|k: int| slot <= k < held.len() ==> #[trigger] rows@[k] == held[k],
+                outputs@ == listed(held, slot as nat),
+            decreases held.len() - slot,
+        ))]
+        while slot < rows.len() {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(rows@[slot as int] == held[slot as int]);
+                let group = held[slot as int];
+                assert(listed(held, (slot + 1) as nat) == if group@.len() == 0 {
+                    outputs@
+                } else {
+                    outputs@.push((slot, group))
+                });
+            }
+            if !rows[slot].is_empty() {
+                let mut group = Vec::new();
+                std::mem::swap(&mut rows[slot], &mut group);
+                outputs.push((slot, group));
+            }
+            slot += 1;
+        }
+        outputs
     }
 }
 
@@ -75,5 +128,11 @@ mod tests {
         let dealt = Dealt::none().with(2, 'a').with(0, 'b').with(2, 'c');
         assert_eq!(dealt.into_outputs(), [(0, vec!['b']), (2, vec!['a', 'c'])]);
         assert!(Dealt::<char>::none().into_outputs().is_empty());
+    }
+
+    #[test]
+    fn leading_and_interior_gaps_keep_the_original_output_numbers() {
+        let dealt = Dealt::none().with(4, 'a').with(1, 'b').with(4, 'c').with(1, 'd');
+        assert_eq!(dealt.into_outputs(), [(1, vec!['b', 'd']), (4, vec!['a', 'c'])]);
     }
 }

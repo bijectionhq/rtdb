@@ -48,6 +48,24 @@ def balanced (read split kept capped overwritten expired masked marked supersede
 
 variable {α : Type}
 
+/-- Empty groups have no output. A nonempty group keeps its slot even after a gap. -/
+def outputNumber (slot count : Nat) : Option Nat :=
+  if count = 0 then none else some slot
+
+theorem outputNumber_iff (slot number : Nat) (rows : List α) :
+    outputNumber slot rows.length = some number ↔ rows ≠ [] ∧ slot = number := by
+  cases rows <;> simp [outputNumber]
+
+/-- Skipping empty groups preserves all rows in output order. -/
+theorem skipping_empty_preserves_rows (groups : List (Nat × List α)) :
+    ((groups.filter fun g => (outputNumber g.1 g.2.length).isSome).map Prod.snd).flatten =
+      (groups.map Prod.snd).flatten := by
+  induction groups with
+  | nil => rfl
+  | cons group rest ih =>
+    rcases group with ⟨slot, rows⟩
+    cases rows <;> simp [outputNumber] at ih ⊢ <;> rw [ih]
+
 def keptOf (rows : List (α × Fate)) : List α :=
   (rows.filter (fun row => decide (row.2 = .kept))).map (fun row => row.1)
 
@@ -217,6 +235,8 @@ theorem an_unexplained_row_is_seen : ¬ balanced 2 0 1 0 0 0 0 0 0 0 := by
   omega
 
 #print axioms nothing_lost
+#print axioms outputNumber_iff
+#print axioms skipping_empty_preserves_rows
 #print axioms every_place_is_written_or_left
 
 end RTDB.Repr.Account

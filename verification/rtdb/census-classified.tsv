@@ -24053,7 +24053,6 @@ rust/crates/maintenance/src/merge.rs	write	shell	keep_page and the state of the 
 rust/crates/maintenance/src/merge.rs	write_dealt_page	shell	encodes, reads back and writes one page
 rust/crates/maintenance/src/merge.rs	write_indexed_pages	shell	writes the dealt pages, joins their histories and derives the index entries
 rust/crates/maintenance/src/merge.rs	write_page	shell	one_page and page_has_room decide; keeps or writes the page
-rust/crates/maintenance/src/merge/dealt.rs	into_outputs	shell	lists the outputs that were dealt a row
 rust/crates/maintenance/src/merge/input_io.rs	cached	shell	retains the input, reads an Arrow input in windows where the store keeps them, or downloads it
 rust/crates/maintenance/src/merge/input_io.rs	decoded_bound	shell	copied_batch and with_array of the verified input_step decide for each array
 rust/crates/maintenance/src/merge/input_io.rs	download_spill	shell	check_capacity decides; then one object is written to the spill; open callees: download_to (unit-store/src/artefact_io/input.rs)
