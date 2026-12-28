@@ -416,11 +416,11 @@
       ]
     },
     "tip_only": {
-      "defect": "A plain root is omitted from the proposed residual.",
+      "defect": "A batch digest is omitted from the proposed residual.",
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
-          "find": "&&& a.value().plain_root == b.value().plain_root",
+          "find": "&&& a.value().batch_digest == b.value().batch_digest",
           "replace": "&&& true"
         }
       ],
@@ -442,8 +442,8 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
-          "find": "&&& a.value().plain_root == b.value().plain_root",
-          "replace": "&&& a.value().plain_root == b.value().plain_root\n    &&& a.value().commit == b.value().commit"
+          "find": "&&& a.value().batch_digest == b.value().batch_digest",
+          "replace": "&&& a.value().batch_digest == b.value().batch_digest\n    &&& a.value().commit == b.value().commit"
         }
       ],
       "expect": [

@@ -90,8 +90,8 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "if segment != batch || siblings.len()",
-          "replace": "if siblings.len()"
+          "find": "if segment != batch || tags.len()",
+          "replace": "if tags.len()"
         }
       ],
       "expect": [
@@ -108,12 +108,12 @@
       ]
     },
     "receipt_depth": {
-      "defect": "A full 64-level receipt is refused.",
+      "defect": "A receipt that carries all 64 tags is refused.",
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "siblings.len() > u64::BITS as usize",
-          "replace": "siblings.len() >= u64::BITS as usize"
+          "find": "tags.len() > u64::BITS as usize",
+          "replace": "tags.len() >= u64::BITS as usize"
         }
       ],
       "expect": [
@@ -159,12 +159,12 @@
       ]
     },
     "receipt_shift": {
-      "defect": "Inclusion receives the path index as the physical position.",
+      "defect": "The tag check receives the batch index as the physical position.",
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "verify(opening, at, index, siblings)",
-          "replace": "verify(opening, index, index, siblings)"
+          "find": "verify(opening, at, index, tags)",
+          "replace": "verify(opening, index, index, tags)"
         }
       ],
       "expect": [
@@ -193,22 +193,22 @@
       ]
     },
     "receipt_depth_contract": {
-      "defect": "The implementation and contract both discard the last legal path depth.",
+      "defect": "The implementation and contract both discard the last legal tag count.",
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "siblings.len() > u64::BITS as usize",
-          "replace": "siblings.len() >= u64::BITS as usize"
+          "find": "tags.len() > u64::BITS as usize",
+          "replace": "tags.len() >= u64::BITS as usize"
         },
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "siblings@.len() > 64",
-          "replace": "siblings@.len() >= 64"
+          "find": "tags@.len() > 64",
+          "replace": "tags@.len() >= 64"
         },
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "siblings@.len() <= 64",
-          "replace": "siblings@.len() < 64"
+          "find": "tags@.len() <= 64",
+          "replace": "tags@.len() < 64"
         }
       ],
       "expect": [

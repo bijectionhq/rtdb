@@ -63458,8 +63458,8 @@
         "every_frame_is_addressed_on_home": {
           "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::address",
           "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
-          "find": "Ok(coordinates) => coordinates.address(at),",
-          "replace": "Ok(coordinates) => FrameCoordinates::aligned(coordinates.offset).address(at),",
+          "find": "Ok(coordinates) => coordinates.address(rtdb_storage_encoding::coord::Lsn(at.0)),",
+          "replace": "Ok(coordinates) => FrameCoordinates::aligned(coordinates.offset).address(rtdb_storage_encoding::coord::Lsn(at.0)),",
           "defect": "Addresses the frame of a shard on the home stream."
         },
         "a_continuing_frame_hides_nothing": {
