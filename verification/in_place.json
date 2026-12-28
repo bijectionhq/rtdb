@@ -104786,14 +104786,13 @@
         "rtdb_typed_memory::durable::local::family::family_step::roster_is_whole": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::stops_at": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::suffix_space": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-        "rtdb_typed_memory::durable::local::family::family_w29_step::admission_follows": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_w29_step::admission": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
         "rtdb_typed_memory::durable::local::family::family_w29_step::birth_is_new": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
         "rtdb_typed_memory::durable::local::family::family_w29_step::erase_is_newer": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-        "rtdb_typed_memory::durable::local::family::family_w29_step::expiry_has_room": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
         "rtdb_typed_memory::durable::local::family::family_w29_step::intake_advances": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-        "rtdb_typed_memory::durable::local::family::family_w29_step::retirement_matches": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-        "rtdb_typed_memory::durable::local::family::family_w29_step::retirement_replaces": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-        "rtdb_typed_memory::durable::local::family::family_w29_step::route_follows": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_w29_step::same_lineage": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_w29_step::retirement_change": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_w29_step::replaces_payload": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
         "rtdb_typed_memory::durable::local::family::family_w32_step::checkpoint_bytes": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
         "rtdb_typed_memory::durable::local::family::family_w32_step::discarding": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
         "rtdb_typed_memory::durable::local::family::family_w32_step::drops_copy": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
@@ -107401,11 +107400,11 @@
           "replace": "    after == 0\n",
           "defect": "Takes a reader inside the first commit for one that holds nothing."
         },
-        "w29_c17_family_admission_follows": {
-          "function": "rtdb_typed_memory::durable::local::family::family_w29_step::admission_follows",
+        "w29_c17_family_admission": {
+          "function": "rtdb_typed_memory::durable::local::family::family_w29_step::admission",
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "find": "same_preparation && (unattached || same_attachment),",
-          "replace": "same_preparation,"
+          "find": "if retired { Admission::Retired }",
+          "replace": "if retired && !live { Admission::Retired }"
         },
         "w29_c17_family_birth_is_new": {
           "function": "rtdb_typed_memory::durable::local::family::family_w29_step::birth_is_new",
@@ -107419,35 +107418,29 @@
           "find": "=> held < found,",
           "replace": "=> held <= found,"
         },
-        "w29_c17_family_expiry_has_room": {
-          "function": "rtdb_typed_memory::durable::local::family::family_w29_step::expiry_has_room",
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "find": "    limit > retired",
-          "replace": "    limit >= retired"
-        },
         "w29_c17_family_intake_advances": {
           "function": "rtdb_typed_memory::durable::local::family::family_w29_step::intake_advances",
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
           "find": "    epoch >= before",
           "replace": "    epoch > before"
         },
-        "w29_c17_family_retirement_matches": {
-          "function": "rtdb_typed_memory::durable::local::family::family_w29_step::retirement_matches",
+        "w29_c17_family_same_lineage": {
+          "function": "rtdb_typed_memory::durable::local::family::family_w29_step::same_lineage",
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "find": "    same_key && same_birth && same_root",
-          "replace": "    same_birth && same_root"
+          "find": "    same_root && same_birth\n",
+          "replace": "    same_root\n"
         },
-        "w29_c17_family_retirement_replaces": {
-          "function": "rtdb_typed_memory::durable::local::family::family_w29_step::retirement_replaces",
+        "w29_c17_family_retirement_change": {
+          "function": "rtdb_typed_memory::durable::local::family::family_w29_step::retirement_change",
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "find": "    !known && payload",
-          "replace": "    !known"
+          "find": "if preserved { Some(current > previous) }",
+          "replace": "if preserved { Some(current >= previous) }"
         },
-        "w29_c17_family_route_follows": {
-          "function": "rtdb_typed_memory::durable::local::family::family_w29_step::route_follows",
+        "w29_c17_family_replaces_payload": {
+          "function": "rtdb_typed_memory::durable::local::family::family_w29_step::replaces_payload",
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "find": "if same { true } else { reserved && attached }",
-          "replace": "if same { true } else { attached }"
+          "find": "    discarded || erase_is_newer(prior, next)",
+          "replace": "    erase_is_newer(prior, next)"
         },
         "w29_c18_submissions_names_footprint": {
           "function": "rtdb_typed_memory::memory::submissions::submissions_w29_step::names_footprint",

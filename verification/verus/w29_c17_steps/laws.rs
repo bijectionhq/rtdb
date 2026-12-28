@@ -14,11 +14,14 @@ proof fn waiting_erases_only_go_forward(first: Option<u64>, second: Option<u64>,
 {
 }
 
-/// An admission that is attached keeps its attachment, whatever else its publication says.
-proof fn an_attached_admission_keeps_its_attachment(pair: (bool, bool, bool))
-    requires family::readmitted(pair), !pair.1,
-    ensures pair.0 && pair.2,
-{
+/// A fresh member starts with no prior erase and no discarded payload.
+fn first_erase_replaces_at_admission(birth: u64, epoch: u64, debt: Option<u64>) {
+    let choice = family::admission(false, false, birth, epoch, debt.is_some());
+    let fresh = family::birth_is_new(birth, epoch);
+    let replace = family::replaces_payload(false, None, debt);
+    assert((choice is StaleBirth) <==> !fresh);
+    assert((choice is Replace) <==> (fresh && replace));
+    assert((choice is Keep) <==> (fresh && !replace));
 }
 
 /// The time of a cut does not depend on how its three sources are grouped, and the filter's time wins.

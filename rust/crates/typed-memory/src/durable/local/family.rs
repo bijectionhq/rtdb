@@ -354,38 +354,45 @@ impl Published {
 
     /// Whether a member with a payload retired since `before`. No earlier retirement may be missing.
     fn retires_payload(&self, before: &Self) -> io::Result<bool> {
-        require!(before.retired.iter().all(|(id, root)| self.retired.get(id) == Some(root)),
-            "family publication lost a retirement");
-        Ok(self.retired.keys().any(|id| !before.retired.contains_key(id)))
+        let preserved = before.retired.iter().all(|(id, entry)| self.retired.get(id) == Some(entry));
+        family_w29_step::retirement_change(preserved, before.retired.len(), self.retired.len())
+            .ok_or_else(|| invalid("family publication lost a retirement"))
     }
 
     /// A live member goes only by a retirement of its own birth and fork key.
     fn require_retirement(&self, id: &Id, prior: &Member) -> io::Result<()> {
         let entry = self.retired.get(id).ok_or_else(|| invalid("family publication omitted a live member"))?;
-        require!(entry.root == prior.root && entry.birth == prior.origin, "family retirement changed its birth");
+        require!(family_w29_step::same_lineage(entry.root == prior.root, entry.birth == prior.origin),
+            "family retirement changed its birth");
         Ok(())
     }
 
     /// Whether a live member is new since `before` and already waits for an erase.
     fn admits_member(&self, before: &Self, id: &Id, next: &Member) -> io::Result<bool> {
-        require!(!self.retired.contains_key(id), "retired family identity reopened");
-        if before.live.contains_key(id) { return Ok(false); }
-        require!(family_w29_step::birth_is_new(next.birth, before.epoch), "family birth precedes prior publication");
-        Ok(next.erases.outstanding.is_some())
+        use family_w29_step::Admission;
+        match family_w29_step::admission(
+            self.retired.contains_key(id), before.live.contains_key(id), next.birth, before.epoch,
+            next.erases.outstanding.is_some(),
+        ) {
+            Admission::Retired => Err(invalid("retired family identity reopened")),
+            Admission::StaleBirth => Err(invalid("family birth precedes prior publication")),
+            Admission::Keep => Ok(false),
+            Admission::Replace => Ok(true),
+        }
     }
 }
 
 impl Member {
     /// An inherited purge can discard payloads or keys while a sibling still holds up the issuer's receipt.
     fn succeeds(&self, prior: &Self) -> io::Result<bool> {
-        require!(family_step::member_identity(
-            self.key == prior.key && self.origin == prior.origin,
-            self.birth, prior.birth, self.root == prior.root,
-        ), "family member changed identity");
+        let lineage = family_w29_step::same_lineage(self.root == prior.root, self.origin == prior.origin);
+        require!(family_step::member_identity(self.key == prior.key, self.birth, prior.birth, lineage),
+            "family member changed identity");
         require!(family_step::member_motion(
             prior.cut.basis.position(), self.cut.basis.position(), self.cut == prior.cut,
         ), "family member rewound its head");
-        Ok(self.erases.discarded_since(&prior.erases) || family_w29_step::erase_is_newer(
+        Ok(family_w29_step::replaces_payload(
+            self.erases.discarded_since(&prior.erases),
             prior.erases.outstanding.map(|at| at.0), self.erases.outstanding.map(|at| at.0),
         ))
     }

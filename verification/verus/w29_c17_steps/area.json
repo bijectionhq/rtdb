@@ -19,13 +19,12 @@
     "proof::read_w29_step::cosine_bound": "rust/crates/typed-engine/src/read/read_w29_step.rs",
     "proof::read_w29_step::counts_addition": "rust/crates/typed-engine/src/read/read_w29_step.rs",
     "proof::family_w29_step::intake_advances": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-    "proof::family_w29_step::retirement_replaces": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-    "proof::family_w29_step::route_follows": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-    "proof::family_w29_step::admission_follows": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+    "proof::family_w29_step::retirement_change": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+    "proof::family_w29_step::replaces_payload": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+    "proof::family_w29_step::admission": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
     "proof::family_w29_step::erase_is_newer": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-    "proof::family_w29_step::retirement_matches": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+    "proof::family_w29_step::same_lineage": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
     "proof::family_w29_step::birth_is_new": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-    "proof::family_w29_step::expiry_has_room": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
     "proof::fork_w29_step::discard_cut_time": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
     "proof::fork_w29_step::cut_time_agrees": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
     "proof::fork_w29_step::signed_birth_matches": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
@@ -52,7 +51,7 @@
     "proof::ranked_state_w29_step::without_reused_bucket": "rust/crates/typed-model/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
     "proof::ranked_state_w29_step::row_is_shared": "rust/crates/typed-model/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
     "proof::laws::waiting_erases_only_go_forward": "verification/verus/w29_c17_steps/laws.rs",
-    "proof::laws::an_attached_admission_keeps_its_attachment": "verification/verus/w29_c17_steps/laws.rs",
+    "proof::laws::first_erase_replaces_at_admission": "verification/verus/w29_c17_steps/laws.rs",
     "proof::laws::a_cut_has_one_time": "verification/verus/w29_c17_steps/laws.rs",
     "proof::laws::a_later_attempt_expires_no_earlier": "verification/verus/w29_c17_steps/laws.rs",
     "proof::laws::a_window_counts_in_any_order": "verification/verus/w29_c17_steps/laws.rs",
@@ -60,6 +59,11 @@
     "proof::laws::a_reused_bucket_is_counted_once": "verification/verus/w29_c17_steps/laws.rs"
   },
   "controls": {
+    "w29_c17_first_erase_at_admission": {
+      "defect": "Treats the first publication as a continuation of an existing member.",
+      "mutate": [{"file": "verification/verus/w29_c17_steps/laws.rs", "find": "family::admission(false, false, birth, epoch, debt.is_some())", "replace": "family::admission(false, true, birth, epoch, debt.is_some())"}],
+      "expect": [{"file": "verification/verus/w29_c17_steps/laws.rs", "function": "first_erase_replaces_at_admission", "category": "assertion failed"}]
+    },
     "w29_c17_steps_ranks_slices": {
       "defect": "The ordered digest omits slice starts on temporal range reads.",
       "mutate": [
@@ -145,53 +149,53 @@
         }
       ]
     },
-    "w29_c17_family_retirement_replaces": {
-      "defect": "Writes a new image for a retirement without a payload.",
+    "w29_c17_family_retirement_change": {
+      "defect": "Replaces an image even when no new retirement appeared.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "find": "    !known && payload",
-          "replace": "    !known"
+          "find": "if preserved { Some(current > previous) }",
+          "replace": "if preserved { Some(current >= previous) }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "function": "retirement_replaces",
+          "function": "retirement_change",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w29_c17_family_route_follows": {
-      "defect": "Attaches a member that was not reserved.",
+    "w29_c17_family_replaces_payload": {
+      "defect": "Keeps a discarded payload when the outstanding erase did not advance.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "find": "if same { true } else { reserved && attached }",
-          "replace": "if same { true } else { attached }"
+          "find": "    discarded || erase_is_newer(prior, next)",
+          "replace": "    erase_is_newer(prior, next)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "function": "route_follows",
+          "function": "replaces_payload",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w29_c17_family_admission_follows": {
-      "defect": "Lets an attached admission change its attachment.",
+    "w29_c17_family_admission": {
+      "defect": "Allows a previously live member to reopen a retired identity.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "find": "same_preparation && (unattached || same_attachment),",
-          "replace": "same_preparation,"
+          "find": "if retired { Admission::Retired }",
+          "replace": "if retired && !live { Admission::Retired }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "function": "admission_follows",
+          "function": "admission",
           "category": "postcondition not satisfied"
         }
       ]
@@ -213,19 +217,19 @@
         }
       ]
     },
-    "w29_c17_family_retirement_matches": {
-      "defect": "Retires a member under another fork key.",
+    "w29_c17_family_same_lineage": {
+      "defect": "Accepts a changed birth record under the same root.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "find": "    same_key && same_birth && same_root",
-          "replace": "    same_birth && same_root"
+          "find": "    same_root && same_birth\n",
+          "replace": "    same_root\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "function": "retirement_matches",
+          "function": "same_lineage",
           "category": "postcondition not satisfied"
         }
       ]
@@ -243,23 +247,6 @@
         {
           "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
           "function": "birth_is_new",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_family_expiry_has_room": {
-      "defect": "Retires one reservation more than a turn may.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "find": "    limit > retired",
-          "replace": "    limit >= retired"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
-          "function": "expiry_has_room",
           "category": "postcondition not satisfied"
         }
       ]

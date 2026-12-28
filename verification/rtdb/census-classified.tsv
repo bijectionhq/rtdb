@@ -37545,7 +37545,7 @@ rust/crates/typed-memory/src/durable/local.rs	witness_time	shell	folds the witne
 rust/crates/typed-memory/src/durable/local.rs	write_records	shell	Commits each ordinal admitted by ends_at and supplies the keeper end to receipt_through only for a matching position.
 rust/crates/typed-memory/src/durable/local/family.rs	admission_error	shell	Words an image that is too large as a capacity refusal and passes every other error on.
 rust/crates/typed-memory/src/durable/local/family.rs	admit_generation	shell	Installs one newly allocated generation on the directory and every supplied member.
-rust/crates/typed-memory/src/durable/local/family.rs	admits_member	shell	Refuses a reopened identity and asks birth_is_new about a member that was not there before.
+rust/crates/typed-memory/src/durable/local/family.rs	admits_member	shell	Looks up prior membership and retirement and translates admission into an image decision or a publication error.
 rust/crates/typed-memory/src/durable/local/family.rs	answer_guard	shell	Takes the guard of the journal once may_go_on admits the owner
 rust/crates/typed-memory/src/durable/local/family.rs	capture	shell	Reads each member and its evidence from Families; member_head and roster_is_whole admit the roster.
 rust/crates/typed-memory/src/durable/local/family.rs	checkpoint	shell	Compacts the committed journal between staged and landed states after require_certain admits the owner.
@@ -37578,10 +37578,10 @@ rust/crates/typed-memory/src/durable/local/family.rs	reclaim_window	shell	Forwar
 rust/crates/typed-memory/src/durable/local/family.rs	recover	shell	Replays the journal, captures the roster, dates removals and installs the generation before taking its delivery guard.
 rust/crates/typed-memory/src/durable/local/family.rs	recover_pending	shell	Progresses one member for each lineage of pending_root and answers owes_turn.
 rust/crates/typed-memory/src/durable/local/family.rs	reopen	shell	Strips the predecessor's digest and refuses an image that differs from the digest it is stored under.
-rust/crates/typed-memory/src/durable/local/family.rs	require_retirement	shell	Finds the retirement of a member that is gone and asks retirement_matches about it.
+rust/crates/typed-memory/src/durable/local/family.rs	require_retirement	shell	Looks up the missing member in the retirement map and passes its root and birth comparisons to same_lineage.
 rust/crates/typed-memory/src/durable/local/family.rs	restore	shell	Lends the selected member to Families::restore and installs any returned copy under its database identifier.
 rust/crates/typed-memory/src/durable/local/family.rs	retire	shell	Drops the named member from the membership and then from the map.
-rust/crates/typed-memory/src/durable/local/family.rs	retires_payload	shell	Refuses a lost retirement and asks retirement_replaces about each entry.
+rust/crates/typed-memory/src/durable/local/family.rs	retires_payload	shell	Passes prior entry preservation and both retirement map sizes to retirement_change and maps a lost retirement to an error.
 rust/crates/typed-memory/src/durable/local/family.rs	root	shell	Projects the root reported by Families::root for the supplied identifier.
 rust/crates/typed-memory/src/durable/local/family.rs	seal_successor	shell	Finds the parent and its successor and seals the parent through Families.
 rust/crates/typed-memory/src/durable/local/family.rs	settle	shell	Forwards the expected append to the journal of the owner
@@ -37592,7 +37592,7 @@ rust/crates/typed-memory/src/durable/local/family.rs	standalone_key	shell	Derive
 rust/crates/typed-memory/src/durable/local/family.rs	stop	shell	Stores the answer of stops_at.
 rust/crates/typed-memory/src/durable/local/family.rs	stopped	shell	Tells whether require_certain refuses the owner.
 rust/crates/typed-memory/src/durable/local/family.rs	submit	shell	Forwards the request, visibility and clock to Families::submit with the live members and maps its error.
-rust/crates/typed-memory/src/durable/local/family.rs	succeeds	shell	Passes the comparisons of one member to member_identity, route_follows, admission_follows, member_motion and erase_is_newer.
+rust/crates/typed-memory/src/durable/local/family.rs	succeeds	shell	Supplies member comparisons to same_lineage, member_identity and member_motion and passes erase history to replaces_payload.
 rust/crates/typed-memory/src/durable/local/family.rs	transaction	shell	Applies a change to a detached candidate and publishes it as one turn.
 rust/crates/typed-memory/src/durable/local/family.rs	uncertain	shell	Words the error of an owner that has to be opened again.
 rust/crates/typed-memory/src/durable/local/family.rs	wrapping_key	shell	Derives the key of a scope that names_scope takes.
@@ -38597,7 +38597,7 @@ rust/crates/typed-memory/src/memory/snapshot/cut.rs	ascends	shell	Compares neigh
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	between	shell	cut_w40_step::advance and cut_step::{recount_stats,omit_table} decide; compares the keys and collects both sides
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_added	shell	snapshot_step::event_placed decides; puts one version after the others.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_carries	shell	Reads summaries, delegates epoch admission to erases_reflected and reuse to keep_carries, then applies the three edits.
-rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_catalog	shell	cut_step::empty_edit decides; decodes the catalog and turns the interests that changed.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_catalog	shell	Reads the catalog bytes, delegates validation to Catalog::decode and returns the definitions.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_changed	shell	cut_step::{event_slot,same_event} decide; replaces the versions that an erase changed.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_changes	shell	Deserializes the feed and change metadata into a new entry.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_clock	shell	snapshot_step::timed_soundly decides; copies the ancestry, time, incarnation and custody epoch.
@@ -38605,7 +38605,7 @@ rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_cut	shell	cut_w40_ste
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_definition	shell	Takes the next definition for a redefined table, and requires its name.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_event	shell	snapshot_step::holds_somewhere decides; builds the event and refuses one that is erased.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_operation	shell	Dispatches event_form and maps image_fits rejection to invalid after reading a put.
-rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_registers	shell	cut_step::check_pairs decides; hands each register to its reader in the order of encode_registers.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_registers	shell	Reads the clock, catalog, globals, expiries and dropped tables in encode_registers order and returns the catalog definitions.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_row	shell	cut_w40_step::{slots_stand,first_turned} and cut_step::rewrite_prefix decide; edits the versions of a row.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_rows	shell	Projects each decoded row into row_new and collects the old and new rows for statistics.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_sections	shell	cut_step::ordered_edit and snapshot_w29_step::section_whole decide; edits the postings of each section.
