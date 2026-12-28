@@ -10,6 +10,17 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_resolution_keeps_the_opening_and_propagates_the_outcome(self):
+        law = "the writer drives one exclusive resolution and checks settlement against its opening"
+        for original, mutant in (
+            ("seat.resolution(from, epoch).await?", "seat.resolution(seat.stand().cursor(), epoch).await?"),
+            ("Resolution::Finished(answer) => return Ok(answer)", "Resolution::Finished(_) => return Ok(None)"),
+            ("resolve_claims(seat, opening.cursor(), run.epoch.epoch)", "resolve_claims(seat, opening.cursor(), seat.epoch)"),
+            ("rolled_end(opening.segment.id)", "rolled_end(seat.segment().id)"),
+            ("same_segment: seat.stand().cursor() == opening.cursor()", "same_segment: true"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (mutant,))
+
     def test_move_binds_the_readiness_checks_and_the_exact_fenced_chain(self):
         basis = "a move runs the selected readiness checks before reading the seat"
         named = "the applied prefix names the exact recovered segment and chain before handoff"

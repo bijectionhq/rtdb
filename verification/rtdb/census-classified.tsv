@@ -41931,12 +41931,12 @@ rust/crates/writer/src/pipeline/seat.rs	roll_due	shell	gives back what it holds
 rust/crates/writer/src/pipeline/seat.rs	roll_for	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	roll_for_space	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	roll_past_cut	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
-rust/crates/writer/src/pipeline/seat.rs	run_roll_attempt	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	run_roll_attempt	shell	Drives resolve_claims for an outstanding unknown. Otherwise checks the fence and hands the opening segment and its newest rooted checkpoint to roll_onward, then forwards the outcome to finish_roll_attempt.
 rust/crates/writer/src/pipeline/seat.rs	seat_version	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	segment_opening	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	serve	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	serving_mut	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
-rust/crates/writer/src/pipeline/seat.rs	settle_roll_onward_error	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	settle_roll_onward_error	shell	Propagates equivocation directly. Only another unknown write with an outstanding claim reaches resolve_claims with the original cursor and seat epoch.
 rust/crates/writer/src/pipeline/seat.rs	take_reusable_prewarmed	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	unseat	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	unseated	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
@@ -42622,7 +42622,7 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	append_failed	shell	sends an 
 rust/crates/writer/src/pipeline/writer/recovery.rs	ask	shell	recovery_step::still_fails decides; passes a failing recovery to judge again
 rust/crates/writer/src/pipeline/writer/recovery.rs	at	shell	recovery_step::clock_nanos decides; keeps the first tick as the origin
 rust/crates/writer/src/pipeline/writer/recovery.rs	began	shell	stores the first refusal and starts the watch
-rust/crates/writer/src/pipeline/writer/recovery.rs	begin	shell	reads the flags and the segment of the stand once, where there is a seat
+rust/crates/writer/src/pipeline/writer/recovery.rs	begin	shell	Captures the seat and its opening together and projects the opening flags and the writer’s reseal request.
 rust/crates/writer/src/pipeline/writer/recovery.rs	begin_write_recovery	shell	AttemptFailureKind::disposition and cause_after_resume decide; applies their answers to the seat; open callee: ends_writer (this file)
 rust/crates/writer/src/pipeline/writer/recovery.rs	check_unfenced	shell	recovery_step::is_fenced decides; withdraws the writer of a quarantined log before it asks the keepers
 rust/crates/writer/src/pipeline/writer/recovery.rs	claim_head	shell	recovery_step::sealed_end and cursor::claimed decide; reads the head once
@@ -42646,6 +42646,7 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	recover_writer	shell	runs one
 rust/crates/writer/src/pipeline/writer/recovery.rs	recovering_epoch	shell	reads the epoch of a recovering seat
 rust/crates/writer/src/pipeline/writer/recovery.rs	recovery_stopped	shell	one refusal for each step that asks for nothing; a step that asks withdraws the writer
 rust/crates/writer/src/pipeline/writer/recovery.rs	reset_context	shell	recovery_step::serves_at_prefix decides; reads the other facts of the seat and the prefix
+rust/crates/writer/src/pipeline/writer/recovery.rs	resolve_claims	shell	Starts one exclusive resolution and dispatches each operation returned by the log to check, reseal or observe. Propagates errors and returns the Finished answer unchanged.
 rust/crates/writer/src/pipeline/writer/recovery.rs	restore_prefix	shell	the acts between the replay and the serving check in their order; a deadline reservation that is not settled goes to the next recovery
 rust/crates/writer/src/pipeline/writer/recovery.rs	resume_in_place	shell	cursor::after decides the slot through resume_position; withdraws what the writer decided
 rust/crates/writer/src/pipeline/writer/recovery.rs	resume_position	shell	cursor::after decides the slot; converts the coordinates of the stream
@@ -42653,7 +42654,7 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	roll_segment	shell	answers::a
 rust/crates/writer/src/pipeline/writer/recovery.rs	runs	shell	passes one unfinished attempt to judge and wakes the timer
 rust/crates/writer/src/pipeline/writer/recovery.rs	serve_recovered	shell	Kept::serving and resume_position decide; installs the pipeline and the resume position of the token
 rust/crates/writer/src/pipeline/writer/recovery.rs	serves	shell	lasting::after decides; stores its answer under the lock
-rust/crates/writer/src/pipeline/writer/recovery.rs	settle_append	shell	answers::after_append and answers::settled_here decide; asks the seat for its capability after a refusal
+rust/crates/writer/src/pipeline/writer/recovery.rs	settle_append	shell	Calls resolve_claims with the opening cursor and recovery epoch. answers::after_append handles refusal and answers::settled_here checks the recorded roll end or the resumed cursor before installation.
 rust/crates/writer/src/pipeline/writer/recovery.rs	settlement_refused	shell	settlement_stops_writer and recovery_w36_step::after_settlement decide; one act for each answer, and an equivocation goes to its incident
 rust/crates/writer/src/pipeline/writer/recovery.rs	successor_pipeline	shell	cursor::Serving::captures decides; refuses another head
 rust/crates/writer/src/pipeline/writer/recovery.rs	tell	shell	records one incident and one log line; recovery_step::whole_seconds rounds the time
