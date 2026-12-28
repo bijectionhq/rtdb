@@ -14,7 +14,6 @@ verification/verus/conformance_checks/proof.rs	ClientDecision	carrier	crate	All 
 verification/verus/conformance_checks/proof.rs	Described	carrier	crate	A whole description passes through page admission unchanged.
 verification/verus/conformance_checks/proof.rs	Expected	carrier	crate	Application, replay, validation, refusal and read expectations retain distinct tags. Other expectations cannot match a public submission.
 verification/verus/conformance_checks/proof.rs	Feed	carrier	crate	Page, restored and expired outcomes stay distinct. Recovery payloads are opaque.
-verification/verus/conformance_checks/proof.rs	ReadAt	carrier	crate	All three read modes and their exact versions are retained. The runner constructs the mode explicitly.
 verification/verus/conformance_checks/proof.rs	ReadAnswer	carrier	crate	The count retains its value. The four row shapes and both refusal answers retain distinct tags.
 verification/verus/conformance_checks/proof.rs	Receipt	carrier	crate	Setup observes only the position of an applied receipt.
 verification/verus/conformance_checks/proof.rs	Rejection	carrier	crate	The public rejection passes through unchanged for class and key comparison.
