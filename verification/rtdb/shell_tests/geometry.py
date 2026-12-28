@@ -28,7 +28,7 @@ class GeometryShellTests(ShellCase):
             (arithmetic, "work.allocate(step::scratch(words))?;", ""),
             (convert, "work.charge(N)?;", ""),
             (convert, "&raw.map(f64::to_bits)", "&[0; N]"),
-            (convert, "Rational::from_float(*value)", "Rational::from_float(0.0)"),
+            (convert, "|value| Rational::from_float(*value)", "|value| Rational::from_float(0.0)"),
         ):
             self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
 
