@@ -11348,6 +11348,13 @@
           "find": "        Self(self.0.clone())\n",
           "replace": "        Self(\"x\".to_owned())\n",
           "defect": "Copies a key as the key of another object."
+        },
+        "a_join_counts_two_separators": {
+          "function": "rtdb_blob::key::path::ObjectKey::joined",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "base.checked_add(1)?",
+          "replace": "base.checked_add(2)?",
+          "defect": "Refuses a key that is exactly as long as a key may be."
         }
       },
       "left_out": {
@@ -11778,6 +11785,27 @@
           "find": "encode_row_key(&big_endian::encode(owner), id)",
           "replace": "encode_row_key(&PARENT_PREFIX, id)",
           "defect": "Writes an owner block at the parent place."
+        },
+        "the_tables_compare_backwards": {
+          "function": "rtdb_bounds::bound::bound_key::BoundKey::cmp",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
+          "find": "match self.table.cmp(&other.table) {",
+          "replace": "match other.table.cmp(&self.table) {",
+          "defect": "Orders two keys by their tables the wrong way round."
+        },
+        "an_instant_is_before_itself": {
+          "function": "rtdb_bounds::bound::timeline::scan::At::cmp",
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
+          "find": "fn cmp(&self, other: &Self) -> Ordering {\n        if self.0 < other.0 { Ordering::Less } else if other.0 < self.0 { Ordering::Greater } else { Ordering::Equal }",
+          "replace": "fn cmp(&self, other: &Self) -> Ordering {\n        if self.0 < other.0 { Ordering::Less } else if other.0 < self.0 { Ordering::Greater } else { Ordering::Less }",
+          "defect": "Puts an instant before itself."
+        },
+        "two_absent_nodes_differ": {
+          "function": "rtdb_bounds::bound::timeline::tree::same_node",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "(None, None) => true,",
+          "replace": "(None, None) => false,",
+          "defect": "Takes two absent nodes for different ones."
         }
       }
     },
@@ -12672,6 +12700,20 @@
           "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "find": "pub fn hierarchy_walk_noop(bytes: u64, at_stop: bool) -> bool {\n    bytes == 0 || at_stop\n}",
           "replace": "pub fn hierarchy_walk_noop(bytes: u64, at_stop: bool) -> bool {\n    bytes == 0\n}"
+        },
+        "a_full_chain_starts_again": {
+          "function": "rtdb_budget::memory::levels::depth_under",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "match &parent.up {\n        Up::TooDeep => None,",
+          "replace": "match &parent.up {\n        Up::TooDeep => Some(0),",
+          "defect": "Puts a budget at the top while it stands under a full chain."
+        },
+        "a_budget_is_cut_off_from_its_chain": {
+          "function": "rtdb_budget::memory::levels::level",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "Some(depth) => Level { up, limit, depth, state },",
+          "replace": "Some(depth) => Level { up: Up::TooDeep, limit, depth, state },",
+          "defect": "Keeps the limit of a budget and drops the chain above it."
         }
       },
       "left_out": {
@@ -31313,6 +31355,27 @@
           "find": "ordinal_start: first.ordinal_start + place }",
           "replace": "ordinal_start: first.ordinal_start }",
           "defect": "Gives each row of a run the ordinal of its first row."
+        },
+        "one_bit_over_has_no_byte": {
+          "function": "rtdb_columnar::bit_run::bytes_for",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "if bits % 8 == 0 {",
+          "replace": "if bits % 8 <= 1 {",
+          "defect": "Leaves the one bit past a whole byte without room."
+        },
+        "a_long_row_runs_to_the_end_of_the_page": {
+          "function": "rtdb_columnar::page::long_row_span",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "end as u64 > held as u64 { return None; }\n    Some(start as usize..end as usize)",
+          "replace": "end as u64 > held as u64 { return None; }\n    Some(start as usize..held)",
+          "defect": "Reads the rows behind this one as part of it."
+        },
+        "a_fixed_row_runs_to_the_end_of_the_page": {
+          "function": "rtdb_columnar::page::fixed_span",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "    Some(start..end)\n",
+          "replace": "    Some(start..held)\n",
+          "defect": "Reads the children of later rows as those of this one."
         }
       }
     },
@@ -31893,6 +31956,34 @@
           "find": "big_endian::encode(keyed_message_step::part_length(bytes))",
           "replace": "big_endian::encode(0)",
           "defect": "The length field of a nonempty name records zero."
+        },
+        "a_number_is_written_as_a_negative_one": {
+          "function": "rtdb_crypto::cbor::Kind::base",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "fn base(self) -> u8 {\n        match self {\n            Kind::Unsigned => 0x00,",
+          "replace": "fn base(self) -> u8 {\n        match self {\n            Kind::Unsigned => 0x20,",
+          "defect": "Writes a number with the first byte of a negative one."
+        },
+        "any_item_is_null": {
+          "function": "rtdb_crypto::cbor::Reader::absent",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "if byte != 0xf6 { return Some(false); }",
+          "replace": "if byte != 0xf6 { return Some(true); }",
+          "defect": "Reads an item that is present as null."
+        },
+        "an_empty_input_has_a_next_item": {
+          "function": "rtdb_crypto::cbor::Reader::at_bytes",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "Some(byte) => Some(0x40 <= byte && byte < 0x60),\n            None => None,",
+          "replace": "Some(byte) => Some(0x40 <= byte && byte < 0x60),\n            None => Some(false),",
+          "defect": "Finds a next item where the input ended."
+        },
+        "an_envelope_at_the_limit_is_refused": {
+          "function": "rtdb_crypto::sign_step::envelope_fits",
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "    len <= limit\n",
+          "replace": "    len < limit\n",
+          "defect": "Refuses an envelope that is exactly as long as allowed."
         }
       }
     },
@@ -42583,6 +42674,13 @@
           "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
           "find": "if same_digest(entry, withheld) { Some(Marker::Withheld) }",
           "replace": "if same_digest(entry, withheld) && !same_digest(entry, lineage) { Some(Marker::Withheld) }"
+        },
+        "an_earlier_mark_comes_later": {
+          "function": "rtdb_fold_core::erasure::mark_step::EraseMark::cmp",
+          "file": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+          "find": "if self.time.0 != other.time.0 { return if self.time.0 < other.time.0 { Ordering::Less } else { Ordering::Greater }",
+          "replace": "if self.time.0 != other.time.0 { return if self.time.0 < other.time.0 { Ordering::Greater } else { Ordering::Less }",
+          "defect": "Orders two marks by their times the wrong way round."
         }
       }
     },
@@ -89815,6 +89913,34 @@
           "find": "Self { by_group: BTreeMap::new() }",
           "replace": "let mut by_group = BTreeMap::new(); by_group.insert(0, (1, 0)); Self { by_group }",
           "defect": "Starts with a change of a group that no write reached."
+        },
+        "a_walk_reports_a_key_twice": {
+          "function": "rtdb_query::sections::key_walk::reports",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
+          "find": "else { precedes(at, key) }",
+          "replace": "else { true }",
+          "defect": "Lets a source report a key that it already passed."
+        },
+        "a_forward_walk_settles_the_keys_ahead": {
+          "function": "rtdb_query::sections::key_walk::settled",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
+          "find": "else { !precedes(frontier, key) }",
+          "replace": "else { !precedes(key, frontier) }",
+          "defect": "Settles the keys that a forward walk has yet to reach."
+        },
+        "a_new_group_loses_its_maximum": {
+          "function": "rtdb_query::judge::bounds::debits::Changes::add",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "None => (delta, max),",
+          "replace": "None => (delta, 0),",
+          "defect": "Records the first change of a group under another maximum."
+        },
+        "a_group_never_opened_is_settled": {
+          "function": "rtdb_query::judge::bounds::debits::Histories::settled",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "-> Option<i128> {\n        if group >= self.0.len() { return None; }",
+          "replace": "-> Option<i128> {\n        if group >= self.0.len() { return Some(0); }",
+          "defect": "Charges a group that was never opened."
         }
       }
     },
@@ -99057,6 +99183,13 @@
           "find": "*out == self.named()))]\n    pub fn checkpoint",
           "replace": "*out != self.named()))]\n    pub fn checkpoint",
           "defect": "Claims that the checkpoint differs from the one that the evidence names."
+        },
+        "the_register_is_another_one": {
+          "function": "rtdb_reclaim_ledger::collection::edit::Edited::register",
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "verus_spec(out => ensures *out == self.held())",
+          "replace": "verus_spec(out => ensures *out != self.held())",
+          "defect": "Promises a register other than the one that the edit made."
         }
       },
       "areas_only": [
@@ -102952,6 +103085,27 @@
           "find": "        Stored::Decimal => 3,\n    }\n}\n\n/// The value that",
           "replace": "        Stored::Decimal => 2,\n    }\n}\n\n/// The value that",
           "defect": "Stores a decimal under the tag of a float."
+        },
+        "a_grid_too_long_is_unordered": {
+          "function": "rtdb_series::series_axis::listed_grid",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "{ return Listed::TooMany; }",
+          "replace": "{ return Listed::Unordered; }",
+          "defect": "Names the wrong refusal for a grid with too many instants."
+        },
+        "too_many_edges_are_uneven": {
+          "function": "rtdb_series::series_axis::Cut::edges",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "if edges.len() - 1 > MAX_PANES { return Err(NoCut::TooMany); }",
+          "replace": "if edges.len() - 1 > MAX_PANES { return Err(NoCut::Uneven); }",
+          "defect": "Calls edges uneven that ascend and are only too many."
+        },
+        "an_even_cut_has_no_panes": {
+          "function": "rtdb_series::series_axis::Cut::count",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "Self::Even { count, .. } => *count,",
+          "replace": "Self::Even { .. } => 0,",
+          "defect": "Counts no pane in a range that is cut evenly."
         }
       }
     },
@@ -105464,6 +105618,13 @@
           "file": "rust/crates/session/src/capture/capture_step.rs",
           "find": "Watched { held: detached, work: None, stopped: false }",
           "replace": "Watched { held: detached, work: None, stopped: true }"
+        },
+        "any_head_covers_the_request": {
+          "function": "rtdb_session::session::state::applied::head_covers",
+          "file": "rust/crates/session/src/session/state/applied.rs",
+          "find": "Some(head) => requested.at_or_before(head.system_time),",
+          "replace": "Some(_) => true,",
+          "defect": "Says that a head covers an instant after it."
         }
       }
     },
@@ -115243,6 +115404,76 @@
           "find": "        out *= 10;\n        i += 1;\n    }\n    out\n",
           "replace": "        out *= 10;\n        i += 1;\n    }\n    out / 10\n",
           "defect": "Scales by one decimal place too few."
+        },
+        "a_precision_of_zero_is_not_carried": {
+          "function": "rtdb_storage_encoding::decimal_storage::decimal_storage_precision",
+          "file": "rust/crates/storage-encoding/src/decimal_storage.rs",
+          "find": "if 0 <= precision &&",
+          "replace": "if 0 < precision &&",
+          "defect": "Stores another precision than the one that fits."
+        },
+        "the_highest_scale_is_not_carried": {
+          "function": "rtdb_storage_encoding::decimal_storage::decimal_storage_scale",
+          "file": "rust/crates/storage-encoding/src/decimal_storage.rs",
+          "find": "scale <= 127 {",
+          "replace": "scale < 127 {",
+          "defect": "Stores another scale than the highest one that fits."
+        },
+        "a_negative_number_is_continued_by_one": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::sign_of",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "fn sign_of(top: u64) -> u64 { if top >= 0x8000_0000_0000_0000 { u64::MAX } else { 0 }",
+          "replace": "fn sign_of(top: u64) -> u64 { if top >= 0x8000_0000_0000_0000 { 1 } else { 0 }",
+          "defect": "Extends a negative number with a limb that makes it positive."
+        },
+        "an_absent_value_comes_first": {
+          "function": "rtdb_storage_encoding::ordered_merge::keyset::absent_last",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+          "find": "(true, false) => Ordering::Greater,",
+          "replace": "(true, false) => Ordering::Less,",
+          "defect": "Puts an absent value before a present one."
+        },
+        "a_row_keeps_a_place_that_nobody_asked_for": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::Ties::kept",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "            Ties::Row\n        }",
+          "replace": "            Ties::Place\n        }",
+          "defect": "Keeps a place where the position needs the row alone."
+        },
+        "a_start_is_read_without_its_place": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::Ties::carried",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "if place && start {",
+          "replace": "if start {",
+          "defect": "Reads a valid start although no place comes before it."
+        },
+        "a_place_is_the_same_as_a_row": {
+          "function": "rtdb_storage_encoding::ordered_merge::position::Ties::same",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+          "find": "Ties::Place => matches!(other, Ties::Place),",
+          "replace": "Ties::Place => matches!(other, Ties::Row),",
+          "defect": "Takes a place for a row."
+        },
+        "two_empty_bases_differ": {
+          "function": "rtdb_storage_encoding::position::key::same_tx_basis",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "find": "(None, None) => true,",
+          "replace": "(None, None) => false,",
+          "defect": "Takes two empty bases for different ones."
+        },
+        "every_position_is_the_first_version": {
+          "function": "rtdb_storage_encoding::position::key::TransactionKey::version",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "find": "{ return None; }\n        Some(Version(self.tx_id.0 as u64))",
+          "replace": "{ return None; }\n        Some(Version(0))",
+          "defect": "Gives every position of the log the same version."
+        },
+        "the_first_position_does_not_advance": {
+          "function": "rtdb_storage_encoding::position::key::TransactionKey::advances",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
+          "find": "None => true,\n            Some(previous)",
+          "replace": "None => false,\n            Some(previous)",
+          "defect": "Refuses the first position of a log."
         }
       }
     },
@@ -119614,6 +119845,13 @@
           "find": "Some(PolicyRevision { digest, version: version + 1 })",
           "replace": "Some(PolicyRevision { digest: ZERO_DIGEST, version: version + 1 })",
           "defect": "Stores the nil digest in place of the accepted policy."
+        },
+        "the_right_to_read_stands_at_the_right_to_write": {
+          "function": "rtdb_trust::rights::set::Right::ordinal",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "const fn ordinal(self) -> u16 {\n        match self {\n            Self::Read => 0,",
+          "replace": "const fn ordinal(self) -> u16 {\n        match self {\n            Self::Read => 1,",
+          "defect": "Gives two rights the same place."
         }
       },
       "areas_only": [
@@ -128280,6 +128518,48 @@
           "find": "    Some(row)\n}",
           "replace": "    if id.is_empty() { None } else { Some(row) }\n}",
           "defect": "Rejects an entry ending immediately after the stamp."
+        },
+        "a_key_is_read_and_not_passed": {
+          "function": "rtdb_typed_model::count_contributors::ascent::Ascent::next",
+          "file": "rust/crates/typed-model/src/count_contributors/ascent.rs",
+          "find": "        *reader = ahead;\n",
+          "replace": "",
+          "defect": "Returns a key and leaves the reader in front of it."
+        },
+        "a_key_before_the_fragment_is_in_it": {
+          "function": "rtdb_typed_model::count_contributors::cursor::in_fragment",
+          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "find": "if precedes(key, 0, lo, 0) { return false; }",
+          "replace": "if precedes(key, 0, lo, 0) { return true; }",
+          "defect": "Counts a key that stands before the fragment."
+        },
+        "the_first_page_skips_a_contributor": {
+          "function": "rtdb_typed_model::count_contributors::cursor::initial",
+          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "find": "        None => Some(0),\n        Some(n) if",
+          "replace": "        None => Some(1),\n        Some(n) if",
+          "defect": "Starts the first page behind the first contributor."
+        },
+        "a_page_forgets_what_was_delivered": {
+          "function": "rtdb_typed_model::count_contributors::cursor::through",
+          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "find": "    Some(end)\n",
+          "replace": "    Some(taken)\n",
+          "defect": "Counts only the last page as delivered."
+        },
+        "a_filter_without_places_lists_them": {
+          "function": "rtdb_typed_model::filter::places::naming",
+          "file": "rust/crates/typed-model/src/filter/places.rs",
+          "find": "        Places::Every\n    }",
+          "replace": "        Places::Listed\n    }",
+          "defect": "Hides every place where the filter names none."
+        },
+        "a_listed_place_needs_a_prefix": {
+          "function": "rtdb_typed_model::filter::places::takes",
+          "file": "rust/crates/typed-model/src/filter/places.rs",
+          "find": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.listed || place.prefix_match,",
+          "replace": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.prefix_match,",
+          "defect": "Drops a listed place once the filter also has prefixes."
         }
       }
     },
@@ -128457,6 +128737,20 @@
           "file": "rust/crates/typed-plan/src/planning/planning_step.rs",
           "find": "pub fn receipt_push_admitted(current_len: usize, already_contains: bool) -> bool {\n    current_len < MAX_REJECTED_ALTERNATIVES && !already_contains\n}",
           "replace": "pub fn receipt_push_admitted(current_len: usize, already_contains: bool) -> bool {\n    current_len < MAX_REJECTED_ALTERNATIVES\n}"
+        },
+        "no_order_breaks_ties": {
+          "function": "rtdb_typed_plan::algebra::properties::Order::is_tie_broken",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "Self::Unordered => false,",
+          "replace": "Self::Unordered => true,",
+          "defect": "Lets a cursor seek over rows that have no order."
+        },
+        "a_filtered_read_uses_the_maintained_answers": {
+          "function": "rtdb_typed_plan::algebra::properties::Properties::can_use_maintained_answers",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "        if self.access_predicate.row_filtered {\n            return Err(FastPathRefusal::RowFiltered);\n        }\n        Ok(())",
+          "replace": "        Ok(())",
+          "defect": "Answers a read with a row filter from rows that it may not see."
         }
       }
     },
