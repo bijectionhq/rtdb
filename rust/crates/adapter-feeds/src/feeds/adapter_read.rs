@@ -2647,8 +2647,7 @@ pub fn decode_wire_batch_to_rows(
         let (place, id) = ids.is_valid(i).then(|| ids.value(i)).and_then(rtdb_storage_encoding::row_key::split_key).ok_or_else(bad)?;
         rows.push((
             Row {
-                id: id.to_vec(),
-                place,
+                key: rtdb_typed_model::model::PrimaryKey { prefix: place, suffix: id.to_vec() },
                 units: row_units.iter().flatten().map(<[u8]>::to_vec).collect(),
                 valid,
                 expires: (!exp.is_null(i)).then(|| exp.value(i)),
@@ -2794,8 +2793,7 @@ fn projected_typed_put<'a>(
         let columns = decode_projected_columns(defined, event, &needed_columns, written.map(|b| b.position()))?;
         Ok(Some((
             Row {
-                id: id.to_vec(),
-                place: keyed_place.to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: keyed_place.to_vec(), suffix: id.to_vec() },
                 units,
                 valid: ValidTime::ALWAYS,
                 expires,
@@ -2833,8 +2831,7 @@ fn decoded_entry_into_row(
     (
         decoded.version,
         Row {
-            id: decoded.id,
-            place: decoded.place,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: decoded.place, suffix: decoded.id },
             units: BTreeSet::new(),
             valid,
             expires,
@@ -2868,8 +2865,7 @@ fn decoded_entry_to_row(
         }
     }
     Row {
-        id: decoded.id.clone(),
-        place: decoded.place.clone(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: decoded.place.clone(), suffix: decoded.id.clone() },
         units: BTreeSet::new(),
         valid,
         expires,
@@ -3408,7 +3404,7 @@ mod columnar_read_tests {
         let mut stored = Vec::with_capacity(rows.len());
         let mut put_fields = rtdb_value::ordered::StructFields::new();
         for (idx, (row, pos, origin_db)) in rows.iter().enumerate() {
-            let key = row_key(&row.place, &row.id);
+            let key = row_key(&row.key.prefix, &row.key.suffix);
             let mut doc = cells::cells(row).unwrap();
             doc.insert(ID.to_owned(), Value::Binary(key.clone()));
             let basis = Basis::new(origin_db.unwrap_or(own_db), *pos);
@@ -3439,7 +3435,7 @@ mod columnar_read_tests {
         let defined = test_def();
         let db = [7; 16];
         let rows: Vec<_> = (0..3u8).map(|i| (Row {
-            id: vec![i], place: b"us".to_vec(), units: BTreeSet::new(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: vec![i] }, units: BTreeSet::new(),
             valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([
                 ("amount".into(), TV::Int64(i.into())),
@@ -3493,8 +3489,7 @@ mod columnar_read_tests {
         let sample_rows = vec![
             (
                 Row {
-                    id: b"ord-01".to_vec(),
-                    place: b"us".to_vec(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-01".to_vec() },
                     units: BTreeSet::from([b"u1".to_vec(), b"u2".to_vec()]),
                     valid: ValidTime { from: 1000, to: Some(5000) },
                     expires: Some(9000),
@@ -3511,8 +3506,7 @@ mod columnar_read_tests {
             ),
             (
                 Row {
-                    id: b"ord-02".to_vec(),
-                    place: b"us".to_vec(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-02".to_vec() },
                     units: BTreeSet::new(),
                     valid: ValidTime::ALWAYS,
                     expires: None,
@@ -3529,8 +3523,7 @@ mod columnar_read_tests {
             ),
             (
                 Row {
-                    id: b"ord-03".to_vec(),
-                    place: b"us".to_vec(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-03".to_vec() },
                     units: BTreeSet::from([b"u3".to_vec()]),
                     valid: ValidTime { from: 2000, to: None },
                     expires: Some(500), // expired at live_at = 1000
@@ -3545,8 +3538,7 @@ mod columnar_read_tests {
             ),
             (
                 Row {
-                    id: b"ord-04".to_vec(),
-                    place: b"us".to_vec(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-04".to_vec() },
                     units: BTreeSet::from([b"u4".to_vec()]),
                     valid: ValidTime { from: 1500, to: Some(4000) },
                     expires: Some(8000),
@@ -3959,7 +3951,7 @@ mod columnar_read_tests {
             let Answer::Rows { rows, resume } = &reference.answers[0].answer else { panic!() };
             for (row, _) in rows {
                 assert!(row.columns.is_empty());
-                ids.push(row.id.clone());
+                ids.push(row.key.suffix.clone());
             }
             assert_eq!(&page.resume, resume);
             let Shape::Rows { after, .. } = &mut descending.shape else { panic!() };
@@ -4205,8 +4197,7 @@ mod covering_scan_tests {
             .unwrap();
 
         let make_row = |place: &[u8], id: &[u8], status: &str, amount: i64, notes: &str, valid: (i64, i64), expires: Option<i64>| Row {
-            id: id.to_vec(),
-            place: place.to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
             units: if id == b"ord-4" { [b"unit/erased".to_vec()].into() } else { BTreeSet::new() },
             valid: ValidTime { from: valid.0, to: Some(valid.1) },
             expires,
@@ -4569,7 +4560,7 @@ mod covering_scan_tests {
         let direct = read_typed_columnar(&head, &files, &queries, None, &scope, false, ReadReport::default()).await.unwrap();
         let Answer::Rows { rows, .. } = &reference.answers[0].answer else { panic!() };
         assert!(!rows.is_empty());
-        assert!(rows.iter().all(|(row, _)| row.id != b"ord-4"));
+        assert!(rows.iter().all(|(row, _)| row.key.suffix != b"ord-4"));
         let expected = build_wire_batch_from_rows(&def, rows, None).unwrap();
         let actual = &direct.columnar_answers[&0].batch;
         assert_eq!(actual, &expected);
@@ -4739,7 +4730,7 @@ mod covering_scan_tests {
             assert!(idx_only.answers[0].section_footprint.is_some(), "ReadFootprint preserved");
 
             let Answer::Rows { rows, resume } = &idx_only.answers[0].answer else { panic!("expected Rows") };
-            let ids: Vec<&[u8]> = rows.iter().map(|(r, _)| r.id.as_slice()).collect();
+            let ids: Vec<&[u8]> = rows.iter().map(|(r, _)| r.key.suffix.as_slice()).collect();
             let expected_ids: Vec<&[u8]> = if descending {
                 vec![b"ord-2", b"ord-7", b"ord-1"]
             } else {
@@ -4823,10 +4814,10 @@ mod covering_scan_tests {
         );
         let Answer::Rows { rows: late_rows, .. } = &late_res.answers[0].answer else { panic!() };
         assert_eq!(late_rows.len(), 2);
-        assert_eq!(late_rows[0].0.id, b"ord-7");
+        assert_eq!(late_rows[0].0.key.suffix, b"ord-7");
         assert_eq!(late_rows[0].0.columns.get("notes"), Some(&TV::Utf8("live-inserted".into())));
         assert_eq!(late_rows[0].0.columns.get("fat_blob"), None);
-        assert_eq!(late_rows[1].0.id, b"ord-2");
+        assert_eq!(late_rows[1].0.key.suffix, b"ord-2");
         assert_eq!(late_rows[1].0.columns.get("notes"), Some(&TV::Utf8("updated-live".into())));
 
         // 5. Residual filter on unindexed column (`notes == "live-inserted"`) falls back to LateMaterialize!
@@ -4872,7 +4863,7 @@ mod covering_scan_tests {
         ));
         let Answer::Rows { rows: res_rows, .. } = &res_out.answers[0].answer else { panic!() };
         assert_eq!(res_rows.len(), 1);
-        assert_eq!(res_rows[0].0.id, b"ord-7");
+        assert_eq!(res_rows[0].0.key.suffix, b"ord-7");
 
         let mut budget = files.read_budget().unwrap();
         let scope = ScopeFilter::Database;
@@ -4898,8 +4889,7 @@ mod covering_scan_tests {
         // 6. Staged overlay mutation conservatively avoids IndexOnly* and reflects the staged edit!
         let staged = Staged::new(
             vec![Row {
-                id: b"ord-99".to_vec(),
-                place: b"us".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-99".to_vec() },
                 units: BTreeSet::new(),
                 valid: ValidTime { from: 100, to: Some(1000) },
                 expires: None,
@@ -4976,7 +4966,7 @@ mod covering_scan_tests {
                 }
                 other => panic!("expected rows, got {other:?}"),
             };
-            delivered.extend(rows.into_iter().map(|(row, _)| (row.place, row.id, row.valid.from)));
+            delivered.extend(rows.into_iter().map(|(row, _)| (row.key.prefix, row.key.suffix, row.valid.from)));
             if !more { return (delivered, page); }
         }
         unreachable!("a read ends")
@@ -5235,8 +5225,7 @@ mod covering_scan_tests {
                 "cold"
             };
             let row = Row {
-                id: format!("ord-{i:05}").into_bytes(),
-                place: b"us".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: format!("ord-{i:05}").into_bytes() },
                 units: BTreeSet::new(),
                 valid: ValidTime::ALWAYS,
                 expires: None,
@@ -5548,8 +5537,7 @@ mod covering_scan_tests {
         for i in 0..TOTAL_ROWS {
             let status = if i % 4 == 0 { "open" } else { "closed" };
             let row = Row {
-                id: format!("ord-{i:04}").into_bytes(),
-                place: b"us".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: format!("ord-{i:04}").into_bytes() },
                 units: BTreeSet::new(),
                 valid: ValidTime::ALWAYS,
                 expires: None,
@@ -6161,8 +6149,7 @@ mod covering_scan_tests {
                 let id_bytes = id_str.clone().into_bytes();
                 let seq = base_seq + i as i64;
                 let row = Row {
-                    id: id_bytes.clone(),
-                    place: place.to_vec(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id_bytes.clone() },
                     units: BTreeSet::new(),
                     valid: ValidTime::ALWAYS,
                     expires: None,
@@ -6374,7 +6361,7 @@ mod covering_scan_tests {
                 } else {
                     let Answer::Rows { rows, .. } = &res.answers[0].answer else { panic!("expected Rows") };
                     assert_eq!(rows.len(), 1);
-                    assert_eq!(rows[0].0.id, *id_bytes);
+                    assert_eq!(rows[0].0.key.suffix, *id_bytes);
                     assert_eq!(rows[0].0.columns.get("seq"), Some(&TV::Int64(*expected_seq)));
                 }
             }
@@ -6436,7 +6423,7 @@ mod covering_scan_tests {
             .unwrap();
             let Answer::Rows { rows, .. } = &res.answers[0].answer else { panic!("expected Rows") };
             assert_eq!(rows.len(), 1);
-            assert_eq!(rows[0].0.id, *id_bytes);
+            assert_eq!(rows[0].0.key.suffix, *id_bytes);
             assert_eq!(rows[0].0.columns.get("seq"), Some(&TV::Int64(*expected_seq)));
         }
         assert!(io.page_decodes() <= 4, "all 2,500 point reads combined must decode at most the 4 leaf pages once (got {})", io.page_decodes());
@@ -6541,7 +6528,7 @@ mod covering_scan_tests {
                     } else {
                         let Answer::Rows { rows, resume } = &res.answers[0].answer else { panic!("expected Rows") };
                         for (row, _) in rows {
-                            collected_ids.push(row.id.clone());
+                            collected_ids.push(row.key.suffix.clone());
                         }
                         resume.clone()
                     };
@@ -6566,8 +6553,7 @@ mod covering_scan_tests {
         // 4. Multi-run overwrite: publishing a newer L0 run overwriting a key resolves with at most 1 leaf page decode!
         let overwritten_id = b"bench/u2/0777".to_vec();
         let overwritten_row = Row {
-            id: overwritten_id.clone(),
-            place: place.to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: overwritten_id.clone() },
             units: BTreeSet::new(),
             valid: ValidTime::ALWAYS,
             expires: None,
@@ -6815,8 +6801,7 @@ mod covering_scan_tests {
         let mut item_fields = StructFields::new();
         for i in 0..64usize {
             let row = Row {
-                id: format!("k-{i:04}").into_bytes(),
-                place: b"p".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: format!("k-{i:04}").into_bytes() },
                 units: BTreeSet::new(),
                 valid: ValidTime::ALWAYS,
                 expires: None,

@@ -1468,7 +1468,7 @@ mod tests {
         }))]);
         let event = |interest, text: &str, from, to| {
             let row = |data: &str| Arc::new(Row {
-                id: b"id".to_vec(), place: b"home".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"id".to_vec() },
                 valid: ValidTime { from, to: Some(to) }, expires: None, units: Default::default(),
                 columns: BTreeMap::from([("data".to_owned(), Value::Utf8(data.repeat(1024)))]),
             });

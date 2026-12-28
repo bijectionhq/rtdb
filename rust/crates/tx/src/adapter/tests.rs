@@ -163,8 +163,7 @@ fn def() -> TableDef {
 
 fn row(id: &[u8], owner: &str, units: &[&[u8]]) -> Row {
     Row {
-        id: id.to_vec(),
-        place: b"home".to_vec(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() },
         units: units.iter().map(|unit| unit.to_vec()).collect(),
         valid: ValidTime::ALWAYS,
         expires: None,
@@ -332,7 +331,7 @@ fn with_lifetime() -> View {
 
 fn counter_row(balance: i64, expires: Option<i64>) -> Row {
     Row {
-        id: b"c".to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires,
         columns: [("owner".to_owned(), Value::Utf8("ada".to_owned())), ("balance".to_owned(), Value::Int64(balance))].into(),
     }
 }
@@ -522,7 +521,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
 
     let row = Row {
-        id: b"d1-p1".to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"d1-p1".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
         columns: [("derived".to_owned(), Value::Binary(b"d1".to_vec())), ("part".to_owned(), Value::Binary(b"p1".to_vec()))].into(),
     };
     let mut view = View { definitions: [(parts.table.clone(), Defined::fresh(parts.clone()))].into(), ..View::default() };
@@ -936,7 +935,7 @@ fn a_governed_row_needs_a_label_whoever_writes_it() {
 
 
 
-fn expiring_row(id: &[u8], expires: Option<i64>) -> Row { Row { id: id.to_vec(), ..counter_row(1, expires) } }
+fn expiring_row(id: &[u8], expires: Option<i64>) -> Row { Row { key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, ..counter_row(1, expires) } }
 
 fn expiring(rows: Vec<(Vec<Row>, &[i64])>) -> (View, Vec<ExpiryEntry>) {
     let mut view = with_lifetime();

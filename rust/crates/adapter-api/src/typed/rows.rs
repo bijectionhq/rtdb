@@ -275,8 +275,7 @@ fn decode_row(
     }
     let columns = decode_columns(def, batch, index)?;
     Ok(Row {
-        id: id.to_vec(),
-        place,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: place, suffix: id.to_vec() },
         units: rtdb_typed_model::submit::columnar::row_units(units, index).map_err(invalid)?,
         valid,
         expires,
@@ -314,7 +313,7 @@ impl SubmitRow {
     pub fn put(&self) -> PutRow {
         let row = &self.row;
         PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: row.place.clone(), suffix: row.id.clone() },
+            key: row.key.clone(),
             units: row.units.clone(),
             valid_from: self.valid_from.map(Instant::At),
             valid_to: row.valid.to.map(Instant::At),

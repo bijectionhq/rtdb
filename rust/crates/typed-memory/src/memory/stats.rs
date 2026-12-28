@@ -196,7 +196,7 @@ impl TableStats {
         }
         self.live_rows = stats_step::added(self.live_rows, 1);
         self.live_row_bytes = stats_step::added(self.live_row_bytes, row.held_bytes() as u64);
-        let place_key = hash_tagged_bytes(0x11, &row.place);
+        let place_key = hash_tagged_bytes(0x11, &row.key.prefix);
         self.columns.entry(KEY_PREFIX.to_owned()).or_default().insert(place_key);
         for (name, value) in &row.columns {
             if let Some(key) = hash_scalar_value(value) {
@@ -216,7 +216,7 @@ impl TableStats {
         }
         self.live_rows = stats_step::taken(self.live_rows, 1);
         self.live_row_bytes = stats_step::taken(self.live_row_bytes, row.held_bytes() as u64);
-        forget(self.columns.get_mut(KEY_PREFIX), Some(hash_tagged_bytes(0x11, &row.place)));
+        forget(self.columns.get_mut(KEY_PREFIX), Some(hash_tagged_bytes(0x11, &row.key.prefix)));
         for (name, value) in &row.columns {
             forget(self.columns.get_mut(name), hash_scalar_value(value));
         }
@@ -509,9 +509,9 @@ fn hash_composite_key(row: &Row, columns: &[String]) -> Option<u128> {
     hasher.update(b"rtdb.memstats/composite/v1\0");
     for column in columns {
         if column == ID {
-            feed_sized(&mut hasher, 0x10, &row.id);
+            feed_sized(&mut hasher, 0x10, &row.key.suffix);
         } else if column == KEY_PREFIX {
-            feed_sized(&mut hasher, 0x11, &row.place);
+            feed_sized(&mut hasher, 0x11, &row.key.prefix);
         } else {
             let value = row.columns.get(column)?;
             if !feed_scalar_value(&mut hasher, value) {

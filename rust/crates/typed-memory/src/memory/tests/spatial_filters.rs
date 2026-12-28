@@ -23,7 +23,7 @@ fn definition_with_locations(indexed: bool) -> TableDef {
 
 fn location(id: u8, lon: f64, body: &str, amount: i64, label: &[u8]) -> Row {
     Row {
-        id: vec![id], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, valid: ValidTime::ALWAYS, expires: None,
         units: [b"unit/subject".to_vec()].into(),
         columns: BTreeMap::from([
             ("location".into(), Value::Point { lon: F64(lon), lat: F64(0.0) }),
@@ -114,11 +114,11 @@ fn spatial_groups_and_keyset_pages_use_the_whole_region_and_the_requested_order(
             assert_eq!(answer.result.work[0].access == AccessPath::Spatial, indexed);
         }
         let Answer::Rows { rows, resume: Some(next) } = &first.result.answers[0].answer else { panic!("first page") };
-        assert_eq!(rows.iter().map(|(r, _)| r.id[0]).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(rows.iter().map(|(r, _)| r.key.suffix[0]).collect::<Vec<_>>(), [2, 1]);
         assert!(rows.iter().all(|(r, _)| r.columns.len() == 1 && r.columns.contains_key("body")));
         let last = page(Some(next.clone()));
         let Answer::Rows { rows, resume: None } = &last.result.answers[0].answer else { panic!("last page") };
-        assert_eq!(rows.iter().map(|(r, _)| r.id[0]).collect::<Vec<_>>(), [3]);
+        assert_eq!(rows.iter().map(|(r, _)| r.key.suffix[0]).collect::<Vec<_>>(), [3]);
     }
 }
 
@@ -498,7 +498,7 @@ fn joins_charge_only_emitted_left_projections_even_when_resuming_with_a_skip() {
         let Answer::Joined { left, resume, .. } = exact(&spatial) else { panic!("joined page") };
         assert_eq!(left.rows.len(), 1);
         let ((row, _), _) = &left.rows[0];
-        assert_eq!(row.id, vec![id]);
+        assert_eq!(row.key.suffix, vec![id]);
         assert_eq!(row.columns, BTreeMap::from([("amount".into(), Value::Int64(1))]));
         assert_eq!(resume.as_ref().map(|cursor| cursor.skip), (id < 3).then_some(u32::from(id)));
         let Shape::SpatialJoin { after, .. } = &mut spatial.shape else { unreachable!() };
@@ -540,7 +540,7 @@ fn narrowed_dense_probe_resumes_at_the_expiring_tables_later_evaluation_time() {
         let mut read = complete(db.read(&[request], Some(cut.basis.position()), &ScopeFilter::Database, 1 << 24, Timestamp(20), None)).unwrap();
         let Answer::Joined { left, right, resume, .. } = read.result.answers.remove(0).answer else { panic!("joined page") };
         let pairs = left.rows.iter().zip(right).flat_map(|(((row, _), _), page)| {
-            page.rows.into_iter().map(move |((other, _), _)| (row.id[0], other.id[0]))
+            page.rows.into_iter().map(move |((other, _), _)| (row.key.suffix[0], other.key.suffix[0]))
         }).collect::<Vec<_>>();
         (pairs, resume)
     };
@@ -598,10 +598,10 @@ fn ordered_nearest_pages_filtered_rows_without_a_left_spatial_index_and_charges_
     let Answer::Joined { left, right, resume: Some(next), .. } = answer else { panic!("ordered left continuation") };
     assert!(matches!(next.left, Some(JoinLeft::Rows(_))));
     assert!(left.resume.is_none() && next.skip == 0 && next.right.is_none());
-    assert_eq!(left.rows.iter().map(|((r, _), _)| r.id[0]).collect::<Vec<_>>(), [4, 3]);
+    assert_eq!(left.rows.iter().map(|((r, _), _)| r.key.suffix[0]).collect::<Vec<_>>(), [4, 3]);
     assert!(left.rows.iter().all(|((r, _), score)| *score == F64(0.0)
         && r.columns == BTreeMap::from([("body".into(), Value::Utf8("open".into()))])));
-    assert_eq!(right[0].rows[0].0.0.id, [7]);
+    assert_eq!(right[0].rows[0].0.0.key.suffix, [7]);
     assert_eq!(right[0].rows[0].0.0.columns, BTreeMap::from([("amount".into(), Value::Int64(1))]));
     assert!(right[1].rows.is_empty() && right[1].resume.is_none());
     assert_eq!(first.result.work[0].join.unwrap().right_probes, 1);
@@ -618,8 +618,8 @@ fn ordered_nearest_pages_filtered_rows_without_a_left_spatial_index_and_charges_
     let last = run(&request, None).unwrap();
     let Answer::Joined { left, right, resume: None, .. } = &last.result.answers[0].answer else { panic!("last page") };
     assert_eq!(left.rows.len(), 1);
-    assert_eq!(left.rows[0].0.0.id, [1]);
-    assert_eq!(right[0].rows[0].0.0.id, [8]);
+    assert_eq!(left.rows[0].0.0.key.suffix, [1]);
+    assert_eq!(right[0].rows[0].0.0.key.suffix, [8]);
     for change in 0..4 {
         let mut bad = request.clone();
         let Shape::NearestJoin { left, after: Some(cursor), .. } = &mut bad.shape else { unreachable!() };

@@ -7,6 +7,8 @@ The private relay witness travels outside that public frame.
 The adapter API owns the single RtdbClient transport for statement and structured requests.
 It submits rtdb.v1.QueryRequest and consumes rtdb.v1.QueryFrame.
 Both planners take their exact and minimum positions from the same selector and database identity.
+A row image carries one PrimaryKey through storage, projection, ranking and replay.
+The key remains available when the projection omits every user column.
 Statements use an explicit latest selector for the applied head, leaving omission for a linearizable read.
 Changing either identity or selector invalidates a statement continuation.
 Capabilities returns the append envelope, feature names, revisions, stream features and limits in one response.

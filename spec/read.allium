@@ -4,6 +4,7 @@
 -- A scan is the sole command on its stream.
 -- A subscription starts with Open and accepts only interest and authority commands after that.
 -- Query admits one v1 QueryRequest for one database.
+-- A projected row preserves the entire primary key of its stored image even when it omits key columns.
 -- A statement and a structured read both name an exact or minimum position with the issuing database id.
 -- An omitted selector reads a linearizable head.
 -- A statement may also select the latest applied state or a historical system time by name.

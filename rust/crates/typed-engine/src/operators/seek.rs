@@ -277,7 +277,7 @@ impl OrderedWindow {
     }
 
     pub fn admits_row(&self, columns: &[String], row: &rtdb_typed_model::model::Row) -> bool {
-        ordered_row_key(columns, row).is_some_and(|key| self.ranges(&row.place).any(|range| KeySpan::of(&range).holds(&key)))
+        ordered_row_key(columns, row).is_some_and(|key| self.ranges(&row.key.prefix).any(|range| KeySpan::of(&range).holds(&key)))
     }
 
     pub fn is_restricted(&self) -> bool {
@@ -408,7 +408,7 @@ impl OrderedPage {
     /// the row filter can be discharged by the index constraints. A tied
     /// key can still have pieces on either side of the continuation.
     pub fn matches_candidate(&self, predicate: &Predicate, order: &[OrderKey], after: Option<&Keyset>, row: &Row) -> bool {
-        let place_and_valid = predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid);
+        let place_and_valid = predicate.admits_place(&row.key.prefix) && predicate.valid.admits(&row.valid);
         let pred_ok = if self.predicate_in_ranges { place_and_valid } else { predicate.matches(row) };
         let precedes = after.is_none_or(|cursor| cursor.precedes_row(order, row));
         seek_step::candidate_row_admitted(self.predicate_in_ranges, place_and_valid, pred_ok, precedes)
@@ -457,9 +457,9 @@ impl OrderedPage {
 
 pub fn ordered_row_key(columns: &[String], row: &rtdb_typed_model::model::Row) -> Option<Vec<u8>> {
     let values = columns.iter().map(|column| row.columns.get(column).unwrap_or(&Value::Null));
-    let mut key = ordered_tuple_key(&row.place, values)?;
-    key.reserve(row.id.len().saturating_add(2));
-    ordered_bytes(&row.id, &mut key);
+    let mut key = ordered_tuple_key(&row.key.prefix, values)?;
+    key.reserve(row.key.suffix.len().saturating_add(2));
+    ordered_bytes(&row.key.suffix, &mut key);
     Some(key)
 }
 
@@ -689,7 +689,7 @@ mod tests {
         let decimal = |unscaled, scale| Value::Decimal { scale, unscaled };
         let test = |op, value| Filter::Compare { column: field(), op, value };
         let row = |n| Row {
-            id: b"a".to_vec(), place: b"p".to_vec(), valid: Default::default(), expires: None, units: BTreeSet::new(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, valid: Default::default(), expires: None, units: BTreeSet::new(),
             columns: std::collections::BTreeMap::from([("n".to_owned(), Value::Int64(n))]),
         };
         for filter in [
@@ -788,8 +788,7 @@ mod tests {
         assert_eq!(range.0, tuple);
         let entry = |id: u8, rank: Option<i64>| {
             let mut row = Row {
-                id: vec![id],
-                place: place.to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] },
                 columns: [("part".to_owned(), part.clone())].into(),
                 units: BTreeSet::new(),
                 valid: ValidTime::ALWAYS,

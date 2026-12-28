@@ -2517,9 +2517,9 @@ fn pick_bit_from_mask(rng: &mut SplitMix64, mask: u16) -> u8 {
 fn canonicalize_row(row: Row) -> CanonicalRow {
     let place_idx = PLACES
         .iter()
-        .position(|p| *p == row.place.as_slice())
+        .position(|p| *p == row.key.prefix.as_slice())
         .expect("known place") as u8;
-    let entity_id = row.id[0];
+    let entity_id = row.key.suffix[0];
     let Value::Utf8(body) = row.columns.get("body").expect("body column") else {
         panic!("expected Utf8 body");
     };

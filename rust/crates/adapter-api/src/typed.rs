@@ -937,7 +937,7 @@ fn typed_row(row: &proto::query::staged::Row) -> Result<Row, Status> {
     let valid = ValidTime::new(row.valid_from_micros.unwrap_or(i64::MIN), row.valid_to_micros)
         .ok_or_else(|| invalid("an empty typed valid-time range"))?;
     Ok(Row {
-        id: key.suffix, place: key.prefix, units: row.units.iter().map(|unit| unit.to_vec()).collect(),
+        key, units: row.units.iter().map(|unit| unit.to_vec()).collect(),
         valid, expires: row.expires_micros, columns,
     })
 }

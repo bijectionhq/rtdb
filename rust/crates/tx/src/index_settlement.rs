@@ -399,8 +399,7 @@ mod tests {
         let tx_key = TransactionKey { tx_id: TxId(3), system_time: now.system_time };
         let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key, memory)?;
         let typed_row = Row {
-            id: b"n1".to_vec(),
-            place: b"home".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"n1".to_vec() },
             units: Default::default(),
             valid: ValidTime::ALWAYS,
             expires: None,

@@ -82,7 +82,7 @@ impl Column {
 
     fn read_system(&self, row: &Row) -> Value {
         match self {
-            Self::Id => Value::Id(row.id.clone()),
+            Self::Id => Value::Id(row.key.suffix.clone()),
             Self::Units => Value::List(row.units.iter().map(|unit| Value::Binary(unit.clone())).collect()),
             Self::ValidFrom => Value::Timestamp(row.valid.from),
             Self::ValidTo => row.valid.to.map_or(Value::Null, Value::Timestamp),
@@ -150,7 +150,7 @@ impl Keyset {
     }
 
     pub fn of_page(order: &[OrderKey], row: &Row, include_place: bool, include_valid: bool) -> Self {
-        Self::of(order, row).with_ties(&row.place, row.valid.from, include_place, include_valid)
+        Self::of(order, row).with_ties(&row.key.prefix, row.valid.from, include_place, include_valid)
     }
 
     /// Extend the order values and id. Neither tie follows the direction of a sort column.
@@ -196,7 +196,7 @@ impl Keyset {
         let ordering = Self::compare_prefix(order, order.len() + 1, |index| {
             order.get(index).map_or(&Column::Id, |key| &key.column).value(row)
         }, self);
-        page::row_follows(ordering, (row.place.as_slice(), self.place(order)), (row.valid.from, self.valid_start(order)))
+        page::row_follows(ordering, (row.key.prefix.as_slice(), self.place(order)), (row.valid.from, self.valid_start(order)))
     }
 
     pub fn place(&self, order: &[OrderKey]) -> Option<&[u8]> {
@@ -605,7 +605,7 @@ pub struct Predicate {
 
 impl Predicate {
     pub fn matches(&self, row: &Row) -> bool {
-        self.matches_columns(&row.place, &row.valid, &|column| column.read(row))
+        self.matches_columns(&row.key.prefix, &row.valid, &|column| column.read(row))
     }
 
     /// The caller exposes logical units and has already resolved visibility.
@@ -874,7 +874,7 @@ impl ErasedAddresses<'_> {
     }
 
     pub fn admits_row(&self, row: &Row) -> bool {
-        may_hold(self.predicate.valid.admits(&row.valid), self.address(&row.place, &row.id), false)
+        may_hold(self.predicate.valid.admits(&row.valid), self.address(&row.key.prefix, &row.key.suffix), false)
     }
 
     fn address(&self, place: &[u8], id: &[u8]) -> Address {
@@ -897,7 +897,7 @@ mod tests {
 
     fn row(id: &[u8], place: &[u8], n: i64) -> Row {
         Row {
-            id: id.to_vec(), place: place.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
+            key: crate::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("n".to_owned(), Value::Int64(n))]),
         }
     }
@@ -1189,8 +1189,7 @@ mod vectors {
         if let Some(n) = json["n"].as_i64() { columns.insert("n".to_owned(), Value::Int64(n)); }
         if let Some(s) = json["s"].as_str() { columns.insert("s".to_owned(), Value::Utf8(s.to_owned())); }
         Row {
-            id: bytes(&json["id"]),
-            place: bytes(&json["place"]),
+            key: crate::model::PrimaryKey { prefix: bytes(&json["place"]), suffix: bytes(&json["id"]) },
             units: BTreeSet::new(),
             valid: ValidTime { from: valid[0].as_i64().expect("a valid start"), to: valid[1].as_i64() },
             expires: json["expires"].as_i64(),
@@ -1269,7 +1268,7 @@ mod vectors {
         for case in vectors["matches"].as_array().expect("matches") {
             let predicate = predicate(&case["predicate"]);
             let selected: BTreeSet<(Vec<u8>, Vec<u8>)> =
-                rows.iter().filter(|row| predicate.matches(row)).map(|row| (row.place.clone(), row.id.clone())).collect();
+                rows.iter().filter(|row| predicate.matches(row)).map(|row| (row.key.prefix.clone(), row.key.suffix.clone())).collect();
             let expected: BTreeSet<(Vec<u8>, Vec<u8>)> = case["rows"].as_array().expect("expected rows").iter()
                 .map(|pair| (bytes(&pair[0]), bytes(&pair[1])))
                 .collect();

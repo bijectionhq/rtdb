@@ -407,7 +407,7 @@ impl Observations {
     fn rows(rows: Vec<Row>, expected: &[(Vec<u8>, Vec<u8>, BTreeMap<String, Value>)]) {
         assert_eq!(rows.len(), expected.len());
         for (row, (place, id, cells)) in rows.into_iter().zip(expected) {
-            assert_eq!((&row.place, &row.id), (place, id));
+            assert_eq!((&row.key.prefix, &row.key.suffix), (place, id));
             for (name, value) in cells {
                 let equal = row.columns.get(name).map(|found| found == value);
                 assert!(checks::cell(equal, matches!(value, Value::Null)), "{name}: expected {value:?}");
@@ -556,7 +556,7 @@ impl Observations {
         let page = read.count_contributors.expect("the answer has a count contributor page");
         assert!(checks::contributor_page(page.more, page.rows.len(), rows.len()));
         for ((contributor, position), row) in page.rows.iter().zip(rows) {
-            assert_eq!((&contributor.place, &contributor.id), (&row.place, &row.id));
+            assert_eq!((&contributor.place, &contributor.id), (&row.key.prefix, &row.key.suffix));
             assert_eq!(contributor.units, row.units);
             assert_eq!(contributor.valid, row.valid);
             assert_eq!(contributor.columns, row.columns);
@@ -624,7 +624,7 @@ impl Observations {
             let after = checks::after_image(&change.action);
             for row in change.before.iter().chain(after) {
                 assert!(admitted.matches(row));
-                assert_eq!((&row.place, &row.id), (&change.place, &change.id));
+                assert_eq!((&row.key.prefix, &row.key.suffix), (&change.place, &change.id));
             }
         }
     }

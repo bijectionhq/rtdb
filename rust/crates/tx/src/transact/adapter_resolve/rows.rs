@@ -193,7 +193,7 @@ pub(super) fn sought_versions<R>(
             rows
         }
     };
-    Ok(row_history::sought_rows(rows, Sought::Any, |(row, _)| (predicate.admits_place(&row.place), row.expires)))
+    Ok(row_history::sought_rows(rows, Sought::Any, |(row, _)| (predicate.admits_place(&row.key.prefix), row.expires)))
 }
 
 /// The keys of the rows that `unit` names, at the places that the predicate admits.
@@ -457,7 +457,7 @@ fn rows_that_expired(
     for (id, events) in standing(view, &table, keys)? {
         rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
     }
-    Ok(row_history::sought_rows(rows, Sought::Ending { clock: clock.0 }, |row| (predicate.admits_place(&row.place), row.expires)))
+    Ok(row_history::sought_rows(rows, Sought::Ending { clock: clock.0 }, |row| (predicate.admits_place(&row.key.prefix), row.expires)))
 }
 
 #[test]

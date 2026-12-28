@@ -311,7 +311,7 @@ impl<'a> Images<'a> {
         if let Some(&index) = self.by_ref.get(&address) {
             return Ok(index);
         }
-        let key = (row.place.as_slice(), row.id.as_slice(), row.valid.from, row.valid.to, row.expires, &row.columns);
+        let key = (row.key.prefix.as_slice(), row.key.suffix.as_slice(), row.valid.from, row.valid.to, row.expires, &row.columns);
         let index = match self.by_value.entry(key) {
             std::collections::btree_map::Entry::Occupied(held) => *held.get(),
             std::collections::btree_map::Entry::Vacant(slot) => {
@@ -567,7 +567,7 @@ impl ChangeImage {
     fn fits(&self, demand: &ChangeProjection, place: &[u8], id: &[u8]) -> bool {
         let row = &self.row;
         self.projected == matches!(demand, ChangeProjection::Columns(_))
-            && matches_projection(row, demand) && row.place == place && row.id == id && row.units.is_empty()
+            && matches_projection(row, demand) && row.key.prefix == place && row.key.suffix == id && row.units.is_empty()
     }
 }
 
@@ -915,7 +915,7 @@ mod tests {
         let value = "x".repeat(1 << 18);
         let original = value.as_ptr();
         let row = Row {
-            id: b"k".to_vec(), place: b"p".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("notes".into(), Value::Utf8(value))]),
         };
         let mut slot = ImageSlot { image: Some(ChangeImage { row, projected: true }), remaining: 2 };
@@ -982,17 +982,17 @@ mod tests {
             primary_key: vec!["_id".into()], partition_by: None,
         }))]);
         let row = |id: u8, text: &str| Row {
-            id: vec![id], place: b"one".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("text".into(), Value::Utf8(text.into()))]),
         };
         let event = |before: Vec<Row>, after: Row| InterestChange {
             transition: None, replaced: Replaced::NotStated, interest: 7,
             writer_receipt: Some(proto::ChangeWriterReceipt {
                 commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: Some(9), time_micros: Some(12) }),
-                event_key: Bytes::from(vec![after.id[0]; 32]),
+                event_key: Bytes::from(vec![after.key.suffix[0]; 32]),
             }),
             change: HostedChange::Row(RowChange {
-                table: table.clone(), place: after.place.clone(), id: after.id.clone(), before, action: ChangeAction::Put(after),
+                table: table.clone(), place: after.key.prefix.clone(), id: after.key.suffix.clone(), before, action: ChangeAction::Put(after),
             }),
         };
         let mut delete = event(Vec::new(), row(2, "last version"));

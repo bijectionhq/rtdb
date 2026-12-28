@@ -492,7 +492,7 @@ fn fused_answer(
         let row = &hit.row.0;
         Hit {
             key: RankedHitKey {
-                score: *score, table: Some(&hit.table), id: &row.id, place: &row.place, valid_from: row.valid.from(),
+                score: *score, table: Some(&hit.table), id: &row.key.suffix, place: &row.key.prefix, valid_from: row.valid.from(),
             },
             ranks: &hit.ranks,
         }
@@ -1043,8 +1043,7 @@ mod tests {
             primary_key: vec!["_id".into()], partition_by: None,
         };
         let row = Row {
-            id: b"item-1".to_vec(),
-            place: b"us".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"item-1".to_vec() },
             units: BTreeSet::from([b"u1".to_vec()]),
             valid: ValidTime { from: 100, to: Some(200) },
             expires: Some(500),

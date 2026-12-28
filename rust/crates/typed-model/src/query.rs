@@ -165,7 +165,7 @@ impl Projection {
     /// The answer's own copy of `row`. A column it does not carry is never copied.
     pub fn copy(&self, row: &Row) -> Row {
         Row {
-            id: row.id.clone(), place: row.place.clone(), units: row.units.clone(), valid: row.valid, expires: row.expires,
+            key: row.key.clone(), units: row.units.clone(), valid: row.valid, expires: row.expires,
             columns: row.columns.iter().filter(|(name, _)| self.keeps(name)).map(|(name, value)| (name.clone(), value.clone())).collect(),
         }
     }
@@ -1210,7 +1210,7 @@ mod tests {
 
     fn row(id: &[u8], place: &[u8], n: i64, body: &str) -> (Row, ()) {
         (Row {
-            id: id.to_vec(), place: place.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
+            key: crate::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("n".into(), Value::Int64(n)), ("body".into(), Value::Utf8(body.into()))]),
         }, ())
     }
@@ -1482,7 +1482,7 @@ mod tests {
             vector_row(b"aligned", b"q", [2.0, 0.0]),
         ];
         let (page, served) = vector_page(&query, &candidates, &[]).unwrap();
-        let scores: Vec<_> = page.rows.iter().map(|((row, ()), score)| (row.id.as_slice(), score.0)).collect();
+        let scores: Vec<_> = page.rows.iter().map(|((row, ()), score)| (row.key.suffix.as_slice(), score.0)).collect();
         assert_eq!(scores, [(b"aligned".as_slice(), 0.0), (b"orthogonal".as_slice(), 1.0), (b"opposite".as_slice(), 2.0)]);
         assert!(served.exact);
     }
@@ -1499,11 +1499,11 @@ mod tests {
             vector_row(b"a", b"q", [0.0, 2.0]),
         ];
         let (page, served) = vector_page(&read, &rows, &[]).unwrap();
-        assert_eq!(page.rows[0].0.0.id, b"a");
+        assert_eq!(page.rows[0].0.0.key.suffix, b"a");
         assert_eq!(served.examined, 2);
         let nearest = vector_row(b"new", b"q", [1.0, 0.0]);
         let (page, _) = vector_page(&read, &rows, &[nearest]).unwrap();
-        assert_eq!(page.rows[0].0.0.id, b"new");
+        assert_eq!(page.rows[0].0.0.key.suffix, b"new");
 
         let approximate = vector_query(Some(Nearness::Approximate { recall: F64(0.5) }));
         let def = vector_def();
@@ -1522,7 +1522,7 @@ mod tests {
         let mut read = vector_query(Some(Nearness::Exact));
         let (first, served) = vector_page(&read, &visible, &[]).unwrap();
         assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 5002, beyond: 0, after_approximate: false });
-        assert_eq!(first.rows[0].0.0.place.as_slice(), b"p");
+        assert_eq!(first.rows[0].0.0.key.prefix.as_slice(), b"p");
         assert_eq!(first.rows[0].1, F64(0.0));
         let cursor = first.resume.unwrap();
         let Shape::Vector { after, .. } = &mut read.shape else { unreachable!() };
@@ -1532,7 +1532,7 @@ mod tests {
         assert_eq!(read.vector_rank::<()>(&vector_def(), cut(8), [3; 32]).err().unwrap().kind, stale);
         assert_eq!(read.vector_rank::<()>(&vector_def(), cut(7), [4; 32]).err().unwrap().kind, stale);
         let (second, _) = vector_page(&read, &visible, &[]).unwrap();
-        assert_eq!(second.rows[0].0.0.place.as_slice(), b"q");
+        assert_eq!(second.rows[0].0.0.key.prefix.as_slice(), b"q");
         assert_eq!(second.rows[0].1, F64(0.0));
         let Shape::Vector { after, .. } = &mut read.shape else { unreachable!() };
         *after = second.resume;
@@ -1547,7 +1547,7 @@ mod tests {
         let mut visible: Vec<_> = (0..256).map(|id: u32| vector_row(&id.to_be_bytes(), b"p", [0.0, 1.0])).collect();
         visible.push(vector_row(b"winner", b"p", [1.0, 0.0]));
         let (page, served) = vector_page(&vector_query(Some(mode)), &visible, &[]).unwrap();
-        assert_eq!(page.rows[0].0.0.id, b"winner");
+        assert_eq!(page.rows[0].0.0.key.suffix, b"winner");
         assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode, exact: true, bound: F64(2.0), examined: 257, beyond: 0, after_approximate: false });
     }
 
@@ -1582,7 +1582,7 @@ mod tests {
         let mut ranking = ranking.calibrated();
         for (row, extra) in &visible { ranking.add(row, extra, None, &mut Workspace::unlimited()).unwrap(); }
         let Answer::Nearest { page, served } = ranking.finish_calibrated(Some(1.5)).unwrap() else { unreachable!() };
-        assert_eq!(page.rows[0].0.0.id, b"b");
+        assert_eq!(page.rows[0].0.0.key.suffix, b"b");
         assert!(!served.exact);
         assert_eq!((served.examined, served.beyond), (2, 0));
 
@@ -1605,7 +1605,7 @@ mod tests {
                 let mut ranking = ranking.calibrated();
                 for (row, extra) in &visible { ranking.add(row, extra, None, &mut Workspace::unlimited()).unwrap(); }
                 let Answer::Nearest { page, served } = ranking.finish_calibrated(bound).unwrap() else { unreachable!() };
-                seen.push((page.rows[0].0.0.id.clone(), served.exact, served.after_approximate));
+                seen.push((page.rows[0].0.0.key.suffix.clone(), served.exact, served.after_approximate));
                 let Shape::Vector { after, .. } = &mut read.shape else { unreachable!() };
                 *after = page.resume;
             }
@@ -1634,7 +1634,7 @@ mod tests {
         ranking.add(&vector_row(b"a", b"p", [0.0, 1.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
         assert!(ranking.certifies_page(1.5));
         let Answer::Nearest { page, served } = ranking.finish_calibrated(Some(1.5)).unwrap() else { unreachable!() };
-        assert_eq!(page.rows[1].0.0.id, b"a");
+        assert_eq!(page.rows[1].0.0.key.suffix, b"a");
         assert!(!served.exact);
     }
 
@@ -1685,14 +1685,14 @@ mod tests {
         let read = with_ceiling(vector_query(Some(Nearness::Exact)), 1.0, 2);
         assert!(read.check(&vector_def()).is_ok());
         let (first, served) = vector_page(&read, &visible, &[]).unwrap();
-        let ids: Vec<_> = first.rows.iter().map(|((row, ()), _)| row.id.clone()).collect();
+        let ids: Vec<_> = first.rows.iter().map(|((row, ()), _)| row.key.suffix.clone()).collect();
         assert_eq!(ids, [b"near".to_vec(), b"edge".to_vec()], "distance exactly at the ceiling is included");
         assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 203, beyond: 200, after_approximate: false });
         let mut next = read.clone();
         let Shape::Vector { after, .. } = &mut next.shape else { unreachable!() };
         *after = first.resume.clone();
         let (second, _) = vector_page(&next, &visible, &[]).unwrap();
-        assert_eq!(second.rows.iter().map(|((row, ()), _)| row.id.clone()).collect::<Vec<_>>(), [b"tied".to_vec()]);
+        assert_eq!(second.rows.iter().map(|((row, ()), _)| row.key.suffix.clone()).collect::<Vec<_>>(), [b"tied".to_vec()]);
         assert!(second.resume.is_none());
         // The same cursor under another ceiling names another ranking.
         let mut moved = with_ceiling(vector_query(Some(Nearness::Exact)), 1.5, 2);
@@ -1771,7 +1771,7 @@ mod tests {
         let visible = [vector_row(b"a", b"p", [-1.0, 0.0]), vector_row(b"b", b"p", [0.0, 1.0])];
         let staged = [vector_row(b"c", b"p", [1.0, 0.0])];
         let (page, served) = vector_page(&read, &visible, &staged).unwrap();
-        assert_eq!(page.rows[0].0.0.id.as_slice(), b"c");
+        assert_eq!(page.rows[0].0.0.key.suffix.as_slice(), b"c");
         assert_eq!(page.rows[0].1, F64(0.0));
         assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode, exact: true, bound: F64(2.0), examined: 3, beyond: 0, after_approximate: false });
 

@@ -190,9 +190,9 @@ impl JoinKeyColumn {
     /// Only a declared text identity admits conversion, never a binary or reference cell.
     fn key(&self, row: &Row, target: &Self) -> Result<Option<WrittenValue>, RefillReason> {
         let value = match self {
-            Self::Utf8Id => Some(text_identity_key(&row.id, target.domain())?),
-            Self::Id => Some(Value::Id(row.id.clone())),
-            Self::Place => Some(Value::Binary(row.place.clone())),
+            Self::Utf8Id => Some(text_identity_key(&row.key.suffix, target.domain())?),
+            Self::Id => Some(Value::Id(row.key.suffix.clone())),
+            Self::Place => Some(Value::Binary(row.key.prefix.clone())),
             Self::Field(name) | Self::NullableField { name, .. } => field_key(row.columns.get(name), target.domain())?,
         };
         let Some(value) = value else { return Ok(None) };
@@ -208,8 +208,8 @@ impl JoinKeyColumn {
 
     fn borrowed_bytes(&self, row: &Row) -> Result<u64, RefillReason> {
         match self {
-            Self::Id | Self::Utf8Id => value_bytes(row.id.len()),
-            Self::Place => value_bytes(row.place.len()),
+            Self::Id | Self::Utf8Id => value_bytes(row.key.suffix.len()),
+            Self::Place => value_bytes(row.key.prefix.len()),
             Self::Field(name) | Self::NullableField { name, .. } =>
                 Ok(row.columns.get(name).unwrap_or(&Value::Null).held_bytes() as u64),
         }
@@ -1403,7 +1403,7 @@ impl RankedSeedSession {
                 bytes = sum_bytes(&[bytes, times(slots as u64, rtdb_typed_model::workspace::entry_bytes::<String, Value>() as u64)?])?;
             }
             // item, seen, rank comparison, previous rank and optional intern key
-            let key = sum_bytes(&[row.id.len() as u64, row.place.len() as u64])?;
+            let key = sum_bytes(&[row.key.suffix.len() as u64, row.key.prefix.len() as u64])?;
             bytes = sum_bytes(&[bytes, times(key, 5)?, table.schema.len() as u64,
                 table.name.len() as u64, 1024, times(terms as u64, 32)?])?;
         }
@@ -1862,7 +1862,7 @@ impl RepairShape<'_> {
     // touch old residents. None of their Arc payloads is copied.
     fn resident_bytes(&self, table: &TableName, row: &Row) -> Result<u64, RefillReason> {
         let key = sum_bytes(&[table.schema.len() as u64, table.name.len() as u64,
-            row.id.len() as u64, row.place.len() as u64])?;
+            row.key.suffix.len() as u64, row.key.prefix.len() as u64])?;
         let mut size = times(sum_bytes(&[key, 128])?, 2)?;
         if self.touches_left {
             // apply_consolidated overlaps previous and next snapshots with
@@ -2360,7 +2360,7 @@ fn spatial_changes<R: Clone + PartialEq>(
                 changes.push(TopKChange::Delete { key: (id.clone(), place.clone()) });
             }
             Told::Put(after, prior) => {
-                let held = operator.contains_key(&(after.row.id.clone(), after.row.place.clone()));
+                let held = operator.contains_key(&(after.row.key.suffix.clone(), after.row.key.prefix.clone()));
                 changes.extend(spatial_put(&tests, scorer, after, prior, held, &images, || kept(ordinal, after))?);
             }
         }
@@ -2370,7 +2370,7 @@ fn spatial_changes<R: Clone + PartialEq>(
 
 /// The deletions of the rows that left, each of them by its own image.
 fn spatial_departures<R>(images: &[&Row]) -> Vec<SpatialChange<R>> {
-    images.iter().map(|prior| TopKChange::Delete { key: (prior.id.clone(), prior.place.clone()) }).collect()
+    images.iter().map(|prior| TopKChange::Delete { key: (prior.key.suffix.clone(), prior.key.prefix.clone()) }).collect()
 }
 
 /// What a covered put does, after the departure of a row that it moved. `held` says that the window has a row at its address.
@@ -2388,7 +2388,7 @@ fn spatial_put<R>(
     } else {
         None
     };
-    let key = (after.row.id.clone(), after.row.place.clone());
+    let key = (after.row.key.suffix.clone(), after.row.key.prefix.clone());
     changes.push(match rank {
         Some(rank) => TopKChange::Upsert { key, score: rank, row: kept() },
         None => TopKChange::Delete { key },
@@ -3022,14 +3022,14 @@ impl PartnerReader<'_> {
     /// The place of a row that the partner side selects, once it agrees with every other read of it.
     fn place(&self, slots: &PartnerSlots<'_>, row: &Row, origin: AdapterOrigin) -> Result<PartnerRowPlace, RefillReason> {
         let partner = self.partner;
-        if !ranked_state_w29_step::partner_row_is_selected(partner.predicate.admits_place(&row.place), self.tests.check(row).map_err(|_| RefillReason::InvalidSeed)?) {
+        if !ranked_state_w29_step::partner_row_is_selected(partner.predicate.admits_place(&row.key.prefix), self.tests.check(row).map_err(|_| RefillReason::InvalidSeed)?) {
             return Err(RefillReason::InvalidSeed);
         }
         let join_key = partner.right_key(row)?.ok_or(RefillReason::InvalidSeed)?;
         if !slots.cached_keys.contains(&join_key) {
             return Err(RefillReason::InvalidSeed);
         }
-        let row_key = (row.id.clone(), row.place.clone());
+        let row_key = (row.key.suffix.clone(), row.key.prefix.clone());
         if let Some(prior) = self.shared.and_then(|rows| rows.get(&row_key))
             && !prior.agrees(self.ranked_fetch.ok_or(RefillReason::InvalidSeed)?, self.fetch, row, origin)
         {
@@ -3307,7 +3307,7 @@ fn ingest_spatial_page(
     let tests = ranked_tests(&leg.predicate)?;
     for ((row, origin), page_score) in rows {
         let rank = spatial_seed_rank(&tests, scorer, &row)?;
-        let key = (row.id.clone(), row.place.clone());
+        let key = (row.key.suffix.clone(), row.key.prefix.clone());
         let next = RankedKey::new(TopKOrder::Ascending, rank, key.clone());
         if !ranked_state_w31_step::seed_row_fits(rank.score == page_score, prev.as_ref().map(|prev| next > *prev)) {
             return Err(RefillReason::InvalidSeed);
@@ -3350,7 +3350,7 @@ fn ingest_vector_page(
     for ((row, origin), page_score) in rows {
         check_clear_row(&row)?;
         let same_score = eval_vector_row(&tests, leg, query_f32, &row)? == VectorRowState::Candidate(page_score);
-        let key = (row.id.clone(), row.place.clone());
+        let key = (row.key.suffix.clone(), row.key.prefix.clone());
         let next = RankedKey::new(TopKOrder::Ascending, page_score, key.clone());
         if !ranked_state_w31_step::seed_row_fits(same_score, prev.as_ref().map(|prev| next > *prev)) {
             return Err(RefillReason::InvalidSeed);
@@ -3394,7 +3394,7 @@ fn ingest_text_page(
     for ((row, origin), page_score) in rows {
         let candidate = text_seed_candidate(&tests, leg, query, terms, &row)?;
         let same_score = score_text_candidate(corpus, terms, &candidate) == page_score;
-        let key = (row.id.clone(), row.place.clone());
+        let key = (row.key.suffix.clone(), row.key.prefix.clone());
         let next = ranked(page_score, &key);
         if !ranked_state_w31_step::seed_row_fits(same_score, prev.as_ref().map(|prev| next > *prev)) {
             return Err(RefillReason::InvalidSeed);
@@ -4022,17 +4022,17 @@ fn partner_seed_entry_bytes(partner: &JoinedPartnerSpec, row: &Row) -> Result<Pa
     // Keyset::of_page(order, row, true, false), including repeated order fields.
     // check_clear_row excludes units before this point.
     let mut ks = sum_bytes(&[std::mem::size_of::<Keyset>() as u64,
-        value_bytes(row.id.len())?, value_bytes(row.place.len())?])?;
+        value_bytes(row.key.suffix.len())?, value_bytes(row.key.prefix.len())?])?;
     for order in &partner.right_order {
         let bytes = match &order.column {
-            Column::Id => value_bytes(row.id.len())?,
+            Column::Id => value_bytes(row.key.suffix.len())?,
             Column::Field(name) => row.columns.get(name).unwrap_or(&Value::Null).held_bytes() as u64,
             Column::Units | Column::ValidFrom | Column::ValidTo | Column::Expires => value_bytes(0)?,
         };
         ks = sum_bytes(&[ks, bytes])?;
     }
     let join = partner.right_key_column.borrowed_bytes(row)?;
-    let index = sum_bytes(&[ks, ks, join, join, row.id.len() as u64, row.place.len() as u64, 256])?;
+    let index = sum_bytes(&[ks, ks, join, join, row.key.suffix.len() as u64, row.key.prefix.len() as u64, 256])?;
     let payload = if shows_right(partner.mode) {
         sum_bytes(&[partner.project.held_bytes(row) as u64, std::mem::size_of::<AdapterOrigin>() as u64, 16])?
     } else {
@@ -4111,7 +4111,7 @@ fn covers(predicate: &Predicate, table: &TableName, place: &[u8]) -> bool {
 
 /// Whether the first of `images` is of the row at `place` that is named `id`.
 fn is_own_image(images: &[&Row], place: &[u8], id: &[u8]) -> bool {
-    images.first().is_some_and(|prior| prior.place == place && prior.id == id)
+    images.first().is_some_and(|prior| prior.key.prefix == place && prior.key.suffix == id)
 }
 
 /// What `event` says of the rows that `predicate` covers, with the covered prior images that it carries. None where it is about
@@ -4123,12 +4123,12 @@ fn seen<'e>(
     let (seen, images) = match event {
         RankedChangeEvent::Touched { table, place } => (Seen::Touched { covered: covers(predicate, table, place) }, Vec::new()),
         RankedChangeEvent::Put { table, after, before } => {
-            let covered = covers(predicate, table, &after.row.place);
+            let covered = covers(predicate, table, &after.row.key.prefix);
             if covered {
                 check_clear_row(&after.row)?;
             }
-            let images: Vec<&Row> = before.iter().filter(|prior| covers(predicate, table, &prior.place)).collect();
-            let same = is_own_image(&images, &after.row.place, &after.row.id);
+            let images: Vec<&Row> = before.iter().filter(|prior| covers(predicate, table, &prior.key.prefix)).collect();
+            let same = is_own_image(&images, &after.row.key.prefix, &after.row.key.suffix);
             (Seen::Put { after, covered, images: images.len(), same }, images)
         }
         RankedChangeEvent::Delete { table, place, id, before } => {
@@ -4165,7 +4165,7 @@ fn departures<S, R>(
     images: &[&Row], state: &impl Fn(&Row) -> Result<S, RefillReason>,
 ) -> Result<Vec<RankedRowChange<S, R>>, RefillReason> {
     images.iter().map(|prior| {
-        Ok(RankedRowChange::Delete { id: prior.id.clone(), place: prior.place.clone(), before: PriorRowState::Known(state(prior)?) })
+        Ok(RankedRowChange::Delete { id: prior.key.suffix.clone(), place: prior.key.prefix.clone(), before: PriorRowState::Known(state(prior)?) })
     }).collect()
 }
 
@@ -4201,7 +4201,7 @@ fn row_changes<S, R>(
                 changes.extend(moves(prior, &images, &state)?);
                 let before = prior_state(prior, &images, &state)?;
                 let row = kept(ordinal, after, &next);
-                let (id, place) = (after.row.id.clone(), after.row.place.clone());
+                let (id, place) = (after.row.key.suffix.clone(), after.row.key.prefix.clone());
                 changes.push(RankedRowChange::Upsert { id, place, before, after: next, row });
             }
             Told::Deleted { at: RankedRowAt { id, place }, known } => {
@@ -4258,7 +4258,7 @@ fn partner_row_changes(
 
 /// The digest of what a reader sees of `row`. No field of a row is left out but the columns that `output` does not keep.
 fn row_digest(output: &Projection, row: &Row) -> [u8; 32] {
-    let Row { id, place, units, valid, expires, columns } = row;
+    let Row { key: rtdb_typed_model::model::PrimaryKey { prefix: place, suffix: id }, units, valid, expires, columns } = row;
     let kept = || columns.iter().filter(|(name, _)| output.keeps(name));
     let mut writer = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.maintained.ranked-answer-row.v1\0");
     writer.value(&(id, place, units, valid, expires, kept().count() as u64));
@@ -4337,8 +4337,7 @@ mod tests {
 
     fn mk_row(id: &str, place: &str, cols: impl IntoIterator<Item = (&'static str, Value)>) -> Row {
         Row {
-            id: id.as_bytes().to_vec(),
-            place: place.as_bytes().to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place.as_bytes().to_vec(), suffix: id.as_bytes().to_vec() },
             units: BTreeSet::new(),
             valid: ValidTime::ALWAYS,
             expires: None,
@@ -4692,7 +4691,7 @@ mod tests {
             + ranked_index_bytes(operator.resident_entries(), operator.cutoff()).unwrap());
         assert!(state.retained_bytes() > operator.retained_bytes());
         let change = clear_page(vec![RankedChangeEvent::Delete {
-            table: table("places"), id: r1.id.clone(), place: r1.place.clone(),
+            table: table("places"), id: r1.key.suffix.clone(), place: r1.key.prefix.clone(),
             before: vec![r1.clone()],
         }]);
         let payloads: u64 = operator.resident_entries().map(|(_, _, e)| e.row.held_bytes() as u64).sum();
@@ -4703,11 +4702,11 @@ mod tests {
         };
         assert!(!truncated);
         assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].0.row.place, b"p1");
+        assert_eq!(entries[0].0.row.key.prefix, b"p1");
         assert_eq!(entries[0].0.origin, origin(1));
         assert!(!entries[0].0.row.columns.contains_key("blob"));
         assert!(!entries[0].0.row.columns.contains_key("loc"));
-        assert_eq!(entries[1].0.row.place, b"p2");
+        assert_eq!(entries[1].0.row.key.prefix, b"p2");
 
         // Cross-place move of ("dup", "p1") OUT of selected places to "p3" must retract ("dup", "p1")!
         let moved = mk_row(
@@ -4728,11 +4727,11 @@ mod tests {
             unreachable!()
         };
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].0.row.place, b"p2");
+        assert_eq!(entries[0].0.row.key.prefix, b"p2");
 
         // One page compares its two ends. Each group alone names its change.
         let mut back = clear_page(vec![RankedChangeEvent::Delete {
-            table: table("places"), id: r2.id.clone(), place: r2.place.clone(), before: vec![r2.clone()],
+            table: table("places"), id: r2.key.suffix.clone(), place: r2.key.prefix.clone(), before: vec![r2.clone()],
         }]);
         back.groups.extend(clear_page(vec![RankedChangeEvent::Put {
             table: table("places"), after: RankedEntry { row: r2.clone(), origin: origin(2) }, before: vec![],
@@ -6067,7 +6066,7 @@ mod tests {
         let seed = |id: Vec<u8>, reference: Option<Value>| {
             let mut session = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap();
             let mut left = mk_row("é", "west", [("embedding", Value::Vector(vec![F32(1.0)]))]);
-            left.id = id;
+            left.key.suffix = id;
             if let Some(value) = reference { left.columns.insert("reference".into(), value); }
             session.ingest_ranked_page(0, RankedSeedPage {
                 rows: vec![((left, origin(8)), F64(0.0))], resume: None,
@@ -6075,26 +6074,26 @@ mod tests {
             }, Some(exact_report(1))).unwrap();
             session
         };
-        let mut wrong_schema = seed(row().id, None);
+        let mut wrong_schema = seed(row().key.suffix, None);
         let mut binary = seller_description("products");
         binary.def.columns[0].ty = ColumnType::Binary;
         assert_eq!(describe(&mut wrong_schema, 1, &binary), Err(RefillReason::InvalidJoinKey));
         let mut listed = seller_description("products");
         listed.def.columns[0].ty = ColumnType::List(Box::new(ColumnType::Utf8));
-        assert_eq!(describe(&mut seed(row().id, None), 1, &listed), Err(RefillReason::InvalidJoinKey));
+        assert_eq!(describe(&mut seed(row().key.suffix, None), 1, &listed), Err(RefillReason::InvalidJoinKey));
         let mut bad = seed(vec![0xff], None);
         let description = seller_description("products");
         assert_eq!(describe(&mut bad, 1, &description), Err(RefillReason::InvalidJoinKey));
         assert_eq!(bad.buffered_bytes(), Ok(0));
         let key = Value::Utf8("é".into());
         for (reference, pos) in [(Some(key.clone()), 9), (None, 8), (Some(Value::Null), 8)] {
-            let mut session = seed(row().id, reference);
+            let mut session = seed(row().key.suffix, reference);
             describe(&mut session, 1, &description).unwrap();
             assert_eq!(session.ingest_partner_rows(2, vec![(row(), origin(pos))], None, |_| true),
                 Err(RefillReason::FusedRankShift));
             assert_eq!(session.buffered_bytes(), Ok(0));
         }
-        let mut session = seed(row().id, Some(key.clone()));
+        let mut session = seed(row().key.suffix, Some(key.clone()));
         describe(&mut session, 1, &description).unwrap();
         let RankedSeedStep::Read { query, .. } = session.next_step() else { panic!() };
         assert_eq!(query.predicate.filter, Some(Filter::In {
@@ -6176,7 +6175,7 @@ mod tests {
                 resume, meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
             };
             let served = Some(exact_report(RANKED_PAGE_LIMIT as u64 + 1));
-            let cursor = cursor_at(F64(0.0), &product(RANKED_PAGE_LIMIT - 1).id, b"west");
+            let cursor = cursor_at(F64(0.0), &product(RANKED_PAGE_LIMIT - 1).key.suffix, b"west");
             seed.ingest_ranked_page(index, page(0..RANKED_PAGE_LIMIT, Some(cursor)), served).unwrap();
             seed.ingest_ranked_page(index, page(RANKED_PAGE_LIMIT..RANKED_PAGE_LIMIT + 1, None), served).unwrap();
         }
@@ -6193,7 +6192,7 @@ mod tests {
         assert_eq!(entries.len(), RANKED_PAGE_LIMIT);
         assert_eq!(leg_truncated, [true, true]);
         assert_eq!(state.step_page(&clear_page(vec![RankedChangeEvent::Delete {
-            table: table("products"), place: b"west".to_vec(), id: product(0).id, before: vec![product(0)],
+            table: table("products"), place: b"west".to_vec(), id: product(0).key.suffix, before: vec![product(0)],
         }])), RankedStateStep::NeedsRefill(RefillReason::PartnerKeyUncached));
     }
 
@@ -6329,7 +6328,7 @@ mod tests {
         // Removing the final left reference frees its bucket before a third
         // right row in this same commit can exceed the old fanout.
         let mut third = p_row1.clone();
-        third.id = b"p3".to_vec();
+        third.key.suffix = b"p3".to_vec();
         assert!(matches!(prefix.step_page(&clear_page(vec![
             RankedChangeEvent::Put {
                 table: table("heads"),
@@ -6337,7 +6336,7 @@ mod tests {
                 before: vec![],
             },
             RankedChangeEvent::Delete {
-                table: table("chunks"), id: left_row.id.clone(), place: left_row.place.clone(),
+                table: table("chunks"), id: left_row.key.suffix.clone(), place: left_row.key.prefix.clone(),
                 before: vec![left_row.clone()],
             },
         ])), RankedStateStep::Changed { .. }));
@@ -6387,8 +6386,8 @@ mod tests {
         };
         assert!(left_complete && !has_more && omitted == 0);
         assert_eq!(pairs.len(), 2);
-        assert_eq!(pairs[0].1.as_ref().unwrap().row.id, b"p2");
-        assert_eq!(pairs[1].1.as_ref().unwrap().row.id, b"p1");
+        assert_eq!(pairs[0].1.as_ref().unwrap().row.key.suffix, b"p2");
+        assert_eq!(pairs[1].1.as_ref().unwrap().row.key.suffix, b"p1");
         // Left output projection stripped both `emb` and `head_id`!
         let RankedSnapshot::Vector { entries: left_entries, .. } = *left else { unreachable!() };
         assert!(!left_entries[0].0.row.columns.contains_key("emb"));
@@ -6433,8 +6432,8 @@ mod tests {
             RankedStateStep::Changed { .. },
         ));
         let RankedSnapshot::Joined { pairs, .. } = state.snapshot_answer() else { unreachable!() };
-        assert_eq!(pairs[0].1.as_ref().unwrap().row.id, b"p1");
-        assert_eq!(pairs[1].1.as_ref().unwrap().row.id, b"p2");
+        assert_eq!(pairs[0].1.as_ref().unwrap().row.key.suffix, b"p1");
+        assert_eq!(pairs[1].1.as_ref().unwrap().row.key.suffix, b"p2");
 
         // 3. Left mutation reusing cached key "h1" repairs locally (ZERO refill)!
         let left_row2 = mk_row(
@@ -6460,8 +6459,8 @@ mod tests {
         // A left hit without a pair is still in the snapshot, so a change of it is told.
         let gone = [p_row1_fast, p_row2.clone()].map(|partner| RankedChangeEvent::Delete {
             table: table("heads"),
-            place: partner.place.clone(),
-            id: partner.id.clone(),
+            place: partner.key.prefix.clone(),
+            id: partner.key.suffix.clone(),
             before: vec![partner],
         });
         assert!(matches!(state.step_page(&clear_page(gone.into())), RankedStateStep::Changed { .. }));

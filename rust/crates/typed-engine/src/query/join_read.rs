@@ -65,7 +65,7 @@ fn column_type(def: &TableDef, field: &str) -> Option<ColumnType> {
 fn system_value(row: &Row, field: &str) -> Option<Value> {
     let instant = |at: Option<i64>| at.map_or(Value::Null, Value::Timestamp);
     match field {
-        ID => Some(Value::Id(row.id.clone())),
+        ID => Some(Value::Id(row.key.suffix.clone())),
         VALID_FROM => Some(Value::Timestamp(row.valid.from)),
         VALID_TO => Some(instant(row.valid.to)),
         EXPIRES => Some(instant(row.expires)),

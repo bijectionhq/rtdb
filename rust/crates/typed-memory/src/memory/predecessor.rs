@@ -423,7 +423,7 @@ impl<'a> PredecessorView<'a> {
         for (predicate, addresses, answer) in selections {
             if let (Ok(changes), Some(change)) = (&mut **answer, change) {
                 changes.images.extend(change.images.iter().filter(|(_, row)|
-                    live(row) && predicate.admits_place(&row.place)).cloned());
+                    live(row) && predicate.admits_place(&row.key.prefix)).cloned());
                 changes.wholesale = changes.wholesale.or(change.wholesale);
             }
             Self::apply_history_erasures(predicate, addresses, entry, erasures.clone(), since, at, head, answer);
@@ -485,7 +485,7 @@ impl<'a> PredecessorView<'a> {
             changes.expiring.extend(
                 table.visible(events, |event| event.erased(erased))
                     .filter(|(row, _)| predecessor_step::expiring_row_qualifies(
-                        predicate.admits_place(&row.place),
+                        predicate.admits_place(&row.key.prefix),
                         row.expires.is_some(),
                         row.live_at(since_time),
                         row.live_at(commit_time.0),
@@ -596,7 +596,7 @@ impl Predecessor for PredecessorView<'_> {
         let interval = ValidTime::stored(window.from, window.to);
         data.visit_selected_events(predicate, |events| {
             rows.extend(data.overlapping(events, interval, self.erased)
-                .filter(|(row, _)| predicate.valid.admits(&row.valid) && predicate.admits_place(&row.place))
+                .filter(|(row, _)| predicate.valid.admits(&row.valid) && predicate.admits_place(&row.key.prefix))
                 .map(|(row, _)| row));
         });
         self.note(table, rows.iter().map(Cow::as_ref));
@@ -727,7 +727,7 @@ impl PredecessorView<'_> {
             let table = &membership.section.table;
             TableName::new(&table.schema, &table.table).and_then(|name| before.tables.get(&name))
                 .is_some_and(|registry| registry.rows.values().flat_map(EventList::iter).any(|event| {
-                    event.erased(self.erased) && event.row().is_some_and(|row| row.place == membership.place)
+                    event.erased(self.erased) && event.row().is_some_and(|row| row.key.prefix == membership.place)
                 }))
         })
     }
@@ -743,7 +743,7 @@ impl PredecessorView<'_> {
     ) -> bool {
         before.tables.get(&query.predicate.table).is_some_and(|table| {
             table.rows.values().flat_map(EventList::iter).any(|event| event.row().is_some_and(|row| {
-                let place_ok = query.predicate.admits_place(&row.place);
+                let place_ok = query.predicate.admits_place(&row.key.prefix);
                 let selected = if ordered_or_corpus { place_ok && query.predicate.valid.admits(&row.valid) } else { query.predicate.matches(row) };
                 predecessor_step::answer_event_triggers_replay(
                     is_total, event.erased(self.erased), place_ok, selected,

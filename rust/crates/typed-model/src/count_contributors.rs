@@ -103,7 +103,7 @@ mod tests {
 
     fn row(place: &[u8], id: &[u8], from: i64) -> Row {
         Row {
-            id: id.to_vec(), place: place.to_vec(), units: BTreeSet::new(),
+            key: crate::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(),
             valid: ValidTime::new(from, None).unwrap(), expires: None, columns: BTreeMap::new(),
         }
     }

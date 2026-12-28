@@ -202,7 +202,7 @@ fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
     let project = Projection::Columns(["text".into()].into());
     let hit = |id, score| {
         let row = Row {
-            id: vec![id], place: b"market".to_vec(), valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"market".to_vec(), suffix: vec![id] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
             columns: [("location".into(), Value::Point { lon: F64(0.0), lat: F64(0.0) })].into(),
         };
         ((row, AdapterOrigin::Committed { database: None, position: 2 }), F64(score))
@@ -288,7 +288,7 @@ fn nearest_rows_admit_only_the_projected_order_and_its_matching_keyset() {
     };
     let hit = |text: &str, id| {
         let row = Row {
-            id: vec![id], place: b"market".to_vec(), valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"market".to_vec(), suffix: vec![id] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
             columns: [("text".into(), Value::Utf8(text.into()))].into(),
         };
         ((row, AdapterOrigin::Committed { database: None, position: 2 }), F64(0.0))

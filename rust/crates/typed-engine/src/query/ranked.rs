@@ -207,10 +207,10 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         // A cursor's wire form has no negative zero, and the order tells the two zeros apart.
         let score = Rank { score: F64(score.score.0 + 0.0), ..score };
         if !self.reaches(table, row, score, version) { return Ok(()); }
-        let (key_bytes, image_bytes) = (position_heap_bytes(table, &row.id, &row.place), image_bytes());
+        let (key_bytes, image_bytes) = (position_heap_bytes(table, &row.key.suffix, &row.key.prefix), image_bytes());
         let page_bytes = self.hit_page_bytes_checked(image_bytes)?;
         let capacity = ranked_step::page_byte_capacity(self.max_page_bytes, checked_footprint_bytes(&self.footprint));
-        let full = has_no_room(&self.page, |held| self.order.compare_position(score, table, (&row.id, &row.place),
+        let full = has_no_room(&self.page, |held| self.order.compare_position(score, table, (&row.key.suffix, &row.key.prefix),
             (version.0, version.1, row.valid.from), held).is_gt(), page_bytes, self.limit, capacity);
         if full {
             budget.charge(key_bytes)?;
@@ -285,19 +285,19 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     }
 
     fn position(&self, table: Option<&TableName>, row: &Row, score: Rank, (version, ordinal): (Version, u64)) -> RankedPosition {
-        RankedPosition { table: table.cloned(), score: score.score, cell: score.cell, key: rtdb_typed_model::model::PrimaryKey { prefix: row.place.clone(), suffix: row.id.clone() }, version, ordinal, valid_from: row.valid.from }
+        RankedPosition { table: table.cloned(), score: score.score, cell: score.cell, key: row.key.clone(), version, ordinal, valid_from: row.valid.from }
     }
 
     /// Whether the row ranks after the cursor and before the first exclusion.
     fn reaches(&self, table: Option<&TableName>, row: &Row, score: Rank, (version, ordinal): (Version, u64)) -> bool {
         let compare = |position: &RankedPosition| self.order.compare_position(
-            score, table, (&row.id, &row.place), (version, ordinal, row.valid.from), position,
+            score, table, (&row.key.suffix, &row.key.prefix), (version, ordinal, row.valid.from), position,
         );
         if self.after.as_ref().is_some_and(|after| {
             let order = match after {
                 After::Version(position) => compare(position),
-                After::Row(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position),
-                After::Slice(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position)
+                After::Row(position) => self.order.compare_prefix(score, table, &row.key.suffix, &row.key.prefix, position),
+                After::Slice(position) => self.order.compare_prefix(score, table, &row.key.suffix, &row.key.prefix, position)
                     .then_with(|| row.valid.from.cmp(&position.valid_from)),
             };
             !order.is_gt()
@@ -406,7 +406,7 @@ mod tests {
 
     fn row(place: &str, id: &str, valid_from: i64) -> Row {
         Row {
-            id: id.as_bytes().to_vec(), place: place.as_bytes().to_vec(), units: BTreeSet::new(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place.as_bytes().to_vec(), suffix: id.as_bytes().to_vec() }, units: BTreeSet::new(),
             valid: ValidTime { from: valid_from, to: None }, expires: None, columns: Default::default(),
         }
     }
@@ -473,11 +473,11 @@ mod tests {
             let (head, tail) = rows.split_at(window.first_batch_len(rows.len(), scan));
             for batch in [head, tail] {
                 let selected: Vec<_> = batch.iter().filter(|row| {
-                    scan || window.may_include_text(F64(1.0), &row.id, &row.place, None)
+                    scan || window.may_include_text(F64(1.0), &row.key.suffix, &row.key.prefix, None)
                 }).collect();
                 fetched += selected.len();
                 for row in selected {
-                    if hole && row.id.as_slice() == b"a" { continue; }
+                    if hole && row.key.suffix.as_slice() == b"a" { continue; }
                     window.add(row, &(), F64(1.0), &mut Workspace::unlimited()).unwrap();
                 }
             }
@@ -557,7 +557,7 @@ mod tests {
         let mut after = None;
         for (id, cell) in [("b", Some(3)), ("c", Some(3)), ("a", None)] {
             let next = page(after.as_ref());
-            assert_eq!(next.rows[0].0.0.id, id.as_bytes());
+            assert_eq!(next.rows[0].0.0.key.suffix, id.as_bytes());
             assert_eq!(next.resume.as_ref().map(|cursor| cursor.position.cell), cell);
             after = next.resume;
         }
@@ -584,12 +584,12 @@ mod tests {
             window.finish_cut(Some(at)).unwrap()
         };
         let first = page(10, cut(5, "x"), None);
-        assert_eq!(first.rows.iter().map(|((row, _), _)| row.id.clone()).collect::<Vec<_>>(), [b"a".to_vec(), b"b".to_vec()]);
+        assert_eq!(first.rows.iter().map(|((row, _), _)| row.key.suffix.clone()).collect::<Vec<_>>(), [b"a".to_vec(), b"b".to_vec()]);
         let resume = first.resume.unwrap();
         assert_eq!((resume.position.cell, resume.position.key.suffix.as_slice()), (5, &b"x"[..]));
         // The next page starts after the cut, whatever the version of the entry it names.
         let next = page(10, cut(9, "z"), Some(&resume));
-        assert_eq!(next.rows.iter().map(|((row, _), _)| row.id.clone()).collect::<Vec<_>>(), [b"staged".to_vec()]);
+        assert_eq!(next.rows.iter().map(|((row, _), _)| row.key.suffix.clone()).collect::<Vec<_>>(), [b"staged".to_vec()]);
         // A page that fills before its cut resumes at its last hit.
         let full = page(1, cut(5, "x"), None);
         assert_eq!(full.rows.len(), 1);
@@ -664,7 +664,7 @@ mod tests {
             }
             let held = state.charged();
             let key = window.page_boundary().unwrap();
-            let hit = (held - position_heap_bytes(None, &key.id, &key.place)) / 2;
+            let hit = (held - position_heap_bytes(None, &key.key.suffix, &key.key.prefix)) / 2;
             assert_eq!(state.peak() - held, hit);
             assert_eq!(held > 2 * (64 << 10), body);
             // A worse candidate is neither copied nor charged.
@@ -777,7 +777,7 @@ mod tests {
             assert!(!window.beyond_page(score, b"b", b"p"));
             assert_eq!(window.page_boundary().unwrap().key.suffix, b"b");
             let page = window.finish_bounded(None, None, None, 0).unwrap();
-            assert_eq!(page.rows[0].0.0.id, b"a");
+            assert_eq!(page.rows[0].0.0.key.suffix, b"a");
             assert_eq!(page.resume.unwrap().position.key.suffix, b"a");
         }
     }
@@ -835,7 +835,7 @@ mod tests {
 
     fn named(page: &RankedPage<(Row, ())>) -> Vec<(String, String, i64)> {
         page.rows.iter().map(|((row, ()), _)| (
-            String::from_utf8(row.place.clone()).unwrap(), String::from_utf8(row.id.clone()).unwrap(), row.valid.from,
+            String::from_utf8(row.key.prefix.clone()).unwrap(), String::from_utf8(row.key.suffix.clone()).unwrap(), row.valid.from,
         )).collect()
     }
 
@@ -898,10 +898,10 @@ mod tests {
         assert_eq!(cursor.position.table.as_ref(), Some(&alpha));
         let second = page(Some(cursor));
         assert_eq!(second.rows[0].0.1, &omega);
-        assert_eq!(second.rows[0].0.0.place.as_slice(), b"a");
+        assert_eq!(second.rows[0].0.0.key.prefix.as_slice(), b"a");
         let third = page(second.resume.as_ref());
         assert_eq!(third.rows[0].0.1, &omega);
-        assert_eq!(third.rows[0].0.0.place.as_slice(), b"z");
+        assert_eq!(third.rows[0].0.0.key.prefix.as_slice(), b"z");
         assert!(third.resume.is_none());
     }
 
@@ -979,7 +979,7 @@ mod tests {
         window.add(&tiny, &(), F64(2.0), &mut state).unwrap();
         let peak_after_tiny = state.peak();
         window.add(&huge, &(), F64(1.0), &mut state).unwrap();
-        let key_bytes = position_heap_bytes(None, &huge.id, &huge.place);
+        let key_bytes = position_heap_bytes(None, &huge.key.suffix, &huge.key.prefix);
         assert_eq!(state.charged(), key_bytes, "only the excluded place and id remain");
         assert_eq!(state.peak(), peak_after_tiny + key_bytes, "only the position overlaps the retained image");
         let err = window.finish_bounded(None, None, None, 0).unwrap_err();
@@ -1020,7 +1020,7 @@ mod tests {
             assert!(!page.rows.is_empty());
             assert!(page.rows.len() <= 2);
             for ((r, ()), score) in page.rows {
-                collected.push((r.id, score));
+                collected.push((r.key.suffix, score));
             }
             match page.resume {
                 Some(cursor) => after = Some(cursor),
@@ -1028,7 +1028,7 @@ mod tests {
             }
         }
         assert!(pages >= 5, "small max_page_bytes must split into multiple byte-bounded pages");
-        let expected: Vec<_> = rows.iter().map(|(r, s)| (r.id.clone(), *s)).collect();
+        let expected: Vec<_> = rows.iter().map(|(r, s)| (r.key.suffix.clone(), *s)).collect();
         assert_eq!(collected, expected, "byte-bounded pagination must preserve exact rank order with zero gaps or duplicates");
     }
 

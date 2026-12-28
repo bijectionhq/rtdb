@@ -80,8 +80,8 @@ impl<'a> TotalBasis<'a> {
 
     /// Whether the total counts a stored row that the reader may see.
     pub(crate) fn counts(&self, row: &Row) -> bool {
-        total_basis_step::is_open(self.window().width()) && self.predicate.admits_place(&row.place) && self.valid.admits(&row.valid)
-            && total_rule::counts(self.folds, row.expires, self.live_at.0) && self.reaches(&row.place)
+        total_basis_step::is_open(self.window().width()) && self.predicate.admits_place(&row.key.prefix) && self.valid.admits(&row.valid)
+            && total_rule::counts(self.folds, row.expires, self.live_at.0) && self.reaches(&row.key.prefix)
     }
 }
 
@@ -97,7 +97,7 @@ mod tests {
     }
 
     fn row(place: &[u8], expires: Option<i64>) -> Row {
-        Row { id: vec![1], place: place.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires, columns: BTreeMap::new() }
+        Row { key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires, columns: BTreeMap::new() }
     }
 
     fn at(places: &[&[u8]]) -> Predicate {

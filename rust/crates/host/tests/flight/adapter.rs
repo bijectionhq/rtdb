@@ -1634,8 +1634,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
 
     fn row(id: &[u8], unit: &[u8]) -> Row {
         Row {
-            id: id.to_vec(),
-            place: KEY_PREFIX.to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_vec() },
             units: [unit.to_vec()].into(),
             valid: ValidTime::ALWAYS,
             expires: None,

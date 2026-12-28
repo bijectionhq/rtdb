@@ -105,7 +105,7 @@ pub open spec fn field(row: Stored, name: Seq<char>) -> Value {
 /// The value of a column, or nothing for the units, which are a list.
 pub open spec fn cell(row: Stored, column: Column) -> Option<Value> {
     match column {
-        Column::Id => Some(Value::Id(row.id)),
+        Column::Id => Some(Value::Id(row.key.suffix)),
         Column::Units => None,
         Column::ValidFrom => Some(Value::Timestamp(row.valid.from)),
         Column::ValidTo => Some(match row.valid.to { Some(to) => Value::Timestamp(to), None => Value::Null }),
@@ -131,7 +131,7 @@ pub open spec fn fields(row: Stored, columns: Seq<String>) -> Seq<Option<Value>>
 
 /// The cells of the order, and then the id.
 pub open spec fn stand(row: Stored, order: Seq<OrderKey>) -> Seq<Option<Value>> {
-    Seq::new(order.len() + 1, |i: int| if i < order.len() { cell(row, order[i].column) } else { Some(Value::Id(row.id)) })
+    Seq::new(order.len() + 1, |i: int| if i < order.len() { cell(row, order[i].column) } else { Some(Value::Id(row.key.suffix)) })
 }
 
 /// What is read from a row whose map was built by the library.
@@ -286,11 +286,11 @@ fn read_cell(row: &Stored, column: &Column) -> Option<Value> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures copies(Value::Id(row.id), out), out is Id))]
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures copies(Value::Id(row.key.suffix), out), out is Id))]
 fn read_id(row: &Stored) -> Value {
-    let id = row.id.clone();
+    let id = row.key.suffix.clone();
     #[cfg(all(verus_keep_ghost, interest_keys_model))]
-    proof! { assert(id@ =~= row.id@); }
+    proof! { assert(id@ =~= row.key.suffix@); }
     Value::Id(id)
 }
 
@@ -372,7 +372,7 @@ impl Image<Columns, Values, By, JoinKey> for &Stored {
             at += 1;
         }
         #[cfg(all(verus_keep_ghost, interest_keys_model))]
-        proof! { assert(stand(*row, ord@)[at as int] == Some(Value::Id(row.id))); }
+        proof! { assert(stand(*row, ord@)[at as int] == Some(Value::Id(row.key.suffix))); }
         values.push(read_id(row));
         #[cfg(all(verus_keep_ghost, interest_keys_model))]
         proof! {

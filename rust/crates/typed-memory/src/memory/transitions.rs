@@ -54,7 +54,7 @@ impl Entry {
 
     fn collect_images(&self, table: &TableName, place: &[u8], ids: &mut BTreeSet<Vec<u8>>) {
         let Some(change) = self.changes.get(table) else { return };
-        ids.extend(change.images.iter().filter(|(_, row)| row.place == place).map(|(_, row)| row.id.clone()));
+        ids.extend(change.images.iter().filter(|(_, row)| row.key.prefix == place).map(|(_, row)| row.key.suffix.clone()));
     }
 
     /// Adds the rows of `place` that the feed names. None where an edit of the table does not name its rows.
@@ -67,7 +67,7 @@ impl Entry {
                 Told::Here => { ids.insert(change.id.clone()); }
                 Told::Elsewhere => {}
             }
-            ids.extend(change.before.iter().filter(|row| row.place == place).map(|row| row.id.clone()));
+            ids.extend(change.before.iter().filter(|row| row.key.prefix == place).map(|row| row.key.suffix.clone()));
         }
         Some(())
     }

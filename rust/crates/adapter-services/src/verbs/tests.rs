@@ -1199,7 +1199,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
         }),
     };
     let row = Row {
-        place: b"home".to_vec(), id: b"a".to_vec(), valid: ValidTime::ALWAYS,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, valid: ValidTime::ALWAYS,
         units: Default::default(), expires: None, columns: Default::default(),
     };
     let mut page = proto::RowChangePage {
@@ -1906,8 +1906,7 @@ fn submit_with_rows(bodies: &[usize]) -> rtdb_adapter_api::v1::TransactRequest {
         primary_key: vec!["_id".into()], partition_by: None,
     };
     let rows: Vec<Row> = bodies.iter().enumerate().map(|(index, bytes)| Row {
-        id: (index as u64).to_be_bytes().to_vec(),
-        place: b"public".to_vec(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: (index as u64).to_be_bytes().to_vec() },
         units: Default::default(),
         valid: ValidTime::ALWAYS,
         expires: None,

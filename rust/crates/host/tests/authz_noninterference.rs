@@ -488,8 +488,7 @@ fn typed_text_row(id: u8, place: &[u8], label: Option<&[u8]>, body: &str) -> Row
         columns.insert("label".into(), Value::Binary(label.to_vec()));
     }
     Row {
-        id: vec![id],
-        place: place.to_vec(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] },
         units: Default::default(),
         valid: ValidTime::ALWAYS,
         expires: None,

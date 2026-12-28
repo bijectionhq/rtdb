@@ -681,7 +681,7 @@ impl Fixture {
         def.columns.push(column("title", ColumnType::Utf8, true, None));
         let write = |place: &[u8], body| Mutation::Put { table: def.table.clone(), row: row(place, 1, body) };
         let image = || Row {
-            id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+            key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS,
             expires: None, columns: [("title".into(), Value::Null), ("body".into(), Value::Utf8("lamp".into()))].into(),
         };
         let read = |after, through, before: Vec<Row>, action| {
@@ -753,8 +753,7 @@ impl Fixture {
                         place: HERE.to_vec(),
                         id: vec![1],
                         before: vec![Row {
-                            id: vec![1],
-                            place: HERE.to_vec(),
+                            key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] },
                             units: BTreeSet::new(),
                             valid: ValidTime::ALWAYS,
                             expires: None,
@@ -804,8 +803,7 @@ impl Fixture {
         let mut speculative = rows(&def);
         speculative.staged = Staged::new(
             vec![Row {
-                id: vec![2],
-                place: HERE.to_vec(),
+                key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![2] },
                 units: BTreeSet::from([table_unit(&def.table.name)]),
                 valid: ValidTime::ALWAYS,
                 expires: None,
@@ -1216,7 +1214,7 @@ impl Fixture {
                         }),
                     }),
                     expected: Expected::CountContributors { count: 2, rows: vec![Row {
-                        id: vec![2], place: HERE.to_vec(), valid: ValidTime::ALWAYS, expires: None,
+                        key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![2] }, valid: ValidTime::ALWAYS, expires: None,
                         units: BTreeSet::from([table_unit(&def.table.name)]),
                         columns: BTreeMap::from([("body".into(), Value::Utf8("second".into()))]),
                     }] },
@@ -1872,7 +1870,7 @@ impl Fixture {
                     matched: None,
                     place: HERE.to_vec(), id: vec![1],
                     before: vec![Row {
-                        id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+                        key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS,
                         expires: None, columns: BTreeMap::from([("body".into(), Value::Utf8("closed unit".into()))]),
                     }],
                     action: rtdb_client_api::changes::ChangeAction::Delete,
@@ -1908,7 +1906,7 @@ impl Fixture {
                     matched: None,
                     place: HERE.to_vec(), id: vec![1],
                     before: vec![Row {
-                        id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+                        key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS,
                         expires: None, columns: BTreeMap::from([("body".into(), Value::Utf8("closed unit".into()))]),
                     }],
                     action: rtdb_client_api::changes::ChangeAction::Delete,
@@ -1933,7 +1931,7 @@ impl Fixture {
             table: def.table.clone(), partition_in: [HERE.to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_client_api::interest::ChangeProjection::Full,
         };
         let image = || Row {
-            id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+            key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS,
             expires: None, columns: BTreeMap::from([("body".into(), Value::Utf8("removed".into()))]),
         };
         let change = |before, action| Change { matched: None, place: HERE.to_vec(), id: vec![1], before, action };

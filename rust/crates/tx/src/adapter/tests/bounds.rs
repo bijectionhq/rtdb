@@ -56,7 +56,7 @@ fn bounded(max: u64, sum: &str) -> TableDef {
 
 fn seat(id: &[u8], amount: i64) -> Row {
     Row {
-        id: id.to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
         columns: [("label".to_owned(), Value::Utf8("l".to_owned())), ("amount".to_owned(), Value::Int64(amount))].into(),
     }
 }

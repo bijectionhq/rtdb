@@ -54,7 +54,7 @@ fn rank_leg_rows<'k, R: Clone + Eq>(
     let table = &component.predicate.table;
     for (position, (image, _)) in page.rows.iter().enumerate() {
         let row = &image.0;
-        let key: FuseKey<'k> = (table, &row.place, &row.id, row.valid.from);
+        let key: FuseKey<'k> = (table, &row.key.prefix, &row.key.suffix, row.valid.from);
         let (_, ranks) = match candidates.entry(key) {
             std::collections::btree_map::Entry::Vacant(entry) => {
                 let bytes = workspace::entry_bytes::<FuseKey<'_>, (&(Row, R), ComponentRanks)>() + width * size_of::<Option<u32>>();
@@ -139,7 +139,7 @@ mod tests {
 
     fn row(id: &str) -> Row {
         Row {
-            id: id.as_bytes().to_vec(), place: b"one".to_vec(), units: Default::default(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: id.as_bytes().to_vec() }, units: Default::default(),
             valid: rtdb_typed_model::model::ValidTime { from: 0, to: None }, expires: None, columns: Default::default(),
         }
     }

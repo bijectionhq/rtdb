@@ -340,7 +340,7 @@ fn an_erase_by_unit_finds_no_version_below_an_erase_of_the_whole_entity() {
 
 fn row(id: &[u8], units: &[&[u8]], expires: Option<i64>) -> typed::Row {
     typed::Row {
-        id: id.to_vec(), place: b"tenant\0a".to_vec(), units: units.iter().map(|unit| unit.to_vec()).collect(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant\0a".to_vec(), suffix: id.to_vec() }, units: units.iter().map(|unit| unit.to_vec()).collect(),
         valid: typed::ValidTime::ALWAYS, expires, columns: BTreeMap::new(),
     }
 }
@@ -366,7 +366,7 @@ fn written(ops: &[LoweredOp]) -> BTreeSet<(TableRef, Vec<u8>, u8)> {
 fn a_put_writes_its_place_change_unit_and_expiry_entries_beside_the_row() {
     let put = row(b"a", &[b"u1", b"u2"], Some(900));
     let ops = lower(&[adapter::Write::Put { table: table(), row: put.clone() }], &BTreeSet::new(), 7, Timestamp(20), &|_| false).unwrap();
-    let place = put.place.clone();
+    let place = put.key.prefix.clone();
     let interval = ops.iter().find_map(|op| match op {
         LoweredOp::Put { table: written, valid, .. } if *written == table().table_ref() => valid.as_ref(),
         _ => None,
@@ -486,7 +486,7 @@ fn a_placed_table_keys_its_rows_and_entries_at_the_place_its_key_carries() {
     let table = placed_table();
     let placed = |checked: &TableRef| *checked == table.table_ref();
     let put = typed::Row {
-        id: b"a".to_vec(), place: b"tenant".to_vec(), units: [b"u1".to_vec()].into(), valid: typed::ValidTime::ALWAYS,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units: [b"u1".to_vec()].into(), valid: typed::ValidTime::ALWAYS,
         expires: Some(900), columns: BTreeMap::new(),
     };
     let ops = lower(&[adapter::Write::Put { table: table.clone(), row: put.clone() }], &BTreeSet::new(), 7, Timestamp(20), &placed).unwrap();
@@ -522,7 +522,7 @@ fn a_placed_table_keys_its_rows_and_entries_at_the_place_its_key_carries() {
 
 #[test]
 fn a_table_defined_in_the_same_batch_is_placed_from_its_define_on() {
-    let key = typed::Row { id: b"a".to_vec(), place: b"tenant".to_vec(), units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS, expires: None, columns: BTreeMap::new() };
+    let key = typed::Row { key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS, expires: None, columns: BTreeMap::new() };
     let writes = [
         adapter::Write::Define { def: placed_def(), lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() },
         adapter::Write::Delete { table: placed_table(), key: key.key(), valid: adapter::DeleteValidTime::FromCommit, units: Default::default() },
@@ -1035,7 +1035,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
                     receipts::lookup_view(reads, head, |view| {
                         let defined = definitions(view)?.remove(&table()).expect("the table is defined");
                         let changes = rows::place_changes(view, &defined, &predicate, Version(3), commit)?.unwrap();
-                        Ok(changes.expiring.iter().map(|row| row.id.clone()).collect::<BTreeSet<_>>())
+                        Ok(changes.expiring.iter().map(|row| row.key.suffix.clone()).collect::<BTreeSet<_>>())
                     })
                 }).await
             }

@@ -228,7 +228,7 @@ fn strict_scan_reports_unreadable_geometry_before_projection() {
     };
     let tests = SpatialTests::new(&predicate).unwrap();
     let row = Row {
-        id: vec![1], place: vec![2], valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
         columns: [("location".into(), Value::Geometry(vec![0]))].into(),
     };
     let mut delivered = Vec::new();

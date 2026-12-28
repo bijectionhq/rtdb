@@ -1554,7 +1554,7 @@ mod audited_page {
             valid_mode: true.into(), expires: true, indexes: Vec::new(), primary_key: vec!["_id".into()], partition_by: None,
         };
         let row = Row {
-            id: vec![origin as u8], place: Vec::new(), units: Default::default(), valid: ValidTime { from: 1, to: None }, expires: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: Vec::new(), suffix: vec![origin as u8] }, units: Default::default(), valid: ValidTime { from: 1, to: None }, expires: None,
             columns: [("n".to_owned(), Value::Int64(42))].into(),
         };
         let bytes = canonical_row_bytes(&row, origin);

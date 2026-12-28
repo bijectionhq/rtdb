@@ -39,7 +39,7 @@ impl Sample {
     pub(crate) fn into_row(self, place: Vec<u8>, id: Vec<u8>) -> crate::model::Row {
         use crate::model::{Row, ValidTime, Value};
         Row {
-            id, place, units: self.units,
+            key: crate::model::PrimaryKey { prefix: place, suffix: id }, units: self.units,
             valid: ValidTime { from: self.at_micros, to: sample_end(self.at_micros) }, expires: self.expires_micros,
             columns: BTreeMap::from([
                 ("accepted_micros".into(), self.accepted_micros.map_or(Value::Null, Value::Int64)),

@@ -933,9 +933,8 @@ pub(crate) fn row(row: &Row) -> proto::TypedRow {
 
 pub(crate) fn row_of(row: Option<proto::TypedRow>) -> Result<Row> {
     let row = required(row, "a typed row")?;
-    let PrimaryKey { prefix: place, suffix: id } = primary_key(row.primary_key)?;
     Ok(Row {
-        id, place,
+        key: primary_key(row.primary_key)?,
         units: set_of(listed(row.units_count, row.units, "a row's units")?, "a row's units")?,
         valid: valid_time_of(row.valid)?,
         expires: row.expires,

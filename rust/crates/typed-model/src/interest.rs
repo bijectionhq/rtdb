@@ -136,7 +136,7 @@ impl Selection {
     }
 
     pub fn matches(&self, row: &Row) -> bool {
-        let placed = self.admits_place(&row.place);
+        let placed = self.admits_place(&row.key.prefix);
         interest_step::selects(placed, self.filter.as_ref().filter(|_| placed).map(|filter| filter.matches(row)))
     }
 }

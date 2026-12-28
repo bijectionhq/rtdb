@@ -10,6 +10,7 @@ use rtdb_index::{direction::Direction, projection::RouterScheme};
 
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
 
+#[cfg(test)]
 use rtdb_storage_encoding::row_key::row_key;
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
 use {rtdb_storage_encoding::row_key::{one_row, row_key_spec}, vstd::prelude::*};
@@ -1144,8 +1145,7 @@ impl PrimaryKey {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Row {
-    pub id: Vec<u8>,
-    pub place: Vec<u8>,
+    pub key: PrimaryKey,
     pub units: BTreeSet<Vec<u8>>,
     pub valid: ValidTime,
     /// Microseconds; set only in a table with `_expires`.
@@ -1154,12 +1154,12 @@ pub struct Row {
 }
 
 impl Row {
-    /// The row's storage key, from its place and id.
-    pub fn key(&self) -> Vec<u8> { row_key(&self.place, &self.id) }
+    /// The ordered storage address of the row.
+    pub fn key(&self) -> Vec<u8> { self.key.encoded() }
 
     /// The logical label of this row under a checked visibility declaration.
     pub fn scope_label(&self, column: &str) -> Option<&[u8]> {
-        if column == KEY_PREFIX { return Some(&self.place); }
+        if column == KEY_PREFIX { return Some(&self.key.prefix); }
         match self.columns.get(column) {
             Some(Value::Binary(label)) => Some(label),
             _ => None,
@@ -1168,7 +1168,7 @@ impl Row {
 
     /// The bytes this row holds in memory, as a clone of it allocates them.
     pub fn held_bytes(&self) -> usize {
-        Self::image_bytes(self.id.len(), self.place.len(), &self.units, crate::workspace::fields_bytes(&self.columns))
+        Self::image_bytes(self.key.suffix.len(), self.key.prefix.len(), &self.units, crate::workspace::fields_bytes(&self.columns))
     }
 
     /// Shared by a materialized row and the same logical row still in Arrow arrays.
@@ -1184,11 +1184,11 @@ impl Row {
     pub fn charged_bytes(&self) -> usize {
         let units = self.units.iter().fold(0, |bytes, unit| charge::plus(bytes, unit.len()));
         let columns = self.columns.iter().fold(0, |bytes, (name, value)| charge::named(bytes, name.len(), value.charged_bytes()));
-        charge::row(charge::prefix(&self.place), self.id.len(), units, self.expires.is_some(), columns)
+        charge::row(charge::prefix(&self.key.prefix), self.key.suffix.len(), units, self.expires.is_some(), columns)
     }
 
     fn check_row_identity(&self, table: &TableName) -> Result<(), String> {
-        let keys_ok = model_step::row_key_sizes_valid(self.id.len(), self.place.len());
+        let keys_ok = model_step::row_key_sizes_valid(self.key.suffix.len(), self.key.prefix.len());
         let units_ok = admitted_row_units(&self.units)
             && self.units.iter().all(|unit| model_step::row_unit_len_valid(unit.len()));
         if !keys_ok || !units_ok {
@@ -1212,8 +1212,7 @@ impl Row {
     pub fn conforms(&self, def: &TableDef) -> Result<(), String> {
         self.check_row_identity(&def.table)?;
         if def.primary_key != ["_id"] {
-            let PrimaryKey { prefix, suffix } = def.primary_address(&self.columns)?;
-            if self.place != prefix || self.id != suffix {
+            if self.key != def.primary_address(&self.columns)? {
                 return Err(format!("Row address disagrees with the primary key of {}", def.table));
             }
         }
@@ -1401,15 +1400,15 @@ mod tests {
             ]);
             let key = def.primary_address(&columns).unwrap();
             assert_eq!(PrimaryKey::decode(&key.encoded()).as_ref(), Some(&key));
-            let PrimaryKey { prefix: place, suffix: id } = key;
-            Row { id, place, columns, valid: ValidTime::ALWAYS, expires: None, units: [b"unit".to_vec()].into() }
+            Row { key, columns, valid: ValidTime::ALWAYS, expires: None, units: [b"unit".to_vec()].into() }
         };
         let mut first = row(b"a\0", -1, "z");
         first.conforms(&def).unwrap();
+        assert_eq!(PrimaryKey::decode(&first.key()).as_ref(), Some(&first.key));
         assert!(first.key() < row(b"a\0", 0, "a").key());
         assert!(first.key() < row(b"b", -2, "a").key());
         assert!(first.key() < row(b"a\0", -1, "z\0").key());
-        first.id.push(0);
+        first.key.suffix.push(0);
         assert!(first.conforms(&def).is_err());
         first.columns.remove("tag");
         assert!(def.primary_address(&first.columns).is_err());
@@ -1506,8 +1505,7 @@ mod tests {
     #[test]
     fn a_rows_charge_counts_its_key_units_times_and_each_columns_name_and_value() {
         let row = Row {
-            id: b"id".to_vec(),
-            place: b"place".to_vec(),
+            key: crate::model::PrimaryKey { prefix: b"place".to_vec(), suffix: b"id".to_vec() },
             units: BTreeSet::from([b"unit".to_vec()]),
             valid: ValidTime::ALWAYS,
             expires: Some(9),
@@ -1524,7 +1522,7 @@ mod tests {
     #[test]
     fn a_row_is_live_strictly_before_its_expiry_and_always_without_one() {
         let row = |expires| Row {
-            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires, columns: BTreeMap::new(),
+            key: crate::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires, columns: BTreeMap::new(),
         };
         assert!(row(Some(10)).live_at(9));
         assert!(!row(Some(10)).live_at(10), "a row is absent from its expiry on");

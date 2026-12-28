@@ -233,7 +233,7 @@ fn put_image(row: &PutRow) -> Result<(rows::SubmitRow, Vec<proto::CommitTerm>), 
         to: literal(model::VALID_TO, row.valid_to, &mut terms),
     };
     let expires = literal(model::EXPIRES, row.expires, &mut terms);
-    let image = Row { id: row.key.suffix.clone(), place: row.key.prefix.clone(), units: BTreeSet::new(), valid, expires, columns };
+    let image = Row { key: row.key.clone(), units: BTreeSet::new(), valid, expires, columns };
     Ok((rows::SubmitRow { row: image, valid_from }, terms))
 }
 

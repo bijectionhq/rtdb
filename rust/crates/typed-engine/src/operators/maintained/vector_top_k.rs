@@ -448,8 +448,7 @@ mod tests {
             columns.insert("emb".to_owned(), Value::Vector(v.iter().copied().map(F32).collect()));
         }
         Row {
-            id: id.as_bytes().to_vec(),
-            place: place.as_bytes().to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place.as_bytes().to_vec(), suffix: id.as_bytes().to_vec() },
             units: BTreeSet::new(),
             valid: ValidTime::ALWAYS,
             expires: None,

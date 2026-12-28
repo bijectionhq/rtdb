@@ -12504,3 +12504,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] build(deps): prune six unused edges and restrict two test dependencies (unverified)
   - [ ] `cargo check --locked -p rtdb-keys -p rtdb-dr-recovery -p rtdb-wire -p rtdb-store -p rtdb-blob -p rtdb-deploy`, `cargo check --locked -p rtdb-keys --features test-support`, `cargo test --locked -p rtdb-dr-recovery witness`.
   - [ ] Verify the affected in-place Verus targets, including keys with and without test support, and compare the resolved package graph against the manifest-only checks.
+
+- [ ] refactor(read): preserve composite keys in row images (unverified)
+  - [ ] Regenerate schema, bindings, verification and crate inventories. Inspect row serialization, persisted ordering, projection, fingerprints and page cursor identity with binary prefixes and multiple key columns.
+  - [ ] Compile and typecheck all affected typed-model, engine, memory, client, adapter, tx, FFI and host targets. Run targeted encoding, FFI removal, projection, ranking, replay, changes, cursor and conformance tests.
+  - [ ] Run lint and vocabulary checks, shell controls and affected Verus and Lean proofs for row encoding, interest keys, ordered scans and replay.

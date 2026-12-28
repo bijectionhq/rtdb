@@ -321,9 +321,9 @@ impl Schedule {
         let (place, value) = (self.draw.one(&PLACES), self.draw.one(&VALUES));
         let wanted = CellValue::Binary(value.to_vec());
         let holders: BTreeSet<Vec<u8>> = self.scan().await.into_iter().filter(|row| {
-            row.place == place && row.live_at(self.clock) && row.valid.from <= self.clock && row.valid.to.is_none_or(|to| self.clock < to)
+            row.key.prefix == place && row.live_at(self.clock) && row.valid.from <= self.clock && row.valid.to.is_none_or(|to| self.clock < to)
                 && row.columns.get("value") == Some(&wanted)
-        }).map(|row| row.id).collect();
+        }).map(|row| row.key.suffix).collect();
         let condition = adapter::Mutation::RequireUnique(adapter::UniqueCondition {
             table: adapter_table(), index: "by_value".into(), partition_key: place.to_vec(), values: vec![wanted],
         });
