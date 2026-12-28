@@ -75605,6 +75605,10 @@
         "rtdb_plan::rules_step::selection_movable": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::split_selection_eligible": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::selection_step::moves_below": "rust/crates/plan/src/selection_step.rs",
+        "rtdb_plan::side_index::spatial_step::inverse_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::region_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::probe_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::distance_step": "rust/crates/plan/src/side_index/spatial_step.rs",
         "rtdb_plan::sorted_prefix::prefix_width": "rust/crates/plan/src/sorted_prefix.rs",
         "rtdb_plan::sorted_prefix::sorted_by": "rust/crates/plan/src/sorted_prefix.rs",
         "rtdb_plan::statement_step::payload": "rust/crates/plan/src/statement_step.rs",
@@ -76355,6 +76359,34 @@
           "file": "rust/crates/plan/src/relation/aggregate_op.rs",
           "find": "matches!(self, Self::Count |",
           "replace": "matches!(self, Self::CountStar | Self::Count |"
+        },
+        "spatial_reverse_contains": {
+          "function": "rtdb_plan::side_index::spatial_step::inverse_step",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "if name == \"contains\" { return Some(\"within\"); }",
+          "replace": "if name == \"contains\" { return Some(\"contains\"); }",
+          "defect": "A reversed contains lookup keeps the original direction."
+        },
+        "spatial_constant_constructor": {
+          "function": "rtdb_plan::side_index::spatial_step::region_step",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "fixed && captured && matches!((scalar, arity),",
+          "replace": "fixed && matches!((scalar, arity),",
+          "defect": "A constant constructor can nominate a repeated scan independent of the outer row."
+        },
+        "spatial_varying_radius": {
+          "function": "rtdb_plan::side_index::spatial_step::probe_step",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "(false, ScalarId::StDWithin, 1) if fixed_radius => Some(Probe::Direct),",
+          "replace": "(false, ScalarId::StDWithin, 1) => Some(Probe::Direct),",
+          "defect": "The probe accepts a radius that varies over stored rows."
+        },
+        "spatial_bound_wrong_side": {
+          "function": "rtdb_plan::side_index::spatial_step::distance_step",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "BinaryOp::Gt | BinaryOp::GtEq if fixed_left => Some(DistanceSide::Right),",
+          "replace": "BinaryOp::Gt | BinaryOp::GtEq if fixed_left => Some(DistanceSide::Left),",
+          "defect": "The upper bound is treated as the distance expression."
         },
         "plan_empty_prefix": {
           "function": "rtdb_plan::sorted_prefix::prefix_width",

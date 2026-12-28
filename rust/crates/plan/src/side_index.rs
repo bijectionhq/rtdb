@@ -7,9 +7,12 @@ use serde::{Deserialize, Serialize};
 use crate::bound_reach::{OrderStep, child_order, literal_rows, scan_rows};
 use crate::column_need::order_source;
 use crate::{
-    ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinKind, MaterializedBinding, NamedExpr, Relation, RelationNode,
-    ScalarId, SortExpr, TableBinding,
+    ApplyKind, ColumnId, Expr, Field, JoinKind, MaterializedBinding, NamedExpr, Relation, RelationNode,
+    SortExpr, TableBinding,
 };
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spatial_step;
 
 /// The shape of a side-index access claim placed on a `Scan`.
 ///
@@ -373,52 +376,51 @@ fn fixed_operand(expr: &Expr) -> bool {
 fn captured_region(expr: &Expr, first: usize) -> bool {
     let captured = |expr: &Expr| matches!(expr, Expr::Parameter { index, .. } if *index >= first);
     let Expr::Call { dispatch, args, .. } = expr else { return captured(expr); };
-    matches!((dispatch.scalar_id(), args.len()),
-        (ScalarId::StGeomFromWkb | ScalarId::StGeomFromText | ScalarId::StGeomFromGeoJson, 1)
-        | (ScalarId::StMakePoint, 2) | (ScalarId::StMakeEnvelope, 4))
-        && args.iter().all(fixed_operand) && args.iter().any(captured)
+    spatial_step::region_step(dispatch.scalar_id(), args.len(), args.iter().all(fixed_operand), args.iter().any(captured))
 }
 
-/// The spatial provider handles both argument orders of ST predicates.
+fn probe_call(term: &mut Expr) -> Option<(&mut Expr, bool)> {
+    use spatial_step::DistanceSide;
+    match term {
+        Expr::Binary { op, left, right } => {
+            let side = spatial_step::distance_step(*op, fixed_operand(left), fixed_operand(right))?;
+            let call = match side { DistanceSide::Left => left, DistanceSide::Right => right };
+            Some((call.as_mut(), true))
+        }
+        call @ Expr::Call { .. } => Some((call, false)),
+        _ => None,
+    }
+}
+
 /// SPATIAL_MATCH names the indexed value first, so reverse only its candidate test.
-fn spatial_probe(mut term: Expr, first: usize) -> Option<Expr> {
+fn orient_match(a: &mut Expr, b: &mut Expr, tail: &mut [Expr]) -> Option<()> {
     use rtdb_storage_encoding::value::Value;
-    let (call, comparison) = match &mut term {
-        Expr::Binary { op: BinaryOp::Lt | BinaryOp::LtEq, left, right } if fixed_operand(right) => (left.as_mut(), true),
-        Expr::Binary { op: BinaryOp::Gt | BinaryOp::GtEq, left, right } if fixed_operand(left) => (right.as_mut(), true),
-        call @ Expr::Call { .. } => (call, false),
+    let (op, rest) = tail.split_first_mut()?;
+    if matches!(b, Expr::Literal(Value::Utf8(name)) if name == "within_distance") {
+        std::mem::swap(b, op);
+    }
+    let Expr::Literal(Value::Utf8(name)) = op else { return None; };
+    let inverse = spatial_step::inverse_step(name, rest.len(), rest.first().is_some_and(fixed_operand))?;
+    if matches!(b, Expr::Column { .. }) {
+        *name = inverse.to_owned();
+        std::mem::swap(a, b);
+    }
+    Some(())
+}
+
+fn spatial_probe(mut term: Expr, first: usize) -> Option<Expr> {
+    let (call, comparison) = probe_call(&mut term)?;
+    let Expr::Call { dispatch, args, .. } = call else { return None; };
+    let [a, b, tail @ ..] = args.as_mut_slice() else { return None; };
+    let fixed = tail.first().is_some_and(fixed_operand);
+    if let spatial_step::Probe::Named = spatial_step::probe_step(dispatch.scalar_id(), comparison, tail.len(), fixed)? {
+        orient_match(a, b, tail)?;
+    }
+    let region = match (&*a, &*b) {
+        (Expr::Column { .. }, region) | (region, Expr::Column { .. }) => region,
         _ => return None,
     };
-    let Expr::Call { dispatch, args, .. } = call else { return None; };
-    let scalar = dispatch.scalar_id();
-    let [a, b, tail @ ..] = args.as_mut_slice() else { return None; };
-    match (comparison, scalar, tail) {
-        (true, ScalarId::StDistance, [])
-        | (false, ScalarId::StIntersects | ScalarId::StContains | ScalarId::StWithin
-            | ScalarId::StCovers | ScalarId::StCoveredBy | ScalarId::StTouches | ScalarId::StCrosses
-            | ScalarId::StOverlaps | ScalarId::StEquals, []) => {}
-        (false, ScalarId::StDWithin, [radius]) if fixed_operand(radius) => {}
-        (false, ScalarId::SpatialMatch, [op, rest @ ..]) => {
-            if matches!(b, Expr::Literal(Value::Utf8(name)) if name == "within_distance") {
-                std::mem::swap(b, op);
-            }
-            let Expr::Literal(Value::Utf8(name)) = op else { return None; };
-            let inverse = match (name.as_str(), rest) {
-                ("contains", []) => "within", ("within", []) => "contains",
-                ("covers", []) => "covered_by", ("covered_by", []) => "covers",
-                ("intersects" | "equals" | "touches" | "crosses" | "overlaps", []) => name.as_str(),
-                ("within_distance", [radius]) if fixed_operand(radius) => "within_distance",
-                _ => return None,
-            };
-            if matches!(b, Expr::Column { .. }) {
-                *name = inverse.to_owned();
-                std::mem::swap(a, b);
-            }
-        }
-        _ => return None,
-    }
-    ((matches!(a, Expr::Column { .. }) && captured_region(b, first))
-        || (matches!(b, Expr::Column { .. }) && captured_region(a, first))).then_some(term)
+    captured_region(region, first).then_some(term)
 }
 
 fn claim_scan(
@@ -499,7 +501,7 @@ mod tests {
         ordered::StructFields,
         value::Value,
     };
-    use crate::{QualifiedTable, Scan, ScanAccess, TemporalFilter};
+    use crate::{BinaryOp, QualifiedTable, ScalarId, Scan, ScanAccess, TemporalFilter};
 
     #[test]
     fn order_translation_uses_the_first_identity_once_and_preserves_both_flags() {

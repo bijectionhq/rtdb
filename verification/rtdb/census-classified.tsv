@@ -25687,16 +25687,18 @@ rust/crates/plan/src/rules/presence.rs	scan_nullness_at	shell	Walks filters and 
 rust/crates/plan/src/side_index.rs	attach_claims	shell	Requests claim selection over the supplied providers and declarations without additional catalog restrictions.
 rust/crates/plan/src/side_index.rs	attach_claims_inner	shell	Carries order and filters to scans, plans each lexical definition once, rebinds its references and projects reversed inner probes into the original schema.
 rust/crates/plan/src/side_index.rs	attach_claims_where	shell	Starts the traversal with the captured scan eligibility check and no enclosing order or row bound.
-rust/crates/plan/src/side_index.rs	captured_region	shell	Recognizes an outer slot or a fixed geometry constructor with at least one such slot.
+rust/crates/plan/src/side_index.rs	captured_region	shell	Projects geometry arguments into region_step and recognizes bare outer parameter slots.
 rust/crates/plan/src/side_index.rs	claim_scan	shell	Offers scan predicates or a reaching filter and the scan_rows bound to providers and installs only changed claims.
 rust/crates/plan/src/side_index.rs	column_name	shell	Looks up the field name by column identifier
 rust/crates/plan/src/side_index.rs	fixed_operand	shell	Recognizes a literal or a parameter available when opening a probe.
 rust/crates/plan/src/side_index.rs	literal_top_k	shell	Converts literal expressions to machine counts for bound_reach::literal_rows
+rust/crates/plan/src/side_index.rs	orient_match	shell	Normalizes the distance argument order and applies inverse_step when the indexed column is second.
+rust/crates/plan/src/side_index.rs	probe_call	shell	Selects the measured operand of a bounded comparison through distance_step or borrows a standalone call.
 rust/crates/plan/src/side_index.rs	propose_join	shell	Restricts a provider without inline filtering to the joining probes.
 rust/crates/plan/src/side_index.rs	select_claim	shell	Requests ordinary scan proposals for selection by select_proposals.
 rust/crates/plan/src/side_index.rs	select_proposals	shell	Checks each proposal with declared_claim and applies claim_order across eligible providers.
 rust/crates/plan/src/side_index.rs	spatial_join	shell	Binds positional columns, checks key_side_of equalities against partition columns and retains cheaper claims before constructing an Apply with exact refinement.
-rust/crates/plan/src/side_index.rs	spatial_probe	shell	Checks positive topology and distance upper bounds and orients bounded literal spatial_match calls toward the indexed column.
+rust/crates/plan/src/side_index.rs	spatial_probe	shell	Projects the scalar and radius into probe_step and retains only a column paired with a captured region.
 rust/crates/plan/src/side_index.rs	substitute_named	shell	Rebuilds unary, binary, call, cast and list sort terms in place. Column leaves use walks::find with order_source and keep the original on a miss. Other variants and selected sources are copied intact.
 rust/crates/plan/src/side_index.rs	translate_order	shell	Maps substitute_named over the sort terms in order and carries each direction and null placement unchanged.
 rust/crates/plan/src/statement.rs	parameter_count	shell	Projects a literal, saved arity or relation_parameter_count and combines the optional widths through query_width.
