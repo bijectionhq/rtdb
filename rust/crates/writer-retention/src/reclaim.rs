@@ -35,7 +35,7 @@ pub trait WriterReclaim: Send + Sync {
     ) -> Result<()>;
 
     /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.
-    async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()>;
+    async fn run_erasures(&self, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, issuer: Uuid) -> Result<()>;
 
     /// Records, for each erase of `issuer` past `masked` that has no receipt, that `database` is about to publish `root` over
     /// files written under masks that can lack it, with the erase's job only armed. Until an audit judged the root, each
@@ -45,7 +45,7 @@ pub trait WriterReclaim: Send + Sync {
     /// Raises an incident where the suspended `database` keeps its records through `end` within the margin of `erase_by`, the
     /// earliest deadline of the erases it holds open.
     async fn page_kept_suspension(
-        &self, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
+        &self, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, database: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
     );
 
     /// `database`'s physical removal against its deadlines (SHARD-v2 §5.1 K11), which its writer's admission reads and its

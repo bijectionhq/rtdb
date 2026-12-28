@@ -5529,7 +5529,7 @@ impl rtdb_writer_retention::reclaim::WriterReclaim for RefusedJobs {
 
     async fn collect(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> { self.0.collect(log, head).await }
 
-    async fn run_erasures(&self, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> {
+    async fn run_erasures(&self, _: &std::sync::Arc<dyn rtdb_log::RtdbLog>, _: Uuid) -> Result<()> {
         Err(Anomaly::from_code(crate::errors::PARKING, "the erase jobs are unavailable"))
     }
 
@@ -5538,7 +5538,7 @@ impl rtdb_writer_retention::reclaim::WriterReclaim for RefusedJobs {
     }
 
     async fn page_kept_suspension(
-        &self, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
+        &self, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, database: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
     ) {
         self.0.page_kept_suspension(time, database, end, erase_by).await;
     }

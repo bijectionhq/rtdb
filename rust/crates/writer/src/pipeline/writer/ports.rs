@@ -64,7 +64,7 @@ pub(super) enum WriterControl {
         held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
         reply: Reply<(Arc<DbHead>, Option<Timestamp>, Option<Arc<dyn rtdb_log::RtdbLog>>)>,
     },
-    KeeperTime(Reply<Arc<dyn rtdb_log::RtdbLog>>),
+    TimeSource(Reply<Arc<dyn rtdb_log::RtdbLog>>),
     AdapterWriter(Reply<AdapterWriter>),
     AdapterTipSeal(Reply<Option<CommittedTip>>),
     ReopenAdapterFrame { receipt: Receipt, requirement: CommitRequirement, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
@@ -394,7 +394,7 @@ impl WriterControl {
                 let result = Self::exec_erase_inflight(db, held, restore).await;
                 finish(db, status, reply, result);
             }
-            Self::KeeperTime(reply) => {
+            Self::TimeSource(reply) => {
                 let result = db.keeper_time_source().ok_or_else(rtdb_log::no_writer);
                 finish(db, status, reply, result);
             }
@@ -994,7 +994,7 @@ impl WriterHandle {
 
     /// Captures the log's verified clock; the keeper round runs on the caller's task.
     pub async fn keeper_time(&self) -> Result<Arc<dyn rtdb_log::RtdbLog>> {
-        self.call_control(WriterControl::KeeperTime).await
+        self.call_control(WriterControl::TimeSource).await
     }
 
     pub async fn adapter_writer(&self) -> Result<AdapterWriter> {

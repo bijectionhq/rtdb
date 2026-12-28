@@ -269,12 +269,12 @@ pub(crate) async fn check_erased_since(
     let ledger = basis.ledger_deadline(masks)?;
     let Some(deadline) = own_deadline.into_iter().chain(ledger).min() else { return database.require_region() };
     let witnessed = match keeper_time {
-        Some(time) => time.witness_scope().await,
+        Some(time) => time.time_window().await,
         None => Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "no seat")),
     };
     match witnessed {
         Ok(now) => {
-            require_within(deadline, now.witnessed_upper())?;
+            require_within(deadline, rtdb_domain::lapse::WitnessedUpper::from_widened(now.upper()))?;
             database.require_region()
         }
         Err(error) => Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, format!(

@@ -12,7 +12,7 @@ use crate::obligations::DueReporter;
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, retirement::Windows};
 use rtdb_frame_evidence::frame_facts::FrameFacts;
 use rtdb_keys::lineage::LineageSecrets;
-use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, ended::LogEnded, physical::{Head, Versioned}, restorable_floor::RestorableFloor};
+use rtdb_log::{DatabaseLog, PoolLog, ended::LogEnded, physical::{Head, Versioned}, restorable_floor::RestorableFloor};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -69,7 +69,7 @@ pub trait DomainReclaim: SuccessorSource {
     async fn collect(&self, floor: &Arc<dyn DomainFloor>, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()>;
 
     /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.
-    async fn run_erasures(&self, floor: &Arc<dyn DomainFloor>, time: &KeeperTime, issuer: Uuid) -> Result<()>;
+    async fn run_erasures(&self, floor: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, issuer: Uuid) -> Result<()>;
 
     /// Records, for each erase of `issuer` past `masked` that has no receipt, that `database` is about to publish `root` over
     /// files written under masks that can lack it. The root stays unpublished on an error.
@@ -79,7 +79,7 @@ pub trait DomainReclaim: SuccessorSource {
 
     /// Raises an incident where the suspended `database` keeps its records through `end` within the margin of `erase_by`.
     async fn page_kept_suspension(
-        &self, floor: &Arc<dyn DomainFloor>, time: &KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
+        &self, floor: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, database: Uuid, end: u64, erase_by: Timestamp,
     );
 
     /// `database`'s physical removal against its deadlines (SHARD-v2 §5.1 K11). A domain that runs no removal job keeps no

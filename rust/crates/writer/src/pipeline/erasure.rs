@@ -667,7 +667,7 @@ impl ErasureWork<'_> {
             let erasure = self.database.erasure();
             let ledger = erasure.ledger();
             hot.require_standing().await?;
-            self.database.retire_staged_payload_keys_below(hot.epoch, &rtdb_log::KeeperTime::new(hot.log)).await?;
+            self.database.retire_staged_payload_keys_below(hot.epoch, &hot.log.log).await?;
             let publisher = Publisher { ledger: &ledger, epoch: hot.epoch, hot: Some(hot), wakes: true };
             if let Err(refusal) = erasure.publish_owed(&publisher, position).await {
                 // A publication whose mark another publisher raised is released here: nothing else of an ended database
@@ -688,12 +688,12 @@ impl ErasureWork<'_> {
 
     /// Publishes the erase that an ended log still owes, over its replay to the End. No writer follows, so nothing later can
     /// be owed, and the open masking mark is the authority: the disposal closes it only after this, and a closed one refuses.
-    pub(crate) async fn finish_ended_erasure(&mut self, log: &rtdb_log::DatabaseLog, epoch: AppendAuthority) -> Result<()> {
+    pub(crate) async fn finish_ended_erasure(&mut self, log: &std::sync::Arc<dyn rtdb_log::RtdbLog>, epoch: AppendAuthority) -> Result<()> {
         self.database.settle_fenced_family_hold(epoch).await?;
         let Some(position) = self.database.erasure().unmarked_erasure().await? else { return Ok(()) };
         let erasure = self.database.erasure();
         let ledger = erasure.ledger();
-        self.database.retire_staged_payload_keys_below(epoch, &rtdb_log::KeeperTime::new(log)).await?;
+        self.database.retire_staged_payload_keys_below(epoch, log).await?;
         erasure.publish_owed(&Publisher { ledger: &ledger, epoch, hot: None, wakes: true }, position).await.map(drop).map_err(untold)
     }
 
@@ -927,7 +927,7 @@ impl ErasureView<'_> {
         self.database.settle_fenced_family_hold(epoch).await?;
         match self.database.seat.phase.epoch() {
             Some(_) => self.database.retire_staged_payload_keys().await?,
-            None => self.database.retire_staged_payload_keys_below(epoch, &rtdb_log::KeeperTime::new(&seat.log)).await?,
+            None => self.database.retire_staged_payload_keys_below(epoch, &seat.log).await?,
         }
         self.publish_owed(&Publisher { ledger: &ledger, epoch, hot: None, wakes: true }, position).await.map_err(untold)?;
         Ok(true)
@@ -1129,9 +1129,9 @@ impl ErasureView<'_> {
             return Ok(());
         };
         let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
-        let now = time.witness_scope().await?;
+        let now = time.time_window().await?;
         let inflight = entry.inflight()?;
-        Ok(inflight.require_acknowledged(entry.t_e, now.witnessed_upper()).map_err(|refused| {
+        Ok(inflight.require_acknowledged(entry.t_e, rtdb_domain::lapse::WitnessedUpper::from_widened(now.upper())).map_err(|refused| {
             // An adapter submit answers this as an outcome and not as an error, so the incident is raised here.
             self.database.options.incidents.record(rtdb_observe::Incident::new(
                 crate::incidents::ERASE_ACKNOWLEDGED_LATE_TOTAL, refused.code.name,

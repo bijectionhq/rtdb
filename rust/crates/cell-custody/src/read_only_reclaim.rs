@@ -6,7 +6,7 @@ use logkeeper_proto::{Head, Versioned};
 use rtdb_catalog::Successors;
 use rtdb_erasure::ByReachability;
 use rtdb_fold_persisted::{catalog::roots::{FollowedSuccessors, SuccessorSource}, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim}};
-use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, ended::LogEnded};
+use rtdb_log::{DatabaseLog, PoolLog, ended::LogEnded};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
@@ -37,7 +37,7 @@ impl DomainReclaim for ReadOnlyReclaim {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::READ_ONLY_DOMAIN, "A read follower never collects its storage domain"))
     }
 
-    async fn run_erasures(&self, _: &Arc<dyn DomainFloor>, _: &KeeperTime, _: Uuid) -> Result<()> {
+    async fn run_erasures(&self, _: &Arc<dyn DomainFloor>, _: &std::sync::Arc<dyn rtdb_log::RtdbLog>, _: Uuid) -> Result<()> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::READ_ONLY_DOMAIN, "A read follower never runs erase jobs"))
     }
 
@@ -46,7 +46,7 @@ impl DomainReclaim for ReadOnlyReclaim {
     }
 
     /// A read follower holds no writer seat, so it keeps no segment.
-    async fn page_kept_suspension(&self, _: &Arc<dyn DomainFloor>, _: &KeeperTime, _: Uuid, _: u64, _: Timestamp) {}
+    async fn page_kept_suspension(&self, _: &Arc<dyn DomainFloor>, _: &std::sync::Arc<dyn rtdb_log::RtdbLog>, _: Uuid, _: u64, _: Timestamp) {}
 
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
 

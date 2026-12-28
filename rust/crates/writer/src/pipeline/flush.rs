@@ -847,9 +847,10 @@ impl WriterCore {
 
     /// Tells an operator, once for each root, that the last commit has a time that the keepers' time `now` can't explain. The
     /// history before that commit is kept for a window of the line that follows it, so a person has that long to cut there.
-    fn tell_time_ahead(&self, now: rtdb_log::Witnessed) -> Result<()> {
+    fn tell_time_ahead(&self, now: rtdb_domain::time::TimeWindow) -> Result<()> {
         let cut = self.require_prefix()?.transactions.head().cut();
-        if !now.is_far_behind(cut.system_time) { return Ok(()); }
+        const TEN_MINUTES_US: i64 = 600_000_000;
+        if cut.system_time.0 <= now.upper().0.saturating_add(TEN_MINUTES_US) { return Ok(()); }
         self.options.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::COMMIT_TIME_AHEAD_TOTAL, crate::errors::COMMIT_TIME_AHEAD.name,
             format!("The commit at {} has the time {} us, and the keepers' time is at most {} us. Every later commit takes a later time still",
@@ -2636,9 +2637,9 @@ impl FlushRead<'_> {
     pub(crate) async fn upload_lease_expires(&self) -> Result<u64> { Ok(self.upload_lease().await?.1) }
 
     /// [`Self::upload_lease_expires`], with the answer of the keepers that it counts from.
-    async fn upload_lease(&self) -> Result<(rtdb_log::Witnessed, u64)> {
-        let now = self.upload_time()?.witness_scope().await?;
-        let deadline = rtdb_reclaim_ledger::deadline::Deadline::after(now, WRITER_UPLOAD_LEASE)?.as_micros();
+    async fn upload_lease(&self) -> Result<(rtdb_domain::time::TimeWindow, u64)> {
+        let now = self.upload_time()?.time_window().await?;
+        let deadline = rtdb_reclaim_ledger::deadline::Deadline::after(now.into(), WRITER_UPLOAD_LEASE)?.as_micros();
         let expires = u64::try_from(deadline).ok().filter(|expires| *expires > 0).ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH,
             "Keeper time gives an upload no positive deadline"))?;
         Ok((now, expires))
@@ -2646,9 +2647,9 @@ impl FlushRead<'_> {
 
     /// Keeper time for an upload's claim. A restore or a boundary root is written with no writer seated, and asks the
     /// head register the database was opened at.
-    fn upload_time(&self) -> Result<rtdb_log::KeeperTime> {
+    fn upload_time(&self) -> Result<Arc<dyn rtdb_log::RtdbLog>> {
         self.database.keeper_time_source()
-            .or_else(|| self.database.seat.register.as_ref().map(rtdb_log::KeeperTime::new))
+            .or_else(|| self.database.seat.register.as_ref().map(|pool| Arc::clone(&pool.log)))
             .ok_or_else(no_writer)
     }
 
@@ -2667,8 +2668,8 @@ impl FlushRead<'_> {
     /// `UPLOAD_COMMIT_MARGIN` past a fresh keeper ceiling. A claim without a deadline needs no keeper.
     async fn commit_margin(&self, expires: u64) -> Result<i64> {
         if expires == 0 { return Ok(0); }
-        let now = self.upload_time()?.witness_scope().await?;
-        Ok(rtdb_reclaim_ledger::deadline::Deadline::after(now, UPLOAD_COMMIT_MARGIN)?.as_micros())
+        let now = self.upload_time()?.time_window().await?;
+        Ok(rtdb_reclaim_ledger::deadline::Deadline::after(now.into(), UPLOAD_COMMIT_MARGIN)?.as_micros())
     }
 
     /// The single log's retirement owner, including an unavailable Home before it has a seated job root.

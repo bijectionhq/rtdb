@@ -555,7 +555,7 @@ impl DomainReclaim for FixtureCollection {
     }
 
 
-    async fn run_erasures(&self, _: &Arc<dyn DomainFloor>, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
+    async fn run_erasures(&self, _: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, issuer: Uuid) -> Result<()> {
         self.reach.run_erasures(&self.passes, time, issuer).await
     }
 
@@ -566,7 +566,7 @@ impl DomainReclaim for FixtureCollection {
     }
 
     async fn page_kept_suspension(
-        &self, _: &Arc<dyn DomainFloor>, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
+        &self, _: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, database: Uuid, end: u64, erase_by: Timestamp,
     ) {
         self.reach.page_kept_suspension(&self.passes, time, database, end, erase_by).await;
     }

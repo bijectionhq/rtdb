@@ -1,6 +1,6 @@
 //! Hosted Submit redeems a deciding guard conflict at the writer.
 //! The durable grant supplies the ticket that travels with the next ordered Submit.
-//! The ordering authority judges on its own clock, floored at its keeper witness.
+//! The ordering authority ends a turn only on the confirmed lower bound.
 //! The caller's deadline can only shorten the attempt lease.
 
 use rtdb_fold_persisted::history::{DbHead, RestoreCoverage};
@@ -86,7 +86,7 @@ impl super::WriterCore {
         }
 
         let limits = self.reservation_limits().await?.ok_or_else(|| rtdb_tx_contract::reservation::reservation_refused(Refusal::Disabled))?;
-        self.vouch_for_wall().await?;
+        let started = self.refresh_turn_time().await?;
         let now = self.reservation_now();
         let turns = reservations.lapsed_turns(now, incarnation).collect();
         let unrecorded = self.record_conflict_lapses(turns).await?;
@@ -105,7 +105,7 @@ impl super::WriterCore {
         let footprint = Footprint::encode_all(conflict.footprint().map_err(rtdb_tx_contract::reservation::reservation_refused)?)
             .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
         let principal = conflict.principal();
-        let grant = book.reserve(basis.database_id(), incarnation, conflict, now, deadline, limits)
+        let grant = book.reserve(basis.database_id(), incarnation, conflict, started.max(now), deadline, limits)
             .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
 
         let redeemed = ReservationRecord {
@@ -287,29 +287,22 @@ impl super::WriterCore {
         }
     }
 
-    /// Asks the keepers for their time where the last round does not vouch for this host's wall clock: before a turn is
-    /// stored, whose end a wrong wall would set wrongly for every later writer too ([`rtdb_log::KeeperTime::wall_time`]).
-    async fn vouch_for_wall(&self) -> Result<()> {
-        let Some(seat) = self.db_log.seat() else { return Ok(()) };
-        rtdb_log::KeeperTime::new(&seat.log).wall_time(self.options.wall.now().as_micros()).await.map(drop)
+    /// Arm new turns from the ceiling. Only a confirmed floor may end existing turns.
+    async fn refresh_turn_time(&self) -> Result<Timestamp> {
+        let sample = self.keeper_time().await?;
+        self.reservation_floor.fetch_max(sample.lower().bound_us(), std::sync::atomic::Ordering::Relaxed);
+        Ok(sample.upper())
     }
 
-    /// The same for a writer that looks for turns that ended, if it stores any. Without an answer no turn ends that the last
-    /// known time leaves live, and a later look finds it.
     pub(super) async fn ask_for_turn_time(&self) {
         let stored = self.applied_head().is_ok_and(|head| stores_turn(head.meta.reservation_register().reservations().next()));
-        if asks_keepers(stored, self.db_log.seat().is_some()) && let Err(error) = self.vouch_for_wall().await {
+        if asks_keepers(stored, self.db_log.seat().is_some()) && let Err(error) = self.refresh_turn_time().await {
             tracing::debug!(database = %self.options.database, code = %error.code.name, "No keeper time to end turns by");
         }
     }
 
-    /// The time that ends the turns of this writer: this host's wall clock, floored at the keepers' bound. A wall that lies
-    /// too far from the keepers' time gives way to theirs ([`rtdb_log::SeatedLog::lapse_time`]).
     pub(super) fn reservation_now(&self) -> Timestamp {
-        let wall = self.options.wall.now().as_micros();
-        let Some(seat) = self.db_log.seat() else { return Timestamp(wall) };
-        let lower = seat.witnessed.latest_safe_lower().map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()));
-        seat.lapse_time(wall).max(lower)
+        Timestamp(self.reservation_floor.load(std::sync::atomic::Ordering::Relaxed))
     }
 }
 

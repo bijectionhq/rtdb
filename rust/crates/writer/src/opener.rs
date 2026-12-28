@@ -579,7 +579,7 @@ impl DatabaseOpener {
     ) -> Result<()> {
         let epoch = rtdb_log::AppendAuthority::succeeding(&head).ok_or_else(rtdb_log::no_writer)?;
         let mut database = self.terminal_core(log.clone(), head, TerminalRead::EndedMember).await?;
-        database.erasure_work().finish_ended_erasure(&log, epoch).await
+        database.erasure_work().finish_ended_erasure(&log.log, epoch).await
     }
 
     async fn terminal_reader(
@@ -675,7 +675,7 @@ impl rtdb_writer_retention::reclaim::WriterReclaim for DatabaseOpener {
     }
 
 
-    async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
+    async fn run_erasures(&self, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, issuer: Uuid) -> Result<()> {
         self.reclaim.run_erasures(&self.domain_floor(), time, issuer).await
     }
 
@@ -684,7 +684,7 @@ impl rtdb_writer_retention::reclaim::WriterReclaim for DatabaseOpener {
     }
 
     async fn page_kept_suspension(
-        &self, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
+        &self, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, database: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
     ) {
         self.reclaim.page_kept_suspension(&self.domain_floor(), time, database, end, erase_by).await;
     }
@@ -781,7 +781,7 @@ mod tests {
             unreachable!()
         }
 
-        async fn run_erasures(&self, _: &Arc<dyn DomainFloor>, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> {
+        async fn run_erasures(&self, _: &Arc<dyn DomainFloor>, _: &std::sync::Arc<dyn rtdb_log::RtdbLog>, _: Uuid) -> Result<()> {
             unreachable!()
         }
 
@@ -790,7 +790,7 @@ mod tests {
         }
 
         async fn page_kept_suspension(
-            &self, _: &Arc<dyn DomainFloor>, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp,
+            &self, _: &Arc<dyn DomainFloor>, _: &std::sync::Arc<dyn rtdb_log::RtdbLog>, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp,
         ) {
             unreachable!()
         }

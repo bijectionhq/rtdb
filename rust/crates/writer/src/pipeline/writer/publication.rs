@@ -24,7 +24,7 @@ use super::{Anomaly, ConflictKind, DecisionScope, GuardedWrite, Kind, Publicatio
 /// The collection ledger brackets each settled payload with witnessed lease writes before removing it.
 pub(super) async fn retire_unheld_payloads(
     store: &Arc<UnitStore>, database: Uuid, epoch: u64, lineage: rtdb_keys::names::LineageId, root: &StagingRoot,
-    time: &rtdb_log::KeeperTime,
+    time: &std::sync::Arc<dyn rtdb_log::RtdbLog>,
 ) -> Result<()> {
     let records = CollectionRecords::new(store);
     let mut walk = rtdb_blob::ListingWalk::begin();
@@ -63,7 +63,7 @@ impl WriterCore {
     /// tenure `hot`: the payloads an earlier writer claimed that the sealed root does not hold. `hot`'s own writer
     /// retires the same set before it serves, and a payload it claims itself is left alone.
     pub(in crate::pipeline) async fn retire_staged_payload_keys_below(
-        &self, hot: super::super::AppendAuthority, time: &rtdb_log::KeeperTime,
+        &self, hot: super::super::AppendAuthority, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>,
     ) -> Result<()> {
         let Some(fenced) = publication_flow_step::fenced_epoch_below(hot.epoch.0) else { return Ok(()) };
         let root = self.require_prefix()?.transactions.head().meta.staging_root().clone();

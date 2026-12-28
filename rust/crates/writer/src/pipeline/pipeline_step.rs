@@ -84,7 +84,7 @@ pub fn durable_uses_writer(has_writer: bool, same_cut: bool) -> bool {
     has_writer && same_cut
 }
 
-/// Selects the `KeeperTime` source in strict priority: writer, seated log, fresh probe, or none.
+/// Selects the time source in strict priority: writer, seated log, fresh probe, or none.
 #[cfg_attr(verus_keep_ghost, verus_spec(kind =>
     ensures
         has_writer ==> (kind is Writer),

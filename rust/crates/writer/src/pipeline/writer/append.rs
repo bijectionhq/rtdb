@@ -601,7 +601,7 @@ impl Authority {
         });
         batch.claim = match earliest {
             None => None,
-            Some(end) => match ClaimWatch::begin(seat, Timestamp(end), Arc::clone(&self.runtime)).await {
+            Some(end) => match ClaimWatch::begin(seat.log.as_ref(), Timestamp(end), Arc::clone(&self.runtime)).await {
                 Ok(watch) => Some(watch),
                 Err(error) => {
                     if let Some(ticket) = ticket { ticket.unsent(); }
@@ -743,10 +743,10 @@ struct ClaimWatch {
 impl ClaimWatch {
     /// Asks the keepers for the time, and refuses a claim that can have ended.
     async fn begin(
-        seat: &rtdb_log::segment_log::SeatedLog, end: Timestamp, clock: Arc<dyn bijection_effects::Monotonic>,
+        time: &dyn rtdb_domain::time::TimeOracle, end: Timestamp, clock: Arc<dyn bijection_effects::Monotonic>,
     ) -> Result<Self> {
         let since = bijection_effects::RelayAnchor::sample(&clock);
-        let upper = rtdb_log::KeeperTime::seated(seat).witness().await?.upper();
+        let upper = time.time_window().await?.upper();
         let watch = Self { end, upper, since, clock };
         if watch.holds() { Ok(watch) } else { Err(missed_deadline()) }
     }

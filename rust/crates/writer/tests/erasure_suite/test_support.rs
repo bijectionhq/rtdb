@@ -103,7 +103,7 @@ impl DomainReclaim for TestCollection {
         self.domain.collect(floor, log, head).await
     }
 
-    async fn run_erasures(&self, floor: &Arc<dyn DomainFloor>, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
+    async fn run_erasures(&self, floor: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, issuer: Uuid) -> Result<()> {
         self.domain.run_erasures(floor, time, issuer).await
     }
 
@@ -114,7 +114,7 @@ impl DomainReclaim for TestCollection {
     }
 
     async fn page_kept_suspension(
-        &self, floor: &Arc<dyn DomainFloor>, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
+        &self, floor: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, database: Uuid, end: u64, erase_by: Timestamp,
     ) {
         self.domain.page_kept_suspension(floor, time, database, end, erase_by).await;
     }

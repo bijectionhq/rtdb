@@ -347,6 +347,7 @@ impl Speculation {
 
 /// One serialized database: a writer when it was given a writer epoch, else a scratch reader.
 pub struct WriterCore {
+    reservation_floor: std::sync::atomic::AtomicI64,
     options: WriterOptions,
     db_log: SegmentLog,
     base_protection: Arc<crate::record_protection::LogRecordProtection>,
@@ -461,6 +462,7 @@ impl WriterCore {
         let base_protection = Arc::new(protection);
         Ok(Self {
             db_log: db_log.with_record_protection(base_protection.clone()),
+            reservation_floor: std::sync::atomic::AtomicI64::new(i64::MIN),
             base_protection,
             options,
             store,

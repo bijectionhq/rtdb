@@ -12998,3 +12998,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - refactor(recovery): bound grants and destruction by the serving pool's time interval (unverified)
   Check regional holder and designated node assembly, before and after read admission, expiry equality, straddling intervals, publication visibility and destruction.
   Reconnect deadline proofs to the RTDB interval and run the existing recovery and bucket cases.
+
+- refactor(writer): carry scoped log clocks through reclamation, grants and uploads (unverified)
+  Check absent seats, writerless terminal readers, retry admission, staging and upload retirement, erase acknowledgement and in-flight reads.
+  Exercise reservation grants and recorded lapses on wall jumps and fresh lower bounds, then verify the timing proofs.
+  Complete the writer seat, head, register and append handoff before integration.

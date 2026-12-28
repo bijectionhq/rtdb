@@ -95,8 +95,7 @@ async fn a_wall_years_ahead_ends_no_live_turn() {
     cell.at(START);
     cell.create(DATABASE).await;
     let wall = Arc::new(AtomicI64::new(START));
-    let gap = Arc::new(rtdb_log::wall_gap::WallGap::new(rtdb_effects::manual::SharedWall::over(Arc::clone(&wall))));
-    let mut writer = cell.logs.measured_writer(DATABASE, 1, &gap).await.unwrap();
+    let mut writer = cell.writer(DATABASE, 1).await;
     writer.options.wall = rtdb_effects::manual::SharedWall::over(Arc::clone(&wall));
     let lease = NonZeroU64::new(5 * MINUTE as u64).unwrap();
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(Limits {
@@ -113,7 +112,7 @@ async fn a_wall_years_ahead_ends_no_live_turn() {
         valid: ValidSelect::All, filter: None,
     })]);
     let epoch = writer.authority().unwrap().epoch.0;
-    let deadline = Timestamp(writer.reservation_now().0 + 5 * MINUTE);
+    let deadline = Timestamp(writer.keeper_time().await.unwrap().upper().0 + 5 * MINUTE);
     writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
     let ended = |writer: &WriterCore| {
         let head = writer.head();
@@ -123,7 +122,10 @@ async fn a_wall_years_ahead_ends_no_live_turn() {
     wall.store(START + 2 * 365 * 24 * 60 * MINUTE, Ordering::SeqCst);
     assert_eq!(ended(&writer), 0, "the keepers' time says that the turn is live");
     wall.store(START + 6 * MINUTE, Ordering::SeqCst);
-    assert_eq!(ended(&writer), 1, "a wall within reach ends it");
+    assert_eq!(ended(&writer), 0);
+    cell.at(START + 6 * MINUTE);
+    writer.ask_for_turn_time().await;
+    assert_eq!(ended(&writer), 1);
 }
 
 #[tokio::test]
@@ -553,7 +555,7 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
         database: basis.database_id(), principal: [3; 32], scope: [1; 32],
         incarnation: head.meta.incarnation_at(basis.position()), position: basis.position(), attempt: [4; 32], guard: 0,
     }, vec![Footprint::Predicate(predicate)]);
-    let deadline = Timestamp(writer.reservation_now().0 + 5_000_000);
+    let deadline = Timestamp(writer.keeper_time().await.unwrap().upper().0 + 5_000_000);
     let issued = writer.redeem_local_conflict(admission.writer.epoch, conflict, deadline).await.unwrap();
 
     let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap() };
@@ -1620,7 +1622,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
         valid: ValidSelect::All, filter: None,
     })]);
     let authority = writer.authority().unwrap();
-    let deadline = Timestamp(writer.reservation_now().0 + 5_000_000);
+    let deadline = Timestamp(writer.keeper_time().await.unwrap().upper().0 + 5_000_000);
     writer.redeem_local_conflict(authority.epoch.0, conflict, deadline).await.unwrap();
 
     let blocked = submission(2, vec![adapter_put(b"reserved", b"blocked", &[])]);

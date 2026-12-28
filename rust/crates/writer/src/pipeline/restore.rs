@@ -676,7 +676,7 @@ impl super::WriterCore {
     /// answer that was read at the head lasts at least that long, however old the head was, because only the batch after a
     /// cut can end it. A control record has no time of its own and ends none.
     pub(super) async fn end_lapsed_answers(&self) -> Result<()> {
-        let now = self.keeper_time_source().ok_or_else(rtdb_log::no_writer)?.witness().await?.lower();
+        let now = self.keeper_time().await?.lower().timestamp();
         let lapsed = now.before_at_the_earliest(ANSWER_LIFETIME.as_micros() as u64);
         let head = self.require_prefix()?.transactions.head().clone();
         let current = retention_version_at(&head, &self.buffers, lapsed).await?;
@@ -1427,7 +1427,7 @@ impl Forks<'_> {
         };
         let fence = Timestamp(restore_step::fence_time(fence));
         let previous = head.meta.grant_predecessor(Some(head.cut().system_time), erased);
-        let observed = rtdb_log::KeeperTime::new(log).witness().await?.upper()
+        let observed = log.log.time_window().await?.upper()
             .max(fence).max(head.meta.census_floor());
         let time = assign_restore_commit(previous, observed)?;
         let restore = Restore {

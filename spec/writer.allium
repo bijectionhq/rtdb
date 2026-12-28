@@ -130,6 +130,9 @@
 -- and derivation-work capacity under BoundedResources.
 -- The sole fence between writers of one database is log.SingleWriterEpochAtOrderPoint.
 -- Whether the process may write at all is the cell's write fence (control-plane.allium StoreAdmission), judged at each send and before each acknowledgement.
+-- A new reservation starts at the latest possible time of its fresh pool sample, bounded below by the writer's retained floor.
+-- A recorded turn lapses only once a confirmed lower bound reaches its deadline.
+-- An unavailable clock leaves the retained floor unchanged and prevents a new grant.
 -- The single-log writer supplies its own reservation authority.
 -- A single-log cursor pin takes its cut and time from the local history and holds them through the ordered pin register.
 -- A recovery image export reads one database at a committed cut only from durable state: the newest root object at or below the cut, the catalog closure that root names, and the committed records above it read back from the keepers through its own reader seat.
