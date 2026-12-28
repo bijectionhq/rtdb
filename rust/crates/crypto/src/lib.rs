@@ -12,6 +12,8 @@ mod der_step;
 mod envelope_step;
 pub mod errors;
 pub mod evidence;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evidence_step;
 mod keyed_hmac;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod keyed_message;

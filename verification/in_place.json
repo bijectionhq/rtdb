@@ -35237,6 +35237,11 @@
         "rtdb_crypto::envelope_step::parts": "rust/crates/crypto/src/envelope_step.rs",
         "rtdb_crypto::envelope_step::same_encoding": "rust/crates/crypto/src/envelope_step.rs",
         "rtdb_crypto::envelope_step::signed_bytes": "rust/crates/crypto/src/envelope_step.rs",
+        "rtdb_crypto::evidence_step::current": "rust/crates/crypto/src/evidence_step.rs",
+        "rtdb_crypto::evidence_step::decode": "rust/crates/crypto/src/evidence_step.rs",
+        "rtdb_crypto::evidence_step::encode": "rust/crates/crypto/src/evidence_step.rs",
+        "rtdb_crypto::evidence_step::expiry": "rust/crates/crypto/src/evidence_step.rs",
+        "rtdb_crypto::evidence_step::valid_slot": "rust/crates/crypto/src/evidence_step.rs",
         "rtdb_crypto::keyed_message::behind_domain": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::coordinate": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::first_four": "rust/crates/crypto/src/keyed_message.rs",
@@ -35274,6 +35279,76 @@
         "rtdb_crypto::signing_key::signing_key_w45_step::next_draw": "rust/crates/crypto/src/signing_key/signing_key_w45_step.rs"
       },
       "controls": {
+        "evidence_zero_version": {
+          "function": "rtdb_crypto::evidence_step::valid_slot",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "version > 0 && matches!",
+          "replace": "matches!",
+          "defect": "Allows an unactivated Ed25519 key."
+        },
+        "evidence_wrong_algorithm": {
+          "function": "rtdb_crypto::evidence_step::valid_slot",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "matches!(algorithm, SignatureAlgorithm::Ed25519)",
+          "replace": "matches!(algorithm, SignatureAlgorithm::EcdsaP256Sha256)",
+          "defect": "Accepts P-256 in place of Ed25519."
+        },
+        "evidence_stale_activation": {
+          "function": "rtdb_crypto::evidence_step::current",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "    activation == version && now < expires_at\n",
+          "replace": "    now < expires_at\n",
+          "defect": "Accepts a statement from another activation."
+        },
+        "evidence_inclusive_deadline": {
+          "function": "rtdb_crypto::evidence_step::current",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "    activation == version && now < expires_at\n",
+          "replace": "    activation == version && now <= expires_at\n",
+          "defect": "Accepts a statement at its expiry instant."
+        },
+        "evidence_short_lifetime": {
+          "function": "rtdb_crypto::evidence_step::expiry",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "now.checked_add(ATTESTATION_MICROS)",
+          "replace": "now.checked_add(ATTESTATION_MICROS - 1)",
+          "defect": "Shortens the lifetime by one microsecond."
+        },
+        "evidence_clamped_expiry": {
+          "function": "rtdb_crypto::evidence_step::expiry",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "now.checked_add(ATTESTATION_MICROS)",
+          "replace": "Some(now.saturating_add(ATTESTATION_MICROS))",
+          "defect": "Signs with a truncated lifetime on overflow."
+        },
+        "evidence_unbounded_statement": {
+          "function": "rtdb_crypto::evidence_step::decode",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "statement.len() > limit || ",
+          "replace": "",
+          "defect": "Forwards oversized statement bytes to the codec."
+        },
+        "evidence_empty_frame": {
+          "function": "rtdb_crypto::evidence_step::encode",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "    bytes\n",
+          "replace": "    Vec::new()\n",
+          "defect": "Discards the encoded attestation."
+        },
+        "evidence_lost_activation": {
+          "function": "rtdb_crypto::evidence_step::decode",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "Some((activation, expires_at, statement))\n",
+          "replace": "Some((0, expires_at, statement))\n",
+          "defect": "Resets the decoded activation to zero."
+        },
+        "evidence_lost_expiry": {
+          "function": "rtdb_crypto::evidence_step::decode",
+          "file": "rust/crates/crypto/src/evidence_step.rs",
+          "find": "Some((activation, expires_at, statement))\n",
+          "replace": "Some((activation, 0, statement))\n",
+          "defect": "Resets the decoded deadline to the Unix epoch."
+        },
         "cbor_bool_inverts": {
           "function": "rtdb_crypto::cbor::Reader::bool",
           "file": "rust/crates/crypto/src/cbor.rs",

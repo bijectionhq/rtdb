@@ -1,10 +1,8 @@
 //! Pool evidence attestation and custody. These keys give no database role.
 use std::future::Future;
-use crate::{PublicKey, SignatureAlgorithm, Signer, SigningKey, cbor::{Reader, Writer}, signed::{Signable, Signed, SigningDomain}};
+use crate::{PublicKey, Signer, SigningKey, evidence_step, signed::{Signable, Signed, SigningDomain}};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
-
-const ATTESTATION_MICROS: i64 = 30_000_000;
 
 pub trait SignerCustody: Send + Sync {
     fn stage(&self, version: u64) -> impl Future<Output = Result<PoolSigner>> + Send;
@@ -28,7 +26,7 @@ impl PoolSignerSlot {
     }
 
     fn valid(&self) -> bool {
-        self.version > 0 && self.key.algorithm() == SignatureAlgorithm::Ed25519
+        evidence_step::valid_slot(self.version, self.key.algorithm())
     }
 }
 
@@ -62,24 +60,13 @@ impl<S: Attestable> Signable for Attestation<S> {
     const MAX_PAYLOAD_BYTES: usize = S::MAX_PAYLOAD_BYTES.saturating_add(32);
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut buffer = Writer::new();
-        buffer.array(3).u64(self.activation).i64(self.expires_at.0).bytes(&self.statement.encode_cbor());
-        buffer.finish()
+        evidence_step::encode(self.activation, self.expires_at.0, &self.statement.encode_cbor())
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Reader::new(bytes);
-        if decoder.array()? != 3 {
-            return None;
-        }
-        let activation = decoder.u64()?;
-        let expires_at = Timestamp(decoder.i64()?);
-        let encoded = decoder.bytes()?;
-        if encoded.len() > S::MAX_PAYLOAD_BYTES || !decoder.finished() {
-            return None;
-        }
+        let (activation, expires_at, encoded) = evidence_step::decode(bytes, S::MAX_PAYLOAD_BYTES)?;
         let statement = S::decode_cbor(encoded)?;
-        Some(Self { activation, expires_at, statement })
+        Some(Self { activation, expires_at: Timestamp(expires_at), statement })
     }
 }
 
@@ -89,7 +76,7 @@ impl<S: Attestable> Attestation<S> {
             return Err(invalid_attestation());
         }
         let attestation = signed.verify(slot.key())?;
-        if attestation.activation != slot.version() || now >= attestation.expires_at {
+        if !evidence_step::current(attestation.activation, slot.version(), now.0, attestation.expires_at.0) {
             return Err(invalid_attestation());
         }
         Ok(attestation)
@@ -115,7 +102,7 @@ impl PoolSigner {
     }
 
     pub fn attest<S: Attestable>(&self, statement: S, now: Timestamp) -> Option<Signed<Attestation<S>>> {
-        let expires_at = Timestamp(now.0.checked_add(ATTESTATION_MICROS)?);
+        let expires_at = Timestamp(evidence_step::expiry(now.0)?);
         Signed::sign(&Attestation { activation: self.version, expires_at, statement }, self).ok()
     }
 }
