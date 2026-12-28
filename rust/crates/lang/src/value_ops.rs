@@ -54,11 +54,6 @@ fn parse_zone(timezone: &str) -> Result<ZoneId> {
     ZoneId::parse(timezone)
 }
 
-/// Validates and canonicalizes an IANA or fixed-offset timezone string.
-pub fn normalize_timezone(timezone: &str) -> Result<String> {
-    Ok(parse_zone(timezone)?.to_string())
-}
-
 /// Converts a temporal or text [`Value`] into a microsecond [`Timestamp`] in `timezone`.
 pub fn timestamp_micros(value: &Value, timezone: &str) -> Result<Timestamp> {
     match value {

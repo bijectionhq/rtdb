@@ -1,5 +1,12 @@
 //! Built-in callable families (one module per family, Pass I §3.2).
 
+// Keep a single list of overloads in both builds. A catalog records the kernel shape
+// (including totality for text), and an evaluator supplies the corresponding callbacks.
+#[cfg(feature = "eval")]
+macro_rules! callback { ($body:expr) => { $body }; }
+#[cfg(not(feature = "eval"))]
+macro_rules! callback { ($body:expr) => { $crate::kernel::Signature }; }
+
 pub mod arithmetic;
 pub mod bitwise;
 pub mod collection;
@@ -28,6 +35,7 @@ fn operand(args: &[LogicalType], index: usize) -> Result<&LogicalType> {
 }
 
 /// A length or a place as an INTEGER, refused where it is past one.
+#[cfg(feature = "eval")]
 pub(crate) fn count(length: usize) -> Result<i32> {
     crate::kernel_step::integer_count(length).ok_or_else(crate::errors::overflow)
 }

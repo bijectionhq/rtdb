@@ -4,34 +4,14 @@
 //! `sleep` / `pg_sleep` / `pg_sleep_for` have `Body::Effect` with NO synchronous kernel; binders
 //! hoist them to plan `Effect` nodes awaited by operators through pass G's effect port.
 
-use rtdb_value::{
-    error::Result,
-    logical::{LogicalType, ScalarType},
-    value::Value,
-};
-
-use crate::catalog::{
-    Body, BuiltinEffect, ComputeOverload, EffectId, EffectOverload, EffectSignature, FunctionDef,
-    Nameable, Params, ResultRule, ScalarId, TypePattern,
-};
-use crate::context::EvalContext;
+#[cfg(feature = "eval")]
+mod execution;
+#[cfg(feature = "eval")]
+use execution::{eval_random, eval_gen_random_uuid};
+use rtdb_value::logical::{LogicalType, ScalarType};
+use crate::catalog::{Body, BuiltinEffect, ComputeOverload, EffectId, EffectOverload, EffectSignature, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::kernel::Kernel;
 use crate::volatility::Volatility;
-
-fn eval_random(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    let bits = crate::context::entropy(ctx)?.draw_u64().map_err(|_| rtdb_value::errors::entropy_failed())?;
-    let (numerator, denominator) = crate::bits::random_fraction(bits);
-    let unit = (numerator as f64) * (1.0 / denominator as f64);
-    Ok(Value::F64(unit))
-}
-
-fn eval_gen_random_uuid(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    let mut bytes = [0u8; 16];
-    crate::context::entropy(ctx)?.fill_bytes(&mut bytes).map_err(|_| rtdb_value::errors::entropy_failed())?;
-    // RFC 4122 version 4 UUID variant 1.
-    (bytes[6], bytes[8]) = crate::bits::uuid_v4_octets(bytes[6], bytes[8]);
-    Ok(Value::Uuid(bytes))
-}
 
 pub fn defs() -> Vec<FunctionDef> {
     vec![
@@ -41,7 +21,7 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([]),
                 result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::F64)),
-                kernel: Kernel::Elementwise(eval_random),
+                kernel: Kernel::Elementwise(callback!(eval_random)),
                 volatility: Volatility::Volatile,
             }]),
         },
@@ -51,7 +31,7 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([]),
                 result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Uuid)),
-                kernel: Kernel::Elementwise(eval_gen_random_uuid),
+                kernel: Kernel::Elementwise(callback!(eval_gen_random_uuid)),
                 volatility: Volatility::Volatile,
             }]),
         },

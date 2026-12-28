@@ -12520,3 +12520,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(value): separate owned literals from packed arrow storage (unverified)
   - [ ] Run `cargo test --locked -p rtdb-value --features owned value` and `cargo test --locked -p rtdb-value --features arrow list`. Check order, numeric and temporal conversions in both builds.
+
+- [ ] refactor(lang): separate overload selection from runtime kernels (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-lang catalog`, `cargo test --locked -p rtdb-lang --features eval` and `cargo test --locked -p rtdb-eval kernel`. Review the moved kernel and cast verification paths.

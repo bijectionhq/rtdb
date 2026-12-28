@@ -9,8 +9,7 @@
 //! - Single type-promotion, temporal-unification, and comparison/equality rules in [`types`].
 //! - Single [`CastPlan`] service in [`cast`].
 //! - Single [`AggregateDef`] in [`aggregate`].
-//! - Single [`Kernel`], [`Operand`], and generic lifts returning `ChargedColumn` in [`kernel`] and
-//!   [`lift`].
+//! - With `eval`, executable kernels and generic lifts over charged columns.
 //! - Non-optional [`EvalContext`] and [`StatementInstant`] in [`context`].
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -23,6 +22,7 @@ pub mod aggregate;
 mod aggregate_absence;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod aggregate_inputs;
+#[cfg(feature = "eval")]
 mod arrow_kernel;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arithmetic_step;
@@ -41,6 +41,7 @@ mod cast_table;
 mod comparison_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod integer_result;
+#[cfg(feature = "eval")]
 mod interval_cast;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interval_field;
@@ -62,6 +63,7 @@ mod decimal_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decimal_digits;
+#[cfg(feature = "eval")]
 mod declared_integers;
 pub mod env;
 pub mod functions;
@@ -70,10 +72,14 @@ pub mod junction;
 pub mod kernel;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kernel_step;
+#[cfg(feature = "eval")]
 pub mod lift;
+#[cfg(feature = "eval")]
 pub mod like;
+#[cfg(feature = "eval")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod like_runs;
+#[cfg(feature = "eval")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod like_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -87,12 +93,17 @@ pub mod pg_catalog;
 pub mod places;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod privilege_words;
+#[cfg(feature = "eval")]
 pub mod regex;
+#[cfg(feature = "eval")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod regex_step;
+#[cfg(feature = "eval")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod regex_work;
+#[cfg(feature = "eval")]
 mod row_codes;
+#[cfg(feature = "eval")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_failure;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -108,13 +119,16 @@ mod series_step;
 mod string_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod temporal_step;
+#[cfg(feature = "eval")]
 pub mod text_kernel;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod told;
 pub mod types;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod types_step;
+#[cfg(feature = "eval")]
 pub mod value_ops;
+#[cfg(feature = "eval")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod value_ops_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -130,17 +144,21 @@ pub use catalog::{
     Params, Resolved, ResultRule, ScalarId, Selected, TableFnDef, TableFnId, TypePattern,
     WindowDef, WindowId,
 };
+#[cfg(feature = "eval")]
 pub use declared_integers::{has_short_integer, with_declared_integers};
 pub use context::{
     Cancellation, CatalogNamePort, EmptyCatalogNames, EvalContext, NeverCancelled, SchemaName,
     StatementInstant, };
 pub use env::{Asker, DeclaredLocale, ServerIdentity, SessionEnv};
 pub use functions::search::analyzer_index;
+#[cfg(feature = "eval")]
 pub use functions::string::str_values;
 pub use functions::temporal::{
-    clock_unit, range_bin_element_type, truncation_zone,
+    clock_unit, normalize_timezone, range_bin_element_type, truncation_zone,
 };
+#[cfg(feature = "eval")]
 pub use kernel::{ColumnFn, Kernel, Operand, RowFn, TypedFn};
+#[cfg(feature = "eval")]
 pub use row_codes::{is_of_a_row, of_a_row};
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
 pub use types::{
@@ -150,15 +168,16 @@ pub use types::{
     names_object, is_numeric_scalar, is_temporal_scalar, least_upper_bound, promote_scalar, arithmetic_scalar,
     unify_temporal, validate_comparison_types, validate_equality_types, validate_predicate_comparison_types, validate_sort_key_types,
 };
+#[cfg(feature = "eval")]
 pub use value_ops::{
     arrow_text, cast, cast_bound_float_list, cast_bound_timestamp, cast_sql,
     cast_date_timestamp_ticks, cast_target, decimal_term, decimal_to_f64, decimal_total, is_true,
-    normalize_timezone, query_clock_instant, same_group_in_timezone,
+    query_clock_instant, same_group_in_timezone,
     sql_eq, sql_eq_in_timezone, timestamp_micros,
 };
 pub use volatility::Volatility;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "eval"))]
 mod tests {
     use super::*;
     use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};

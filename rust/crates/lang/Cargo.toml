@@ -10,28 +10,34 @@ publish = false
 verify = true
 
 [features]
-verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-geometry/verus", "rtdb-sql-ident/verus", "rtdb-text/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+default = []
+eval = [
+    "dep:arrow-array", "dep:arrow-schema", "dep:rtdb-columnar", "rtdb-value/arrow",
+    "dep:regex", "dep:regex-syntax", "dep:bigdecimal", "dep:libm", "dep:num-bigint", "dep:num-traits",
+    "dep:rtdb-geometry", "dep:rtdb-sql-ident", "dep:rtdb-text", "dep:sha2", "dep:uuid",
+]
+verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar?/verus", "rtdb-geometry?/verus", "rtdb-sql-ident?/verus", "rtdb-text?/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 bijection-effects.workspace = true
-arrow-array.workspace = true
-arrow-schema.workspace = true
-bigdecimal.workspace = true
-libm = "=0.2.16"
-num-bigint.workspace = true
-num-traits.workspace = true
-regex.workspace = true
-regex-syntax.workspace = true
+arrow-array = { workspace = true, optional = true }
+arrow-schema = { workspace = true, optional = true }
+bigdecimal = { workspace = true, optional = true }
+libm = { version = "=0.2.16", optional = true }
+num-bigint = { workspace = true, optional = true }
+num-traits = { workspace = true, optional = true }
+regex = { workspace = true, optional = true }
+regex-syntax = { workspace = true, optional = true }
 rtdb-budget.workspace = true
-rtdb-columnar.workspace = true
-rtdb-geometry.workspace = true
-rtdb-sql-ident.workspace = true
-rtdb-text.workspace = true
+rtdb-columnar = { workspace = true, optional = true }
+rtdb-geometry = { workspace = true, optional = true }
+rtdb-sql-ident = { workspace = true, optional = true }
+rtdb-text = { workspace = true, optional = true }
 rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-value = { workspace = true, features = ["owned"] }
 serde.workspace = true
-sha2.workspace = true
-uuid.workspace = true
+sha2 = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
 
 [dev-dependencies]
 rtdb-effects = { workspace = true, features = ["deterministic"] }

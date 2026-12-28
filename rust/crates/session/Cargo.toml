@@ -44,7 +44,7 @@ base64.workspace = true
 sha2.workspace = true
 async-trait.workspace = true
 rtdb-columnar.workspace = true
-rtdb-lang.workspace = true
+rtdb-lang = { workspace = true, features = ["eval"] }
 rtdb-observe.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
