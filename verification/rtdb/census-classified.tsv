@@ -32010,10 +32010,17 @@ rust/crates/storage-encoding/src/aligned.rs	rows	shell	aligned-directory checks 
 rust/crates/storage-encoding/src/aligned.rs	try_build	shell	writes each row at the offsets of field_limit, aligned, epoch_end and wire_offset
 rust/crates/storage-encoding/src/aligned.rs	write_entry	shell	aligned-directory checks that the adapter copies the four wire offsets to the selected directory entry
 rust/crates/storage-encoding/src/cbor_record.rs	decode	shell	Decodes one CBOR value and formats the trailing byte count refused by record_end
+rust/crates/storage-encoding/src/coord.rs	catalog	shell	Passes the catalog domain and database bytes to domain_hash::of.
 rust/crates/storage-encoding/src/coord.rs	fmt	shell	formats the number or the identity that it wraps
+rust/crates/storage-encoding/src/coord.rs	from	shell	Forwards the UUID conversion to from_uuid or constructs a UUID from the database bytes.
 rust/crates/storage-encoding/src/coord.rs	from_bytes	shell	canonical-outputs checks the exact log bytes and the database and version returned by the basis decoder
+rust/crates/storage-encoding/src/coord.rs	from_log_number	shell	Wraps the standard big-endian byte representation of the log number.
+rust/crates/storage-encoding/src/coord.rs	from_uuid	shell	Wraps the sixteen bytes returned by Uuid::into_bytes.
 rust/crates/storage-encoding/src/coord.rs	hex	shell	spells the identity as a simple UUID
 rust/crates/storage-encoding/src/coord.rs	invalid_basis	shell	one typed refusal
+rust/crates/storage-encoding/src/coord.rs	of	shell	Passes the log domain and database bytes to domain_hash::of.
+rust/crates/storage-encoding/src/coord.rs	producer	shell	Passes the allocation UUID bytes to coord_step::producer_name.
+rust/crates/storage-encoding/src/coord.rs	uuid	shell	Hands the unchanged database bytes to Uuid::from_bytes.
 rust/crates/storage-encoding/src/exact_sum.rs	add_decimal	shell	addend_sign, scale_gap, product and widened make the addend that add_limbs adds
 rust/crates/storage-encoding/src/exact_sum.rs	add_float	shell	Both accumulators pass the original value, signed weight and f64::to_bits to add_float_by.
 rust/crates/storage-encoding/src/exact_sum.rs	aligned	shell	Uses addend_sign for zero and polarity, then multiplies by the power of ten from scale_gap and widens the product.
@@ -32096,8 +32103,13 @@ rust/crates/storage-encoding/src/keyed.rs	none	shell	keyed-adapters checks the w
 rust/crates/storage-encoding/src/keyed.rs	set	shell	keyed-adapters checks the wiring only, the adapter passes the supplied entry to map_replace or inserts it under the stored form of its key
 rust/crates/storage-encoding/src/keyed.rs	take	shell	keyed-adapters checks the wiring only, the adapter returns the entry removed by OrdMap at the supplied key
 rust/crates/storage-encoding/src/keyed.rs	with_ref	shell	lends the stored form of a key to one call
+rust/crates/storage-encoding/src/object.rs	allocation_uuid	shell	Wraps the bytes accepted by producer_allocation as a UUID and propagates absence.
 rust/crates/storage-encoding/src/object.rs	fmt	shell	writes the database and lex_hex of the sequence behind the root
+rust/crates/storage-encoding/src/object.rs	from	shell	Wraps a SpaceId without changing the thirty-two namespace bytes.
+rust/crates/storage-encoding/src/object.rs	from_history_name	shell	Pairs the recovered producer UUID with the same sequence and propagates absence.
 rust/crates/storage-encoding/src/object.rs	from_str	shell	preserves both parts from physical::read_key and maps absence to invalid_storage_key
+rust/crates/storage-encoding/src/object.rs	history_name	shell	Pairs the database producer space with the original sequence.
+rust/crates/storage-encoding/src/object.rs	producer	shell	Converts the producer space for the given allocation into an ObjectSpace.
 rust/crates/storage-encoding/src/object.rs	published_object_key	shell	formats the recovered object or reports UNRESOLVABLE_OBJECT_NAME
 rust/crates/storage-encoding/src/order.rs	compare_row	shell	Passes the directed key comparison and both row identities to cursor::resolve_tie.
 rust/crates/storage-encoding/src/order.rs	precedes	shell	Passes the bound comparison to cursor::strictly_before.
@@ -32111,6 +32123,7 @@ rust/crates/storage-encoding/src/page_layout.rs	new	shell	thin shell delegating 
 rust/crates/storage-encoding/src/position.rs	capped_at	shell	projects instants to ordered seconds and nanos and collects capped partition times
 rust/crates/storage-encoding/src/position.rs	fmt	shell	delegates position display to its underlying integer
 rust/crates/storage-encoding/src/position.rs	merge	shell	joins database maps with same_width checking each shared partition count and later_tx choosing each position
+rust/crates/storage-encoding/src/position.rs	prefix	shell	Supplies the origin and UUID bytes to position_step::prefix in wire order.
 rust/crates/storage-encoding/src/record_reader.rs	ascending	shell	needs_order, ascends and is_ordered decide; words the refusal
 rust/crates/storage-encoding/src/record_reader.rs	fixed	shell	adapts the fixed-width byte check to the record refusal
 rust/crates/storage-encoding/src/record_reader.rs	once	shell	attaches the record diagnostic to the uniqueness verdict
