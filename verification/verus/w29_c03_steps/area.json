@@ -166,12 +166,12 @@
       ]
     },
     "w29_c03_query_w29_step_asks_rank_proof": {
-      "defect": "An exact replica is not told that a query asks for ranked IVF evidence.",
+      "defect": "Lets a replica serve a query asking for just one ranked proof.",
       "mutate": [
         {
           "file": "rust/crates/native-api/src/grpc/query/query_w29_step.rs",
-          "find": "clear_input || artefacts || ivf\n",
-          "replace": "clear_input || artefacts\n"
+          "find": "    clear_input || artefacts\n",
+          "replace": "    clear_input && artefacts\n"
         }
       ],
       "expect": [

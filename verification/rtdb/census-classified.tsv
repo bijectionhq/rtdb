@@ -24320,7 +24320,7 @@ rust/crates/native-api/src/grpc/mod.rs	advertise_streams	shell	Assembles the fea
 rust/crates/native-api/src/grpc/query.rs	admit_query	shell	one admission call with the valid time of a tracked query
 rust/crates/native-api/src/grpc/query.rs	applied_at	shell	reads the selector, the clock and the offset of each kind of selection
 rust/crates/native-api/src/grpc/query.rs	catalog_access	shell	Maps query_progress and ranked proof refusals to the native capability errors.
-rust/crates/native-api/src/grpc/query.rs	catalog_claim	shell	Encodes the view claim or seals the admitted footprint according to claim_source.
+rust/crates/native-api/src/grpc/query.rs	catalog_claim	shell	Seals the admitted footprint and page clock with the issuer when claim_source selects a tracked query.
 rust/crates/native-api/src/grpc/query.rs	catalog_start	shell	Resolves token authority, scope and continuation and asks reads_at_cut which clock applies.
 rust/crates/native-api/src/grpc/query.rs	catalog_statement	shell	Captures the admitted view and erasure witness and opens a scoped or main statement with its clock.
 rust/crates/native-api/src/grpc/query.rs	catalog_trailer	shell	Encodes the claim and progress fields returned by trailer_progress.
@@ -24355,6 +24355,7 @@ rust/crates/native-api/src/grpc/query.rs	require_rank_proof	shell	names the refu
 rust/crates/native-api/src/grpc/query.rs	resources	shell	Borrows the catalog witness and selects the memory owner of the opened target.
 rust/crates/native-api/src/grpc/query.rs	start	shell	Initializes the response encoder and the digest for a paged answer.
 rust/crates/native-api/src/grpc/query.rs	stated_selection	shell	checks the shared database identity and read selector
+rust/crates/native-api/src/grpc/query.rs	statement_text	shell	Maps the absence of a single SQL statement from Query::statement_text to an incorrect-request status.
 rust/crates/native-api/src/grpc/query.rs	still_reads	shell	asks the newest root of a database; an exact replica knows no newer one
 rust/crates/native-api/src/grpc/query.rs	v1_query	shell	Streams a prefetched query page with a custody grant and target release for each handoff.
 rust/crates/native-api/src/grpc/query/sent_rows.rs	digest	shell	Finalizes a clone of the running SHA-256 state without consuming the stream.
@@ -24370,6 +24371,7 @@ rust/crates/native-api/src/grpc/request_codec.rs	refusal	shell	Leaves the key un
 rust/crates/native-api/src/grpc/request_codec.rs	refused	shell	Words a fault by needs_words and gives it the code of an invalid request.
 rust/crates/native-api/src/grpc/session_service.rs	admit_attached	shell	passes the caller and the right to admit_database, which decides
 rust/crates/native-api/src/grpc/session_service.rs	admit_exact_replica	shell	compares the replica with its target; session_service_step::sees_every_row decides on the reader
+rust/crates/native-api/src/grpc/session_service.rs	advertise	shell	Forwards the mutable capabilities response to advertise_streams for the service features and limits.
 rust/crates/native-api/src/grpc/session_service.rs	asked_right	shell	session_service_step::right_asked decides
 rust/crates/native-api/src/grpc/session_service.rs	call	shell	takes the admission, the egress or the method of one request
 rust/crates/native-api/src/grpc/session_service.rs	called	shell	names the method of a path

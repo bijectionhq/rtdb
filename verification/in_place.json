@@ -75044,9 +75044,9 @@
         "w19_c04_query_claim_source": {
           "function": "rtdb_native_api::grpc::query::query_step::claim_source",
           "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
-          "find": "ClaimSource::View\n",
-          "replace": "ClaimSource::Issuer\n",
-          "defect": "Seals the claim of a label scope with the database's issuer."
+          "find": "        ClaimSource::Untracked\n",
+          "replace": "        ClaimSource::Issuer\n",
+          "defect": "Seals a claim for an untracked query."
         },
         "w19_c04_query_ends_early": {
           "function": "rtdb_native_api::grpc::query::query_step::ends_early",
@@ -75072,9 +75072,9 @@
         "w19_c04_query_lacks_clear_input": {
           "function": "rtdb_native_api::grpc::query::query_step::lacks_clear_input",
           "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
-          "find": " || scoped)",
-          "replace": ")",
-          "defect": "Takes a scoped read for a clear rank input."
+          "find": "clear && (!tracks || !exact)",
+          "replace": "clear && (!tracks && !exact)",
+          "defect": "Accepts a clear rank input without both tracking and an exact cut."
         },
         "w19_c04_query_needs_tokens": {
           "function": "rtdb_native_api::grpc::query::query_step::needs_tokens",
@@ -75280,8 +75280,9 @@
         "w29_c03_query_w29_step_asks_rank_proof": {
           "function": "rtdb_native_api::grpc::query::query_w29_step::asks_rank_proof",
           "file": "rust/crates/native-api/src/grpc/query/query_w29_step.rs",
-          "find": "clear_input || artefacts || ivf\n",
-          "replace": "clear_input || artefacts\n"
+          "find": "    clear_input || artefacts\n",
+          "replace": "    clear_input && artefacts\n",
+          "defect": "Lets a replica serve a query asking for just one ranked proof."
         },
         "w29_c03_query_w29_step_rank_refusal": {
           "function": "rtdb_native_api::grpc::query::query_w29_step::rank_refusal",

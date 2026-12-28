@@ -309,12 +309,12 @@
       ]
     },
     "w19_c04_query_lacks_clear_input": {
-      "defect": "Takes a scoped read for a clear rank input.",
+      "defect": "Accepts a clear rank input without both tracking and an exact cut.",
       "mutate": [
         {
           "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
-          "find": " || scoped)",
-          "replace": ")"
+          "find": "clear && (!tracks || !exact)",
+          "replace": "clear && (!tracks && !exact)"
         }
       ],
       "expect": [
@@ -496,12 +496,12 @@
       ]
     },
     "w19_c04_query_claim_source": {
-      "defect": "Seals the claim of a label scope with the database's issuer.",
+      "defect": "Seals a claim for an untracked query.",
       "mutate": [
         {
           "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
-          "find": "ClaimSource::View\n",
-          "replace": "ClaimSource::Issuer\n"
+          "find": "        ClaimSource::Untracked\n",
+          "replace": "        ClaimSource::Issuer\n"
         }
       ],
       "expect": [
