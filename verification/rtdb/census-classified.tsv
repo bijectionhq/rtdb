@@ -274,7 +274,6 @@ rust/crates/adapter-api/src/evidence/reply.rs	registry_comparison_base	shell	req
 rust/crates/adapter-api/src/evidence/reply.rs	terminal_version	shell	compares both names with same_database, takes the arm of terminal_form, opens a signed frame under admit_writer and asks opens_named for its version
 rust/crates/adapter-api/src/evidence/reply.rs	unrecorded	shell	maps unsigned_header, unrecorded_refusal, judged_by_writer and is_fence_answer and projects the position only after same_database
 rust/crates/adapter-api/src/evidence/reply.rs	unrecorded_detail	shell	Lowers the wire refusal through unrecorded_refusal and writer_effect before rendering the admitted answer.
-rust/crates/adapter-api/src/evidence/request.rs	detached	shell	Stores its arguments with the requirement that CommitRequirement::for_reply gives.
 rust/crates/adapter-api/src/evidence/request.rs	signed_key	shell	Decodes the wire key and refuses what whole_key does not return.
 rust/crates/adapter-api/src/evidence/request.rs	submit	shell	Takes key, digest and requirement out of one Submit request.
 rust/crates/adapter-api/src/evidence/request.rs	submit_digest	shell	Names every field of the request, the attempt fields blank, and hashes the literal.
@@ -433,7 +432,6 @@ rust/crates/adapter-api/src/status/storage.rs	class_told	shell	the wire name of 
 rust/crates/adapter-api/src/status/storage.rs	outcome_class	shell	is_unapplied decides; an absent reason leaves the outcome unknown
 rust/crates/adapter-api/src/status/storage.rs	stated	shell	the reason of the same name; none for a number that names none
 rust/crates/adapter-api/src/status/storage.rs	unapplied_class	shell	projects each wire reason by name and renders storage_w42_step::classify as an outcome
-rust/crates/adapter-api/src/status/verdict.rs	error_reports_fork_state	shell	Names the fork observations in typed status metadata.
 rust/crates/adapter-api/src/status/verdict.rs	judged_by_writer	shell	Classifies writer reasons and passes the unsigned envelope to step::judged.
 rust/crates/adapter-api/src/status/verdict.rs	key_is_closed	shell	Names the three metadata errors that end retry authority.
 rust/crates/adapter-api/src/status/verdict.rs	projection	shell	Projects the exchange-specific reason and wire fields through step::project.
@@ -776,9 +774,7 @@ rust/crates/adapter-api/src/typed/read_admission.rs	check_component	shell	checks
 rust/crates/adapter-api/src/typed/read_admission.rs	check_continuation	shell	goes_on_at decides the cut; compares the tokens and names each refusal
 rust/crates/adapter-api/src/typed/read_admission.rs	check_record	shell	step::record decides; names the refusal
 rust/crates/adapter-api/src/typed/read_admission.rs	check_served	shell	matches the service report of a component to its rank
-rust/crates/adapter-api/src/typed/read_admission.rs	cut	shell	reads a field
 rust/crates/adapter-api/src/typed/read_admission.rs	decode	shell	decodes the answer and checks its rows
-rust/crates/adapter-api/src/typed/read_admission.rs	definition	shell	reads a field
 rust/crates/adapter-api/src/typed/read_admission.rs	fused_page	shell	checks the cursors and the footprint of a fusion and each of its components
 rust/crates/adapter-api/src/typed/read_admission.rs	get	shell	looks one definition up
 rust/crates/adapter-api/src/typed/read_admission.rs	is_recordable	shell	reads whether the answer is an aggregate or resumed; recordable_page decides
@@ -928,7 +924,6 @@ rust/crates/adapter-api/src/typed/submit_refusal.rs	window_side_received	shell	n
 rust/crates/adapter-api/src/typed/submit_stream.rs	class_fits	shell	is_early and late_time decide over the time of the two window classes
 rust/crates/adapter-api/src/typed/submit_stream.rs	erased_cut	shell	erased_fits decides over the parts of an erased answer
 rust/crates/adapter-api/src/typed/submit_stream.rs	follows_notice	shell	projects the cut and the reason; recorded_refusal decides
-rust/crates/adapter-api/src/typed/submit_stream.rs	into_reply	shell	Unwraps the terminal reply already admitted by Exchange.
 rust/crates/adapter-api/src/typed/submit_stream.rs	is_complete	shell	proves_refusal decides over the evidence
 rust/crates/adapter-api/src/typed/submit_stream.rs	is_decision	shell	says for each outcome whether it is a decision, by its digest for an applied one
 rust/crates/adapter-api/src/typed/submit_stream.rs	is_definite	shell	reads the two effects that a refusal can state
