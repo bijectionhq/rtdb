@@ -2265,6 +2265,7 @@ rust/crates/adapter-services/src/data/service.rs	authorize	shell	thin data-servi
 rust/crates/adapter-services/src/data/service.rs	authorize_configured_principal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	authorize_entry_refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	batch	shell	charges and decodes the batch, admits each right and routes the held local call or relays the original request
+rust/crates/adapter-services/src/data/service.rs	bind_read_role	shell	When the principal requires a table check, passes the decoded facts to table_read_shape and binds each predicate table.
 rust/crates/adapter-services/src/data/service.rs	capabilities	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	carried_index	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	certified_reader	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -2422,6 +2423,7 @@ rust/crates/adapter-services/src/idle_owner/mark_codec.rs	encoder	shell	returns 
 rust/crates/adapter-services/src/ingress.rs	admit_answer	shell	adapts response headers to ingress_step::answer and validates and fences the unique witness through RelayAnswer
 rust/crates/adapter-services/src/ingress.rs	admit_route	shell	authorizes the resolved home and binds it to the private request origin
 rust/crates/adapter-services/src/ingress.rs	channel	shell	takes a connection of rtdb-cell to the pool and maps its refusal to a status
+rust/crates/adapter-services/src/ingress.rs	client_headers	shell	Projects each HTTP header name to client_header and requires every header to pass.
 rust/crates/adapter-services/src/ingress.rs	for_worker	shell	clones the shared ingress dependencies with an empty worker channel map
 rust/crates/adapter-services/src/ingress.rs	forward	shell	admits the route, then ingress_step decides the forward and the witness headers; open callees: admit_route, forward_routed (this file)
 rust/crates/adapter-services/src/ingress.rs	forward_changes	shell	forwards the commands and replies of one feed; feed_claim and feed_end decide its claim and its end
@@ -2436,6 +2438,7 @@ rust/crates/adapter-services/src/ingress.rs	passed_deadline	shell	walks the tran
 rust/crates/adapter-services/src/ingress.rs	refuse_private_exchange	shell	rejects family exchanges and peer directory paths before target resolution
 rust/crates/adapter-services/src/ingress.rs	route_database	shell	resolves the identity selected by ingress_step::destination or finds a serving member within the verified certificate grants
 rust/crates/adapter-services/src/ingress.rs	send	shell	waits for the channel, publishes the handoff flag before call and passes the selected effect to lost_call
+rust/crates/adapter-services/src/ingress.rs	serving_pool	shell	Searches granted pools in certificate order for a router candidate with a writer key and reports unavailability if none exists.
 rust/crates/adapter-services/src/protocol/change_feed.rs	admit_keyed	shell	returns the unindexed refusal for a port without a keyed implementation
 rust/crates/adapter-services/src/protocol/change_feed.rs	answers	shell	projects each protobuf outcome to the matching Event before requires_release judges the frame
 rust/crates/adapter-services/src/protocol/change_feed.rs	change_feed_bytes_refusal	shell	encodes the change feed budget dimension as an overloaded refusal
@@ -2567,9 +2570,10 @@ rust/crates/adapter-services/src/protocol/interests.rs	next_lapse	shell	Interest
 rust/crates/adapter-services/src/protocol/interests.rs	next_witness_wake	shell	gives back what it holds; open callees: next_wake (adapter-services/src/protocol/interests/witnesses.rs)
 rust/crates/adapter-services/src/protocol/interests.rs	of_table	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	pinned_rows	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
+rust/crates/adapter-services/src/protocol/interests.rs	proper_families	shell	Visits the smaller of the registered families and possible proper prefixes, passing each match to posting_step::hear.
 rust/crates/adapter-services/src/protocol/interests.rs	range_completeness	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	read_scopes	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
-rust/crates/adapter-services/src/protocol/interests.rs	reading	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
+rust/crates/adapter-services/src/protocol/interests.rs	reading	shell	Collects candidates from concerned and proper_families for all before and after images, then resolves each distinct id to its selection and scope.
 rust/crates/adapter-services/src/protocol/interests.rs	reading_markers	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	record_target_index	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	register	shell	passes the call on with its own arguments; open callees: register_target (this file)

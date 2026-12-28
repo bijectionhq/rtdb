@@ -3865,6 +3865,7 @@
         "rtdb_adapter_services::data::service::service_step::feed_witness_mode": "rust/crates/adapter-services/src/data/service/service_step.rs",
         "rtdb_adapter_services::data::service::service_step::frame_delivery": "rust/crates/adapter-services/src/data/service/service_step.rs",
         "rtdb_adapter_services::data::service::service_step::is_opening_head_read": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::service_step::table_read_shape": "rust/crates/adapter-services/src/data/service/service_step.rs",
         "rtdb_adapter_services::data::service::service_step::needs_scoped_read_check": "rust/crates/adapter-services/src/data/service/service_step.rs",
         "rtdb_adapter_services::data::service::service_step::relay_witness_forwards": "rust/crates/adapter-services/src/data/service/service_step.rs",
         "rtdb_adapter_services::data::service::service_step::relayed_page_database_matches": "rust/crates/adapter-services/src/data/service/service_step.rs",
@@ -3978,6 +3979,7 @@
         "rtdb_adapter_services::protocol::interests::interests_step::id_filters_within_limit": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
         "rtdb_adapter_services::protocol::interests::interests_step::interest_registration_admitted": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
         "rtdb_adapter_services::protocol::interests::interests_step::sealed_has_indexed": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
+        "rtdb_adapter_services::protocol::interests::interests_step::proper_family": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
         "rtdb_adapter_services::protocol::interests::interests_step::sealed_interest_count_valid": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
         "rtdb_adapter_services::protocol::interests::interests_step::selection_is_ranged": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
         "rtdb_adapter_services::protocol::interests::interests_step::selection_shape_places_total": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
@@ -4167,6 +4169,7 @@
         "rtdb_adapter_services::protocol::status::write::write_step::leaves_open": "rust/crates/adapter-services/src/protocol/status/write/write_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::destination": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+        "rtdb_adapter_services::protocol::verb::ingress_step::client_header": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::forward": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::handed_on": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::key_claim": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
@@ -4261,6 +4264,24 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "a_sibling_family_matches": {
+          "function": "rtdb_adapter_services::protocol::interests::interests_step::proper_family",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
+          "find": "    prefix && bytes < place",
+          "replace": "    bytes < place"
+        },
+        "role_reads_join": {
+          "function": "rtdb_adapter_services::data::service::service_step::table_read_shape",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    no_join && !describes && !versions && !implicit",
+          "replace": "    !describes && !versions && !implicit"
+        },
+        "client_forges_route": {
+          "function": "rtdb_adapter_services::protocol::verb::ingress_step::client_header",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+          "find": "    !routed && (!reserved || !binary_target || database)",
+          "replace": "    !reserved || !binary_target || database"
+        },
         "a_birth_from_another_cell_is_accepted": {
           "function": "rtdb_adapter_services::verbs::directory::directory_step::birth_scope",
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",

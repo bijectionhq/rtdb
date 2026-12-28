@@ -1285,21 +1285,25 @@ impl RtdbService {
         Ok(response.map(|replies| Self::read_replies(replies, controls, charged, report.clone(), continues)))
     }
 
+    fn bind_read_role(admitted: Admitted, request: &DecodedRead) -> Result<Admitted, Status> {
+        if !admitted.principal().requires_table_check(&request.name) { return Ok(admitted); }
+        let refused = || Status::permission_denied("A table role requires an explicit typed read");
+        let queries = request.queries.as_ref().map_err(|_| refused())?;
+        if !service_step::table_read_shape(
+            request.describes, request.versions.is_some(), matches!(&request.join, Ok(None)),
+            queries.iter().any(|q| q.query.is_describe() || q.query.is_all_place_series()),
+        ) {
+            return Err(refused());
+        }
+        admitted.bind_table_read(&request.name, queries.iter().flat_map(|q| q.query.predicates()).map(|p| &p.table))
+    }
+
     async fn route_read(
         &self, admitted: Admitted, request_metadata: MetadataMap, body: v1::QueryRequest,
         report: &ReadReport, deadline: Option<Tick>,
     ) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
         let (request, opening) = self.routed_request(&body, report, deadline)?;
-        let admitted = if admitted.principal().requires_table_check(&request.name) {
-            let refused = || Status::permission_denied("A table role requires an explicit typed read");
-            let queries = request.queries.as_ref().map_err(|_| refused())?;
-            if request.describes || request.versions.is_some() || !matches!(&request.join, Ok(None))
-                || queries.iter().any(|q| q.query.is_describe() || q.query.is_all_place_series())
-            {
-                return Err(refused());
-            }
-            admitted.bind_table_read(&request.name, queries.iter().flat_map(|q| q.query.predicates()).map(|p| &p.table))?
-        } else { admitted };
+        let admitted = Self::bind_read_role(admitted, &request)?;
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
         let seat = read_seat(request.at.into(), request.writer_epoch.is_some(), request.describes || request.records_all_place_series());
         let eligible = seat == ReadSeat::Certified;

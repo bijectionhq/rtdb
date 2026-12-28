@@ -20,6 +20,7 @@
     "proof::ingress_step::answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::a_writer_body_requires_a_unique_witness": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::destination": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::client_header": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::handed_on": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::key_claim": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::needs_witness": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
@@ -37,6 +38,23 @@
     "proof::laws::method_frame_round_trip": "verification/verus/ingress_route/laws.rs"
   },
   "controls": {
+    "client_forges_route": {
+      "defect": "A client supplies a routed identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+          "find": "    !routed && (!reserved || !binary_target || database)",
+          "replace": "    !reserved || !binary_target || database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+          "function": "client_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "feed_discards_the_command_error": {
       "defect": "An error received from the command stream ends the feed successfully.",
       "mutate": [

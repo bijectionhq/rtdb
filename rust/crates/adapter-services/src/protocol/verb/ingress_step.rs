@@ -201,6 +201,14 @@ pub(crate) fn answer<T>(first: Option<T>, extra: bool, bounded: bool, terminal: 
     }
 }
 
+/// The router owns the routed identity and all binary selectors except the public database target.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> routed || (reserved && binary_target && !database),
+))]
+pub(crate) fn client_header(routed: bool, reserved: bool, binary_target: bool, database: bool) -> bool {
+    !routed && (!reserved || !binary_target || database)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

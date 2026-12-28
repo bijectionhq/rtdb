@@ -275,6 +275,15 @@ fn ingress_refusal(verb: Option<Verb>, status: Status, sent: bool) -> Status {
     }
 }
 
+fn client_headers(headers: &http::HeaderMap) -> bool {
+    headers.keys().all(|header| {
+        let name = header.as_str();
+        ingress_step::client_header(
+            name == ROUTED_CLIENT_HEADER, name.starts_with("x-rtdb-"), name.ends_with("-target-bin"), name == DATABASE_TARGET_HEADER,
+        )
+    })
+}
+
 /// Resolve once per RPC, before opening a channel. No routing decision comes back through client metadata.
 async fn route_database<B>(
     router: &dyn CellRouter, request: &mut http::Request<B>, client: &IngressClient, hint: &str,
@@ -283,14 +292,7 @@ async fn route_database<B>(
     let create = path == admin_paths::CREATE_DATABASE;
     let capabilities = path == rtdb_paths::CAPABILITIES;
     let invalid = || invalid_request_status("Invalid database selector for this RPC");
-    for name in request.headers().keys() {
-        let name = name.as_str();
-        if name == ROUTED_CLIENT_HEADER
-            || (name.starts_with("x-rtdb-") && name.ends_with("-target-bin") && name != DATABASE_TARGET_HEADER)
-        {
-            return Err(invalid());
-        }
-    }
+    if !client_headers(request.headers()) { return Err(invalid()); }
     let mut metadata = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
     let target = take_database_target(&mut metadata).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
     *request.headers_mut() = metadata.into_headers();
@@ -301,15 +303,17 @@ async fn route_database<B>(
         Destination::Id(target) => router.home(target.database, target.told).await,
         Destination::Name(name) => router.home_by_name(name.to_str().map_err(|_| invalid())?).await,
         // A new database has no route yet. Control chooses its placement from the order in the body.
-        Destination::Cell => {
-            return client.granted_pools().find(|pool| {
-                router.candidates(pool.as_str(), hint, 1).first().is_some_and(|node| node.writer_key.is_some())
-            }).cloned().ok_or_else(|| unavailable_status("No serving node is available", RefusalEffect::NotApplied));
-        }
+        Destination::Cell => return serving_pool(router, client, hint),
         Destination::Refuse => return Err(invalid()),
     };
     home.and_then(|pool| pool.ok_or_else(unauthorized_pool))
         .map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))
+}
+
+fn serving_pool(router: &dyn CellRouter, client: &IngressClient, hint: &str) -> std::result::Result<PoolName, Status> {
+    client.granted_pools().find(|pool| {
+        router.candidates(pool.as_str(), hint, 1).first().is_some_and(|node| node.writer_key.is_some())
+    }).cloned().ok_or_else(|| unavailable_status("No serving node is available", RefusalEffect::NotApplied))
 }
 
 /// Only RTDB processes may ask for the peer directory.

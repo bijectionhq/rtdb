@@ -164,6 +164,25 @@ impl Default for TableInterests {
 impl TableInterests {
     fn is_empty(&self) -> bool { unlisted(&self.rows) }
 
+    fn proper_families<'a>(
+        &'a self, place: &[u8], images: Option<(&held_keys::RowId, &Vec<&rtdb_typed_model::model::Row>)>, found: &mut Found<'a>,
+    ) {
+        let prefixes = &self.rows.families;
+        if prefixes.len() < place.len() {
+            for (prefix, postings) in prefixes {
+                if interests_step::proper_family(prefix.len(), place.len(), place.starts_with(prefix)) {
+                    posting_step::hear(postings, images, found);
+                }
+            }
+        } else {
+            for end in 1..place.len() {
+                if let Some(postings) = prefixes.get(&place[..end]) {
+                    posting_step::hear(postings, images, found);
+                }
+            }
+        }
+    }
+
     fn add_scope(&mut self, scope: &ScopeFilter, id: InterestId) {
         match self.scopes.iter_mut().find(|(held, _)| held == scope) {
             Some((_, ids)) => { ids.insert(id); }
@@ -675,20 +694,7 @@ impl<A> InterestIndex<A> {
             let images = touched.as_ref().map(|(id, images)| (id, images));
             let exact = place.to_vec();
             concerned(&interests.rows, &exact, &exact, images, &mut found);
-            let prefixes = &interests.rows.families;
-            if prefixes.len() < place.len() {
-                for (prefix, postings) in prefixes {
-                    if prefix.len() < place.len() && place.starts_with(prefix) {
-                        posting_step::hear(postings, images, &mut found);
-                    }
-                }
-            } else {
-                for end in 1..place.len() {
-                    if let Some(postings) = prefixes.get(&place[..end]) {
-                        posting_step::hear(postings, images, &mut found);
-                    }
-                }
-            }
+            interests.proper_families(place, images, &mut found);
             ids.extend(found.ids);
             for set in found.sets { ids.extend(set); }
         }

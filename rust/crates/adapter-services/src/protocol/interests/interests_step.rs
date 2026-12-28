@@ -147,3 +147,11 @@ pub fn table_scope_remove_empty(remaining_len: usize) -> bool {
 pub fn authority_lapsed_at(micros_until: u64) -> bool {
     micros_until == 0
 }
+
+/// The exact family is already covered by concerned.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> bytes < place && prefix,
+))]
+pub(super) fn proper_family(bytes: usize, place: usize, prefix: bool) -> bool {
+    prefix && bytes < place
+}

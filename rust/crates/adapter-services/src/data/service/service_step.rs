@@ -219,3 +219,11 @@ pub fn submit_frame_matches_session(same_database: bool, same_epoch: bool) -> bo
 pub fn stream_witness<W>(routed: bool, installed: Option<W>) -> Option<W> {
     if relay_witness_forwards(routed, installed.is_some()) { installed } else { None }
 }
+
+/// A table role can bind only explicit predicates, without schema, join or all-place reads.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> describes || versions || !no_join || implicit,
+))]
+pub(super) fn table_read_shape(describes: bool, versions: bool, no_join: bool, implicit: bool) -> bool {
+    no_join && !describes && !versions && !implicit
+}

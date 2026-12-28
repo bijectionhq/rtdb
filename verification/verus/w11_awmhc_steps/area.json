@@ -60,6 +60,7 @@
     "proof::hosted_step::suspension_anchor_is_genesis": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
     "proof::interests_step::sealed_interest_count_valid": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
     "proof::interests_step::sealed_has_indexed": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
+    "proof::interests_step::proper_family": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
     "proof::interests_step::authority_renew_scope_valid": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
     "proof::interests_step::authority_can_unregister": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
     "proof::interests_step::interest_registration_admitted": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
@@ -160,6 +161,23 @@
     "proof::publication_flow_step::check_stage_rights": "rust/crates/writer-index/src/publication_flow_step.rs"
   },
   "controls": {
+    "a_sibling_family_matches": {
+      "defect": "A shorter sibling family is visited without matching its prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
+          "find": "    prefix && bytes < place",
+          "replace": "    bytes < place"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
+          "function": "proper_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "adapter_database_state_defect": {
       "defect": "A quarantined database advertises its service state.",
       "mutate": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs", "find": "Some((_, true)) => quarantined,", "replace": "Some((service, true)) => service,"}],
