@@ -32118,6 +32118,8 @@ rust/crates/storage-encoding/src/keyed.rs	with_ref	shell	lends the stored form o
 rust/crates/storage-encoding/src/object.rs	fmt	shell	writes the database and lex_hex of the sequence behind the root
 rust/crates/storage-encoding/src/object.rs	from_str	shell	preserves both parts from physical::read_key and maps absence to invalid_storage_key
 rust/crates/storage-encoding/src/object.rs	published_object_key	shell	formats the recovered object or reports UNRESOLVABLE_OBJECT_NAME
+rust/crates/storage-encoding/src/order.rs	compare_row	shell	Passes the directed key comparison and both row identities to cursor::resolve_tie.
+rust/crates/storage-encoding/src/order.rs	precedes	shell	Passes the bound comparison to cursor::strictly_before.
 rust/crates/storage-encoding/src/page_layout.rs	chunk_count	shell	thin shell delegating paging layout rules to verified layout_step
 rust/crates/storage-encoding/src/page_layout.rs	fixed	shell	thin shell delegating paging layout rules to verified layout_step
 rust/crates/storage-encoding/src/page_layout.rs	invalid	shell	Wraps the supplied layout diagnostic in the PAGE_LAYOUT anomaly.

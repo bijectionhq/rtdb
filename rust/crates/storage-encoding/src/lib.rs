@@ -44,6 +44,7 @@ pub mod lawful_keys;
 pub mod near_list;
 pub mod object;
 pub mod order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod order_time;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod page;

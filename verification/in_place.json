@@ -97763,7 +97763,8 @@
       ],
       "in_part": [
         "rust/crates/storage-encoding/src/exact_sum.rs",
-        "rust/crates/storage-encoding/src/hash.rs"
+        "rust/crates/storage-encoding/src/hash.rs",
+        "rust/crates/storage-encoding/src/order.rs"
       ],
       "left_out": {
         "rust/crates/storage-encoding/src/keyed.rs": 2
@@ -98336,7 +98337,12 @@
         "rtdb_storage_encoding::valid_coverage::ValidCoverage::uncovered": "rust/crates/storage-encoding/src/valid_coverage.rs",
         "rtdb_storage_encoding::valid_coverage::join_connected": "rust/crates/storage-encoding/src/valid_coverage.rs",
         "rtdb_storage_encoding::valid_coverage::take_out": "rust/crates/storage-encoding/src/valid_coverage.rs",
-        "rtdb_storage_encoding::zone_label::zone_label_w41_step::hashed_length": "rust/crates/storage-encoding/src/zone_label/zone_label_w41_step.rs"
+        "rtdb_storage_encoding::zone_label::zone_label_w41_step::hashed_length": "rust/crates/storage-encoding/src/zone_label/zone_label_w41_step.rs",
+        "rtdb_storage_encoding::order::cursor::resolve_tie": "rust/crates/storage-encoding/src/order.rs",
+        "rtdb_storage_encoding::order::cursor::strictly_before": "rust/crates/storage-encoding/src/order.rs",
+        "rtdb_storage_encoding::order_time::OrderTime::of_head": "rust/crates/storage-encoding/src/order_time.rs",
+        "rtdb_storage_encoding::order_time::OrderTime::timestamp": "rust/crates/storage-encoding/src/order_time.rs",
+        "rtdb_storage_encoding::order_time::OrderTime::as_micros": "rust/crates/storage-encoding/src/order_time.rs"
       },
       "controls": {
         "sketch_shape_blames_rank": {
@@ -99781,6 +99787,36 @@
           "find": "hash_step::catalog_id(h)",
           "replace": "hash_step::catalog_id(h) ^ 1",
           "defect": "Changes the low bit of the projected catalog identifier."
+        },
+        "ascending_cursor_reverses_iids": {
+          "function": "rtdb_storage_encoding::order::cursor::resolve_tie",
+          "file": "rust/crates/storage-encoding/src/order.rs",
+          "find": "if descending { limit.cmp(&iid) } else { iid.cmp(&limit) }",
+          "replace": "limit.cmp(&iid)"
+        },
+        "cursor_includes_equal": {
+          "function": "rtdb_storage_encoding::order::cursor::strictly_before",
+          "file": "rust/crates/storage-encoding/src/order.rs",
+          "find": "matches!(order, Ordering::Less)",
+          "replace": "matches!(order, Ordering::Less | Ordering::Equal)"
+        },
+        "head_time_loses_of_head": {
+          "function": "rtdb_storage_encoding::order_time::OrderTime::of_head",
+          "file": "rust/crates/storage-encoding/src/order_time.rs",
+          "find": "Self { Self(time) }",
+          "replace": "Self { Self(Timestamp(0)) }"
+        },
+        "head_time_loses_timestamp": {
+          "function": "rtdb_storage_encoding::order_time::OrderTime::timestamp",
+          "file": "rust/crates/storage-encoding/src/order_time.rs",
+          "find": "timestamp(self) -> Timestamp { self.0 }",
+          "replace": "timestamp(self) -> Timestamp { Timestamp(0) }"
+        },
+        "head_time_loses_as_micros": {
+          "function": "rtdb_storage_encoding::order_time::OrderTime::as_micros",
+          "file": "rust/crates/storage-encoding/src/order_time.rs",
+          "find": "i64 { self.0.0 }",
+          "replace": "i64 { 0 }"
         }
       }
     },
