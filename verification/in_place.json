@@ -61778,12 +61778,12 @@
         "rtdb_index_witness::spans::spans_step::skip_take": "rust/crates/index-witness/src/spans_step.rs",
         "rtdb_index_witness::spans::spans_step::width": "rust/crates/index-witness/src/spans_step.rs",
         "rtdb_index_witness::touch::touches": "rust/crates/index-witness/src/touch.rs",
+        "rtdb_index_witness::witness::summary_stay::kept_boundary_action": "rust/crates/index-witness/src/witness/summary_stay.rs",
         "rtdb_index_witness::witness::summary_stay::overlap": "rust/crates/index-witness/src/witness/summary_stay.rs",
         "rtdb_index_witness::witness::summary_stay::stay": "rust/crates/index-witness/src/witness/summary_stay.rs",
         "rtdb_index_witness::witness::witness_step::clock_before_commit": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::clock_boundary_due": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::clock_effective_time": "rust/crates/index-witness/src/witness/witness_step.rs",
-        "rtdb_index_witness::witness::witness_step::kept_boundary_action": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::kept_retraction": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::ordered_member_len_valid": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::prefixed_member": "rust/crates/index-witness/src/witness/witness_step.rs",
@@ -61815,6 +61815,18 @@
           "file": "rust/crates/index-witness/src/written.rs",
           "find": "            return true;",
           "replace": "            return false;"
+        },
+        "a_future_count_enters_immediately": {
+          "function": "rtdb_index_witness::witness::summary_stay::kept_boundary_action",
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "Some(at) => KeptBoundaryAction::ScheduleFuture(at, rows),",
+          "replace": "Some(_) => KeptBoundaryAction::AdmitNow(rows),"
+        },
+        "a_kept_count_loses_its_multiplicity": {
+          "function": "rtdb_index_witness::witness::summary_stay::kept_boundary_action",
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "None => KeptBoundaryAction::AdmitNow(rows),",
+          "replace": "None => KeptBoundaryAction::AdmitNow(1),"
         },
         "an_end_at_the_commit_is_scheduled": {
           "function": "rtdb_index_witness::witness::summary_stay::stay",
@@ -61983,12 +61995,6 @@
           "file": "rust/crates/index-witness/src/witness/witness_step.rs",
           "find": "    if has_membership {\n        WitnessEncodeMode::Membership\n    } else {\n        WitnessEncodeMode::Plain\n    }",
           "replace": "    let _ = has_membership;\n    WitnessEncodeMode::Plain"
-        },
-        "w9_witness_kept_boundary_admits_future": {
-          "function": "rtdb_index_witness::witness::witness_step::kept_boundary_action",
-          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
-          "find": "    } else if !has_from {\n        KeptBoundaryAction::AdmitNow\n    } else {\n        KeptBoundaryAction::ScheduleFuture",
-          "replace": "    } else if !has_from {\n        KeptBoundaryAction::AdmitNow\n    } else {\n        KeptBoundaryAction::AdmitNow"
         },
         "w9_witness_member_len_allows_empty": {
           "function": "rtdb_index_witness::witness::witness_step::ordered_member_len_valid",

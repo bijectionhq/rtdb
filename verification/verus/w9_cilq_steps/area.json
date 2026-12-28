@@ -26,7 +26,6 @@
     "proof::witness_step::ordered_member_len_valid": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::watch_place_range_bounded": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::read_places_decision": "rust/crates/index-witness/src/witness/witness_step.rs",
-    "proof::witness_step::kept_boundary_action": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::clock_boundary_due": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::clock_effective_time": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::clock_before_commit": "rust/crates/index-witness/src/witness/witness_step.rs",
@@ -269,23 +268,6 @@
         {
           "file": "rust/crates/index-witness/src/witness/witness_step.rs",
           "function": "read_places_decision",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_witness_kept_boundary_admits_future": {
-      "defect": "Kept boundary admits future boundary immediately.",
-      "mutate": [
-        {
-          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
-          "find": "    } else if !has_from {\n        KeptBoundaryAction::AdmitNow\n    } else {\n        KeptBoundaryAction::ScheduleFuture",
-          "replace": "    } else if !has_from {\n        KeptBoundaryAction::AdmitNow\n    } else {\n        KeptBoundaryAction::AdmitNow"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
-          "function": "kept_boundary_action",
           "category": "postcondition not satisfied"
         }
       ]

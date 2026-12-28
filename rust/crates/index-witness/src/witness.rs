@@ -25,10 +25,10 @@ pub use parts::DerivedFootprint;
 use parts::{ProjectionFootprint, Sections, earliest};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summary_stay;
-use summary_stay::{SummaryWindow, stay};
+use summary_stay::{KeptBoundaryAction, SummaryWindow, kept_boundary_action, stay};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_step;
-use witness_step::{KeptBoundaryAction, ReadPlacesDecision, WitnessEncodeMode};
+use witness_step::{ReadPlacesDecision, WitnessEncodeMode};
 
 /// The payload RTDB seals under the database's read-token key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -692,19 +692,11 @@ impl SummaryClock {
     /// The rows of `count` that count already. The others follow at the clock that admits them, and none of them leaves.
     fn admit_kept(&mut self, count: KeptCount, time: Timestamp) -> i128 {
         let in_keys = self.keys.contains_candidate(&count.key);
-        let stayed = if count.rows > 0 && in_keys {
-            stay(self.valid, self.start.0, None, count.at.0, time.0)
-        } else {
-            None
-        };
-        let from = stayed.and_then(|s| s.from);
-        match witness_step::kept_boundary_action(count.rows, in_keys, stayed.is_some(), from.is_some()) {
+        match kept_boundary_action(self.valid, self.start.0, count.at.0, time.0, count.rows, in_keys) {
             KeptBoundaryAction::Ignore => 0,
-            KeptBoundaryAction::AdmitNow => i128::from(count.rows),
-            KeptBoundaryAction::ScheduleFuture => {
-                if let Some(at) = from {
-                    self.pending.entry(Timestamp(at)).or_default().push(SummaryBoundary::KeptCount(count.rows));
-                }
+            KeptBoundaryAction::AdmitNow(rows) => i128::from(rows),
+            KeptBoundaryAction::ScheduleFuture(at, rows) => {
+                self.pending.entry(Timestamp(at)).or_default().push(SummaryBoundary::KeptCount(rows));
                 0
             }
         }
@@ -1082,12 +1074,16 @@ mod tests {
         let cut = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
         let mut clock = footprint.summary_clock(cut, ValidSlice { from: 4, to: 5 }, [], [
             KeptCount::new(b"other", Timestamp(5), 1),
+            KeptCount::new(b"selected", Timestamp(6), 0),
             KeptCount::new(b"selected", Timestamp(7), u64::MAX),
         ]).unwrap();
         let mut matcher = footprint.matcher(Use::Live);
         assert_eq!(clock.next(), Some(Timestamp(13)));
         assert_eq!(clock.advance(Timestamp(12), &mut matcher), Effect::Stable);
         assert_eq!(clock.advance(Timestamp(13), &mut matcher), Effect::Recheck);
+        assert_eq!(clock.next(), None);
+        assert_eq!(clock.admit_kept(KeptCount::new(b"selected", Timestamp(7), u64::MAX), Timestamp(13)), i128::from(u64::MAX));
+        assert_eq!(clock.next(), None);
     }
 
     #[test]

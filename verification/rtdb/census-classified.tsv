@@ -20547,7 +20547,7 @@ rust/crates/index-witness/src/spans.rs	paired	shell	Clones the ranges in reverse
 rust/crates/index-witness/src/spans.rs	sharing	shell	Adapts the two cover search indices to a bounded range iterator.
 rust/crates/index-witness/src/spans.rs	totalled	shell	Passes nonempty inputs to the checked write tally and keeps the total otherwise.
 rust/crates/index-witness/src/witness.rs	add	shell	Appends one projection to the footprint in insertion order.
-rust/crates/index-witness/src/witness.rs	admit_kept	shell	Uses stay and kept_boundary_action to ignore, admit or queue a count at its entry time.
+rust/crates/index-witness/src/witness.rs	admit_kept	shell	Applies kept_boundary_action by returning the admitted rows or queuing the supplied count at its entry time.
 rust/crates/index-witness/src/witness.rs	advance	shell	Drains boundaries selected by clock_boundary_due in timestamp order and stops at the first matcher recheck.
 rust/crates/index-witness/src/witness.rs	changed	shell	Groups admitted membership entries by destination and rechecks on nonzero signed coverage in the valid window.
 rust/crates/index-witness/src/witness.rs	check_context	shell	Supplies database, incarnation and scope comparisons to witness_context_matches and maps rejection to an invalid token.

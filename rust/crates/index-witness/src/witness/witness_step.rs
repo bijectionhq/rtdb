@@ -28,16 +28,6 @@ pub enum ReadPlacesDecision {
     Unknown,
 }
 
-/// How a `KeptCount` boundary is handled by `SummaryClock::admit_kept`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum KeptBoundaryAction {
-    Ignore,
-    AdmitNow,
-    ScheduleFuture,
-}
-
 /// Whether a witness's captured database, incarnation, and reader scope match the evaluator context.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
@@ -158,28 +148,6 @@ pub fn read_places_decision(
 pub fn kept_retraction(minus: bool, time: i64, valid_to: i64, moving: bool) -> bool {
     let until = if moving { i64::MAX } else { valid_to };
     minus && time < until
-}
-
-/// Decides how `SummaryClock::admit_kept` handles a kept-count contribution.
-#[cfg_attr(verus_keep_ghost, verus_spec(action =>
-    ensures
-        (rows == 0 || !in_keys || !stay_present) ==> (action is Ignore),
-        (rows > 0 && in_keys && stay_present && !has_from) ==> (action is AdmitNow),
-        (rows > 0 && in_keys && stay_present && has_from) ==> (action is ScheduleFuture),
-))]
-pub fn kept_boundary_action(
-    rows: u64,
-    in_keys: bool,
-    stay_present: bool,
-    has_from: bool,
-) -> KeptBoundaryAction {
-    if rows == 0 || !in_keys || !stay_present {
-        KeptBoundaryAction::Ignore
-    } else if !has_from {
-        KeptBoundaryAction::AdmitNow
-    } else {
-        KeptBoundaryAction::ScheduleFuture
-    }
 }
 
 /// Whether a scheduled summary-clock boundary at `next` is due at or before `through`.

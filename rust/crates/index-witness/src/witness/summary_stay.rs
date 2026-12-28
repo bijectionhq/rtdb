@@ -25,6 +25,12 @@ pub(super) struct Stay {
     pub until: Option<i64>,
 }
 
+pub(super) enum KeptBoundaryAction {
+    Ignore,
+    AdmitNow(u64),
+    ScheduleFuture(i64, u64),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -55,6 +61,14 @@ pub(super) open spec fn reached(window: SummaryWindow, start: int, clock: int) -
 pub(super) open spec fn lasts(stay: Stay, clock: int) -> bool {
     &&& stay.from matches Some(from) ==> from <= clock
     &&& stay.until matches Some(until) ==> clock < until
+}
+
+pub(super) open spec fn kept_at(action: KeptBoundaryAction, clock: int) -> int {
+    match action {
+        KeptBoundaryAction::Ignore => 0,
+        KeptBoundaryAction::AdmitNow(rows) => rows as int,
+        KeptBoundaryAction::ScheduleFuture(at, rows) => if at <= clock { rows as int } else { 0 },
+    }
 }
 
 } // verus!
@@ -113,6 +127,28 @@ pub(super) fn stay(
         None => None,
     };
     Some(Stay { from, until })
+}
+
+/// A kept count enters once, at the same clock as an unbounded row written at `written`.
+#[cfg_attr(verus_keep_ghost, verus_spec(action => ensures
+    action matches KeptBoundaryAction::AdmitNow(n) ==> in_keys && 0 < n && n == rows,
+    action matches KeptBoundaryAction::ScheduleFuture(at, n) ==> in_keys && 0 < n && n == rows && time < at,
+    forall|clock: int| time <= clock && #[trigger] reached(window, start as int, clock)
+        ==> kept_at(action, clock) == if in_keys && counted(window, start as int, None, written, clock) {
+            rows as int
+        } else { 0 },
+))]
+pub(super) fn kept_boundary_action(
+    window: SummaryWindow, start: i64, written: i64, time: i64, rows: u64, in_keys: bool,
+) -> KeptBoundaryAction {
+    if rows == 0 || !in_keys { return KeptBoundaryAction::Ignore; }
+    match stay(window, start, None, written, time) {
+        None => KeptBoundaryAction::Ignore,
+        Some(stay) => match stay.from {
+            None => KeptBoundaryAction::AdmitNow(rows),
+            Some(at) => KeptBoundaryAction::ScheduleFuture(at, rows),
+        },
+    }
 }
 
 #[cfg(test)]
