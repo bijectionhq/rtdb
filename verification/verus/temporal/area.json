@@ -63,7 +63,7 @@
     "proof::basis::limit": "rust/crates/fold-core/src/temporal/basis_step.rs",
     "proof::basis::from_to": "rust/crates/fold-core/src/temporal/basis_step.rs",
     "proof::basis::between": "rust/crates/fold-core/src/temporal/basis_step.rs",
-    "proof::valid_coverage::join_connected": "rust/crates/value/src/valid_coverage.rs"
+    "proof::valid_coverage::join_connected": "rust/crates/storage-encoding/src/valid_coverage.rs"
   },
   "controls": {
     "a_split_names_the_first_cell": {
@@ -868,14 +868,14 @@
       "defect": "`join_connected` calls `max` in place of `min` in `left.0.min(right.0)`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/valid_coverage.rs",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
           "find": "(left.0.min(right.0), left.1.max(right.1))",
           "replace": "(left.0.max(right.0), left.1.max(right.1))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/valid_coverage.rs",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
           "function": "join_connected",
           "category": "postcondition not satisfied"
         }

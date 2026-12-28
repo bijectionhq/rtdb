@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/writer/src/pipeline/erasure/hold.rs",
     "rust/crates/log/src/sealed_frame.rs",
-    "rust/crates/value/src/zone_label.rs",
+    "rust/crates/storage-encoding/src/zone_label.rs",
     "rust/crates/cell-registers/src/records.rs",
     "rust/crates/host/src/meters/key_home.rs",
     "rust/crates/tx/src/index_derive.rs",
@@ -21,7 +21,7 @@
     "proof::hold_w41_step::is_read": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
     "proof::sealed_frame_w41_step::covers_marker": "rust/crates/log/src/sealed_frame/sealed_frame_w41_step.rs",
     "proof::sealed_frame_w41_step::marker_depth": "rust/crates/log/src/sealed_frame/sealed_frame_w41_step.rs",
-    "proof::zone_label_w41_step::hashed_length": "rust/crates/value/src/zone_label/zone_label_w41_step.rs",
+    "proof::zone_label_w41_step::hashed_length": "rust/crates/storage-encoding/src/zone_label/zone_label_w41_step.rs",
     "proof::records_w41_step::overfills": "rust/crates/cell-registers/src/records/records_w41_step.rs",
     "proof::records_w41_step::known_is_next": "rust/crates/cell-registers/src/records/records_w41_step.rs",
     "proof::key_home_w41_step::added": "rust/crates/host/src/meters/key_home/key_home_w41_step.rs",
@@ -126,14 +126,14 @@
       "defect": "Hashes only the low 32 bits of the length.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone_label/zone_label_w41_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone_label/zone_label_w41_step.rs",
           "find": "    len as u64\n",
           "replace": "    (len as u32) as u64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone_label/zone_label_w41_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone_label/zone_label_w41_step.rs",
           "function": "hashed_length",
           "category": "postcondition not satisfied"
         }

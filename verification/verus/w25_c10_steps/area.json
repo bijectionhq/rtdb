@@ -22,7 +22,7 @@
     "proof::join_step::added": "rust/crates/query/src/join_step.rs",
     "proof::join_step::after_flushed": "rust/crates/query/src/join_step.rs",
     "proof::join_step::after_partition": "rust/crates/query/src/join_step.rs",
-    "proof::budget::count_admits_one": "rust/crates/value/src/budget.rs",
+    "proof::budget::count_admits_one": "rust/crates/storage-encoding/src/budget.rs",
     "proof::lanes::fold_byte": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::matches_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::parse_label": "rust/crates/budget/src/traffic_lane/lanes.rs",

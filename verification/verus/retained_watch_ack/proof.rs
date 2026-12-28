@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as logkeeper_contract;
 extern crate self as rtdb_log;
 extern crate self as rtdb_history;
@@ -63,15 +64,15 @@ mod retry_identity {
     pub use crate::{ledger::RetryIdentity, slot::same_slot};
 }
 use retry_identity::RetryIdentity;
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
-#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 mod coord {
     pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Version, WriterEpoch}};
 }
 
-#[path = "../../../rust/crates/value/src/position/key.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/position/key.rs"]
 mod position;
 #[path = "../../../rust/crates/tx-contract/src/identity.rs"]
 mod identity;

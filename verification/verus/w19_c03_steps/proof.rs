@@ -43,7 +43,7 @@ mod checkpoint_step;
 #[path = "../../../rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs"]
 mod plan_page_step;
 
-#[path = "../../../rust/crates/value/src/keyed_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/keyed_step.rs"]
 mod keyed_step;
 
 mod laws;

@@ -70,7 +70,7 @@
     "proof::quiet::moved": "rust/crates/tx/src/replay/quiet.rs",
     "proof::folds_a_record": "verification/verus/decided_once/proof.rs",
     "proof::decides_at_its_own_head": "verification/verus/decided_once/proof.rs",
-    "proof::cut::TimedCut::follows": "rust/crates/value/src/coord/cut.rs",
+    "proof::cut::TimedCut::follows": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::a_decision_does_not_go_back": "verification/verus/decided_once/proof.rs",
     "proof::appends_in_time": "verification/verus/decided_once/proof.rs",
     "proof::applies_in_time": "verification/verus/decided_once/proof.rs",
@@ -431,14 +431,14 @@
       "defect": "A writer whose clock went back seals a decision at an earlier system time than the last one, and a later cut hides it from its readers.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "find": "Some(last) => last.0 <= self.system_time.0,",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "function": "follows",
           "category": "postcondition not satisfied"
         }
@@ -798,14 +798,14 @@
       "defect": "`same` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "find": "proof! { if same { assert(self.0 =~= other.0); } }\n        same",
           "replace": "proof! { if same { assert(self.0 =~= other.0); } }\n        true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }
@@ -849,14 +849,14 @@
       "defect": "A cut is made at the first version.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "find": "version: Version(version)",
           "replace": "version: Version(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -866,14 +866,14 @@
       "defect": "A cut names no database.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "find": "        self.database.0\n",
           "replace": "        [0; 16]\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "function": "database_id",
           "category": "postcondition not satisfied"
         }
@@ -883,14 +883,14 @@
       "defect": "A cut tells the first version.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "find": "        self.version\n",
           "replace": "        Version(0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "function": "version",
           "category": "postcondition not satisfied"
         }

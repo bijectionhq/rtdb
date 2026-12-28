@@ -1,19 +1,20 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_log;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
-#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 pub mod coord {
     pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Version, WriterEpoch}};
 }
-#[path = "../../../rust/crates/value/src/algebra/join.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/join.rs"]
 pub mod algebra_join;
 pub mod algebra { pub use crate::algebra_join as join; }
 

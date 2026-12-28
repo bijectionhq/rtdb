@@ -4,7 +4,7 @@
     "rust/crates/geometry/src/construction.rs",
     "rust/crates/geometry/src/offset.rs",
     "rust/crates/value/src/diagnostics.rs",
-    "rust/crates/value/src/exact_sum.rs",
+    "rust/crates/storage-encoding/src/exact_sum.rs",
     "rust/crates/typed-memory/src/durable/local.rs"
   ],
   "flags": [
@@ -54,12 +54,12 @@
     "proof::diagnostics_w29_step::key_text": "rust/crates/value/src/diagnostics_w29_step.rs",
     "proof::diagnostics_w29_step::shown": "rust/crates/value/src/diagnostics_w29_step.rs",
     "proof::diagnostics_w29_step::type_token": "rust/crates/value/src/diagnostics_w29_step.rs",
-    "proof::exact_sum_w29_step::digit_width": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
-    "proof::exact_sum_w29_step::addend_sign": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
-    "proof::exact_sum_w29_step::widened": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
-    "proof::exact_sum_w29_step::signed_or_zero": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
-    "proof::exact_sum_w29_step::zeros_after": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
-    "proof::exact_sum_w29_step::shows_point": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+    "proof::exact_sum_w29_step::digit_width": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
+    "proof::exact_sum_w29_step::addend_sign": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
+    "proof::exact_sum_w29_step::widened": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
+    "proof::exact_sum_w29_step::signed_or_zero": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
+    "proof::exact_sum_w29_step::zeros_after": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
+    "proof::exact_sum_w29_step::shows_point": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
     "proof::local_w29_step::swept_cut": "rust/crates/typed-memory/src/durable/local_w29_step.rs",
     "proof::laws::one_place_is_one_through_another": "verification/verus/w29_c20_steps/laws.rs",
     "proof::laws::a_larger_answer_reserves_no_less": "verification/verus/w29_c20_steps/laws.rs",
@@ -534,14 +534,14 @@
       "defect": "Drops the leading zeros of a later limb.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "find": "    if at == 0 { 1 } else { 16 }\n",
           "replace": "    if at == 0 { 1 } else { 1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "function": "digit_width",
           "category": "postcondition not satisfied"
         }
@@ -551,14 +551,14 @@
       "defect": "Adds every addend with a plus.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "find": "{ None } else { Some(unscaled < 0) }",
           "replace": "{ None } else { Some(false) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "function": "addend_sign",
           "category": "postcondition not satisfied"
         }
@@ -568,14 +568,14 @@
       "defect": "Writes the highest limb of a product twice.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "find": "product[3], 0, 0]",
           "replace": "product[3], product[3], 0]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "function": "widened",
           "category": "postcondition not satisfied"
         }
@@ -585,14 +585,14 @@
       "defect": "Drops the sign of a size.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "find": "Some((negative, size))",
           "replace": "Some((false, size))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "function": "signed_or_zero",
           "category": "postcondition not satisfied"
         }
@@ -602,14 +602,14 @@
       "defect": "Counts the digits that stay as zeros.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "find": "    digits - kept\n",
           "replace": "    kept\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "function": "zeros_after",
           "category": "postcondition not satisfied"
         }
@@ -619,14 +619,14 @@
       "defect": "Writes the point of a whole number.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "find": "    fraction != 0\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "function": "shows_point",
           "category": "postcondition not satisfied"
         }

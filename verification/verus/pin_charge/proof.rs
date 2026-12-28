@@ -1,7 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 pub mod coord;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
@@ -27,7 +28,7 @@ mod placing_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/pins/placing/decision.rs"]
 mod decision;
 
-#[path = "../../../rust/crates/value/src/budget.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/budget.rs"]
 mod budget;
 #[path = "../../../rust/crates/history/src/pin_charge.rs"]
 mod production;

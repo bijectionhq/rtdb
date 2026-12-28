@@ -9,26 +9,26 @@
     "production"
   ],
   "required_functions": {
-    "proof::production::beyond_u128": "rust/crates/value/src/percentile.rs",
-    "proof::production::within_u128": "rust/crates/value/src/percentile.rs",
-    "proof::production::fraction": "rust/crates/value/src/percentile.rs",
-    "proof::production::discrete": "rust/crates/value/src/percentile.rs",
-    "proof::production::continuous": "rust/crates/value/src/percentile.rs",
-    "proof::production::power_below_one": "rust/crates/value/src/percentile.rs"
+    "proof::production::beyond_u128": "rust/crates/storage-encoding/src/percentile.rs",
+    "proof::production::within_u128": "rust/crates/storage-encoding/src/percentile.rs",
+    "proof::production::fraction": "rust/crates/storage-encoding/src/percentile.rs",
+    "proof::production::discrete": "rust/crates/storage-encoding/src/percentile.rs",
+    "proof::production::continuous": "rust/crates/storage-encoding/src/percentile.rs",
+    "proof::production::power_below_one": "rust/crates/storage-encoding/src/percentile.rs"
   },
   "controls": {
     "normal_power_halved": {
       "defect": "The normal power of two is built with a 51-bit fraction offset, so PERCENTILE_CONT weighs the rest of a row at a meaningless value.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/percentile.rs",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
           "find": "        field << 52\n    } else {",
           "replace": "        field << 51\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/percentile.rs",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
           "function": "power_below_one",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "PERCENTILE_DISC reads the floored rank fraction * count instead of the first row whose share reaches the fraction.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/percentile.rs",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
           "find": "    let rank = (product - 1) / whole;",
           "replace": "    let rank = product / whole;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/percentile.rs",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
           "function": "discrete",
           "category": "requires not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "PERCENTILE_CONT reads the low row twice when the position lies between rows.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/percentile.rs",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
           "find": "    let high = if rest == 0 { low } else { low + 1 };",
           "replace": "    let high = low;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/percentile.rs",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
           "function": "continuous",
           "category": "postcondition not satisfied"
         }
@@ -72,14 +72,14 @@
       "defect": "A normal fraction loses its hidden bit, so it reads a smaller fraction.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/percentile.rs",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
           "find": "    let significand = if field == 0 { fraction } else { fraction + 0x0010_0000_0000_0000 };",
           "replace": "    let significand = fraction;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/percentile.rs",
+          "file": "rust/crates/storage-encoding/src/percentile.rs",
           "function": "fraction",
           "category": "assertion failed"
         }

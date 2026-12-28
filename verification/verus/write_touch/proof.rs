@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
@@ -8,16 +9,16 @@ pub mod lex;
 pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/lex_native.rs"]
 pub mod lex_native;
-#[path = "../../../rust/crates/value/src/index_key/span.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/span.rs"]
 pub mod span;
 pub mod index_key { pub use crate::span::*; }
 
-#[path = "../../../rust/crates/value/src/id/placed.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/placed.rs"]
 mod placed;
-#[path = "../../../rust/crates/value/src/id/iid.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/iid.rs"]
 mod iid;
 pub mod id { pub use crate::iid::Iid; }
-#[path = "../../../rust/crates/value/src/iid_order.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/iid_order.rs"]
 pub mod iid_order;
 
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs"]

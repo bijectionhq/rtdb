@@ -10,8 +10,8 @@
     "logkeeper-count-admits-one"
   ],
   "required_functions": {
-    "proof::budget::count_admits_one": "rust/crates/value/src/budget.rs",
-    "proof::budget::count_admits": "rust/crates/value/src/budget.rs",
+    "proof::budget::count_admits_one": "rust/crates/storage-encoding/src/budget.rs",
+    "proof::budget::count_admits": "rust/crates/storage-encoding/src/budget.rs",
     "proof::lanes::fold_byte": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::matches_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::parse_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
@@ -75,14 +75,14 @@
       "defect": "A lane that holds its limit admits one more.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/budget.rs",
+          "file": "rust/crates/storage-encoding/src/budget.rs",
           "find": "held < limit",
           "replace": "held <= limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/budget.rs",
+          "file": "rust/crates/storage-encoding/src/budget.rs",
           "function": "count_admits_one",
           "category": "postcondition not satisfied"
         }

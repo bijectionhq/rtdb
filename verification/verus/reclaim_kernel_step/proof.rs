@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_blob;
 extern crate self as rtdb_value;
 
@@ -9,7 +10,7 @@ use production as kernel_step;
 #[path = "../../../rust/crates/reclaim/src/reach_walk.rs"]
 mod reach_walk;
 
-#[path = "../../../rust/crates/value/src/object/path.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/object/path.rs"]
 pub mod key_path;
 pub mod object { pub use crate::key_path as path; }
 #[path = "../../../rust/crates/blob/src/key/path.rs"]
@@ -24,9 +25,9 @@ mod gathering;
 pub use gathering::{Observed, ReadSince};
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
-#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 pub mod coord { pub use crate::{cut::DatabaseId, line::Version}; }
 

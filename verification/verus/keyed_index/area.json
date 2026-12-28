@@ -10,16 +10,16 @@
   ],
   "required_functions": {
     "proof::laws::database_numbers_are_ordered": "verification/verus/keyed_index/laws.rs",
-    "alloc::collections::btree::set::BTreeSet::none": "rust/crates/value/src/keyed.rs",
-    "alloc::collections::btree::set::BTreeSet::is_none": "rust/crates/value/src/keyed.rs",
-    "proof::keyed::alter": "rust/crates/value/src/keyed.rs",
-    "proof::keyed::stored_key": "rust/crates/value/src/keyed.rs",
-    "proof::keyed::stored_pair": "rust/crates/value/src/keyed.rs",
+    "alloc::collections::btree::set::BTreeSet::none": "rust/crates/storage-encoding/src/keyed.rs",
+    "alloc::collections::btree::set::BTreeSet::is_none": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::alter": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::stored_key": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::stored_pair": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::laws::borrowed_key_round_trip": "verification/verus/keyed_index/laws.rs",
     "proof::laws::borrowed_pair_round_trip": "verification/verus/keyed_index/laws.rs",
-    "proof::keyed::set_probe": "rust/crates/value/src/keyed.rs",
-    "proof::keyed::set_enter": "rust/crates/value/src/keyed.rs",
-    "proof::keyed::set_leave": "rust/crates/value/src/keyed.rs",
+    "proof::keyed::set_probe": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::set_enter": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::set_leave": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::laws::standard_enter_then_leave": "verification/verus/keyed_index/laws.rs",
     "proof::laws::standard_edit_history": "verification/verus/keyed_index/laws.rs",
     "proof::laws::standard_group_starts_empty": "verification/verus/keyed_index/laws.rs",
@@ -27,17 +27,17 @@
     "proof::laws::standard_holds": "verification/verus/keyed_index/laws.rs",
     "proof::laws::standard_enter": "verification/verus/keyed_index/laws.rs",
     "proof::laws::standard_leave": "verification/verus/keyed_index/laws.rs",
-    "proof::keyed_index::renote": "rust/crates/value/src/keyed_index.rs",
-    "proof::keyed_index::list_under": "rust/crates/value/src/keyed_index.rs",
-    "proof::keyed_index::relist": "rust/crates/value/src/keyed_index.rs",
-    "proof::keyed::map_probe": "rust/crates/value/src/keyed.rs",
-    "proof::keyed::map_replace": "rust/crates/value/src/keyed.rs",
+    "proof::keyed_index::renote": "rust/crates/storage-encoding/src/keyed_index.rs",
+    "proof::keyed_index::list_under": "rust/crates/storage-encoding/src/keyed_index.rs",
+    "proof::keyed_index::relist": "rust/crates/storage-encoding/src/keyed_index.rs",
+    "proof::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::laws::history_at_an_earlier_commit": "verification/verus/keyed_index/laws.rs",
-    "proof::keyed_index::least_times": "rust/crates/value/src/keyed_index.rs",
+    "proof::keyed_index::least_times": "rust/crates/storage-encoding/src/keyed_index.rs",
     "proof::laws::adding_events_never_shortens_history": "verification/verus/keyed_index/laws.rs",
     "proof::laws::repeated_events_ask_for_the_same_history": "verification/verus/keyed_index/laws.rs",
-    "proof::iid_order::iids_are_ordered": "rust/crates/value/src/iid_order.rs",
-    "proof::iid::Iid::cmp": "rust/crates/value/src/iid_order.rs",
+    "proof::iid_order::iids_are_ordered": "rust/crates/storage-encoding/src/iid_order.rs",
+    "proof::iid::Iid::cmp": "rust/crates/storage-encoding/src/iid_order.rs",
     "proof::laws::a_change_of_one_entry_keeps_the_index": "verification/verus/keyed_index/laws.rs",
     "proof::laws::two_memberships": "verification/verus/keyed_index/laws.rs",
     "proof::laws::group_witness": "verification/verus/keyed_index/laws.rs",
@@ -50,14 +50,14 @@
       "defect": "The standard group starts with a sentinel key instead of being empty. The concrete keys used in the group law all have defaults.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "where S: Ord, T: Stored<S> {\n    fn none() -> Self { BTreeSet::new() }",
           "replace": "where S: Ord + Default, T: Stored<S> {\n    fn none() -> Self {\n        let mut group = BTreeSet::new();\n        group.insert(S::default());\n        group\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "none",
           "category": "postcondition not satisfied"
         }
@@ -105,12 +105,12 @@
     "a_surviving_sibling_is_ignored": {
       "defect": "Removing one item is said to drop its whole group even when a different member remains.",
       "mutate": [{
-        "file": "rust/crates/value/src/keyed_index.rs",
+        "file": "rust/crates/storage-encoding/src/keyed_index.rs",
         "find": "(stands || exists|one: T| one != item && #[trigger] listed(*old(map), group, one))",
         "replace": "stands"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/keyed_index.rs",
+        "file": "rust/crates/storage-encoding/src/keyed_index.rs",
         "function": "list_under",
         "category": "postcondition not satisfied"
       }]
@@ -118,12 +118,12 @@
     "a_removed_member_counts_as_its_own_sibling": {
       "defect": "The last member keeps its group present after removal.",
       "mutate": [{
-        "file": "rust/crates/value/src/keyed_index.rs",
+        "file": "rust/crates/storage-encoding/src/keyed_index.rs",
         "find": "(stands || exists|one: T| one != item && #[trigger] listed(*old(map), group, one))",
         "replace": "(stands || exists|one: T| #[trigger] listed(*old(map), group, one))"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/keyed_index.rs",
+        "file": "rust/crates/storage-encoding/src/keyed_index.rs",
         "function": "list_under",
         "category": "postcondition not satisfied"
       }]
@@ -158,14 +158,14 @@
       "defect": "The stored key comes from cloning a temporary copy, which need not have the same clone contract as the borrowed input.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "{ T::clone(key) }",
           "replace": "{ T::clone(&T::clone(key)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "stored_key",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
       "defect": "The pair clones the suffix from an intermediate key instead of the supplied name.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "(key.0, stored_key(key.1))",
           "replace": "(key.0, stored_key(&stored_key(key.1)))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "stored_pair",
           "category": "postcondition not satisfied"
         }
@@ -209,14 +209,14 @@
       "defect": "The stored-key probe inverts the library membership answer.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "    set.contains(key)\n}",
           "replace": "    !set.contains(key)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "set_probe",
           "category": "postcondition not satisfied"
         }
@@ -226,14 +226,14 @@
       "defect": "The stored-key insert reports a duplicate as fresh.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "    set.insert(key)\n}",
           "replace": "    !set.insert(key)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "set_enter",
           "category": "postcondition not satisfied"
         }
@@ -243,14 +243,14 @@
       "defect": "A standard set says it found the key and leaves the entry behind.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "    set.remove(key)\n}",
           "replace": "    set.contains(key)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "set_leave",
           "category": "postcondition not satisfied"
         }
@@ -360,14 +360,14 @@
       "defect": "A nonempty group is discarded while an empty one remains in the index.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "        empty\n    }",
           "replace": "        !empty\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "is_none",
           "category": "postcondition not satisfied"
         }
@@ -394,14 +394,14 @@
       "defect": "What a change makes of an entry is not put back.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "    if let Some(made) = change(held) { map.set(key, made); }\n",
           "replace": "    let _ = change(held);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "alter",
           "category": "postcondition not satisfied"
         }
@@ -411,14 +411,14 @@
       "defect": "A key keeps the time that its entry had before.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "find": "    if let Some(at) = was.at { times.leave(&(at, key)); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "function": "renote",
           "category": "postcondition not satisfied"
         }
@@ -428,14 +428,14 @@
       "defect": "A key that is marked once stays marked.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "find": "if now.marked { marks.enter(key); } else { marks.leave(&key); }",
           "replace": "if now.marked { marks.enter(key); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "function": "renote",
           "category": "postcondition not satisfied"
         }
@@ -445,14 +445,14 @@
       "defect": "An item that stands no more is still listed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "find": "if stands { list.enter(item); } else { list.leave(&item); }",
           "replace": "if stands { list.enter(item); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "function": "list_under",
           "category": "assertion failed"
         }
@@ -462,14 +462,14 @@
       "defect": "The point frame always reports the previous group, including when its last member was removed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "find": "only(*old(map), *final(map), group, final(map).held(group))",
           "replace": "only(*old(map), *final(map), group, old(map).held(group))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "function": "list_under",
           "category": "postcondition not satisfied"
         }
@@ -479,14 +479,14 @@
       "defect": "A group stays after its last item.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "find": "    if !list.is_none() { map.set(group, list); }\n",
           "replace": "    map.set(group, list);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "function": "list_under",
           "category": "assertion failed"
         }
@@ -564,14 +564,14 @@
       "defect": "The reader treats a prior timestamp as missing when it chooses a new start for the same row.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "find": "        let found = map_probe(&starts, &key);",
           "replace": "        let found: Option<&i64> = None;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "function": "least_times",
           "category": "assertion failed"
         }
@@ -581,14 +581,14 @@
       "defect": "A read forgets the row at its first requested instant.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "find": "asked.contains_key(key) && asked[key] <= through",
           "replace": "asked.contains_key(key) && asked[key] < through"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "function": "least_times",
           "category": "assertion failed"
         }
@@ -615,14 +615,14 @@
       "defect": "The reader seeds the next row before it has consumed any event of that row.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "find": "        at += 1;",
           "replace": "        if at + 1 < rows.len() {\n            let ahead = rows[at + 1].0;\n            if starts.get(&ahead).is_none() { starts.insert(ahead, now); }\n        }\n        at += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "function": "least_times",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -666,14 +666,14 @@
       "defect": "The last event of a row decides alone from when on its history is asked.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "find": "map_replace(&mut starts, key, if time < from { time } else { from });",
           "replace": "map_replace(&mut starts, key, time);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "function": "least_times",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -683,14 +683,14 @@
       "defect": "A row whose events begin at the commit or later is left out, so its old entry stays told.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "find": "map_replace(&mut starts, key, if time < from { time } else { from });",
           "replace": "if time < from { map_replace(&mut starts, key, time) } else { match found { Some(value) => Some(*value), None => None } };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "function": "least_times",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -700,14 +700,14 @@
       "defect": "The start precedes every event and the commit, even when none of them names the minimum timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "find": "map_replace(&mut starts, key, if time < from { time } else { from });",
           "replace": "map_replace(&mut starts, key, if time < from { i64::MIN } else { from });"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "function": "least_times",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -751,14 +751,14 @@
       "defect": "relist negates the membership predicate when updating groups.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "find": "        let now = stands(&group);\n        list_under(map, group, item, now);",
           "replace": "        let now = !stands(&group);\n        list_under(map, group, item, now);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_index.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
           "function": "relist",
           "category": "invariant not satisfied at end of loop body"
         }

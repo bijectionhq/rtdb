@@ -7,8 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::placement_rule::ClassFault::text": "rust/crates/value/src/id/placement_rule.rs",
-    "proof::iid::IidFault::text": "rust/crates/value/src/id/iid.rs",
+    "proof::placement_rule::ClassFault::text": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+    "proof::iid::IidFault::text": "rust/crates/storage-encoding/src/id/iid.rs",
     "proof::entity::RangeFault::text": "rust/crates/value/src/id/entity.rs",
     "proof::table::survives_restore": "rust/crates/value/src/id/table.rs",
     "proof::table::is_led_by": "rust/crates/value/src/id/table.rs",
@@ -26,16 +26,16 @@
     "proof::entity::TypedRange::end": "rust/crates/value/src/id/entity.rs",
     "proof::entity::TypedRange::contains": "rust/crates/value/src/id/entity.rs",
     "proof::entity::reaches": "rust/crates/value/src/id/entity.rs",
-    "proof::iid::Iid::as_bytes": "rust/crates/value/src/id/iid.rs",
-    "proof::iid::Iid::placed": "rust/crates/value/src/id/iid.rs",
-    "proof::iid::Iid::exactly": "rust/crates/value/src/id/iid.rs",
-    "proof::iid::Iid::of_row": "rust/crates/value/src/id/iid.rs",
-    "proof::placement_class::PlacementClass::placed_by": "rust/crates/value/src/id/placement_rule.rs",
-    "proof::placement_class::PlacementClass::placed_by_id": "rust/crates/value/src/id/placement_rule.rs",
-    "proof::placement_class::PlacementClass::placed_by_key_place": "rust/crates/value/src/id/placement_rule.rs",
-    "proof::placement_class::PlacementClass::locality_column": "rust/crates/value/src/id/placement_rule.rs",
-    "proof::placement_class::PlacementClass::declarable": "rust/crates/value/src/id/placement_rule.rs",
-    "proof::placement_class::PlacementClass::declarable_in_catalog": "rust/crates/value/src/id/placement_rule.rs",
+    "proof::iid::Iid::as_bytes": "rust/crates/storage-encoding/src/id/iid.rs",
+    "proof::iid::Iid::placed": "rust/crates/storage-encoding/src/id/iid.rs",
+    "proof::iid::Iid::exactly": "rust/crates/storage-encoding/src/id/iid.rs",
+    "proof::iid::Iid::of_row": "rust/crates/storage-encoding/src/id/iid.rs",
+    "proof::placement_class::PlacementClass::placed_by": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+    "proof::placement_class::PlacementClass::placed_by_id": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+    "proof::placement_class::PlacementClass::placed_by_key_place": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+    "proof::placement_class::PlacementClass::locality_column": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+    "proof::placement_class::PlacementClass::declarable": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+    "proof::placement_class::PlacementClass::declarable_in_catalog": "rust/crates/storage-encoding/src/id/placement_rule.rs",
     "proof::laws::a_range_over_one_tag_holds_one_type": "verification/verus/row_identity/laws.rs",
     "proof::laws::a_placed_iid_reads_back": "verification/verus/row_identity/laws.rs",
     "proof::laws::the_receipts_table_survives": "verification/verus/row_identity/laws.rs",
@@ -46,14 +46,14 @@
       "defect": "A nameless locality group is reported as a missing column.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "find": "Self::NamelessGroup => \"A locality group needs a name\",",
           "replace": "Self::NamelessGroup => \"A placement needs a locality column\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "function": "text",
           "category": "postcondition not satisfied"
         }
@@ -63,14 +63,14 @@
       "defect": "An invalid IID width is reported as an out-of-bounds row.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/iid.rs",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
           "find": "Self::Length => \"An IID contains exactly 16 bytes\",",
           "replace": "Self::Length => \"Trie row exceeds IID vector length\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/iid.rs",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
           "function": "text",
           "category": "postcondition not satisfied"
         }
@@ -369,14 +369,14 @@
       "defect": "An iid shows other bytes than its own.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/iid.rs",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
           "find": "{ &self.0 }",
           "replace": "{ &[0; 16] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/iid.rs",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
           "function": "as_bytes",
           "category": "postcondition not satisfied"
         }
@@ -386,14 +386,14 @@
       "defect": "A placed row loses its place.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/iid.rs",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
           "find": "placed::at(place, &home.0)",
           "replace": "placed::at([0; 4], &home.0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/iid.rs",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
           "function": "placed",
           "category": "postcondition not satisfied"
         }
@@ -403,14 +403,14 @@
       "defect": "Sixteen bytes read as zeros.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/iid.rs",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
           "find": "Ok(Self(held))",
           "replace": "Ok(Self([0; 16]))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/iid.rs",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
           "function": "exactly",
           "category": "postcondition not satisfied"
         }
@@ -420,14 +420,14 @@
       "defect": "Every row has the iid of the first.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/iid.rs",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
           "find": "Ok(iids[row])",
           "replace": "Ok(iids[0])"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/iid.rs",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
           "function": "of_row",
           "category": "postcondition not satisfied"
         }
@@ -437,14 +437,14 @@
       "defect": "A table placed by its id needs a stated value.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "find": "Some(column) => if column == ID_COLUMN { PlacedBy::Id } else { PlacedBy::Column },",
           "replace": "Some(_) => PlacedBy::Column,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "function": "placed_by",
           "category": "postcondition not satisfied"
         }
@@ -454,14 +454,14 @@
       "defect": "Every placed table is placed by its id.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "find": "matches!(self.placed_by(), PlacedBy::Id)",
           "replace": "!self.is_home()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "function": "placed_by_id",
           "category": "postcondition not satisfied"
         }
@@ -471,14 +471,14 @@
       "defect": "The keys of a home table carry a place.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "find": "            None => false,",
           "replace": "            None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "function": "placed_by_key_place",
           "category": "postcondition not satisfied"
         }
@@ -488,14 +488,14 @@
       "defect": "A table placed by its id asks for a locality value.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "find": "if column == ID_COLUMN { None } else { Some(column) }",
           "replace": "Some(column)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "function": "locality_column",
           "category": "postcondition not satisfied"
         }
@@ -505,14 +505,14 @@
       "defect": "A table can not be placed by its id.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "find": "if reserved_column(column) && column != ID_COLUMN {",
           "replace": "if reserved_column(column) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "function": "declarable",
           "category": "postcondition not satisfied"
         }
@@ -522,14 +522,14 @@
       "defect": "The catalog takes a malformed class.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "find": "        self.declarable()\n",
           "replace": "        Ok(())\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "function": "declarable_in_catalog",
           "category": "postcondition not satisfied"
         }
@@ -539,7 +539,7 @@
       "defect": "The rule does not say that an iid holds the bytes read.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/iid.rs",
+          "file": "rust/crates/storage-encoding/src/id/iid.rs",
           "find": "        out matches Ok(iid) ==> iid.0@ == bytes@,\n",
           "replace": ""
         }
@@ -590,7 +590,7 @@
       "defect": "The rule lets the catalog refuse a class that a statement may declare.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "find": "        out is Ok <==> may_be_declared(*self)\n            ||",
           "replace": "        out is Ok ==> may_be_declared(*self)\n            ||"
         }

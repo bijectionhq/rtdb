@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/key_id/key_id_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/key_id/key_id_step.rs"]
 mod key_id_step;
 #[path = "../../../rust/crates/lang/src/functions/session_info/session_info_step.rs"]
 mod session_info_step;

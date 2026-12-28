@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 
@@ -17,19 +18,19 @@ pub mod big_endian;
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 
-#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/bound.rs"]
 pub mod bound;
 
-#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/ordered.rs"]
 pub mod ordered;
 
-#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/field.rs"]
 pub mod field;
 
-#[path = "../../../rust/crates/value/src/index_key/comparison.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/comparison.rs"]
 pub mod comparison;
 
-#[path = "../../../rust/crates/value/src/index_key/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/cut.rs"]
 pub mod cut;
 
 pub mod index_key {
@@ -47,5 +48,8 @@ pub mod key_walk;
 
 #[path = "../../../rust/crates/typed-model/src/operators/seek/window.rs"]
 pub mod window;
+
+#[path = "../../../rust/crates/value/src/signed_word.rs"]
+mod signed_word;
 
 fn main() {}

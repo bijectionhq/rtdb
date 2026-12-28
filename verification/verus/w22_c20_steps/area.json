@@ -2,8 +2,8 @@
   "summary": "Pure decisions for publication claims, aligned frames, operator trace names, top-k windows, pool dues and temporal cells.",
   "caller_sources": [
     "rust/crates/unit-store/src/publication/claims.rs",
-    "rust/crates/value/src/aligned.rs",
-    "rust/crates/value/src/aligned/layout.rs",
+    "rust/crates/storage-encoding/src/aligned.rs",
+    "rust/crates/storage-encoding/src/aligned/layout.rs",
     "rust/crates/query-operators/src/trace.rs",
     "rust/crates/query-operators/src/window/top_k.rs",
     "rust/crates/cell/src/peer/pool_dues.rs",
@@ -25,19 +25,19 @@
     "proof::claims_step::same_tag": "rust/crates/unit-store/src/publication/claims_step.rs",
     "proof::claims_step::segment": "rust/crates/unit-store/src/publication/claims_step.rs",
     "proof::claims_step::owner_allows": "rust/crates/unit-store/src/publication/claims_step.rs",
-    "proof::aligned_step::aligned_base": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::frame_size": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::supported": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::starts_at": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::field_end": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::zero_padding": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::consumed": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::has_entry": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::complete": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::entry_at": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::entry_span": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::growth": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::field_limit": "rust/crates/value/src/aligned_step.rs",
+    "proof::aligned_step::aligned_base": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::frame_size": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::supported": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::starts_at": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::field_end": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::zero_padding": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::consumed": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::has_entry": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::complete": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::entry_at": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::entry_span": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::growth": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::field_limit": "rust/crates/storage-encoding/src/aligned_step.rs",
     "proof::trace_step::counter_name": "rust/crates/query-operators/src/trace_step.rs",
     "proof::trace_step::flag_name": "rust/crates/query-operators/src/trace_step.rs",
     "proof::trace_step::byte_counter": "rust/crates/query-operators/src/trace_step.rs",
@@ -232,14 +232,14 @@
       "defect": "Rejects an already aligned base.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "find": "    offset == 0\n",
           "replace": "    offset != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "function": "aligned_base",
           "category": "postcondition not satisfied"
         }
@@ -249,14 +249,14 @@
       "defect": "Rejects the empty frame at the header boundary.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "find": "    header <= size && size <= u32::MAX as usize\n",
           "replace": "    header < size && size <= u32::MAX as usize\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "function": "frame_size",
           "category": "postcondition not satisfied"
         }
@@ -266,14 +266,14 @@
       "defect": "Accepts a different wire version.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "find": "    version == 1\n",
           "replace": "    version == 2\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "function": "supported",
           "category": "postcondition not satisfied"
         }
@@ -283,14 +283,14 @@
       "defect": "Permits a gap ahead of the next row.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "find": "    start == cursor\n",
           "replace": "    start >= cursor\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "function": "starts_at",
           "category": "postcondition not satisfied"
         }
@@ -300,14 +300,14 @@
       "defect": "Refuses empty fields.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "find": "    cursor <= end\n",
           "replace": "    cursor < end\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "function": "field_end",
           "category": "postcondition not satisfied"
         }
@@ -317,14 +317,14 @@
       "defect": "Accepts a nonzero padding byte.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "find": "            return false;",
           "replace": "            return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "function": "zero_padding",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "Allows bytes after the last epoch.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "find": "    cursor == size\n",
           "replace": "    cursor <= size\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "function": "consumed",
           "category": "postcondition not satisfied"
         }
@@ -351,14 +351,14 @@
       "defect": "Includes the slot past the directory.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "find": "    index < count\n",
           "replace": "    index <= count\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "function": "has_entry",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +368,14 @@
       "defect": "Seals a short iterator.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "find": "    written == count\n",
           "replace": "    written <= count\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "function": "complete",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "Always addresses the first entry.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "find": "    header.checked_add(index.checked_mul(stride)?)\n",
           "replace": "    Some(header)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "function": "entry_at",
           "category": "postcondition not satisfied"
         }
@@ -400,21 +400,21 @@
     },
     "a_partial_entry_has_a_directory_span": {
       "defect": "An entry whose exclusive end exceeds the address space still returns a slice range.",
-      "mutate": [{"file":"rust/crates/value/src/aligned_step.rs","find":"Some((at, at.checked_add(stride)?))","replace":"Some((at, at.saturating_add(stride)))"}],
-      "expect": [{"file":"rust/crates/value/src/aligned_step.rs","function":"entry_span","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/storage-encoding/src/aligned_step.rs","find":"Some((at, at.checked_add(stride)?))","replace":"Some((at, at.saturating_add(stride)))"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/aligned_step.rs","function":"entry_span","category":"postcondition not satisfied"}]
     },
     "w22_c20_aligned_growth": {
       "defect": "Reserves the whole target in addition to the live bytes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "find": "Some(needed - length)",
           "replace": "Some(needed)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "function": "growth",
           "category": "postcondition not satisfied"
         }
@@ -424,14 +424,14 @@
       "defect": "Drops the field length from the directory end.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "find": "    cursor.checked_add(length)",
           "replace": "    Some(cursor)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_step.rs",
           "function": "field_limit",
           "category": "postcondition not satisfied"
         }

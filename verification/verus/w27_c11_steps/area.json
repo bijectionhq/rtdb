@@ -2,7 +2,7 @@
   "summary": "Journal rotation, catalog hashing, keeper time, custody stamps, provider diagnostics and retry slot order.",
   "caller_sources": [
     "rust/crates/typed-memory/src/durable/local/family/journal.rs",
-    "rust/crates/value/src/hash.rs",
+    "rust/crates/storage-encoding/src/hash.rs",
     "rust/crates/cell/src/control/store_admission.rs",
     "rust/crates/host/src/providers.rs",
     "rust/crates/tx-contract/src/slot_order.rs"
@@ -15,19 +15,19 @@
     "silent"
   ],
   "required_functions": {
-    "proof::hash::ValueHash::hash_bytes_64": "rust/crates/value/src/hash.rs",
-    "proof::hash::ValueHash::catalog_oid": "rust/crates/value/src/hash.rs",
+    "proof::hash::ValueHash::hash_bytes_64": "rust/crates/storage-encoding/src/hash.rs",
+    "proof::hash::ValueHash::catalog_oid": "rust/crates/storage-encoding/src/hash.rs",
     "proof::journal_step::needs_compaction": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
     "proof::journal_step::accepts_turn": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-    "proof::hash::hash_step::mix_first": "rust/crates/value/src/hash_step.rs",
-    "proof::hash::hash_step::mix_second": "rust/crates/value/src/hash_step.rs",
-    "proof::hash::hash_step::mix": "rust/crates/value/src/hash_step.rs",
-    "proof::hash::hash_step::initial": "rust/crates/value/src/hash_step.rs",
-    "proof::hash::hash_step::append_byte": "rust/crates/value/src/hash_step.rs",
-    "proof::hash::hash_step::fold_bytes": "rust/crates/value/src/hash_step.rs",
-    "proof::hash::hash_step::with_length": "rust/crates/value/src/hash_step.rs",
-    "proof::hash::hash_step::finish": "rust/crates/value/src/hash_step.rs",
-    "proof::hash::hash_step::catalog_id": "rust/crates/value/src/hash_step.rs",
+    "proof::hash::hash_step::mix_first": "rust/crates/storage-encoding/src/hash_step.rs",
+    "proof::hash::hash_step::mix_second": "rust/crates/storage-encoding/src/hash_step.rs",
+    "proof::hash::hash_step::mix": "rust/crates/storage-encoding/src/hash_step.rs",
+    "proof::hash::hash_step::initial": "rust/crates/storage-encoding/src/hash_step.rs",
+    "proof::hash::hash_step::append_byte": "rust/crates/storage-encoding/src/hash_step.rs",
+    "proof::hash::hash_step::fold_bytes": "rust/crates/storage-encoding/src/hash_step.rs",
+    "proof::hash::hash_step::with_length": "rust/crates/storage-encoding/src/hash_step.rs",
+    "proof::hash::hash_step::finish": "rust/crates/storage-encoding/src/hash_step.rs",
+    "proof::hash::hash_step::catalog_id": "rust/crates/storage-encoding/src/hash_step.rs",
     "proof::store_admission_step::needs_round": "rust/crates/cell/src/control/store_admission_step.rs",
     "proof::store_admission_step::same_edit": "rust/crates/cell/src/control/store_admission_step.rs",
     "proof::store_admission_step::pool_limit": "rust/crates/cell/src/control/store_admission_step.rs",
@@ -66,14 +66,14 @@
       "defect": "Discards the incoming catalog hash when hashing the next name.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hash.rs",
+          "file": "rust/crates/storage-encoding/src/hash.rs",
           "find": "hash_step::initial(seed)",
           "replace": "hash_step::initial(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hash.rs",
+          "file": "rust/crates/storage-encoding/src/hash.rs",
           "function": "hash_bytes_64",
           "category": "postcondition not satisfied"
         }
@@ -83,14 +83,14 @@
       "defect": "Changes the low bit of the projected catalog identifier.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hash.rs",
+          "file": "rust/crates/storage-encoding/src/hash.rs",
           "find": "hash_step::catalog_id(h)",
           "replace": "hash_step::catalog_id(h) ^ 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hash.rs",
+          "file": "rust/crates/storage-encoding/src/hash.rs",
           "function": "catalog_oid",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +134,14 @@
       "defect": "Use the wrong shift in the first mixing round.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "find": "x >> 30)",
           "replace": "x >> 29)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "function": "mix_first",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "Use the wrong shift in the second mixing round.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "find": "x >> 27)",
           "replace": "x >> 26)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "function": "mix_second",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "Shift by thirty bits in the final avalanche.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "find": "y ^ (y >> 31)",
           "replace": "y ^ (y >> 30)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "function": "mix",
           "category": "postcondition not satisfied"
         }
@@ -185,14 +185,14 @@
       "defect": "Change the low bit of the offset basis.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "find": "2325u64 ^ mix(seed)",
           "replace": "2324u64 ^ mix(seed)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "function": "initial",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
       "defect": "Multiply each byte by a different factor.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "find": "wrapping_mul(0x0000_0100_0000_01b3)",
           "replace": "wrapping_mul(1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "function": "append_byte",
           "category": "postcondition not satisfied"
         }
@@ -219,14 +219,14 @@
       "defect": "Discard the accumulated byte state.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "find": "    h\n}",
           "replace": "    start\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "function": "fold_bytes",
           "category": "postcondition not satisfied"
         }
@@ -236,14 +236,14 @@
       "defect": "Omit the length from the seed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "find": "    h ^ (length as u64)\n",
           "replace": "    h\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "function": "with_length",
           "category": "postcondition not satisfied"
         }
@@ -253,14 +253,14 @@
       "defect": "Skip the final avalanche.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "find": "mix(with_length(h, length))",
           "replace": "with_length(h, length)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "function": "finish",
           "category": "postcondition not satisfied"
         }
@@ -270,14 +270,14 @@
       "defect": "Return the same identifier for every folded word.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "find": "    (folded & 0x7fff_ffffu64) as i32\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hash_step.rs",
+          "file": "rust/crates/storage-encoding/src/hash_step.rs",
           "function": "catalog_id",
           "category": "postcondition not satisfied"
         }

@@ -12,7 +12,7 @@ mod publication_step;
 mod analytical_pool_step;
 #[path = "../../../rust/crates/format/src/hll/hll_step.rs"]
 mod hll_step;
-#[path = "../../../rust/crates/value/src/hll/hll_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/hll/hll_step.rs"]
 mod value_hll_step;
 
 mod laws;

@@ -99,9 +99,9 @@
     "proof::issued::one_issued": "rust/crates/typed-model/src/fence/issued.rs",
     "proof::issued::issued_form": "rust/crates/typed-model/src/fence/issued.rs",
     "proof::issued::issued_of": "rust/crates/typed-model/src/fence/issued.rs",
-    "proof::reach::one_limit": "rust/crates/value/src/reach.rs",
-    "proof::reach::reach": "rust/crates/value/src/reach.rs",
-    "proof::reach::limit_of": "rust/crates/value/src/reach.rs",
+    "proof::reach::one_limit": "rust/crates/storage-encoding/src/reach.rs",
+    "proof::reach::reach": "rust/crates/storage-encoding/src/reach.rs",
+    "proof::reach::limit_of": "rust/crates/storage-encoding/src/reach.rs",
     "proof::table::adapter_extensions": "rust/crates/wire/src/told/table.rs",
     "proof::table::field_at": "rust/crates/wire/src/told/table.rs",
     "proof::carried::restore": "rust/crates/adapter-api/src/carried.rs",
@@ -686,14 +686,14 @@
       "defect": "A request that says it has no limit is refused.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/reach.rs",
+          "file": "rust/crates/storage-encoding/src/reach.rs",
           "find": "        Reach::Everything => Ok(None),",
           "replace": "        Reach::Everything => Err(Refused { field, lack: rtdb_value::needed::Lack::Missing }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/reach.rs",
+          "file": "rust/crates/storage-encoding/src/reach.rs",
           "function": "limit_of",
           "category": "postcondition not satisfied"
         }
@@ -703,14 +703,14 @@
       "defect": "The reader of a limit takes it for none, so a removal takes the whole history.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/reach.rs",
+          "file": "rust/crates/storage-encoding/src/reach.rs",
           "find": "        Reach::To(end) => Ok(Some(end)),",
           "replace": "        Reach::To(_) => Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/reach.rs",
+          "file": "rust/crates/storage-encoding/src/reach.rs",
           "function": "limit_of",
           "category": "postcondition not satisfied"
         }
@@ -720,14 +720,14 @@
       "defect": "A limit that was left out is read as none.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/reach.rs",
+          "file": "rust/crates/storage-encoding/src/reach.rs",
           "find": "    match present(field, told)? {\n",
           "replace": "    let told = match told { Some(told) => told, None => Reach::Everything };\n    match told {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/reach.rs",
+          "file": "rust/crates/storage-encoding/src/reach.rs",
           "function": "limit_of",
           "category": "postcondition not satisfied"
         }
@@ -737,14 +737,14 @@
       "defect": "The writer tells a limit as none.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/reach.rs",
+          "file": "rust/crates/storage-encoding/src/reach.rs",
           "find": "        Some(end) => Reach::To(end),",
           "replace": "        Some(_) => Reach::Everything,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/reach.rs",
+          "file": "rust/crates/storage-encoding/src/reach.rs",
           "function": "reach",
           "category": "postcondition not satisfied"
         }
@@ -754,7 +754,7 @@
       "defect": "The reader of a limit does not say when it refuses.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/reach.rs",
+          "file": "rust/crates/storage-encoding/src/reach.rs",
           "find": "    out matches Err(refused) ==> told is None && refused.field == field,\n",
           "replace": ""
         }
@@ -781,7 +781,7 @@
       "defect": "The reader of a limit does not say that it reads what was written.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/reach.rs",
+          "file": "rust/crates/storage-encoding/src/reach.rs",
           "find": "    out matches Ok(limit) ==> says(told, limit),\n",
           "replace": ""
         }

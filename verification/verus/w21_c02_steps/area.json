@@ -7,7 +7,7 @@
     "rust/crates/format/src/log_record.rs",
     "rust/crates/format/src/log_record/scope.rs",
     "rust/crates/format/src/log_record/wire/reservation.rs",
-    "rust/crates/value/src/coord.rs",
+    "rust/crates/storage-encoding/src/coord.rs",
     "rust/crates/tx/src/follower.rs"
   ],
   "flags": [
@@ -55,9 +55,9 @@
     "proof::record_step::is_held": "rust/crates/format/src/log_record/record_step.rs",
     "proof::record_step::local_place": "rust/crates/format/src/log_record/record_step.rs",
     "proof::record_step::local_of": "rust/crates/format/src/log_record/record_step.rs",
-    "proof::coord_step::zero_half": "rust/crates/value/src/coord/coord_step.rs",
-    "proof::coord_step::joined": "rust/crates/value/src/coord/coord_step.rs",
-    "proof::coord_step::producer_name": "rust/crates/value/src/coord/coord_step.rs",
+    "proof::coord_step::zero_half": "rust/crates/storage-encoding/src/coord/coord_step.rs",
+    "proof::coord_step::joined": "rust/crates/storage-encoding/src/coord/coord_step.rs",
+    "proof::coord_step::producer_name": "rust/crates/storage-encoding/src/coord/coord_step.rs",
     "proof::step::permit": "rust/crates/tx/src/follower/step.rs",
     "proof::step::head": "rust/crates/tx/src/follower/step.rs",
     "proof::step::recovery": "rust/crates/tx/src/follower/step.rs",
@@ -490,14 +490,14 @@
       "defect": "Starts the name of a producer with a one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/coord_step.rs",
+          "file": "rust/crates/storage-encoding/src/coord/coord_step.rs",
           "find": "let half = [0u8, 0, 0,",
           "replace": "let half = [1u8, 0, 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/coord_step.rs",
+          "file": "rust/crates/storage-encoding/src/coord/coord_step.rs",
           "function": "zero_half",
           "category": "postcondition not satisfied"
         }
@@ -507,14 +507,14 @@
       "defect": "Turns the halves of a name around.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/coord_step.rs",
+          "file": "rust/crates/storage-encoding/src/coord/coord_step.rs",
           "find": "let (a, b) = (first, second);",
           "replace": "let (a, b) = (second, first);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/coord_step.rs",
+          "file": "rust/crates/storage-encoding/src/coord/coord_step.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }
@@ -524,14 +524,14 @@
       "defect": "Puts the allocation in front.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/coord_step.rs",
+          "file": "rust/crates/storage-encoding/src/coord/coord_step.rs",
           "find": "    joined(zero_half(), allocation)\n",
           "replace": "    joined(allocation, zero_half())\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/coord_step.rs",
+          "file": "rust/crates/storage-encoding/src/coord/coord_step.rs",
           "function": "producer_name",
           "category": "postcondition not satisfied"
         }

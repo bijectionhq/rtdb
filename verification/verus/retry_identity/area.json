@@ -24,7 +24,7 @@
     "rust/crates/fold-persisted/src/history/snapshots.rs",
     "rust/crates/tx/src/publication.rs",
     "rust/crates/writer-index/src/publication/directory.rs",
-    "rust/crates/value/src/key_id.rs",
+    "rust/crates/storage-encoding/src/key_id.rs",
     "rust/crates/fold-persisted/src/history/staging.rs",
     "rust/crates/fold-persisted/src/history/staging/objects.rs",
     "rust/crates/writer-index/src/publication.rs"

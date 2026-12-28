@@ -5,7 +5,7 @@
     "rust/crates/session/src/session.rs",
     "rust/crates/tx/src/transact/adapter_resolve.rs",
     "rust/crates/typed-model/src/operators/seek.rs",
-    "rust/crates/value/src/record_reader.rs"
+    "rust/crates/storage-encoding/src/record_reader.rs"
   ],
   "flags": [
     "--edition",
@@ -25,7 +25,7 @@
     "proof::seek_w35_step::course": "rust/crates/typed-model/src/operators/seek/seek_w35_step.rs",
     "proof::seek_w35_step::range_rank": "rust/crates/typed-model/src/operators/seek/seek_w35_step.rs",
     "proof::seek_w35_step::leading_fields": "rust/crates/typed-model/src/operators/seek/seek_w35_step.rs",
-    "proof::record_reader_w35_step::is_ordered": "rust/crates/value/src/record_reader_w35_step.rs"
+    "proof::record_reader_w35_step::is_ordered": "rust/crates/storage-encoding/src/record_reader_w35_step.rs"
   },
   "controls": {
     "w35_c07_decision_log_is_claimable": {
@@ -211,14 +211,14 @@
       "defect": "Takes entries out of order for ordered ones.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/record_reader_w35_step.rs",
+          "file": "rust/crates/storage-encoding/src/record_reader_w35_step.rs",
           "find": "    !needs_order || ascends\n",
           "replace": "    !needs_order || !ascends\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/record_reader_w35_step.rs",
+          "file": "rust/crates/storage-encoding/src/record_reader_w35_step.rs",
           "function": "is_ordered",
           "category": "postcondition not satisfied"
         }

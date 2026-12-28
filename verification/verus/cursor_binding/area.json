@@ -8,8 +8,8 @@
     "rust/crates/typed-engine/src/read/primary.rs",
     "rust/crates/typed-engine/src/read.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs",
-    "rust/crates/value/src/coord/cut.rs",
-    "rust/crates/value/src/coord/line.rs",
+    "rust/crates/storage-encoding/src/coord/cut.rs",
+    "rust/crates/storage-encoding/src/coord/line.rs",
     "rust/crates/value/src/place/key.rs",
     "rust/crates/value/src/timestamp.rs"
   ],

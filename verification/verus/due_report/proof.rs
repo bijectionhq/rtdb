@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as uuid;
 
@@ -23,7 +24,7 @@ mod report_step;
 
 mod laws;
 
-#[path = "../../../rust/crates/value/src/algebra/join.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/join.rs"]
 pub mod algebra_join;
 pub mod algebra { pub use crate::algebra_join as join; }
 

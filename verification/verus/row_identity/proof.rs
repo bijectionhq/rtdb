@@ -20,22 +20,22 @@ mod handle;
 #[path = "../../../rust/crates/value/src/id/entity.rs"]
 mod entity;
 
-#[path = "../../../rust/crates/value/src/id/placed.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/placed.rs"]
 mod placed;
 
-#[path = "../../../rust/crates/value/src/id/iid.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/iid.rs"]
 mod iid;
 
-#[path = "../../../rust/crates/value/src/id/place.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/place.rs"]
 mod place;
 
-#[path = "../../../rust/crates/value/src/id/placing.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/placing.rs"]
 mod placing;
 
-#[path = "../../../rust/crates/value/src/id/placement_class.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/placement_class.rs"]
 mod placement_class;
 
-#[path = "../../../rust/crates/value/src/id/placement_rule.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/placement_rule.rs"]
 mod placement_rule;
 
 #[path = "../../../rust/crates/value/src/id/table.rs"]

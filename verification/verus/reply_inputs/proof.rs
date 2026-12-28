@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_domain;
 
@@ -15,7 +16,7 @@ mod hashing;
 #[path = "../../../rust/crates/value/src/framing.rs"]
 mod framing;
 
-#[path = "../../../rust/crates/value/src/domain_hash.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/domain_hash.rs"]
 mod domain_hash;
 
 #[path = "../../../rust/crates/domain/src/retry_identity/ledger.rs"]

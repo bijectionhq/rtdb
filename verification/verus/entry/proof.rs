@@ -1,12 +1,13 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
 #[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
-#[path = "../../../rust/crates/value/src/schema/frame.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/schema/frame.rs"]
 pub mod schema;
 
 #[path = "../../../rust/crates/scalar/src/varint.rs"]

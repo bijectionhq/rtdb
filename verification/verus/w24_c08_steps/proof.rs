@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/exact_sum/wide_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/exact_sum/wide_step.rs"]
 mod wide_step;
 #[path = "../../../rust/crates/format/src/vector_index_spec_step.rs"]
 mod vector_index_spec_step;

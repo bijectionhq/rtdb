@@ -96,9 +96,9 @@ mod annex_step;
 #[path = "../../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 
-#[path = "../../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
-#[path = "../../../../rust/crates/value/src/coord/cut.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod basis_cut;
 pub mod coord {
     pub use crate::{basis_cut::{Cut, DatabaseId, TimedCut}, line::{Lsn, Version, WriterEpoch}};
@@ -2560,7 +2560,7 @@ fn terminal_probe(left: i64, right: i64) -> (probe: (Timestamp, bool, bool))
 
 }
 
-#[path = "../../../../rust/crates/value/src/algebra/join.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/algebra/join.rs"]
 pub mod algebra_join;
 pub mod algebra { pub use crate::algebra_join as join; }
 

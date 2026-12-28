@@ -431,14 +431,14 @@
       "defect": "Of two caps the later one stands.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tighter_limit.rs",
+          "file": "rust/crates/storage-encoding/src/tighter_limit.rs",
           "find": "Ordering::Greater => Some(b),",
           "replace": "Ordering::Greater => Some(a),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tighter_limit.rs",
+          "file": "rust/crates/storage-encoding/src/tighter_limit.rs",
           "function": "tighter_limit",
           "category": "postcondition not satisfied"
         }
@@ -465,7 +465,7 @@
       "defect": "The contract of the tighter limit is silent.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tighter_limit.rs",
+          "file": "rust/crates/storage-encoding/src/tighter_limit.rs",
           "find": "ensures T::obeys_cmp_spec() ==> out == tighter(left, right)",
           "replace": "ensures true"
         }

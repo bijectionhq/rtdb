@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_format;
 extern crate self as rtdb_value;
 extern crate self as rtdb_fold_persisted;
@@ -18,7 +19,7 @@ mod ledger;
 #[path = "../../../rust/crates/domain/src/retry_identity/slot.rs"]
 mod retry_identity;
 
-#[path = "../../../rust/crates/value/src/id/place.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/place.rs"]
 mod place;
 
 mod id {
@@ -51,10 +52,10 @@ mod witness;
 #[path = "../../../rust/crates/catalog/src/fork_cap.rs"]
 mod fork_cap;
 
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
 
-#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 
 pub mod coord {

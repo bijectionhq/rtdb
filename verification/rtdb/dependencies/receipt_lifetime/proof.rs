@@ -118,7 +118,7 @@ pub mod basis {
     pub(crate) use crate::reverse;
 }
 
-#[path = "../../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod coord;
 
 #[path = "../../../../rust/crates/history/src/basis/interval.rs"]
@@ -154,7 +154,7 @@ mod chain;
 #[path = "../../../../rust/crates/fold-persisted/src/history/restore/lookup.rs"]
 mod lookup;
 
-#[path = "../../../../rust/crates/value/src/id/place.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/id/place.rs"]
 mod place;
 
 mod id {

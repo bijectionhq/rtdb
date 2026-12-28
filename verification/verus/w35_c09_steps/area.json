@@ -5,7 +5,7 @@
     "rust/crates/index/src/section.rs",
     "rust/crates/session/src/visibility.rs",
     "rust/crates/typed-engine/src/text.rs",
-    "rust/crates/value/src/aligned.rs"
+    "rust/crates/storage-encoding/src/aligned.rs"
   ],
   "flags": [
     "--edition",
@@ -29,8 +29,8 @@
     "proof::visibility_w35_step::newest_shown": "rust/crates/session/src/visibility/visibility_w35_step.rs",
     "proof::text_w35_step::document_length": "rust/crates/typed-engine/src/text/text_w35_step.rs",
     "proof::text_w35_step::lookup_charge": "rust/crates/typed-engine/src/text/text_w35_step.rs",
-    "proof::aligned_w35_step::wire_offset": "rust/crates/value/src/aligned_w35_step.rs",
-    "proof::aligned_w35_step::relocation": "rust/crates/value/src/aligned_w35_step.rs",
+    "proof::aligned_w35_step::wire_offset": "rust/crates/storage-encoding/src/aligned_w35_step.rs",
+    "proof::aligned_w35_step::relocation": "rust/crates/storage-encoding/src/aligned_w35_step.rs",
     "proof::laws::a_clipped_page_never_ends_before_it_starts": "verification/verus/w35_c09_steps/laws.rs",
     "proof::laws::a_restore_never_extends_a_page": "verification/verus/w35_c09_steps/laws.rs",
     "proof::laws::a_feed_stays_ended": "verification/verus/w35_c09_steps/laws.rs",
@@ -282,14 +282,14 @@
       "defect": "The last position of the wire has no offset.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_w35_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_w35_step.rs",
           "find": "if at <= u32::MAX as usize {",
           "replace": "if at < u32::MAX as usize {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_w35_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_w35_step.rs",
           "function": "wire_offset",
           "category": "postcondition not satisfied"
         }
@@ -299,14 +299,14 @@
       "defect": "The allocation is not grown for a frame that moves past its end.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned_w35_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_w35_step.rs",
           "find": "if end > held { end } else { held }",
           "replace": "if end > held { held } else { end }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned_w35_step.rs",
+          "file": "rust/crates/storage-encoding/src/aligned_w35_step.rs",
           "function": "relocation",
           "category": "postcondition not satisfied"
         }

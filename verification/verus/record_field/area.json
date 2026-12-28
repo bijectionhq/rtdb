@@ -1,7 +1,7 @@
 {
   "summary": "A value of a decoded record is taken at exactly its width, with its bytes unchanged. Entries are accepted exactly when each may stand after the one before it, and in a strict order no entry then stands there twice.",
   "caller_sources": [
-    "rust/crates/value/src/record_reader.rs"
+    "rust/crates/storage-encoding/src/record_reader.rs"
   ],
   "flags": [
     "--no-external-by-default"

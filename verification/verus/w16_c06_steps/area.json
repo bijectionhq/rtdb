@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for attachment cells and protected units, session inquiries, process settings, hold gates, restore cuts and typed answer pages.",
   "caller_sources": [
-    "rust/crates/value/src/key_id.rs",
+    "rust/crates/storage-encoding/src/key_id.rs",
     "rust/crates/lang/src/functions/session_info.rs",
     "rust/crates/deploy/src/config.rs",
     "rust/crates/unit-store/src/lineage/fork_fence/gate.rs",
@@ -20,8 +20,8 @@
     "proof::page_policy::batch_mode": "rust/crates/typed-engine/src/read/page_policy.rs",
     "proof::page_policy::region_cell": "rust/crates/typed-engine/src/read/page_policy.rs",
     "proof::page_policy::region_boundary": "rust/crates/typed-engine/src/read/page_policy.rs",
-    "proof::key_id_step::carried": "rust/crates/value/src/key_id/key_id_step.rs",
-    "proof::key_id_step::protected": "rust/crates/value/src/key_id/key_id_step.rs",
+    "proof::key_id_step::carried": "rust/crates/storage-encoding/src/key_id/key_id_step.rs",
+    "proof::key_id_step::protected": "rust/crates/storage-encoding/src/key_id/key_id_step.rs",
     "proof::session_info_step::answers_null": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
     "proof::session_info_step::asks": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
     "proof::session_info_step::setting": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
@@ -214,14 +214,14 @@
       "defect": "an unreadable cell passes for a row without units",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_id/key_id_step.rs",
+          "file": "rust/crates/storage-encoding/src/key_id/key_id_step.rs",
           "find": "        Carried::Unreadable",
           "replace": "        Carried::Nothing"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_id/key_id_step.rs",
+          "file": "rust/crates/storage-encoding/src/key_id/key_id_step.rs",
           "function": "carried",
           "category": "postcondition not satisfied"
         }
@@ -231,14 +231,14 @@
       "defect": "Allows a protected payload to name no units.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_id/key_id_step.rs",
+          "file": "rust/crates/storage-encoding/src/key_id/key_id_step.rs",
           "find": "if units.is_empty() { return None; }",
           "replace": "if units.is_empty() { return Some(units); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_id/key_id_step.rs",
+          "file": "rust/crates/storage-encoding/src/key_id/key_id_step.rs",
           "function": "protected",
           "category": "postcondition not satisfied"
         }

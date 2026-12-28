@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
@@ -10,27 +11,27 @@ pub mod byte_order_keys;
 pub mod text_order;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
-#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 pub mod coord { pub use crate::{cut::DatabaseId, line::Version}; }
 #[path = "../../../rust/crates/value/src/id/table.rs"]
 mod table;
-#[path = "../../../rust/crates/value/src/id/placed.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/placed.rs"]
 mod placed;
-#[path = "../../../rust/crates/value/src/id/iid.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/iid.rs"]
 mod iid;
 pub mod id { pub use crate::{iid::Iid, table::TableRef}; }
-#[path = "../../../rust/crates/value/src/iid_order.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/iid_order.rs"]
 pub mod iid_order;
-#[path = "../../../rust/crates/value/src/key_id/stored.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/key_id/stored.rs"]
 pub mod key_id;
 #[path = "../../../rust/crates/value/src/lawful_keys.rs"]
 pub mod lawful_keys;
 #[path = "../../../rust/crates/value/src/timestamp_order.rs"]
 pub mod timestamp_order;
-#[path = "../../../rust/crates/value/src/keyed.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/keyed.rs"]
 pub mod keyed;
 
 #[path = "../../../rust/crates/fold-core/src/erasure/mark_step.rs"]

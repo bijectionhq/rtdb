@@ -26,7 +26,7 @@
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
-    "rust/crates/value/src/coord.rs",
+    "rust/crates/storage-encoding/src/coord.rs",
     "rust/crates/fold-core/src/temporal/time_map.rs",
     "rust/crates/value/src/id.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs",
@@ -61,8 +61,8 @@
     "proof::event::Operation::erases_history": "rust/crates/format/src/event/operation.rs",
     "proof::receipt::selected_receipt": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
     "proof::redaction_does_not_fall_through": "verification/verus/receipt_visibility/proof.rs",
-    "proof::event_order::precedence": "rust/crates/value/src/time/event_order.rs",
-    "proof::event_order::transaction_version": "rust/crates/value/src/time/event_order.rs",
+    "proof::event_order::precedence": "rust/crates/storage-encoding/src/time/event_order.rs",
+    "proof::event_order::transaction_version": "rust/crates/storage-encoding/src/time/event_order.rs",
     "proof::order_embedding": "verification/verus/receipt_visibility/proof.rs",
     "proof::smallest_bucket": "verification/verus/receipt_visibility/proof.rs",
     "proof::unsigned_word_insufficient": "verification/verus/receipt_visibility/proof.rs",
@@ -88,7 +88,7 @@
     "proof::prepend": "verification/verus/receipt_visibility/proof.rs",
     "proof::issuer_state": "verification/verus/receipt_visibility/proof.rs",
     "proof::intervening_fork": "verification/verus/receipt_visibility/proof.rs",
-    "proof::place::Place::is_home": "rust/crates/value/src/id/place.rs",
+    "proof::place::Place::is_home": "rust/crates/storage-encoding/src/id/place.rs",
     "proof::address::encode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
     "proof::address::decode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
     "proof::address::namespace_frame": "rust/crates/fold-core/src/temporal/time_map/address.rs",
@@ -797,14 +797,14 @@
       "defect": "Unpositioned commits at a time all tie.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/event_order.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
           "find": "None => (0, commit as u64)",
           "replace": "None => (0, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/event_order.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
           "function": "precedence",
           "category": "postcondition not satisfied"
         }
@@ -814,14 +814,14 @@
       "defect": "The minimum signed transaction shares bucket zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/event_order.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
           "find": "i64::MIN as i128 + 1",
           "replace": "i64::MIN as i128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/event_order.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
           "function": "precedence",
           "category": "postcondition not satisfied"
         }
@@ -831,14 +831,14 @@
       "defect": "A positioned event loses its full-width ordinal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/event_order.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
           "find": "(bucket, ordinal)",
           "replace": "(bucket, commit as u64)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/event_order.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
           "function": "precedence",
           "category": "postcondition not satisfied"
         }
@@ -848,14 +848,14 @@
       "defect": "An unrecorded negative transaction becomes a large receipt position.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/event_order.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
           "find": "Some(t) if t >= 0 => t as u64",
           "replace": "Some(t) => t as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/event_order.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
           "function": "transaction_version",
           "category": "postcondition not satisfied"
         }
@@ -865,14 +865,14 @@
       "defect": "A positive transaction is truncated to 32 bits.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/event_order.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
           "find": "Some(t) if t >= 0 => t as u64",
           "replace": "Some(t) if t >= 0 => t as u32 as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/event_order.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_order.rs",
           "function": "transaction_version",
           "category": "postcondition not satisfied"
         }
@@ -1300,14 +1300,14 @@
       "defect": "A non-Home placement is reported as Home.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/place.rs",
+          "file": "rust/crates/storage-encoding/src/id/place.rs",
           "find": "matches!(self, Self::Home)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/place.rs",
+          "file": "rust/crates/storage-encoding/src/id/place.rs",
           "function": "is_home",
           "category": "postcondition not satisfied"
         }

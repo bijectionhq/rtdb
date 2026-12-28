@@ -9,24 +9,24 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::demand::asks": "rust/crates/value/src/demand.rs",
-    "proof::demand::places": "rust/crates/value/src/demand.rs",
-    "proof::demand::lift": "rust/crates/value/src/demand.rs",
-    "proof::demand::rank_grows": "rust/crates/value/src/demand.rs"
+    "proof::demand::asks": "rust/crates/storage-encoding/src/demand.rs",
+    "proof::demand::places": "rust/crates/storage-encoding/src/demand.rs",
+    "proof::demand::lift": "rust/crates/storage-encoding/src/demand.rs",
+    "proof::demand::rank_grows": "rust/crates/storage-encoding/src/demand.rs"
   },
   "controls": {
     "a_row_reads_its_neighbours_bit": {
       "defect": "A row asks where the row before it does.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/demand.rs",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
           "find": "{ (words[row / 64] >> ((row % 64) as u64)) & 1 == 1 }",
           "replace": "{ (words[row / 64] >> ((if row % 64 > 0 { row % 64 - 1 } else { 0 }) as u64)) & 1 == 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/demand.rs",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
           "function": "asks",
           "category": "postcondition not satisfied"
         }
@@ -36,14 +36,14 @@
       "defect": "An operand is evaluated for a row that does not ask for it, and its values move by one row.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/demand.rs",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
           "find": "if asks(asking, row) { out.push(row); }",
           "replace": "out.push(row);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/demand.rs",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
           "function": "places",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -53,14 +53,14 @@
       "defect": "CASE takes the decision of another row where some rows are decided already.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/demand.rs",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
           "find": "                rows[last] = word;\n            }\n            next += 1;\n        }",
           "replace": "                rows[last] = word;\n            }\n        }\n        next += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/demand.rs",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
           "function": "lift",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -70,14 +70,14 @@
       "defect": "A row whose condition is false takes the branch.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/demand.rs",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
           "find": "if asks(decided, next) {",
           "replace": "if asks(decided, next) || row == 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/demand.rs",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
           "function": "lift",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -87,14 +87,14 @@
       "defect": "Rows without a decision are silently left out.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/demand.rs",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
           "find": "                return None;",
           "replace": "                return Some(rows);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/demand.rs",
+          "file": "rust/crates/storage-encoding/src/demand.rs",
           "function": "lift",
           "category": "postcondition not satisfied"
         }

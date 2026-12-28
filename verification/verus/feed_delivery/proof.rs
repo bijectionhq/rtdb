@@ -24,16 +24,17 @@ mod signed_line;
 #[path = "../../../rust/crates/fold-persisted/src/history/signers.rs"]
 mod signers;
 
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
 pub mod coord {
     pub use crate::line::Version;
 }
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../rust/crates/value/src/position/key.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/position/key.rs"]
 pub mod position;
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_typed_engine;
 extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;

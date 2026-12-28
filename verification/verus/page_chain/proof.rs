@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
 
@@ -9,14 +10,14 @@ pub mod lex;
 pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/lex_native.rs"]
 pub mod lex_native;
-#[path = "../../../rust/crates/value/src/id/placed.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/placed.rs"]
 mod placed;
-#[path = "../../../rust/crates/value/src/id/iid.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/iid.rs"]
 mod iid;
 pub mod id { pub use crate::iid::Iid; }
-#[path = "../../../rust/crates/value/src/iid_order.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/iid_order.rs"]
 pub mod iid_order;
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
 pub mod coord { pub use crate::line::Version; }
 

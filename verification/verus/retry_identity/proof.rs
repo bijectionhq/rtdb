@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_domain;
@@ -29,7 +30,7 @@ use address as publication;
 #[path = "../../../rust/crates/writer-index/src/publication/stock.rs"]
 mod stock;
 
-#[path = "../../../rust/crates/value/src/key_id/stored.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/key_id/stored.rs"]
 mod key_id;
 
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/custody.rs"]

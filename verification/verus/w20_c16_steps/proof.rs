@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
@@ -14,15 +15,15 @@ pub mod decimal_order;
 pub mod lex;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
-#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/ordered.rs"]
 mod ordered;
-#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/field.rs"]
 mod field;
 #[path = "../../../rust/crates/value/src/index_key/place.rs"]
 mod place;
-#[path = "../../../rust/crates/value/src/index_key/value.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/value.rs"]
 mod value;
-#[path = "../../../rust/crates/value/src/index_key/fields.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/fields.rs"]
 mod fields;
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
@@ -52,5 +53,8 @@ mod runtime_step;
 mod pg_catalog_step;
 
 mod laws;
+
+#[path = "../../../rust/crates/value/src/signed_word.rs"]
+mod signed_word;
 
 fn main() {}

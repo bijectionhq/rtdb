@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
 extern crate self as serde_json;
 #[path = "../error_codes/carried.rs"]
 mod carried;
@@ -86,7 +87,7 @@ pub mod epoch_timestamp;
 pub mod interval_step;
 #[path = "../../../rust/crates/value/src/time/interval.rs"]
 pub mod interval;
-#[path = "../../../rust/crates/value/src/time/log_cutoff.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/time/log_cutoff.rs"]
 pub mod log_cutoff;
 #[path = "../../../rust/crates/value/src/time/admission.rs"]
 pub mod admission;

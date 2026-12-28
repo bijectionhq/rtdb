@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for first key values, selected moves, shared cells, untaken jobs and record floors.",
   "caller_sources": [
-    "rust/crates/value/src/index_key.rs",
+    "rust/crates/storage-encoding/src/index_key.rs",
     "rust/crates/cell/src/maintenance/selected_move.rs",
     "rust/crates/fold-persisted/src/history/placement_values.rs",
     "rust/crates/host/src/meters/untaken_jobs.rs",
@@ -15,8 +15,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::index_key_step::first_value": "rust/crates/value/src/index_key_step.rs",
-    "proof::index_key_step::undamaged": "rust/crates/value/src/index_key_step.rs",
+    "proof::index_key_step::first_value": "rust/crates/storage-encoding/src/index_key_step.rs",
+    "proof::index_key_step::undamaged": "rust/crates/storage-encoding/src/index_key_step.rs",
     "proof::selected_move_step::names_move": "rust/crates/cell/src/maintenance/selected_move_step.rs",
     "proof::untaken_jobs_step::kinds": "rust/crates/host/src/meters/untaken_jobs_step.rs",
     "proof::untaken_jobs_step::counts": "rust/crates/host/src/meters/untaken_jobs_step.rs",
@@ -31,14 +31,14 @@
       "defect": "Drops a value that the reader took.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key_step.rs",
           "find": "        Some(value) => Some((value, rest)),\n",
           "replace": "        Some(_) => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key_step.rs",
           "function": "first_value",
           "category": "postcondition not satisfied"
         }
@@ -48,14 +48,14 @@
       "defect": "Refuses a text that is whole.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key_step.rs",
           "find": "    match decoded {\n        Ok(text) => Some(text),\n",
           "replace": "    match decoded {\n        Ok(_) => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key_step.rs",
           "function": "undamaged",
           "category": "postcondition not satisfied"
         }

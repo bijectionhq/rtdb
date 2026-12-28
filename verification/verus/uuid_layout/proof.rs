@@ -2,9 +2,9 @@
 
 #[path = "../../../rust/crates/effects/src/entropy/layout.rs"]
 mod layout;
-#[path = "../../../rust/crates/value/src/coord/coord_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/coord_step.rs"]
 mod coord_step;
-#[path = "../../../rust/crates/value/src/object_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/object_step.rs"]
 mod object_step;
 
 use vstd::prelude::*;

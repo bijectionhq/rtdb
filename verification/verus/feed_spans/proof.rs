@@ -21,17 +21,17 @@ pub mod scalar_order;
 pub mod flat_truth;
 #[path = "../../../rust/crates/format/src/key_bound.rs"]
 pub mod key_bound;
-#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/ordered.rs"]
 pub mod ordered;
-#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/field.rs"]
 pub mod field;
-#[path = "../../../rust/crates/value/src/index_key/span.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/span.rs"]
 pub mod span;
-#[path = "../../../rust/crates/value/src/id/placed.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/placed.rs"]
 pub mod placed;
-#[path = "../../../rust/crates/value/src/id/iid.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/iid.rs"]
 pub mod iid;
-#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/cut.rs"]
 pub mod cut;
 
 pub mod id { pub use crate::iid::Iid; }
@@ -42,5 +42,8 @@ pub mod index_key {
 }
 
 mod persisted;
+
+#[path = "../../../rust/crates/value/src/signed_word.rs"]
+mod signed_word;
 
 fn main() {}

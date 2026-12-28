@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 // The mounted sources name the crates that own the filter, the bits of a word and the comparison of digests.
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_format;
 extern crate self as rtdb_unit_store;
 extern crate self as rtdb_value;
@@ -34,9 +35,9 @@ pub mod digest_step;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
-#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 pub mod coord {
     pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Version, WriterEpoch}};

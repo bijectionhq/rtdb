@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/typed-model/src/changes/page_evidence_step.rs"]
@@ -13,13 +14,13 @@ mod roll_lead_step;
 #[path = "../../../rust/crates/fold-persisted/src/read/partition_share/share.rs"]
 mod share;
 
-#[path = "../../../rust/crates/value/src/id/placed.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/placed.rs"]
 mod placed;
-#[path = "../../../rust/crates/value/src/id/iid.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/iid.rs"]
 mod iid;
-#[path = "../../../rust/crates/value/src/id/place.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/place.rs"]
 mod place;
-#[path = "../../../rust/crates/value/src/id/placement_class.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/placement_class.rs"]
 mod placement_class;
 
 pub mod id {

@@ -1,10 +1,11 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../rust/crates/value/src/keyed.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/keyed.rs"]
 pub mod keyed;
 #[path = "../../../rust/crates/fold-persisted/src/census/held.rs"]
 mod held;

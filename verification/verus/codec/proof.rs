@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 #[path = "../../../rust/crates/value/src/sequence.rs"]
 pub mod sequence;
@@ -42,7 +43,7 @@ pub mod varint;
 #[path = "../../../rust/crates/value/src/submessage.rs"]
 pub mod submessage;
 
-#[path = "../../../rust/crates/value/src/schema/frame.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/schema/frame.rs"]
 pub mod schema;
 
 #[path = "../../../rust/crates/history/src/entry/wire.rs"]

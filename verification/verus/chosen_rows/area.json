@@ -23,12 +23,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::rows::climbs": "rust/crates/value/src/rows.rs",
-    "proof::rows::first": "rust/crates/value/src/rows.rs",
-    "proof::rows::gather": "rust/crates/value/src/rows.rs",
-    "proof::rows::keep": "rust/crates/value/src/rows.rs",
-    "proof::rows::matching": "rust/crates/value/src/rows.rs",
-    "proof::rows::push_under": "rust/crates/value/src/rows.rs",
+    "proof::rows::climbs": "rust/crates/storage-encoding/src/rows.rs",
+    "proof::rows::first": "rust/crates/storage-encoding/src/rows.rs",
+    "proof::rows::gather": "rust/crates/storage-encoding/src/rows.rs",
+    "proof::rows::keep": "rust/crates/storage-encoding/src/rows.rs",
+    "proof::rows::matching": "rust/crates/storage-encoding/src/rows.rs",
+    "proof::rows::push_under": "rust/crates/storage-encoding/src/rows.rs",
     "proof::laws::a_choice_tells_each_place_once": "verification/verus/chosen_rows/laws.rs",
     "proof::laws::a_list_gathered_is_the_list_kept": "verification/verus/chosen_rows/laws.rs",
     "proof::laws::a_copy_and_a_cut_agree": "verification/verus/chosen_rows/laws.rs",
@@ -43,14 +43,14 @@
       "defect": "The search goes past a place that the rule holds at.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "find": "        if holds(at) { return Some(at); }\n",
           "replace": "        let _ = holds(at);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "function": "first",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -60,14 +60,14 @@
       "defect": "A place is found and the search says that there is none, so a reader takes its list for finished.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "find": "        if holds(at) { return Some(at); }\n",
           "replace": "        if holds(at) { return None; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "function": "first",
           "category": "postcondition not satisfied"
         }
@@ -77,14 +77,14 @@
       "defect": "A row that the rule chose is not in the answer.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "find": "        if let Some(row) = choose(at) { out.push(row); }\n",
           "replace": "        let _ = choose(at);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "function": "gather",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -94,14 +94,14 @@
       "defect": "The rows behind the first one that the rule did not choose are not in the answer.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "find": "        if let Some(row) = choose(at) { out.push(row); }\n",
           "replace": "        let Some(row) = choose(at) else { return out; };\n        out.push(row);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "function": "gather",
           "category": "postcondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "A row that stays does not move to the front, so a dropped one stands in its place.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "find": "            if kept != at { rows.swap(kept, at); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "function": "keep",
           "category": "assertion failed"
         }
@@ -128,14 +128,14 @@
       "defect": "The rows that the rule dropped stay at the end of the list.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "find": "    rows.truncate(kept);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "function": "keep",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "The rows that the rule drops stay, and those that it keeps go.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "find": "        if keeps(&rows[at]) {\n",
           "replace": "        if !keeps(&rows[at]) {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "function": "keep",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -162,14 +162,14 @@
       "defect": "Every row behind the first match counts as a match, so a join pairs unequal keys.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "find": "    start..end\n",
           "replace": "    start..count\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "function": "matching",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "A walk that finds no match takes the first row for one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "find": "None => count };\n",
           "replace": "None => from };\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "function": "matching",
           "category": "assertion failed"
         }
@@ -196,14 +196,14 @@
       "defect": "A row that comes under a known key drops the rows that stand there.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "find": "        Some(rows) => rows.push(row),\n",
           "replace": "        Some(rows) => {\n            *rows = Vec::new();\n            rows.push(row);\n        },\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "function": "push_under",
           "category": "assertion failed"
         }
@@ -213,14 +213,14 @@
       "defect": "The first row of a key is not kept.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "find": "            map.insert(key, rows);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "function": "push_under",
           "category": "assertion failed"
         }
@@ -315,14 +315,14 @@
       "defect": "A row that does not climb is passed over.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "find": "        if !said { return false; }\n",
           "replace": "        if !said { return true; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/rows.rs",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
           "function": "climbs",
           "category": "postcondition not satisfied"
         }

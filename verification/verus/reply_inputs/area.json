@@ -10,7 +10,7 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/value/src/hashing.rs",
+    "rust/crates/storage-encoding/src/hashing.rs",
     "rust/crates/domain/src/retry_identity.rs",
     "rust/crates/typed-model/src/submit.rs",
     "rust/crates/adapter-api/src/evidence/request.rs",
@@ -28,7 +28,7 @@
     "proof::hashing::Hashing::new": "verification/verus/reply_inputs/hashing.rs",
     "proof::hashing::Hashing::part": "verification/verus/reply_inputs/hashing.rs",
     "proof::hashing::Hashing::finish": "verification/verus/reply_inputs/hashing.rs",
-    "proof::domain_hash::of": "rust/crates/value/src/domain_hash.rs",
+    "proof::domain_hash::of": "rust/crates/storage-encoding/src/domain_hash.rs",
     "proof::framing::apart": "rust/crates/value/src/framing.rs",
     "proof::framing::parted_never_meets": "rust/crates/value/src/framing.rs",
     "proof::plain_commitment::of": "rust/crates/frame-evidence/src/frame_header/plain_commitment.rs",
@@ -169,14 +169,14 @@
       "defect": "A request digest hashes only its domain.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/domain_hash.rs",
+          "file": "rust/crates/storage-encoding/src/domain_hash.rs",
           "find": "    input.part(message);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/domain_hash.rs",
+          "file": "rust/crates/storage-encoding/src/domain_hash.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }

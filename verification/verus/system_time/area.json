@@ -18,7 +18,7 @@
     "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
     "rust/crates/tx/src/adapter.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
-    "rust/crates/value/src/coord.rs",
+    "rust/crates/storage-encoding/src/coord.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
     "rust/crates/fold-persisted/src/snapshot/snapshot.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
@@ -44,21 +44,21 @@
     "proof::clock::order_time": "rust/crates/fold-persisted/src/meta/clock.rs",
     "proof::laws::grant_follows_inherited_erases": "verification/verus/system_time/laws.rs",
     "proof::laws::granted_cut_iff": "verification/verus/system_time/laws.rs",
-    "proof::cut::Cut::new": "rust/crates/value/src/coord/cut.rs",
-    "proof::cut::Cut::database_id": "rust/crates/value/src/coord/cut.rs",
-    "proof::cut::Cut::position": "rust/crates/value/src/coord/cut.rs",
-    "proof::cut::Cut::version": "rust/crates/value/src/coord/cut.rs",
-    "proof::cut::Cut::is_at": "rust/crates/value/src/coord/cut.rs",
-    "proof::cut::TimedCut::predecessor_time": "rust/crates/value/src/coord/cut.rs",
-    "proof::cut::TimedCut::frontier": "rust/crates/value/src/coord/cut.rs",
-    "proof::line::Version::next": "rust/crates/value/src/coord/line.rs",
-    "proof::line::Version::previous": "rust/crates/value/src/coord/line.rs",
-    "proof::line::Lsn::next": "rust/crates/value/src/coord/line.rs",
-    "proof::line::Lsn::previous": "rust/crates/value/src/coord/line.rs",
-    "proof::line::Version::tx_id": "rust/crates/value/src/position/key.rs",
-    "proof::line::Version::transaction_key": "rust/crates/value/src/position/key.rs",
-    "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
-    "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
+    "proof::cut::Cut::new": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::cut::Cut::database_id": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::cut::Cut::position": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::cut::Cut::version": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::cut::Cut::is_at": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::cut::TimedCut::predecessor_time": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::cut::TimedCut::frontier": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::line::Version::next": "rust/crates/storage-encoding/src/coord/line.rs",
+    "proof::line::Version::previous": "rust/crates/storage-encoding/src/coord/line.rs",
+    "proof::line::Lsn::next": "rust/crates/storage-encoding/src/coord/line.rs",
+    "proof::line::Lsn::previous": "rust/crates/storage-encoding/src/coord/line.rs",
+    "proof::line::Version::tx_id": "rust/crates/storage-encoding/src/position/key.rs",
+    "proof::line::Version::transaction_key": "rust/crates/storage-encoding/src/position/key.rs",
+    "proof::position::TransactionKey::version": "rust/crates/storage-encoding/src/position/key.rs",
+    "proof::position::TransactionKey::advances": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::boundary::stage": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::opened": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::BatchClock::advance": "rust/crates/fold-persisted/src/live/boundary.rs",
@@ -218,10 +218,10 @@
     },
     "a_read_answers_below_its_data": {"defect": "A read's order time leaves out the time of its data.", "mutate": [{"file": "rust/crates/fold-persisted/src/meta/clock.rs", "find": "    latest(ordered, recorded)", "replace": "    ordered"}], "expect": [{"file": "rust/crates/fold-persisted/src/meta/clock.rs", "function": "order_time", "category": "postcondition not satisfied"}]},
     "a_read_orders_by_its_data_alone": {"defect": "After a restore a read's order time falls back to the restored cut.", "mutate": [{"file": "rust/crates/fold-persisted/src/meta/clock.rs", "find": "let ordered = latest(predecessor(head, witness, restore), moment);", "replace": "let ordered = latest(predecessor(recorded, witness, restore), moment);"}], "expect": [{"file": "rust/crates/fold-persisted/src/meta/clock.rs", "function": "order_time", "category": "postcondition not satisfied"}]},
-    "the_last_version_follows_itself": {"defect": "The last version answers itself as the next one.", "mutate": [{"file": "rust/crates/value/src/coord/line.rs", "find": "        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return None; }\n        Some(Self(self.0 + 1))\n    }", "replace": "        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return Some(self); }\n        Some(Self(self.0 + 1))\n    }"}], "expect": [{"file": "rust/crates/value/src/coord/line.rs", "function": "next", "category": "postcondition not satisfied"}]},
-    "the_first_version_precedes_itself": {"defect": "The first version answers itself as the one before.", "mutate": [{"file": "rust/crates/value/src/coord/line.rs", "find": "        out == if self.0 > 0 { Some(Version((self.0 - 1) as u64)) } else { None },\n    ))]\n    pub fn previous(self) -> Option<Self> {\n        if self.0 == 0 { return None; }\n        Some(Self(self.0 - 1))\n    }\n", "replace": "        out == if self.0 > 0 { Some(Version((self.0 - 1) as u64)) } else { None },\n    ))]\n    pub fn previous(self) -> Option<Self> {\n        if self.0 == 0 { return Some(self); }\n        Some(Self(self.0 - 1))\n    }\n"}], "expect": [{"file": "rust/crates/value/src/coord/line.rs", "function": "previous", "category": "postcondition not satisfied"}]},
-    "the_last_position_follows_itself": {"defect": "The last position answers itself as the next one.", "mutate": [{"file": "rust/crates/value/src/coord/line.rs", "find": "        out == if self.0 < u64::MAX { Some(Lsn((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return None; }\n        Some(Self(self.0 + 1))\n    }", "replace": "        out == if self.0 < u64::MAX { Some(Lsn((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return Some(self); }\n        Some(Self(self.0 + 1))\n    }"}], "expect": [{"file": "rust/crates/value/src/coord/line.rs", "function": "next", "category": "postcondition not satisfied"}]},
-    "the_first_position_precedes_itself": {"defect": "The first position answers itself as the one before.", "mutate": [{"file": "rust/crates/value/src/coord/line.rs", "find": "        out == if self.0 > 0 { Some(Lsn((self.0 - 1) as u64)) } else { None },\n    ))]\n    pub fn previous(self) -> Option<Self> {\n        if self.0 == 0 { return None; }\n        Some(Self(self.0 - 1))\n    }\n", "replace": "        out == if self.0 > 0 { Some(Lsn((self.0 - 1) as u64)) } else { None },\n    ))]\n    pub fn previous(self) -> Option<Self> {\n        if self.0 == 0 { return Some(self); }\n        Some(Self(self.0 - 1))\n    }\n"}], "expect": [{"file": "rust/crates/value/src/coord/line.rs", "function": "previous", "category": "postcondition not satisfied"}]},
+    "the_last_version_follows_itself": {"defect": "The last version answers itself as the next one.", "mutate": [{"file": "rust/crates/storage-encoding/src/coord/line.rs", "find": "        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return None; }\n        Some(Self(self.0 + 1))\n    }", "replace": "        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return Some(self); }\n        Some(Self(self.0 + 1))\n    }"}], "expect": [{"file": "rust/crates/storage-encoding/src/coord/line.rs", "function": "next", "category": "postcondition not satisfied"}]},
+    "the_first_version_precedes_itself": {"defect": "The first version answers itself as the one before.", "mutate": [{"file": "rust/crates/storage-encoding/src/coord/line.rs", "find": "        out == if self.0 > 0 { Some(Version((self.0 - 1) as u64)) } else { None },\n    ))]\n    pub fn previous(self) -> Option<Self> {\n        if self.0 == 0 { return None; }\n        Some(Self(self.0 - 1))\n    }\n", "replace": "        out == if self.0 > 0 { Some(Version((self.0 - 1) as u64)) } else { None },\n    ))]\n    pub fn previous(self) -> Option<Self> {\n        if self.0 == 0 { return Some(self); }\n        Some(Self(self.0 - 1))\n    }\n"}], "expect": [{"file": "rust/crates/storage-encoding/src/coord/line.rs", "function": "previous", "category": "postcondition not satisfied"}]},
+    "the_last_position_follows_itself": {"defect": "The last position answers itself as the next one.", "mutate": [{"file": "rust/crates/storage-encoding/src/coord/line.rs", "find": "        out == if self.0 < u64::MAX { Some(Lsn((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return None; }\n        Some(Self(self.0 + 1))\n    }", "replace": "        out == if self.0 < u64::MAX { Some(Lsn((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return Some(self); }\n        Some(Self(self.0 + 1))\n    }"}], "expect": [{"file": "rust/crates/storage-encoding/src/coord/line.rs", "function": "next", "category": "postcondition not satisfied"}]},
+    "the_first_position_precedes_itself": {"defect": "The first position answers itself as the one before.", "mutate": [{"file": "rust/crates/storage-encoding/src/coord/line.rs", "find": "        out == if self.0 > 0 { Some(Lsn((self.0 - 1) as u64)) } else { None },\n    ))]\n    pub fn previous(self) -> Option<Self> {\n        if self.0 == 0 { return None; }\n        Some(Self(self.0 - 1))\n    }\n", "replace": "        out == if self.0 > 0 { Some(Lsn((self.0 - 1) as u64)) } else { None },\n    ))]\n    pub fn previous(self) -> Option<Self> {\n        if self.0 == 0 { return Some(self); }\n        Some(Self(self.0 - 1))\n    }\n"}], "expect": [{"file": "rust/crates/storage-encoding/src/coord/line.rs", "function": "previous", "category": "postcondition not satisfied"}]},
     "an_open_time_is_settled": {
       "defect": "A head settles a time after its last commit, which the next commit can still take.",
       "mutate": [
@@ -533,14 +533,14 @@
       "defect": "Trailing controls disappear before the next write.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "find": "Version(self.basis.position().max(applied.0))",
           "replace": "self.basis.version()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "function": "frontier",
           "category": "postcondition not satisfied"
         }
@@ -550,14 +550,14 @@
       "defect": "A staged decision ahead of the applied register is invisible.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "find": "Version(self.basis.position().max(applied.0))",
           "replace": "applied"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "function": "frontier",
           "category": "postcondition not satisfied"
         }
@@ -567,12 +567,12 @@
       "defect": "Dropping the latest control together with the local postcondition still conflicts with recovery.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "find": "Version(self.basis.position().max(applied.0))",
           "replace": "self.basis.version()"
         },
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "find": "if self.basis.version.0 < applied.0 { applied.0 } else { self.basis.version.0 }",
           "replace": "self.basis.version.0"
         }
@@ -830,14 +830,14 @@
       "defect": "Only the first byte selects the database.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "find": "self.database.0 == database;",
           "replace": "self.database.0[0] == database[0];"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "function": "is_at",
           "category": "assertion failed"
         }
@@ -847,14 +847,14 @@
       "defect": "An actual batch committed at the minimum timestamp is confused with genesis.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "find": "if self.basis.position() == 0 { None }",
           "replace": "if self.system_time.0 == i64::MIN { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "function": "predecessor_time",
           "category": "postcondition not satisfied"
         }
@@ -864,14 +864,14 @@
       "defect": "Reading a version silently returns zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "find": "pub fn position(self) -> u64 {\n        self.version.0",
           "replace": "pub fn position(self) -> u64 {\n        0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/coord/cut.rs",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
           "function": "position",
           "category": "postcondition not satisfied"
         }

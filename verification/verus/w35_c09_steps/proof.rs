@@ -8,7 +8,7 @@ mod section_w35_step;
 mod visibility_w35_step;
 #[path = "../../../rust/crates/typed-engine/src/text/text_w35_step.rs"]
 mod text_w35_step;
-#[path = "../../../rust/crates/value/src/aligned_w35_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/aligned_w35_step.rs"]
 mod aligned_w35_step;
 
 mod laws;

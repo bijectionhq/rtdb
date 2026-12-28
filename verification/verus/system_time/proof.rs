@@ -3,6 +3,7 @@
 #[path = "../../../rust/crates/tx/src/system_time.rs"]
 mod production;
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_engine;
 extern crate self as rtdb_typed_model;
@@ -32,17 +33,17 @@ mod settlement;
 #[path = "../../../rust/crates/tx/src/time_window/fit.rs"]
 mod time_window;
 
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
 
-#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 
 mod coord {
     pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Lsn, Version, WriterEpoch}};
 }
 
-#[path = "../../../rust/crates/value/src/position/key.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/position/key.rs"]
 mod position;
 
 #[path = "../../../rust/crates/fold-persisted/src/sections/catalog/cut.rs"]
@@ -80,7 +81,7 @@ mod sequencer;
 mod laws;
 mod link_projection;
 
-#[path = "../../../rust/crates/value/src/algebra/join.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/join.rs"]
 pub mod algebra_join;
 pub mod algebra { pub use crate::algebra_join as join; }
 

@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as bytes;
 extern crate self as rtdb_catalog;
 extern crate self as rtdb_fold_persisted;
@@ -8,7 +9,7 @@ extern crate self as rtdb_value;
 extern crate self as rtdb_wire;
 extern crate self as rtdb_adapter_api;
 
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 pub mod coord;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
@@ -19,7 +20,7 @@ pub mod record_field;
 pub mod needed;
 #[path = "../../../rust/crates/wire/src/told/cut.rs"]
 mod cut;
-#[path = "../../../rust/crates/value/src/reach.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/reach.rs"]
 pub mod reach;
 #[path = "../../../rust/crates/wire/src/told/table.rs"]
 pub mod table;

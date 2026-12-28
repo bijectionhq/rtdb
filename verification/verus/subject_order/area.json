@@ -44,7 +44,7 @@
       "defect": "Two equal integers come before each other, so a page tells the row at its position again.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/field.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
           "find": "        (Key::Int64(x), Key::Int64(y)) => x < y,",
           "replace": "        (Key::Int64(x), Key::Int64(y)) => x <= y,"
         }
@@ -61,7 +61,7 @@
       "defect": "Two different byte strings of a position never decide, so rows of two units tie.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/field.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
           "find": "        (Key::Binary(x), Key::Binary(y)) => lex::before(x, y),",
           "replace": "        (Key::Binary(x), Key::Binary(y)) => false,"
         }

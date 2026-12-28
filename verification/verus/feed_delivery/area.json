@@ -66,7 +66,7 @@
     "proof::delivery::examined": "rust/crates/typed-model/src/changes/delivery.rs",
     "proof::delivery::floor_after": "rust/crates/typed-model/src/changes/delivery.rs",
     "proof::delivery::restore_step": "rust/crates/typed-model/src/changes/delivery.rs",
-    "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
+    "proof::position::TransactionKey::advances": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::coverage::Interval::new": "rust/crates/typed-engine/src/changes/coverage.rs",
     "proof::coverage::Interval::page": "rust/crates/typed-engine/src/changes/coverage.rs",
     "proof::coverage::Coverage::through": "rust/crates/typed-engine/src/changes/coverage.rs",
@@ -946,19 +946,19 @@
       "defect": "A batch joins the log with an earlier time than the one before it, so an admitted cursor can lie before a version that a merge removed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "find": "p.tx_id.0 < self.tx_id.0 && p.system_time.0 <= self.system_time.0,",
           "replace": "p.tx_id.0 < self.tx_id.0,"
         },
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "find": " && previous.system_time.0 <= self.system_time.0,",
           "replace": ","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "function": "at_or_before",
           "category": "postcondition not satisfied"
         },

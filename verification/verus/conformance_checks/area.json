@@ -4,7 +4,7 @@
     "rust/crates/conformance/src/lib.rs",
     "rust/crates/conformance/src/refusal.rs",
     "rust/crates/conformance/src/adapter/submit.rs",
-    "rust/crates/conformance/src/adapter.rs",
+    "rust/crates/acceptance/tests/family_conformance/adapter/mod.rs",
     "rust/crates/conformance/src/adapter/work.rs",
     "rust/crates/conformance/src/adapter/read_limits.rs",
     "rust/crates/conformance/src/adapter/erased_address.rs",
@@ -25,62 +25,62 @@
     "proof::checks::clamp_at": "rust/crates/conformance/src/checks.rs",
     "proof::checks::EventKind::of": "rust/crates/conformance/src/checks.rs",
     "proof::kind::RefusalKind::classify": "rust/crates/conformance/src/kind.rs",
-    "proof::rules::receipt": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::capacity_payload": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::follow": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::range_progress": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::reached": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::in_window": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::commissioned": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::single_page": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::same_table": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::coverage": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::delay": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::work_count": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::count_work": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::no_work": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::guard_work": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::sealed": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::join_order": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::byte_refusal": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::receipt": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::capacity_payload": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::follow": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::range_progress": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::reached": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::in_window": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::commissioned": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::single_page": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::same_table": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::coverage": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::delay": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::work_count": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::count_work": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::no_work": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::guard_work": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::sealed": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::join_order": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::byte_refusal": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::checks::has_fence": "rust/crates/conformance/src/checks.rs",
     "proof::checks::named_digest": "rust/crates/conformance/src/checks.rs",
     "proof::checks::moved_generation": "rust/crates/conformance/src/checks.rs",
     "proof::checks::at_cut": "rust/crates/conformance/src/checks.rs",
     "proof::checks::contributor_page": "rust/crates/conformance/src/checks.rs",
     "proof::checks::sealed_witness": "rust/crates/conformance/src/checks.rs",
-    "proof::rules::publication": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::implicit_projection": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::registered_interest": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::projection_for": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::transition_for": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::refused_answer": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::unrecorded_count": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::join_only": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::request_crossing": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::recipe_share": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::recipe_refusal": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::retry_key": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::selector_count": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::selector_place": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::single_recipe": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::fork_retry_millis": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::fork_retry_key": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::original_seal": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::catalogue_edit": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::target_for": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::publication": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::implicit_projection": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::registered_interest": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::projection_for": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::transition_for": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::refused_answer": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::unrecorded_count": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::join_only": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::request_crossing": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::recipe_share": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::recipe_refusal": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::retry_key": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::selector_count": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::selector_place": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::single_recipe": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::fork_retry_millis": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::fork_retry_key": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::original_seal": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::catalogue_edit": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::target_for": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::checks::after_image": "rust/crates/conformance/src/checks.rs",
     "proof::checks::applied_position": "rust/crates/conformance/src/checks.rs",
     "proof::checks::refusal_payload": "rust/crates/conformance/src/checks.rs",
     "proof::checks::stage_identity": "rust/crates/conformance/src/checks.rs",
     "proof::checks::count_origin": "rust/crates/conformance/src/checks.rs",
     "proof::checks::pinned_floor": "rust/crates/conformance/src/checks.rs",
-    "proof::rules::ordinary_events": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::missing_table": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::absent_guard_failed": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::invalid_request": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::join_pages": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::complete_rows": "rust/crates/conformance/src/adapter/rules.rs"
+    "proof::rules::ordinary_events": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::missing_table": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::absent_guard_failed": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::invalid_request": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::join_pages": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::rules::complete_rows": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs"
   },
   "controls": {
     "conformance_checks_writes_fence": {
@@ -274,14 +274,14 @@
       "defect": "Permits a different decision from the published position.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "position == Some(at)",
           "replace": "position != Some(at)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "receipt",
           "category": "postcondition not satisfied"
         }
@@ -291,14 +291,14 @@
       "defect": "Drops a partial disclosure without a full bit.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "if present { true } else { empty }",
           "replace": "if present { true } else { true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "capacity_payload",
           "category": "postcondition not satisfied"
         }
@@ -308,14 +308,14 @@
       "defect": "Ends a feed on an unsolicited acknowledgement.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "Notice::Unregistered(1) if retiring",
           "replace": "Notice::Unregistered(1) if !retiring"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "follow",
           "category": "postcondition not satisfied"
         }
@@ -325,14 +325,14 @@
       "defect": "Lets a range run beyond the requested window.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "old.max(complete.min(through))",
           "replace": "old.max(complete)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "range_progress",
           "category": "postcondition not satisfied"
         }
@@ -342,14 +342,14 @@
       "defect": "Unregisters in the middle of an event page.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "!partial && through <= end",
           "replace": "through <= end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "reached",
           "category": "postcondition not satisfied"
         }
@@ -359,14 +359,14 @@
       "defect": "Omits the last requested commit.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "through >= at",
           "replace": "through > at"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "in_window",
           "category": "postcondition not satisfied"
         }
@@ -376,14 +376,14 @@
       "defect": "Accepts a foreign serving reference.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "reply && reference && pool.unwrap_or(true)",
           "replace": "reply && pool.unwrap_or(true)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "commissioned",
           "category": "postcondition not satisfied"
         }
@@ -393,14 +393,14 @@
       "defect": "Allows a second answer page.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "!extra && complete",
           "replace": "complete"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "single_page",
           "category": "postcondition not satisfied"
         }
@@ -410,14 +410,14 @@
       "defect": "Uses a definition from the wrong schema.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "    schema && name",
           "replace": "    schema || name"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "same_table",
           "category": "postcondition not satisfied"
         }
@@ -427,14 +427,14 @@
       "defect": "Waits again at the deadline.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "else if now >= until",
           "replace": "else if now > until"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "coverage",
           "category": "postcondition not satisfied"
         }
@@ -444,14 +444,14 @@
       "defect": "Skips the zero-duration yield at the target.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "if remaining < 0",
           "replace": "if remaining <= 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "delay",
           "category": "postcondition not satisfied"
         }
@@ -461,14 +461,14 @@
       "defect": "Accepts a missing report for a requested query.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "count == queries",
           "replace": "count <= queries"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "work_count",
           "category": "postcondition not satisfied"
         }
@@ -478,14 +478,14 @@
       "defect": "Allows a plan that did not choose a place scan.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "seek && scan && place",
           "replace": "seek && scan"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "count_work",
           "category": "postcondition not satisfied"
         }
@@ -495,14 +495,14 @@
       "defect": "Overlooks join work in a refused query.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "!(plan || join || submit)",
           "replace": "!(plan || submit)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "no_work",
           "category": "postcondition not satisfied"
         }
@@ -512,14 +512,14 @@
       "defect": "Rejects a single guard check.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "guards.unwrap_or(0) >= 1",
           "replace": "guards.unwrap_or(0) >= 2"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "guard_work",
           "category": "postcondition not satisfied"
         }
@@ -529,14 +529,14 @@
       "defect": "Drops explicit cut evidence on an unwitnessed read.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "if unwitnessed { requested }",
           "replace": "if unwitnessed { false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "sealed",
           "category": "postcondition not satisfied"
         }
@@ -546,14 +546,14 @@
       "defect": "Ignores ascending left ids on a tied right id.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "if tied { ascending || descending }",
           "replace": "if tied { descending }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "join_order",
           "category": "postcondition not satisfied"
         }
@@ -563,14 +563,14 @@
       "defect": "Accepts a smaller budget than the advertised limit.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "kind && n == budget",
           "replace": "kind && n <= budget"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "byte_refusal",
           "category": "postcondition not satisfied"
         }
@@ -682,14 +682,14 @@
       "defect": "Treats the zero position as a publication.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "if position == 0 { None } else { Some(position) }",
           "replace": "Some(position)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "publication",
           "category": "postcondition not satisfied"
         }
@@ -699,14 +699,14 @@
       "defect": "Sends full images for an ids-only keyed subscription.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "Some(true) => ChangeProjection::Ids",
           "replace": "Some(true) => ChangeProjection::Full"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "implicit_projection",
           "category": "postcondition not satisfied"
         }
@@ -716,14 +716,14 @@
       "defect": "Accepts events for an unregistered interest.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "    id == 1\n}",
           "replace": "    id <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "registered_interest",
           "category": "postcondition not satisfied"
         }
@@ -733,14 +733,14 @@
       "defect": "Exposes the selected projection on other interests.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "if registered_interest(id) { Some(projection) }",
           "replace": "if !registered_interest(id) { Some(projection) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "projection_for",
           "category": "postcondition not satisfied"
         }
@@ -750,14 +750,14 @@
       "defect": "Ignores transition evidence outside a row selection.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "None if supplied => Transition::Reject",
           "replace": "None if supplied => Transition::Absent"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "transition_for",
           "category": "postcondition not satisfied"
         }
@@ -767,14 +767,14 @@
       "defect": "Reports an invalid predicate as an unknown table.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "Some((ReadAnswer::InvalidQuery, position))",
           "replace": "Some((ReadAnswer::UnknownTable, position))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "refused_answer",
           "category": "postcondition not satisfied"
         }
@@ -784,14 +784,14 @@
       "defect": "Accepts an answer recipe on an unrecorded count.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "handle == 0 && recipe == 0 && same_answer",
           "replace": "handle == 0 && same_answer"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "unrecorded_count",
           "category": "postcondition not satisfied"
         }
@@ -801,14 +801,14 @@
       "defect": "Allows a join page to include ordinary answers.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "    answers == 0 && definitions == 0\n}",
           "replace": "    definitions == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "join_only",
           "category": "postcondition not satisfied"
         }
@@ -818,14 +818,14 @@
       "defect": "Treats an exact fit as an oversized request.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "doubled > budget && single <= budget",
           "replace": "doubled >= budget && single <= budget"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "request_crossing",
           "category": "postcondition not satisfied"
         }
@@ -835,14 +835,14 @@
       "defect": "Builds two recipes whose combined size still fits.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "budget / 2 + 1",
           "replace": "budget / 2"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "recipe_share",
           "category": "postcondition not satisfied"
         }
@@ -852,14 +852,14 @@
       "defect": "Accepts an ordinary size limit for the shared recipe pair.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "RecipeProbe::Pair => matches!(reason, Some(Reason::AppendEnvelopeExceeded(_)))",
           "replace": "RecipeProbe::Pair => matches!(reason, Some(Reason::LimitExceeded(_)))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "recipe_refusal",
           "category": "postcondition not satisfied"
         }
@@ -869,14 +869,14 @@
       "defect": "Collapses distinct retries of the same fixture onto one key.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "key.push(ordinal);",
           "replace": "key.push(0);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "retry_key",
           "category": "postcondition not satisfied"
         }
@@ -886,14 +886,14 @@
       "defect": "Rejects a single selector that exactly fills half the envelope.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "width > half",
           "replace": "width >= half"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "selector_count",
           "category": "postcondition not satisfied"
         }
@@ -903,14 +903,14 @@
       "defect": "Rejects a selector when its ordinal fills the whole key.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "if width < 8 { return None; }",
           "replace": "if width <= 8 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "selector_place",
           "category": "postcondition not satisfied"
         }
@@ -920,14 +920,14 @@
       "defect": "Tests an admitted operation size instead of exceeding its limit.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "Some(operation + 1)",
           "replace": "Some(operation)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "single_recipe",
           "category": "postcondition not satisfied"
         }
@@ -937,14 +937,14 @@
       "defect": "Backdates the fork retry by only one millisecond.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "micros / 1000 - 1000",
           "replace": "micros / 1000 - 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "fork_retry_millis",
           "category": "postcondition not satisfied"
         }
@@ -954,14 +954,14 @@
       "defect": "Drops the last reserved byte of the fork retry identity.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "key.extend_from_slice(&[0; 8]);",
           "replace": "key.extend_from_slice(&[0; 7]);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "fork_retry_key",
           "category": "postcondition not satisfied"
         }
@@ -971,14 +971,14 @@
       "defect": "Rejects a seal containing exactly the immutable batch prefix.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "bytes.len() < ORIGINAL_BYTES",
           "replace": "bytes.len() <= ORIGINAL_BYTES"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "original_seal",
           "category": "postcondition not satisfied"
         }
@@ -988,14 +988,14 @@
       "defect": "Retains a dropped table in the decoding catalogue.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "=> CatalogueEdit::Remove(table),",
           "replace": "=> CatalogueEdit::Unchanged,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "catalogue_edit",
           "category": "postcondition not satisfied"
         }
@@ -1005,14 +1005,14 @@
       "defect": "Redirects a fork request to the parent even when no child is attached.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "Database::Fork => fork,",
           "replace": "Database::Fork => Some(parent),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "target_for",
           "category": "postcondition not satisfied"
         }
@@ -1124,14 +1124,14 @@
       "defect": "Delivers events from an invalidated selection.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "None => Some(events),\n        Some(_) => None,",
           "replace": "None => Some(events),\n        Some(_) => Some(events),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "ordinary_events",
           "category": "postcondition not satisfied"
         }
@@ -1141,14 +1141,14 @@
       "defect": "Accepts a missing table from another schema.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "same_table(table.schema.as_str() == schema, table.name.as_str() == name)",
           "replace": "same_table(true, table.name.as_str() == name)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "missing_table",
           "category": "postcondition not satisfied"
         }
@@ -1158,14 +1158,14 @@
       "defect": "Accepts failure of the second guard instead of the only guard.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "failed.guard_index == Some(0))",
           "replace": "failed.guard_index == Some(1))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "absent_guard_failed",
           "category": "postcondition not satisfied"
         }
@@ -1175,14 +1175,14 @@
       "defect": "Mistakes a size refusal for an invalid request.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "matches!(reason, Some(Reason::InvalidRequest(_)))",
           "replace": "matches!(reason, Some(Reason::LimitExceeded(_)))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "invalid_request",
           "category": "postcondition not satisfied"
         }
@@ -1192,14 +1192,14 @@
       "defect": "Allows an unconsumed continuation after the final pair.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "first == 3 && !continued && rest == 1",
           "replace": "first == 3 && rest == 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "join_pages",
           "category": "postcondition not satisfied"
         }
@@ -1209,14 +1209,14 @@
       "defect": "Allows a request-size refusal that does not attest non-application.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "Some(n) => not_applied && kind && n == budget",
           "replace": "Some(n) => kind && n == budget"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "byte_refusal",
           "category": "postcondition not satisfied"
         }
@@ -1226,14 +1226,14 @@
       "defect": "Accepts a partial row page as the complete answer.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "Answer::Rows { rows, resume: None } => Ok(CompleteRows::Rows(rows)),",
           "replace": "Answer::Rows { rows, .. } => Ok(CompleteRows::Rows(rows)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "complete_rows",
           "category": "postcondition not satisfied"
         }
@@ -1243,14 +1243,14 @@
       "defect": "Changes a nearest-neighbour result into an ordinary ranked result.",
       "mutate": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "find": "=> Ok(CompleteRows::Nearest(rows)),",
           "replace": "=> Ok(CompleteRows::Ranked(rows)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "complete_rows",
           "category": "postcondition not satisfied"
         }

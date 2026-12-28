@@ -46,7 +46,7 @@
     "proof::laws::foreign_database_opens_nothing": "verification/verus/receipt_evidence/laws.rs",
     "proof::laws::another_databases_writer_gives_no_ground": "verification/verus/receipt_evidence/laws.rs",
     "proof::laws::a_recovering_writer_gives_no_ground": "verification/verus/receipt_evidence/laws.rs",
-    "proof::cut::DatabaseId::same": "rust/crates/value/src/coord/cut.rs",
+    "proof::cut::DatabaseId::same": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::ends::FreshEnd::database": "rust/crates/log/src/ends.rs",
     "proof::cursor::Serving::database": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
   },

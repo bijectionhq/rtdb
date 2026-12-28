@@ -8,8 +8,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::index_key::ordered_bytes": "rust/crates/value/src/index_key/ordered.rs",
-    "proof::index_key::ordered_place": "rust/crates/value/src/index_key/ordered.rs",
+    "proof::index_key::ordered_bytes": "rust/crates/storage-encoding/src/index_key/ordered.rs",
+    "proof::index_key::ordered_place": "rust/crates/storage-encoding/src/index_key/ordered.rs",
     "proof::posting::changes_key": "rust/crates/typed-model/src/seek/posting.rs",
     "proof::posting::Entry::lower": "rust/crates/typed-model/src/seek/posting.rs",
     "proof::posting::RowBatch::new": "rust/crates/typed-model/src/seek/posting.rs",
@@ -143,14 +143,14 @@
       "defect": "The place terminator is the exclusive upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/ordered.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
           "find": "out.extend_from_slice(&[0, 1]);",
           "replace": "out.extend_from_slice(&[0, 2]);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/ordered.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
           "function": "ordered_bytes",
           "category": "postcondition not satisfied"
         }
@@ -301,14 +301,14 @@
       "defect": "`ordered_place` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/ordered.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
           "find": "ordered\n}",
           "replace": "Vec::new()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/ordered.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
           "function": "ordered_place",
           "category": "postcondition not satisfied"
         }

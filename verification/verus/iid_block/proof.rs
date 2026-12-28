@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 // Mounted sources name the crate that owns the byte order.
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 pub mod id {
@@ -18,7 +19,7 @@ pub mod iid_block;
 
 mod laws;
 
-#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/cut.rs"]
 pub mod algebra_cut;
 pub mod algebra { pub use crate::algebra_cut as cut; }
 

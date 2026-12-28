@@ -1,10 +1,11 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
-#[path = "../../../rust/crates/value/src/id/place.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/place.rs"]
 mod place;
 mod id { pub use crate::place::Place; }
 #[path = "../../../rust/crates/domain/src/cell/number.rs"]

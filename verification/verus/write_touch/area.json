@@ -20,10 +20,10 @@
     "proof::touch::TableTouch::reaches_table": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
     "proof::touch::TableTouch::of_the_table": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
     "proof::touch::rows_walk": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
-    "proof::iid::Iid::eq": "rust/crates/value/src/iid_order.rs",
-    "proof::iid::Iid::partial_cmp": "rust/crates/value/src/iid_order.rs",
-    "proof::iid::Iid::cmp": "rust/crates/value/src/iid_order.rs",
-    "proof::iid_order::iids_are_ordered": "rust/crates/value/src/iid_order.rs",
+    "proof::iid::Iid::eq": "rust/crates/storage-encoding/src/iid_order.rs",
+    "proof::iid::Iid::partial_cmp": "rust/crates/storage-encoding/src/iid_order.rs",
+    "proof::iid::Iid::cmp": "rust/crates/storage-encoding/src/iid_order.rs",
+    "proof::iid_order::iids_are_ordered": "rust/crates/storage-encoding/src/iid_order.rs",
     "proof::laws::no_written_row_is_left_out": "verification/verus/write_touch/laws.rs",
     "proof::laws::a_row_that_is_not_reached_reads_the_same": "verification/verus/write_touch/laws.rs",
     "proof::laws::a_moved_write_names_its_new_rows": "verification/verus/write_touch/laws.rs"
@@ -310,14 +310,14 @@
       "defect": "A map of rows is searched in another order than the one it was built in.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/iid_order.rs",
+          "file": "rust/crates/storage-encoding/src/iid_order.rs",
           "find": "self.0.cmp(&other.0)",
           "replace": "other.0.cmp(&self.0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/iid_order.rs",
+          "file": "rust/crates/storage-encoding/src/iid_order.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -327,14 +327,14 @@
       "defect": "`partial_cmp` answers `None` in place of `Some(self.cmp(other))`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/iid_order.rs",
+          "file": "rust/crates/storage-encoding/src/iid_order.rs",
           "find": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
           "replace": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/iid_order.rs",
+          "file": "rust/crates/storage-encoding/src/iid_order.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -344,14 +344,14 @@
       "defect": "Treats distinct IIDs as equal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/iid_order.rs",
+          "file": "rust/crates/storage-encoding/src/iid_order.rs",
           "find": "assert(self.0@ =~= other.0@); } }\n        same\n",
           "replace": "assert(self.0@ =~= other.0@); } }\n        !same\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/iid_order.rs",
+          "file": "rust/crates/storage-encoding/src/iid_order.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }

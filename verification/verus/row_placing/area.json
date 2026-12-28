@@ -9,18 +9,18 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::placing::locality": "rust/crates/value/src/id/placing.rs",
-    "proof::placing::keyed": "rust/crates/value/src/id/placing.rs",
+    "proof::placing::locality": "rust/crates/storage-encoding/src/id/placing.rs",
+    "proof::placing::keyed": "rust/crates/storage-encoding/src/id/placing.rs",
     "proof::laws::a_keyed_row_has_a_place": "verification/verus/row_placing/laws.rs",
     "proof::laws::an_id_alone_does_not_place_a_row": "verification/verus/row_placing/laws.rs",
     "proof::laws::an_id_placed_row_ignores_other_values": "verification/verus/row_placing/laws.rs",
-    "proof::placing::addressed": "rust/crates/value/src/id/placing.rs",
+    "proof::placing::addressed": "rust/crates/storage-encoding/src/id/placing.rs",
     "proof::laws::a_named_place_wins": "verification/verus/row_placing/laws.rs",
-    "proof::placement_class::PlacementClass::is_home": "rust/crates/value/src/id/placement_class.rs",
-    "proof::placement_class::PlacementClass::column": "rust/crates/value/src/id/placement_class.rs",
-    "proof::placement_class::PlacementClass::group": "rust/crates/value/src/id/placement_class.rs",
-    "proof::placement_class::PlacementClass::place": "rust/crates/value/src/id/placement_class.rs",
-    "proof::place::Place::is_home": "rust/crates/value/src/id/place.rs",
+    "proof::placement_class::PlacementClass::is_home": "rust/crates/storage-encoding/src/id/placement_class.rs",
+    "proof::placement_class::PlacementClass::column": "rust/crates/storage-encoding/src/id/placement_class.rs",
+    "proof::placement_class::PlacementClass::group": "rust/crates/storage-encoding/src/id/placement_class.rs",
+    "proof::placement_class::PlacementClass::place": "rust/crates/storage-encoding/src/id/placement_class.rs",
+    "proof::place::Place::is_home": "rust/crates/storage-encoding/src/id/place.rs",
     "proof::laws::tables_under_one_name_share_a_place": "verification/verus/row_placing/laws.rs"
   },
   "controls": {
@@ -45,14 +45,14 @@
       "defect": "A put without a locality value is placed by its _id, where no reader looks for it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placing.rs",
+          "file": "rust/crates/storage-encoding/src/id/placing.rs",
           "find": "            Some(value) => Locality::At(value),\n            None => Locality::Missing,\n        },\n    }\n}\n\n/// What a write notes",
           "replace": "            Some(value) => Locality::At(value),\n            None => Locality::At(id),\n        },\n    }\n}\n\n/// What a write notes"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placing.rs",
+          "file": "rust/crates/storage-encoding/src/id/placing.rs",
           "function": "locality",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "A delete by _id alone of a table that another column places is taken as keyed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placing.rs",
+          "file": "rust/crates/storage-encoding/src/id/placing.rs",
           "find": "ensures out == keying(by, cells),\n))]\npub fn keyed(by: PlacedBy, cells: bool) -> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,\n        PlacedBy::Column => if cells { Keyed::Row } else { Keyed::Refused },",
           "replace": "ensures out == keying(by, cells),\n))]\npub fn keyed(by: PlacedBy, cells: bool) -> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,\n        PlacedBy::Column => Keyed::Row,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placing.rs",
+          "file": "rust/crates/storage-encoding/src/id/placing.rs",
           "function": "keyed",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "A delete of a row whose place nobody named goes by its _id, and masks nothing at the row's place.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placing.rs",
+          "file": "rust/crates/storage-encoding/src/id/placing.rs",
           "find": "            (None, None) => Addressed::Refused,",
           "replace": "            (None, None) => Addressed::ById,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placing.rs",
+          "file": "rust/crates/storage-encoding/src/id/placing.rs",
           "function": "addressed",
           "category": "postcondition not satisfied"
         }
@@ -96,14 +96,14 @@
       "defect": "A group places its rows under the empty name, beside the rows of a table that is in no group.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placement_class.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
           "find": "            Self::Group { name, .. } => name.as_str(),\n",
           "replace": "            Self::Group { .. } => \"\",\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placement_class.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
           "function": "group",
           "category": "postcondition not satisfied"
         }
@@ -113,14 +113,14 @@
       "defect": "The name of a group is taken for the column that places its rows.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placement_class.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
           "find": "Self::Group { column, .. } => Some(column.as_str()),",
           "replace": "Self::Group { name, .. } => Some(name.as_str()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placement_class.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
           "function": "column",
           "category": "postcondition not satisfied"
         }
@@ -130,14 +130,14 @@
       "defect": "A table of a group counts as one without a placement.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placement_class.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
           "find": "matches!(self, Self::Home)",
           "replace": "matches!(self, Self::Home | Self::Group { .. })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placement_class.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
           "function": "is_home",
           "category": "postcondition not satisfied"
         }
@@ -147,19 +147,19 @@
       "defect": "Every row is at home, whatever places its table.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/placement_class.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
           "find": "if self.is_home() { return Place::Home; }",
           "replace": "if !self.is_home() { return Place::Home; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/placement_class.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
           "function": "place",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/value/src/id/placement_class.rs",
+          "file": "rust/crates/storage-encoding/src/id/placement_class.rs",
           "function": "place",
           "category": "postcondition not satisfied"
         }

@@ -11,6 +11,7 @@ mod filter { pub(crate) use crate::instants; }
 #[path = "../../../rust/crates/typed-engine/src/judge/unchanged.rs"]
 mod unchanged;
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
@@ -21,7 +22,7 @@ mod lex;
 pub mod text_order;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 pub mod coord;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
@@ -86,9 +87,9 @@ mod coverage;
 
 mod laws;
 
-#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/cut.rs"]
 pub mod algebra_cut;
-#[path = "../../../rust/crates/value/src/algebra/fold.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/fold.rs"]
 pub mod algebra_fold;
 pub mod algebra { pub use crate::algebra_cut as cut; pub use crate::algebra_fold as fold; }
 

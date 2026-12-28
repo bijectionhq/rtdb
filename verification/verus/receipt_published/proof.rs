@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_store;
 extern crate self as rtdb_value;
 
@@ -9,7 +10,7 @@ pub mod register {
     pub use crate::exchange::Ruling;
 }
 
-#[path = "../../../rust/crates/value/src/keyed.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/keyed.rs"]
 pub mod keyed;
 #[path = "../../../rust/crates/erase-ledger/src/purge_archive/log_census.rs"]
 mod log_census;

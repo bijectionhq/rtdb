@@ -7,7 +7,7 @@ pub mod sequence;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 
-#[path = "../../../rust/crates/value/src/time/position_bytes.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/time/position_bytes.rs"]
 pub mod position_bytes;
 
 #[path = "../../../rust/crates/format/src/batch/legs.rs"]

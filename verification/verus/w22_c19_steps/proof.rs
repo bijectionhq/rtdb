@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/time_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/time_step.rs"]
 mod time_step;
 #[path = "../../../rust/crates/plan/src/patch_step.rs"]
 mod patch_step;

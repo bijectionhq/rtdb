@@ -119,7 +119,7 @@ mod checks;
 #[path = "../../../rust/crates/conformance/src/kind.rs"]
 mod kind;
 
-#[path = "../../../rust/crates/conformance/src/adapter/rules.rs"]
+#[path = "../../../rust/crates/acceptance/tests/family_conformance/adapter/rules.rs"]
 mod rules;
 
 fn main() {}

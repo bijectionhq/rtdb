@@ -1,7 +1,7 @@
 {
   "summary": "All nine hosted cases occur in the roster. Each probe serves its first advertised feature. Only scope keys require a family fixture.",
   "caller_sources": [
-    "rust/crates/conformance/src/adapter.rs",
+    "rust/crates/acceptance/tests/family_conformance/adapter/mod.rs",
     "rust/crates/conformance/src/lib.rs"
   ],
   "flags": [

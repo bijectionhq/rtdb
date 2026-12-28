@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/keyed.rs"]
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/storage-encoding/src/keyed.rs"]
 pub mod keyed;
 mod laws;
 

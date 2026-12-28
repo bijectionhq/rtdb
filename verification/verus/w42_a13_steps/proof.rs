@@ -1,10 +1,11 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_auth;
 extern crate self as rtdb_fold_core;
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 pub mod coord;
 #[path = "../../../rust/crates/fold-core/src/publish_step.rs"]
 mod publish_step;

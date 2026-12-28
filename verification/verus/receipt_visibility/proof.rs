@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_format;
 extern crate self as rtdb_value;
 #[path = "../../../rust/crates/value/src/sequence.rs"]
@@ -70,7 +71,7 @@ mod answer_writer;
 
 mod storage;
 
-#[path = "../../../rust/crates/value/src/id/place.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/place.rs"]
 mod place;
 
 mod id {
@@ -117,7 +118,7 @@ use delivery::{Event, coordinates, read};
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 
-#[path = "../../../rust/crates/value/src/time/event_order.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/time/event_order.rs"]
 mod event_order;
 
 #[path = "../../../rust/crates/format/src/event/operation.rs"]

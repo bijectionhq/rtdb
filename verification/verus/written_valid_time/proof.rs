@@ -56,7 +56,7 @@ pub mod epoch_timestamp;
 pub mod interval_step;
 #[path = "../../../rust/crates/value/src/time/interval.rs"]
 pub mod interval;
-#[path = "../../../rust/crates/value/src/time/log_cutoff.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/time/log_cutoff.rs"]
 pub mod log_cutoff;
 #[path = "../../../rust/crates/value/src/time/admission.rs"]
 mod interval_admission;

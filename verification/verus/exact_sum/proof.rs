@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
 #[path = "../../../rust/crates/scalar/src/limbs.rs"]
 pub mod limbs;
 
@@ -15,27 +17,27 @@ pub mod scalar_order;
 #[path = "../../../rust/crates/scalar/src/sum_total.rs"]
 pub mod sum_total;
 
-#[path = "../../../rust/crates/value/src/exact_sum/state.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/exact_sum/state.rs"]
 pub mod state;
 
-#[path = "../../../rust/crates/value/src/exact_sum/nearest.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/exact_sum/nearest.rs"]
 pub mod nearest;
 
-#[path = "../../../rust/crates/value/src/exact_sum/magnitude.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/exact_sum/magnitude.rs"]
 pub mod magnitude;
 
-#[path = "../../../rust/crates/value/src/exact_sum/digits.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/exact_sum/digits.rs"]
 pub mod digits;
 
-#[path = "../../../rust/crates/value/src/exact_sum/wide_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/exact_sum/wide_step.rs"]
 pub mod wide_step;
 
 pub mod wide;
 
-#[path = "../../../rust/crates/value/src/exact_sum/ratio.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/exact_sum/ratio.rs"]
 pub mod ratio;
 
-#[path = "../../../rust/crates/value/src/exact_sum/answer.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/exact_sum/answer.rs"]
 pub mod answer;
 
 mod laws;

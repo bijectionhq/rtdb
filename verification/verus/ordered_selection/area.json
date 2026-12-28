@@ -2,7 +2,7 @@
   "summary": "The ordered page's one comparator and heap step, and its continuation: suffixes in the page direction, places ascending, ties to the range number, and any chain of pages equal to one unbounded read at the cut. The encoders of indexed values and ids are injective, prefix-free and order preserving, so a stored suffix is its row's position. Two indexed values compare as their encodings sort. A position carries exactly the ties that its read can meet, and the page after any row of a sorted answer neither skips nor repeats a row, for any directions of the keys. The footprint of a page holds every stored row of its ranges that does not come after the end of the page.",
   "caller_sources": [
     "rust/crates/query-operators/src/vectorized_agg.rs",
-    "rust/crates/value/src/index_key.rs",
+    "rust/crates/storage-encoding/src/index_key.rs",
     "rust/crates/typed-model/src/filter.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs",
     "rust/crates/typed-engine/src/ordered_merge.rs",
@@ -27,27 +27,27 @@
   "required_functions": {
     "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
-    "proof::bound::successor": "rust/crates/value/src/index_key/bound.rs",
-    "proof::bound::below_successor": "rust/crates/value/src/index_key/bound.rs",
-    "proof::bound::extension_is_not_before": "rust/crates/value/src/index_key/bound.rs",
-    "proof::bound::has_successor": "rust/crates/value/src/index_key/bound.rs",
-    "proof::comparison::compared_range": "rust/crates/value/src/index_key/comparison.rs",
-    "proof::comparison::placed": "rust/crates/value/src/index_key/comparison.rs",
-    "proof::comparison::Comparison::mirrored": "rust/crates/value/src/index_key/comparison.rs",
-    "proof::field::append_scalar": "rust/crates/value/src/index_key/field.rs",
-    "proof::field::append_wide": "rust/crates/value/src/index_key/field.rs",
-    "proof::field::bodies_split": "rust/crates/value/src/index_key/field.rs",
-    "proof::field::escaped_split": "rust/crates/value/src/index_key/field.rs",
-    "proof::field::keys_split": "rust/crates/value/src/index_key/field.rs",
-    "proof::field::rows_split": "rust/crates/value/src/index_key/field.rs",
-    "proof::field::same_head_keeps_order": "rust/crates/value/src/index_key/field.rs",
+    "proof::bound::successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
+    "proof::bound::below_successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
+    "proof::bound::extension_is_not_before": "rust/crates/storage-encoding/src/index_key/bound.rs",
+    "proof::bound::has_successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
+    "proof::comparison::compared_range": "rust/crates/storage-encoding/src/index_key/comparison.rs",
+    "proof::comparison::placed": "rust/crates/storage-encoding/src/index_key/comparison.rs",
+    "proof::comparison::Comparison::mirrored": "rust/crates/storage-encoding/src/index_key/comparison.rs",
+    "proof::field::append_scalar": "rust/crates/storage-encoding/src/index_key/field.rs",
+    "proof::field::append_wide": "rust/crates/storage-encoding/src/index_key/field.rs",
+    "proof::field::bodies_split": "rust/crates/storage-encoding/src/index_key/field.rs",
+    "proof::field::escaped_split": "rust/crates/storage-encoding/src/index_key/field.rs",
+    "proof::field::keys_split": "rust/crates/storage-encoding/src/index_key/field.rs",
+    "proof::field::rows_split": "rust/crates/storage-encoding/src/index_key/field.rs",
+    "proof::field::same_head_keeps_order": "rust/crates/storage-encoding/src/index_key/field.rs",
     "proof::signed_word::signed_order": "rust/crates/value/src/signed_word.rs",
     "proof::signed_word::signed_words": "rust/crates/value/src/signed_word.rs",
-    "proof::field::split_extends": "rust/crates/value/src/index_key/field.rs",
-    "proof::field::split_orders": "rust/crates/value/src/index_key/field.rs",
-    "proof::field::words_split": "rust/crates/value/src/index_key/field.rs",
-    "proof::field::wide_split": "rust/crates/value/src/index_key/field.rs",
-    "proof::field::wide_words": "rust/crates/value/src/index_key/field.rs",
+    "proof::field::split_extends": "rust/crates/storage-encoding/src/index_key/field.rs",
+    "proof::field::split_orders": "rust/crates/storage-encoding/src/index_key/field.rs",
+    "proof::field::words_split": "rust/crates/storage-encoding/src/index_key/field.rs",
+    "proof::field::wide_split": "rust/crates/storage-encoding/src/index_key/field.rs",
+    "proof::field::wide_words": "rust/crates/storage-encoding/src/index_key/field.rs",
     "proof::float_bits::classes": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::key": "rust/crates/scalar/src/float_bits.rs",
     "proof::keys::a_decided_comparison_stays": "verification/verus/ordered_selection/keys.rs",
@@ -86,10 +86,10 @@
     "proof::lex::order": "rust/crates/scalar/src/lex.rs",
     "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
     "proof::keys::values_compare_as_their_entries_sort": "verification/verus/ordered_selection/keys.rs",
-    "proof::order::compare_scalars": "rust/crates/value/src/index_key/order.rs",
-    "proof::order::variant": "rust/crates/value/src/index_key/order.rs",
-    "proof::ordered::ordered_bytes": "rust/crates/value/src/index_key/ordered.rs",
-    "proof::ordered::ordered_place": "rust/crates/value/src/index_key/ordered.rs",
+    "proof::order::compare_scalars": "rust/crates/storage-encoding/src/index_key/order.rs",
+    "proof::order::variant": "rust/crates/storage-encoding/src/index_key/order.rs",
+    "proof::ordered::ordered_bytes": "rust/crates/storage-encoding/src/index_key/ordered.rs",
+    "proof::ordered::ordered_place": "rust/crates/storage-encoding/src/index_key/ordered.rs",
     "proof::page::after": "rust/crates/typed-model/src/ordered_merge/page.rs",
     "proof::page::clip": "rust/crates/typed-model/src/ordered_merge/page.rs",
     "proof::page::earlier": "rust/crates/typed-model/src/ordered_merge/page.rs",
@@ -191,14 +191,14 @@
       "defect": "Compare two integers in the other direction than their keys sort.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/order.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/order.rs",
           "find": "(Scalar::Int64(a), Scalar::Int64(b)) => a.cmp(&b),",
           "replace": "(Scalar::Int64(a), Scalar::Int64(b)) => b.cmp(&a),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/order.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/order.rs",
           "function": "compare_scalars",
           "category": "postcondition not satisfied"
         }
@@ -208,14 +208,14 @@
       "defect": "Two identifiers of one length tie, although their keys sort apart.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/order.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/order.rs",
           "find": "(Scalar::Id(a), Scalar::Id(b)) => lex_native::compare(a, b),",
           "replace": "(Scalar::Id(a), Scalar::Id(b)) => a.len().cmp(&b.len()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/order.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/order.rs",
           "function": "compare_scalars",
           "category": "postcondition not satisfied"
         }
@@ -434,14 +434,14 @@
       "defect": "Stop at the last byte even when it cannot be raised.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/bound.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/bound.rs",
           "find": "        if last < 255 {",
           "replace": "        if last < 254 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/bound.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/bound.rs",
           "function": "successor",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -468,14 +468,14 @@
       "defect": "Write a signed wide number without moving its sign.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/field.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
           "find": "    let word = (number as u128) ^ 0x8000_0000_0000_0000_0000_0000_0000_0000;",
           "replace": "    let word = number as u128;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/field.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
           "function": "append_wide",
           "category": "assertion failed"
         }
@@ -485,14 +485,14 @@
       "defect": "Give text and binary values one tag.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/field.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
           "find": "Scalar::Binary(bytes) => { out.push(6);",
           "replace": "Scalar::Binary(bytes) => { out.push(5);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/field.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
           "function": "append_scalar",
           "category": "assertion failed"
         }
@@ -502,14 +502,14 @@
       "defect": "End an escaped string with the bytes that escape a zero, so one id can begin another.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/ordered.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
           "find": "    out.extend_from_slice(&[0, 1]);\n}",
           "replace": "    out.extend_from_slice(&[0, 0xFF]);\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/ordered.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
           "function": "ordered_bytes",
           "category": "postcondition not satisfied"
         }
@@ -519,14 +519,14 @@
       "defect": "Start a `<` range at the prefix, so absent values enter it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/comparison.rs",
           "find": "        Comparison::Lt => (variant, at),",
           "replace": "        Comparison::Lt => { let mut start = Vec::new(); start.extend_from_slice(prefix); (start, at) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/comparison.rs",
           "function": "compared_range",
           "category": "postcondition not satisfied"
         }
@@ -536,14 +536,14 @@
       "defect": "A bound written before its column keeps the direction of `<`, so `5 < c` reads the rows below 5.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/comparison.rs",
           "find": "            Comparison::Lt => Comparison::Gt,",
           "replace": "            Comparison::Lt => Comparison::Lt,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/comparison.rs",
           "function": "mirrored",
           "category": "postcondition not satisfied"
         }
@@ -553,14 +553,14 @@
       "defect": "A bound written before its column turns `<=` into `>`, losing the rows equal to the bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/comparison.rs",
           "find": "            Comparison::LtEq => Comparison::GtEq,",
           "replace": "            Comparison::LtEq => Comparison::Gt,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/comparison.rs",
           "function": "mirrored",
           "category": "postcondition not satisfied"
         }
@@ -570,14 +570,14 @@
       "defect": "Start a `>` range at its value, which the comparison excludes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/comparison.rs",
           "find": "Comparison::Gt => (successor(&at), successor(&variant))",
           "replace": "Comparison::Gt => (at, successor(&variant))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/comparison.rs",
           "function": "compared_range",
           "category": "postcondition not satisfied"
         }
@@ -825,14 +825,14 @@
       "defect": "`variant` answers `2` where it must answer `1` for `Scalar::Null`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/order.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/order.rs",
           "find": "Scalar::Null => 1,",
           "replace": "Scalar::Null => 2,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/order.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/order.rs",
           "function": "variant",
           "category": "postcondition not satisfied"
         }

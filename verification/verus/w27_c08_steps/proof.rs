@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 #[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
@@ -7,7 +9,7 @@ pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/lex_native.rs"]
 pub mod lex_native;
 
-#[path = "../../../rust/crates/value/src/index_key/ranges_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/ranges_step.rs"]
 mod ranges_step;
 #[path = "../../../rust/crates/cell/src/maintenance/due_runner/tenure_step.rs"]
 mod tenure_step;

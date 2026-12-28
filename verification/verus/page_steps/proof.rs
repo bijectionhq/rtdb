@@ -1,18 +1,19 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
-#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/bound.rs"]
 pub mod bound;
 
 pub mod index_key {
     pub use crate::bound::*;
 }
 
-#[path = "../../../rust/crates/value/src/algebra/heap.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/heap.rs"]
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 

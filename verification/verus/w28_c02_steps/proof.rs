@@ -1,8 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
 #[path = "../../../rust/crates/scalar/src/limbs.rs"]
 mod limbs;
-#[path = "../../../rust/crates/value/src/exact_sum/product.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/exact_sum/product.rs"]
 mod product;
 #[path = "../../../rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs"]
 mod tree_step;

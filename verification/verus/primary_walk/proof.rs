@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_format;
 
@@ -23,7 +24,7 @@ pub mod scalar_order;
 #[path = "../../../rust/crates/value/src/flat_truth.rs"]
 pub mod flat_truth;
 
-#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/bound.rs"]
 pub mod bound;
 
 pub mod index_key { pub use crate::bound::*; }
@@ -37,7 +38,7 @@ pub mod key_walk;
 #[path = "../../../rust/crates/typed-model/src/primary_order.rs"]
 pub mod primary_order;
 
-#[path = "../../../rust/crates/value/src/near_list.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/near_list.rs"]
 pub mod near_list;
 
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/waiting.rs"]

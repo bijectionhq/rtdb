@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/scalar/src/ordered_hex.rs",
     "rust/crates/value/src/ordered_hex.rs",
-    "rust/crates/value/src/object.rs"
+    "rust/crates/storage-encoding/src/object.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -16,11 +16,11 @@
     "proof::fixed::decode_bytes": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::fixed::decode_id": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::fixed::equal_bytes": "rust/crates/scalar/src/ordered_hex/fixed.rs",
-    "proof::object_step::split_key": "rust/crates/value/src/object_step.rs",
-    "proof::object_step::is_rooted": "rust/crates/value/src/object_step.rs",
-    "proof::object_step::same_spelling": "rust/crates/value/src/object_step.rs",
-    "proof::physical::components": "rust/crates/value/src/object/physical.rs",
-    "proof::physical::read_key": "rust/crates/value/src/object/physical.rs",
+    "proof::object_step::split_key": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::object_step::is_rooted": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::object_step::same_spelling": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::physical::components": "rust/crates/storage-encoding/src/object/physical.rs",
+    "proof::physical::read_key": "rust/crates/storage-encoding/src/object/physical.rs",
     "proof::lex::before_is_precedes": "rust/crates/scalar/src/lex.rs",
     "proof::shortest::count": "rust/crates/scalar/src/ordered_hex/shortest.rs",
     "proof::shortest::push_digits": "rust/crates/scalar/src/ordered_hex/shortest.rs",
@@ -110,14 +110,14 @@
       "defect": "The reader replaces the parsed database with the nil UUID.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/object/physical.rs",
+          "file": "rust/crates/storage-encoding/src/object/physical.rs",
           "find": "    Some((database, sequence))\n",
           "replace": "    Some(([0u8; 16], sequence))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/object/physical.rs",
+          "file": "rust/crates/storage-encoding/src/object/physical.rs",
           "function": "read_key",
           "category": "postcondition not satisfied"
         }
@@ -127,14 +127,14 @@
       "defect": "A valid database prefix licenses an invalid sequence suffix.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/object/physical.rs",
+          "file": "rust/crates/storage-encoding/src/object/physical.rs",
           "find": "let Some(sequence) = number else { return None; };",
           "replace": "let Some(sequence) = number else { return Some((database, 0)); };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/object/physical.rs",
+          "file": "rust/crates/storage-encoding/src/object/physical.rs",
           "function": "read_key",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "The reader refuses even the exact writer image of the database and sequence.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/object/physical.rs",
+          "file": "rust/crates/storage-encoding/src/object/physical.rs",
           "find": "    Some((database, sequence))\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/object/physical.rs",
+          "file": "rust/crates/storage-encoding/src/object/physical.rs",
           "function": "read_key",
           "category": "postcondition not satisfied"
         }

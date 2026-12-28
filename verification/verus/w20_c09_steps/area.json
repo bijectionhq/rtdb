@@ -2,7 +2,7 @@
   "summary": "Pure decisions for feed pages, exact sums, believed rows, join traversals, encounter searches and Top-K heaps.",
   "caller_sources": [
     "rust/crates/adapter-feeds/src/feeds/feed.rs",
-    "rust/crates/value/src/exact_sum.rs",
+    "rust/crates/storage-encoding/src/exact_sum.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/believed.rs",
     "rust/crates/typed-model/src/operators/query/resumable/equality.rs",
     "rust/crates/geometry/src/encounters.rs",
@@ -36,21 +36,21 @@
     "proof::batch_order::closes": "rust/crates/adapter-feeds/src/feeds/batch_order.rs",
     "proof::page_end::before_stop": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
     "proof::page_end::group_step": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
-    "proof::sum_step::wide_integer": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::read_integer": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::no_contributors": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::wide_integer": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::read_integer": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::no_contributors": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
     "proof::laws::an_integer_survives_the_coefficient_width": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::a_merged_sum_is_empty_exactly_when_both_parts_are_empty": "verification/verus/w20_c09_steps/laws.rs",
-    "proof::sum_step::special_text": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::exponent_of": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::is_negative": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::contributors_of": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::scale_gap": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::fits_low_half": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::is_zero": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::whole_digits": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::narrowed_digits": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::signed_number": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::special_text": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::exponent_of": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::is_negative": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::contributors_of": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::scale_gap": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::fits_low_half": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::is_zero": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::whole_digits": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::narrowed_digits": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::signed_number": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
     "proof::believed_step::is_open": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
     "proof::believed_step::earlier_settled": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
     "proof::believed_step::position_of": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
@@ -114,9 +114,9 @@
     "proof::laws::an_admitted_heap_can_stage_one_more_source": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::each_batch_precedes_the_next": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::sources_stay_within_the_kept_rows": "verification/verus/w20_c09_steps/laws.rs",
-    "proof::sum_step::changed_count": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::weighted_negative": "rust/crates/value/src/exact_sum/sum_step.rs",
-    "proof::sum_step::sum_fits": "rust/crates/value/src/exact_sum/sum_step.rs"
+    "proof::sum_step::changed_count": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::weighted_negative": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
+    "proof::sum_step::sum_fits": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs"
   },
   "controls": {
     "w20_c09_forget_the_prefix_limit": {
@@ -701,18 +701,18 @@
     },
     "a_negative_integer_is_zero_extended": {
       "defect": "A negative coefficient becomes a large positive addend.",
-      "mutate": [{"file":"rust/crates/value/src/exact_sum/sum_step.rs", "find":"[value as u64, high, sign, sign]", "replace":"[value as u64, high, 0, 0]"}],
-      "expect": [{"file":"rust/crates/value/src/exact_sum/sum_step.rs", "function":"wide_integer", "category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/storage-encoding/src/exact_sum/sum_step.rs", "find":"[value as u64, high, sign, sign]", "replace":"[value as u64, high, 0, 0]"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/exact_sum/sum_step.rs", "function":"wide_integer", "category":"postcondition not satisfied"}]
     },
     "a_damaged_fourth_limb_passes": {
       "defect": "The reader checks the third limb twice.",
-      "mutate": [{"file":"rust/crates/value/src/exact_sum/sum_step.rs", "find":"if !fits_low_half(high, third, fourth)", "replace":"if !fits_low_half(high, third, third)"}],
-      "expect": [{"file":"rust/crates/value/src/exact_sum/sum_step.rs", "function":"read_integer", "category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/storage-encoding/src/exact_sum/sum_step.rs", "find":"if !fits_low_half(high, third, fourth)", "replace":"if !fits_low_half(high, third, third)"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/exact_sum/sum_step.rs", "function":"read_integer", "category":"postcondition not satisfied"}]
     },
     "one_contributor_counts_as_empty": {
       "defect": "A first decimal zero produces a null total.",
-      "mutate": [{"file":"rust/crates/value/src/exact_sum/sum_step.rs", "find":"bool { contributors == 0 }", "replace":"bool { contributors <= 1 }"}],
-      "expect": [{"file":"rust/crates/value/src/exact_sum/sum_step.rs", "function":"no_contributors", "category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/storage-encoding/src/exact_sum/sum_step.rs", "find":"bool { contributors == 0 }", "replace":"bool { contributors <= 1 }"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/exact_sum/sum_step.rs", "function":"no_contributors", "category":"postcondition not satisfied"}]
     },
     "a_coefficient_is_read_from_the_wrong_limb": {
       "defect": "Both low limbs use the least significant bits.",
@@ -728,14 +728,14 @@
       "defect": "Names a negative infinity as the positive one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "else { SpecialText::NegativeInfinite }",
           "replace": "else { SpecialText::Infinite }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "special_text",
           "category": "postcondition not satisfied"
         }
@@ -745,14 +745,14 @@
       "defect": "Forgets the weight of the lowest bit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "    low as i64 - unit as i64\n",
           "replace": "    low as i64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "exponent_of",
           "category": "postcondition not satisfied"
         }
@@ -762,14 +762,14 @@
       "defect": "Takes the least number for a positive one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "    top >= 0x8000_0000_0000_0000\n}\n\n/// The contributors",
           "replace": "    top > 0x8000_0000_0000_0000\n}\n\n/// The contributors"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "is_negative",
           "category": "postcondition not satisfied"
         }
@@ -779,14 +779,14 @@
       "defect": "A full count starts again at zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "if more > u64::MAX - held { u64::MAX }",
           "replace": "if more > u64::MAX - held { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "contributors_of",
           "category": "postcondition not satisfied"
         }
@@ -796,14 +796,14 @@
       "defect": "Leaves a decimal of scale 38 one digit short.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "    38 - scale as u32\n",
           "replace": "    39 - scale as u32\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "scale_gap",
           "category": "postcondition not satisfied"
         }
@@ -813,14 +813,14 @@
       "defect": "Drops the highest limb without a look.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "    third == sign && fourth == sign\n",
           "replace": "    third == sign\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "fits_low_half",
           "category": "postcondition not satisfied"
         }
@@ -830,14 +830,14 @@
       "defect": "Calls a size with a set limb zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "            return false;\n",
           "replace": "            return true;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "is_zero",
           "category": "postcondition not satisfied"
         }
@@ -847,14 +847,14 @@
       "defect": "Finds an empty whole part.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "    if digits > scale {",
           "replace": "    if digits >= scale {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "whole_digits",
           "category": "postcondition not satisfied"
         }
@@ -864,14 +864,14 @@
       "defect": "Keeps the scale after it took the zeros.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "Some((digits - lost, 38 - lost as u8))",
           "replace": "Some((digits - lost, 38))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "narrowed_digits",
           "category": "postcondition not satisfied"
         }
@@ -881,14 +881,14 @@
       "defect": "Loses the sign.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "Some(0 - size as i128)",
           "replace": "Some(size as i128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "signed_number",
           "category": "postcondition not satisfied"
         }
@@ -1272,14 +1272,14 @@
       "defect": "Rejects the finest legal scale.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "if scale > 38 || count < 0",
           "replace": "if scale >= 38 || count < 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "changed_count",
           "category": "postcondition not satisfied"
         }
@@ -1289,14 +1289,14 @@
       "defect": "Reverses the sign of a weighted contribution.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "negative != (delta < 0)",
           "replace": "negative == (delta < 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "weighted_negative",
           "category": "postcondition not satisfied"
         }
@@ -1306,14 +1306,14 @@
       "defect": "Misses overflow when both operands have the same sign.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "find": "negative == is_negative(term) && negative != is_negative(after)",
           "replace": "negative != is_negative(term) && negative != is_negative(after)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs",
           "function": "sum_fits",
           "category": "postcondition not satisfied"
         }

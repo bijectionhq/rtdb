@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/resolve/src/resolver/transaction_sql.rs",
     "rust/crates/tx/src/index_settlement.rs",
-    "rust/crates/value/src/cbor_record.rs"
+    "rust/crates/storage-encoding/src/cbor_record.rs"
   ],
   "flags": [
     "--edition",
@@ -15,7 +15,7 @@
   "required_functions": {
     "proof::transaction_sql_w43_step::reads_here": "rust/crates/resolve/src/resolver/transaction_sql_w43_step.rs",
     "proof::index_settlement_w43_step::needs_routers": "rust/crates/tx/src/index_settlement_w43_step.rs",
-    "proof::cbor_record_w43_step::record_end": "rust/crates/value/src/cbor_record_w43_step.rs"
+    "proof::cbor_record_w43_step::record_end": "rust/crates/storage-encoding/src/cbor_record_w43_step.rs"
   },
   "controls": {
     "w43-a11-transaction-sql-reads-here": {
@@ -56,14 +56,14 @@
       "defect": "Accepts a single trailing byte as the end of the record.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/cbor_record_w43_step.rs",
+          "file": "rust/crates/storage-encoding/src/cbor_record_w43_step.rs",
           "find": "    if remaining == 0 { return Ok(()); }\n",
           "replace": "    if remaining <= 1 { return Ok(()); }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/cbor_record_w43_step.rs",
+          "file": "rust/crates/storage-encoding/src/cbor_record_w43_step.rs",
           "function": "record_end",
           "category": "postcondition not satisfied"
         }

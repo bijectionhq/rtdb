@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/demand.rs"]
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/storage-encoding/src/demand.rs"]
 pub mod demand;
 #[path = "../../../rust/crates/scalar/src/word_bits.rs"]
 pub mod word_bits;

@@ -7,7 +7,7 @@
     "rust/crates/unit-store/src/publication.rs",
     "rust/crates/cell/src/analytical_pool.rs",
     "rust/crates/format/src/hll.rs",
-    "rust/crates/value/src/hll.rs"
+    "rust/crates/storage-encoding/src/hll.rs"
   ],
   "flags": [
     "--edition",
@@ -52,10 +52,10 @@
     "proof::analytical_pool_step::reader_of_slice": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
     "proof::analytical_pool_step::rank_numerator": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
     "proof::analytical_pool_step::next_generation": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
-    "proof::value_hll_step::sketch_length": "rust/crates/value/src/hll/hll_step.rs",
-    "proof::value_hll_step::register_count": "rust/crates/value/src/hll/hll_step.rs",
-    "proof::value_hll_step::unseen_after": "rust/crates/value/src/hll/hll_step.rs",
-    "proof::value_hll_step::estimator": "rust/crates/value/src/hll/hll_step.rs",
+    "proof::value_hll_step::sketch_length": "rust/crates/storage-encoding/src/hll/hll_step.rs",
+    "proof::value_hll_step::register_count": "rust/crates/storage-encoding/src/hll/hll_step.rs",
+    "proof::value_hll_step::unseen_after": "rust/crates/storage-encoding/src/hll/hll_step.rs",
+    "proof::value_hll_step::estimator": "rust/crates/storage-encoding/src/hll/hll_step.rs",
     "proof::hll_step::sketch_charge": "rust/crates/format/src/hll/hll_step.rs",
     "proof::hll_step::range_fits": "rust/crates/format/src/hll/hll_step.rs",
     "proof::hll_step::is_put": "rust/crates/format/src/hll/hll_step.rs",
@@ -670,14 +670,14 @@
       "defect": "Makes a sketch of a size that none has.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hll/hll_step.rs",
+          "file": "rust/crates/storage-encoding/src/hll/hll_step.rs",
           "find": "    if bits.is_none() { None } else { count.checked_mul(4) }\n",
           "replace": "    count.checked_mul(4)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hll/hll_step.rs",
+          "file": "rust/crates/storage-encoding/src/hll/hll_step.rs",
           "function": "sketch_length",
           "category": "postcondition not satisfied"
         }
@@ -687,14 +687,14 @@
       "defect": "Counts half of the registers.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hll/hll_step.rs",
+          "file": "rust/crates/storage-encoding/src/hll/hll_step.rs",
           "find": "    bytes / 4\n",
           "replace": "    bytes / 8\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hll/hll_step.rs",
+          "file": "rust/crates/storage-encoding/src/hll/hll_step.rs",
           "function": "register_count",
           "category": "postcondition not satisfied"
         }
@@ -704,14 +704,14 @@
       "defect": "Counts a register that saw something.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hll/hll_step.rs",
+          "file": "rust/crates/storage-encoding/src/hll/hll_step.rs",
           "find": "    if register == 0 && unseen",
           "replace": "    if register != 0 && unseen"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hll/hll_step.rs",
+          "file": "rust/crates/storage-encoding/src/hll/hll_step.rs",
           "function": "unseen_after",
           "category": "postcondition not satisfied"
         }
@@ -721,14 +721,14 @@
       "defect": "Reads a full sketch by its unseen registers.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/hll/hll_step.rs",
+          "file": "rust/crates/storage-encoding/src/hll/hll_step.rs",
           "find": "if unseen == 0 { Estimator::Mean } else { Estimator::Unseen }",
           "replace": "Estimator::Unseen"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/hll/hll_step.rs",
+          "file": "rust/crates/storage-encoding/src/hll/hll_step.rs",
           "function": "estimator",
           "category": "postcondition not satisfied"
         }

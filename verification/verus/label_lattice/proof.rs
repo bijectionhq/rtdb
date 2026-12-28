@@ -1,10 +1,11 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/field.rs"]
 mod field;
-#[path = "../../../rust/crates/value/src/tag_marks.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/tag_marks.rs"]
 mod tag_marks;
 #[path = "../../../rust/crates/format/src/label_slots.rs"]
 mod label_slots;
@@ -15,9 +16,9 @@ mod lattice;
 
 mod laws;
 
-#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/cut.rs"]
 pub mod algebra_cut;
-#[path = "../../../rust/crates/value/src/algebra/join.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/join.rs"]
 pub mod algebra_join;
 pub mod algebra { pub use crate::algebra_cut as cut; pub use crate::algebra_join as join; }
 #[path = "../../../rust/crates/scalar/src/lex.rs"]

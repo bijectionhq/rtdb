@@ -62,9 +62,9 @@
     "proof::laws::a_walk_that_gives_keys_up_is_sound_before_them": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_walk_misses_nothing": "verification/verus/primary_walk/laws.rs",
     "proof::laws::every_step_keeps_every_key": "verification/verus/primary_walk/laws.rs",
-    "proof::bound::below_successor": "rust/crates/value/src/index_key/bound.rs",
-    "proof::bound::extension_is_not_before": "rust/crates/value/src/index_key/bound.rs",
-    "proof::bound::successor": "rust/crates/value/src/index_key/bound.rs",
+    "proof::bound::below_successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
+    "proof::bound::extension_is_not_before": "rust/crates/storage-encoding/src/index_key/bound.rs",
+    "proof::bound::successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
     "proof::key_walk::begun": "rust/crates/typed-model/src/key_walk.rs",
     "proof::key_walk::compared": "rust/crates/typed-model/src/key_walk.rs",
     "proof::laws::an_id_condition_is_its_key_condition": "verification/verus/primary_walk/laws.rs",
@@ -97,15 +97,15 @@
     "proof::key_bound::in_payload": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::a_range_of_one_type": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::precedes": "rust/crates/format/src/key_bound.rs",
-    "proof::near_list::through": "rust/crates/value/src/near_list.rs",
-    "proof::near_list::a_tie_leads_as_its_twin": "rust/crates/value/src/near_list.rs",
-    "proof::near_list::ties_chain": "rust/crates/value/src/near_list.rs",
-    "proof::near_list::held_but_the_last": "rust/crates/value/src/near_list.rs",
-    "proof::near_list::held_with_one_more": "rust/crates/value/src/near_list.rs",
-    "proof::near_list::join": "rust/crates/value/src/near_list.rs",
-    "proof::near_list::arrange": "rust/crates/value/src/near_list.rs",
-    "proof::near_list::take": "rust/crates/value/src/near_list.rs",
-    "proof::near_list::cut_to": "rust/crates/value/src/near_list.rs",
+    "proof::near_list::through": "rust/crates/storage-encoding/src/near_list.rs",
+    "proof::near_list::a_tie_leads_as_its_twin": "rust/crates/storage-encoding/src/near_list.rs",
+    "proof::near_list::ties_chain": "rust/crates/storage-encoding/src/near_list.rs",
+    "proof::near_list::held_but_the_last": "rust/crates/storage-encoding/src/near_list.rs",
+    "proof::near_list::held_with_one_more": "rust/crates/storage-encoding/src/near_list.rs",
+    "proof::near_list::join": "rust/crates/storage-encoding/src/near_list.rs",
+    "proof::near_list::arrange": "rust/crates/storage-encoding/src/near_list.rs",
+    "proof::near_list::take": "rust/crates/storage-encoding/src/near_list.rs",
+    "proof::near_list::cut_to": "rust/crates/storage-encoding/src/near_list.rs",
     "proof::waiting::comes_before_what_does_not": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
     "proof::waiting::a_walk_orders_its_keys": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
     "proof::waiting::is_ahead": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
@@ -118,8 +118,8 @@
     "proof::waiting::Waiting::take": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
     "proof::waiting::Waiting::give_up": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
     "proof::laws::the_next_settled_keys_resolve": "verification/verus/primary_walk/laws.rs",
-    "proof::near_list::one_order_then_another": "rust/crates/value/src/near_list.rs",
-    "proof::near_list::an_item_is_held": "rust/crates/value/src/near_list.rs",
+    "proof::near_list::one_order_then_another": "rust/crates/storage-encoding/src/near_list.rs",
+    "proof::near_list::an_item_is_held": "rust/crates/storage-encoding/src/near_list.rs",
     "proof::waiting::the_rows_of_a_join": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
     "proof::nomination::sooner_is_an_order": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
     "proof::nomination::pages_are_ordered": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
@@ -878,14 +878,14 @@
       "defect": "Each key that waits takes a new one with it as it is passed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/near_list.rs",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
           "find": "if twin { let _ = other.pop(); }",
           "replace": "let _ = other.pop();"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/near_list.rs",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
           "function": "join",
           "category": "assertion failed"
         }
@@ -895,19 +895,19 @@
       "defect": "A key that waits already joins once more.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/near_list.rs",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
           "find": "let twin = held_first && !test(&list[list.len() - 1], &other[other.len() - 1]);",
           "replace": "let twin = false;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/near_list.rs",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
           "function": "join",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/value/src/near_list.rs",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
           "function": "join",
           "category": "precondition not satisfied"
         }
@@ -917,14 +917,14 @@
       "defect": "A list of two items is taken for ordered.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/near_list.rs",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
           "find": "if items.len() <= 1 {",
           "replace": "if items.len() <= 2 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/near_list.rs",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
           "function": "arrange",
           "category": "postcondition not satisfied"
         }
@@ -934,14 +934,14 @@
       "defect": "Only the first of the items asked for is taken.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/near_list.rs",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
           "find": "while out.len() < count {",
           "replace": "while out.len() < count && out.len() < 1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/near_list.rs",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -951,14 +951,14 @@
       "defect": "A list that is cut keeps the wrong number of items.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/near_list.rs",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
           "find": "let gone = if keep < list.len() { list.len() - keep } else { 0 };",
           "replace": "let gone = if keep < list.len() { keep } else { 0 };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/near_list.rs",
+          "file": "rust/crates/storage-encoding/src/near_list.rs",
           "function": "cut_to",
           "category": "postcondition not satisfied"
         }

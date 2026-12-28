@@ -1,3 +1,4 @@
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 #[path = "../../../rust/crates/erase-ledger/src/mark_step.rs"]
 mod mark;
@@ -31,7 +32,7 @@ fn a_fenced_publication_never_lands(before: u64, moved: u64, Ghost(staged): Ghos
 
 }
 
-#[path = "../../../rust/crates/value/src/algebra/join.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/join.rs"]
 pub mod algebra_join;
 pub mod algebra { pub use crate::algebra_join as join; }
 

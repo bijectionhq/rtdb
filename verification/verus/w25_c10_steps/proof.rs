@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_plan;
 extern crate self as rtdb_value;
 
@@ -14,7 +15,7 @@ mod cadence;
 #[path = "../../../rust/crates/cell-registers/src/passes/due_step.rs"]
 mod due_step;
 
-#[path = "../../../rust/crates/value/src/budget.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/budget.rs"]
 pub mod budget;
 #[path = "../../../rust/crates/budget/src/traffic_lane/lanes.rs"]
 mod lanes;

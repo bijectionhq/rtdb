@@ -36,7 +36,7 @@ pub mod text_order;
 pub mod varint;
 #[path = "../../../../rust/crates/value/src/submessage.rs"]
 mod submessage;
-#[path = "../../../../rust/crates/value/src/schema/frame.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/schema/frame.rs"]
 pub mod schema;
 #[path = "../../../../rust/crates/history/src/entry/placement.rs"]
 mod placement;
@@ -52,11 +52,11 @@ mod checkpoint;
 mod cut_wire;
 #[path = "../../../../rust/crates/fold-persisted/src/sections/catalog/head_wire.rs"]
 mod head_wire;
-#[path = "../../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/coord/line.rs"]
 pub mod coord;
 #[path = "../../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../../rust/crates/value/src/position/key.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/position/key.rs"]
 pub mod position;
 #[path = "../../../../rust/crates/fold-persisted/src/sections/catalog/cut.rs"]
 pub mod sections;

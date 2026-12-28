@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/budget.rs"]
+extern crate self as rtdb_storage_encoding;
+
+#[path = "../../../rust/crates/storage-encoding/src/budget.rs"]
 mod budget;
 
 #[path = "../../../rust/crates/log/src/append_capacity_step.rs"]

@@ -8,6 +8,7 @@ mod tasks;
 pub(crate) mod readback;
 #[path = "../../../rust/crates/scalar/src/ordered_hex/fixed.rs"]
 pub mod fixed;
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
@@ -18,7 +19,7 @@ pub mod text_order;
 pub mod ordered_hex { pub use crate::fixed; }
 #[path = "../../../rust/crates/catalog/src/page_names/address.rs"]
 mod address;
-#[path = "../../../rust/crates/value/src/object/path.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/object/path.rs"]
 pub mod key_path;
 pub mod object { pub use crate::key_path as path; }
 #[path = "../../../rust/crates/blob/src/key/path.rs"]

@@ -1,10 +1,11 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/cut.rs"]
 pub mod algebra_cut;
-#[path = "../../../rust/crates/value/src/algebra/heap.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/heap.rs"]
 pub mod algebra_heap;
 pub mod algebra { pub use crate::{algebra_cut as cut, algebra_heap as heap}; }
 

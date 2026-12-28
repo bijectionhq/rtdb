@@ -1,12 +1,13 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
 #[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
-#[path = "../../../rust/crates/value/src/span_walk.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/span_walk.rs"]
 mod span_walk;
 #[path = "../../../rust/crates/blob/src/object/listing.rs"]
 mod listing;
@@ -16,7 +17,7 @@ mod listing_walk;
 mod key_page;
 #[path = "../../../rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs"]
 mod unit_order;
-#[path = "../../../rust/crates/value/src/page.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/page.rs"]
 pub mod page;
 
 mod laws;

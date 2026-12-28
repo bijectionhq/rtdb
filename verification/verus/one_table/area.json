@@ -7,14 +7,14 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::keyed::first_in_bounds": "rust/crates/value/src/keyed.rs",
-    "proof::keyed::first_passing": "rust/crates/value/src/keyed.rs",
+    "proof::keyed::first_in_bounds": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::first_passing": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::laws::ordered_search": "verification/verus/one_table/laws.rs",
-    "proof::keyed::alter": "rust/crates/value/src/keyed.rs",
+    "proof::keyed::alter": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::laws::two_edits_in_order": "verification/verus/one_table/laws.rs",
-    "proof::keyed::change_one": "rust/crates/value/src/keyed.rs",
-    "proof::keyed::map_probe": "rust/crates/value/src/keyed.rs",
-    "proof::keyed::map_replace": "rust/crates/value/src/keyed.rs",
+    "proof::keyed::change_one": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::laws::standard_read_after_replace": "verification/verus/one_table/laws.rs",
     "proof::laws::standard_replacements": "verification/verus/one_table/laws.rs",
     "proof::laws::standard_map_frame": "verification/verus/one_table/laws.rs",
@@ -28,14 +28,14 @@
       "defect": "A valid interval is scanned but the first accepted entry is discarded.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "    found\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "first_in_bounds",
           "category": "postcondition not satisfied"
         }
@@ -45,14 +45,14 @@
       "defect": "The first passing entry ends the scan without returning the matching pair.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "if passes { return Some(entry); }",
           "replace": "if passes { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "first_passing",
           "category": "postcondition not satisfied"
         }
@@ -139,14 +139,14 @@
       "defect": "The standard lookup always returns a miss.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "    map.get(key)\n}",
           "replace": "    None\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "map_probe",
           "category": "postcondition not satisfied"
         }
@@ -156,14 +156,14 @@
       "defect": "An overwrite is always reported as the first insert.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "    map.insert(key, made)\n}",
           "replace": "    map.insert(key, made);\n    None\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "map_replace",
           "category": "postcondition not satisfied"
         }
@@ -241,7 +241,7 @@
       "defect": "The logical view drops a key even after an insertion.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "if self@.contains_key(key) { Some(self@[key]) } else { None }",
           "replace": "None"
         }
@@ -302,14 +302,14 @@
       "defect": "A refused change answers that it was made.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "            return out;",
           "replace": "            return Ok(());"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "change_one",
           "category": "postcondition not satisfied"
         }
@@ -319,14 +319,14 @@
       "defect": "The changed entry is not put back.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "find": "    tables.set(table, made);\n    Ok(())",
           "replace": "    Ok(())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed.rs",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
           "function": "change_one",
           "category": "postcondition not satisfied"
         }

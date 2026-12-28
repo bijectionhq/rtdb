@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 // Mounted sources name the crates that own the byte order and the page bounds.
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_format;
 
@@ -33,7 +34,7 @@ pub mod scalar_order;
 #[path = "../../../rust/crates/value/src/flat_truth.rs"]
 pub mod flat_truth;
 
-#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/cut.rs"]
 pub mod algebra_cut;
 pub mod algebra { pub use crate::algebra_cut as cut; }
 

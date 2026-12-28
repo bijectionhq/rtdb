@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
@@ -18,13 +19,13 @@ pub mod byte_order_keys;
 pub mod lex_native;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
-#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/ordered.rs"]
 pub mod ordered;
-#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/field.rs"]
 pub mod field;
-#[path = "../../../rust/crates/value/src/index_key/order.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/order.rs"]
 pub mod order;
-#[path = "../../../rust/crates/value/src/index_key/value.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/value.rs"]
 pub mod value;
 pub mod index_key {
     pub use crate::field::{self, Scalar};
@@ -85,9 +86,9 @@ mod count_contributors { pub(crate) use crate::value_bytes::{self, shown_value};
 #[path = "../value_bytes/laws.rs"]
 mod bytes_laws;
 
-#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/bound.rs"]
 pub mod bound;
-#[path = "../../../rust/crates/value/src/algebra/heap.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/heap.rs"]
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 #[path = "../../../rust/crates/typed-model/src/ordered_merge/selection.rs"]
@@ -98,5 +99,8 @@ pub mod page;
 pub mod position;
 
 mod laws;
+
+#[path = "../../../rust/crates/value/src/signed_word.rs"]
+mod signed_word;
 
 fn main() {}

@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_effects;
 extern crate self as rtdb_value;
 
@@ -13,7 +14,7 @@ pub mod plan {
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/lose_run.rs"]
 mod lose_run;
 
-#[path = "../../../rust/crates/value/src/algebra/join.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/join.rs"]
 mod join;
 pub mod algebra {
     pub(crate) use crate::join;

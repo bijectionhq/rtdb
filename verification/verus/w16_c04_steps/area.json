@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/geometry/src/wkb.rs",
     "rust/crates/cell/src/lifecycle/seats/birth.rs",
-    "rust/crates/value/src/keyed.rs",
+    "rust/crates/storage-encoding/src/keyed.rs",
     "rust/crates/cell-registers/src/timing.rs",
     "rust/crates/native-api/src/grpc/session_service.rs",
     "rust/crates/writer/src/pipeline/restore.rs"
@@ -38,10 +38,10 @@
     "proof::birth_step::records_loss_cut": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
     "proof::birth_step::collects_parent": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
     "proof::birth_step::succeeds_loss": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
-    "proof::keyed_step::leaves_room": "rust/crates/value/src/keyed_step.rs",
-    "proof::keyed_step::lower_edge": "rust/crates/value/src/keyed_step.rs",
-    "proof::keyed_step::upper_edge": "rust/crates/value/src/keyed_step.rs",
-    "proof::keyed_step::is_new": "rust/crates/value/src/keyed_step.rs",
+    "proof::keyed_step::leaves_room": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed_step::lower_edge": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed_step::upper_edge": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed_step::is_new": "rust/crates/storage-encoding/src/keyed_step.rs",
     "proof::timing_step::held_millis": "rust/crates/cell-registers/src/timing_step.rs",
     "proof::timing_step::since_epoch": "rust/crates/cell-registers/src/timing_step.rs",
     "proof::timing_step::fault": "rust/crates/cell-registers/src/timing_step.rs",
@@ -67,7 +67,7 @@
     "proof::laws::searches_that_meet_share_no_key": "verification/verus/w16_c04_steps/laws.rs",
     "proof::laws::a_widened_witness_stays_true": "verification/verus/w16_c04_steps/laws.rs",
     "proof::laws::a_charge_grows_with_its_request": "verification/verus/w16_c04_steps/laws.rs",
-    "proof::keyed_step::was_present": "rust/crates/value/src/keyed_step.rs"
+    "proof::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs"
   },
   "controls": {
     "w16_c04_wkb_dimensions": {
@@ -448,14 +448,14 @@
       "defect": "Searches between bounds that have crossed, where a standard map stops the program.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_step.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_step.rs",
           "find": "Some(crossed) => !crossed,",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_step.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_step.rs",
           "function": "leaves_room",
           "category": "postcondition not satisfied"
         }
@@ -465,14 +465,14 @@
       "defect": "Finds the lower bound itself once more.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_step.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_step.rs",
           "find": "Edge::Past(after)",
           "replace": "Edge::Upto(after)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_step.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_step.rs",
           "function": "lower_edge",
           "category": "postcondition not satisfied"
         }
@@ -482,14 +482,14 @@
       "defect": "Passes over the upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_step.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_step.rs",
           "find": "Edge::Upto(through)",
           "replace": "Edge::Past(through)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_step.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_step.rs",
           "function": "upper_edge",
           "category": "postcondition not satisfied"
         }
@@ -499,14 +499,14 @@
       "defect": "Calls an item new that the set held.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_step.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_step.rs",
           "find": "replaced.is_none()",
           "replace": "replaced.is_some()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_step.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_step.rs",
           "function": "is_new",
           "category": "postcondition not satisfied"
         }
@@ -839,14 +839,14 @@
       "defect": "A successful removal reports no change.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/keyed_step.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_step.rs",
           "find": "removed.is_some()",
           "replace": "removed.is_none()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/keyed_step.rs",
+          "file": "rust/crates/storage-encoding/src/keyed_step.rs",
           "function": "was_present",
           "category": "postcondition not satisfied"
         }

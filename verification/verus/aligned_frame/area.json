@@ -1,7 +1,7 @@
 {
   "summary": "RTDBAF01 reads the header and four little-endian offsets per entry from the original frame. Every directory prefix starts at the end of the full directory, carries each row's epoch end into the next row and preserves the first failed check. Successful admission consumes exactly the supplied frame.",
   "caller_sources": [
-    "rust/crates/value/src/aligned.rs"
+    "rust/crates/storage-encoding/src/aligned.rs"
   ],
   "flags": [
     "--edition",
@@ -9,101 +9,101 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::layout::word": "rust/crates/value/src/aligned/layout.rs",
-    "proof::layout::offsets": "rust/crates/value/src/aligned/layout.rs",
-    "proof::layout::header_count": "rust/crates/value/src/aligned/layout.rs",
-    "proof::layout::first_failure": "rust/crates/value/src/aligned/layout.rs",
-    "proof::layout::check_directory": "rust/crates/value/src/aligned/layout.rs",
-    "proof::layout::accepted_row": "rust/crates/value/src/aligned/layout.rs",
-    "proof::layout::borrow_row": "rust/crates/value/src/aligned/layout.rs",
-    "proof::aligned_step::starts_at": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::field_end": "rust/crates/value/src/aligned_step.rs",
-    "proof::aligned_step::zero_padding": "rust/crates/value/src/aligned_step.rs",
-    "proof::layout::read_entry": "rust/crates/value/src/aligned/layout.rs",
-    "proof::layout::read_field": "rust/crates/value/src/aligned/layout.rs",
-    "proof::layout::aligned": "rust/crates/value/src/aligned/layout.rs",
-    "proof::layout::payload": "rust/crates/value/src/aligned/layout.rs",
-    "proof::layout::epoch_end": "rust/crates/value/src/aligned/layout.rs",
-    "proof::layout::capacity": "rust/crates/value/src/aligned/layout.rs"
+    "proof::layout::word": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::offsets": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::header_count": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::first_failure": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::check_directory": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::accepted_row": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::borrow_row": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::aligned_step::starts_at": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::field_end": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::zero_padding": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::layout::read_entry": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::read_field": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::aligned": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::payload": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::epoch_end": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::capacity": "rust/crates/storage-encoding/src/aligned/layout.rs"
   },
   "controls": {
     "a_borrow_exchanges_value_and_label": {
       "defect": "The reader lends the label as the value and the value as the label.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "Some([key_bytes, value_bytes, label_bytes, epoch_bytes])", "replace": "Some([key_bytes, label_bytes, value_bytes, epoch_bytes])"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "borrow_row", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "Some([key_bytes, value_bytes, label_bytes, epoch_bytes])", "replace": "Some([key_bytes, label_bytes, value_bytes, epoch_bytes])"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "borrow_row", "category": "postcondition not satisfied"}]
     },
     "a_complete_last_epoch_is_refused": {
       "defect": "A checked row becomes unavailable when its epoch ends exactly at the frame boundary.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "let stop = epoch_end(epoch, bytes.len())?;", "replace": "let stop = epoch_end(epoch, bytes.len())?;\n    if stop == bytes.len() { return None; }"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "borrow_row", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "let stop = epoch_end(epoch, bytes.len())?;", "replace": "let stop = epoch_end(epoch, bytes.len())?;\n    if stop == bytes.len() { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "borrow_row", "category": "postcondition not satisfied"}]
     },
     "a_later_entry_reuses_the_previous_start": {
       "defect": "The reader ignores the end of the row it just accepted.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "Ok(end) => end,", "replace": "Ok(_end) => cursor,"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "check_directory", "category": "invariant not satisfied at end of loop body"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "Ok(end) => end,", "replace": "Ok(_end) => cursor,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "check_directory", "category": "invariant not satisfied at end of loop body"}]
     },
     "trailing_bytes_are_ignored": {
       "defect": "The last row can end before the end of the supplied frame.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "aligned_step::consumed(cursor, bytes.len())", "replace": "aligned_step::consumed(cursor, cursor)"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "check_directory", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "aligned_step::consumed(cursor, bytes.len())", "replace": "aligned_step::consumed(cursor, cursor)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "check_directory", "category": "postcondition not satisfied"}]
     },
     "a_bad_prefix_is_reported_as_truncation": {
       "defect": "An invalid field or nonzero padding loses its original refusal.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "                return Err(error);", "replace": "                return Err(FrameError::Bounds);"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "check_directory", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "                return Err(error);", "replace": "                return Err(FrameError::Bounds);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "check_directory", "category": "postcondition not satisfied"}]
     },
     "a_word_is_big_endian": {
       "defect": "The reader reverses the four original bytes before decoding a directory word.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "u32::from_le_bytes(field)", "replace": "u32::from_le_bytes([field[3], field[2], field[1], field[0]])"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "word", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "u32::from_le_bytes(field)", "replace": "u32::from_le_bytes([field[3], field[2], field[1], field[0]])"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "word", "category": "postcondition not satisfied"}]
     },
     "the_last_two_offsets_are_swapped": {
       "defect": "The directory supplies the value and label ends in the opposite order.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "word(entry, 8)?, word(entry, 12)?", "replace": "word(entry, 12)?, word(entry, 8)?"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "offsets", "category": "assertion failed"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "word(entry, 8)?, word(entry, 12)?", "replace": "word(entry, 12)?, word(entry, 8)?"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "offsets", "category": "assertion failed"}]
     },
     "the_version_supplies_the_row_count": {
       "defect": "Every valid header advertises one row regardless of its count word.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "    word(bytes, 12)\n", "replace": "    word(bytes, 8)\n"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "header_count", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "    word(bytes, 12)\n", "replace": "    word(bytes, 8)\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "header_count", "category": "postcondition not satisfied"}]
     },
     "a_gap_precedes_the_next_key": {
       "defect": "The reader loses the preceding row's cursor and accepts a gap.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "starts_at(offsets[0], cursor)", "replace": "starts_at(offsets[0], offsets[0])"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "read_entry", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "starts_at(offsets[0], cursor)", "replace": "starts_at(offsets[0], offsets[0])"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "read_entry", "category": "postcondition not satisfied"}]
     },
     "the_label_ends_with_the_value": {
       "defect": "The value's exclusive end is reused as the label end.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "read_field(bytes, label, offsets[3])?", "replace": "read_field(bytes, label, offsets[2])?"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "read_entry", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "read_field(bytes, label, offsets[3])?", "replace": "read_field(bytes, label, offsets[2])?"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "read_entry", "category": "postcondition not satisfied"}]
     },
     "the_epoch_escapes_the_supplied_bytes": {
       "defect": "An otherwise complete entry consumes an epoch beyond the frame.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "match epoch_end(epoch, bytes.len())", "replace": "match epoch_end(epoch, usize::MAX)"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "read_entry", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "match epoch_end(epoch, bytes.len())", "replace": "match epoch_end(epoch, usize::MAX)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "read_entry", "category": "postcondition not satisfied"}]
     },
     "nonzero_padding_is_ignored": {
       "defect": "The padding check ignores every nonempty span.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "if !aligned_step::zero_padding(padding) {", "replace": "if end == next && !aligned_step::zero_padding(padding) {"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "read_field", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "if !aligned_step::zero_padding(padding) {", "replace": "if end == next && !aligned_step::zero_padding(padding) {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "read_field", "category": "postcondition not satisfied"}]
     },
     "a_reversed_field_is_truncation": {
       "defect": "A decreasing offset reports the wrong refusal.",
-      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "if !aligned_step::field_end(cursor, end) {\n        return Err(FrameError::Directory);", "replace": "if !aligned_step::field_end(cursor, end) {\n        return Err(FrameError::Bounds);"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "read_field", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "if !aligned_step::field_end(cursor, end) {\n        return Err(FrameError::Directory);", "replace": "if !aligned_step::field_end(cursor, end) {\n        return Err(FrameError::Bounds);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "read_field", "category": "postcondition not satisfied"}]
     },
     "wrong_aligned": {
       "defect": "An aligned field consumes seven extra bytes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned/layout.rs",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
           "find": "Some(rounded - rounded % 8)",
           "replace": "Some(rounded)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned/layout.rs",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
           "function": "aligned",
           "category": "postcondition not satisfied"
         }
@@ -113,14 +113,14 @@
       "defect": "The directory starts at byte zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned/layout.rs",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
           "find": "count.checked_mul(ENTRY)?.checked_add(HEADER)?",
           "replace": "count.checked_mul(ENTRY)?"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned/layout.rs",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
           "function": "payload",
           "category": "postcondition not satisfied"
         }
@@ -130,14 +130,14 @@
       "defect": "An epoch ending at the last byte is refused.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned/layout.rs",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
           "find": "if end > limit",
           "replace": "if end >= limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned/layout.rs",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
           "function": "epoch_end",
           "category": "postcondition not satisfied"
         }
@@ -147,14 +147,14 @@
       "defect": "A relocation leaves too little alignment slack.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/aligned/layout.rs",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
           "find": "size.checked_add(7)",
           "replace": "size.checked_add(6)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/aligned/layout.rs",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
           "function": "capacity",
           "category": "postcondition not satisfied"
         }

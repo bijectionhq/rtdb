@@ -1,7 +1,7 @@
 {
   "summary": "Prove canonical entry bytes and family admission, physical page partition, budgeted installation, exact fork re-emission and preservation of register lookup.",
   "caller_sources": [
-    "rust/crates/value/src/schema.rs",
+    "rust/crates/storage-encoding/src/schema.rs",
     "rust/crates/history/src/entry.rs",
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
@@ -14,11 +14,11 @@
   ],
   "required_functions": {
     "proof::gate": "verification/verus/entry/proof.rs",
-    "proof::schema::Framed::from_parts": "rust/crates/value/src/schema/frame.rs",
-    "proof::schema::Framed::family": "rust/crates/value/src/schema/frame.rs",
-    "proof::schema::Framed::schema": "rust/crates/value/src/schema/frame.rs",
-    "proof::schema::Framed::bytes": "rust/crates/value/src/schema/frame.rs",
-    "proof::schema::Framed::open_as": "rust/crates/value/src/schema/frame.rs",
+    "proof::schema::Framed::from_parts": "rust/crates/storage-encoding/src/schema/frame.rs",
+    "proof::schema::Framed::family": "rust/crates/storage-encoding/src/schema/frame.rs",
+    "proof::schema::Framed::schema": "rust/crates/storage-encoding/src/schema/frame.rs",
+    "proof::schema::Framed::bytes": "rust/crates/storage-encoding/src/schema/frame.rs",
+    "proof::schema::Framed::open_as": "rust/crates/storage-encoding/src/schema/frame.rs",
     "proof::wire::framed": "rust/crates/history/src/entry/wire.rs",
     "proof::wire::append": "rust/crates/history/src/entry/wire.rs",
     "proof::wire::encode": "rust/crates/history/src/entry/wire.rs",
@@ -568,14 +568,14 @@
       "defect": "Open a family under an unrelated schema identity.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "find": "if self.schema.0 != schema.0",
           "replace": "if false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "function": "open_as",
           "category": "assertion failed"
         }
@@ -585,14 +585,14 @@
       "defect": "Report a descriptor mismatch when the family itself differs.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "find": "return Err(Mismatch::Family);",
           "replace": "return Err(Mismatch::Schema);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "function": "open_as",
           "category": "postcondition not satisfied"
         }
@@ -602,14 +602,14 @@
       "defect": "Drop the body of an otherwise valid section.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "find": "Ok(self.bytes())",
           "replace": "Ok(&[])"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "function": "open_as",
           "category": "postcondition not satisfied"
         }
@@ -823,14 +823,14 @@
       "defect": "`bytes` always ends with the answer `&[]`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "find": "pub fn bytes(&self) -> &[u8] { self.bytes.as_slice() }",
           "replace": "pub fn bytes(&self) -> &[u8] { &[] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }
@@ -874,14 +874,14 @@
       "defect": "A frame is made without its bytes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "find": "Self { family, schema, bytes }",
           "replace": "{ let _ = bytes; Self { family, schema, bytes: Vec::new() } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "function": "from_parts",
           "category": "postcondition not satisfied"
         }
@@ -891,14 +891,14 @@
       "defect": "A frame names no family.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "find": "{ self.family.as_str() }",
           "replace": "{ \"\" }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "function": "family",
           "category": "postcondition not satisfied"
         }
@@ -908,14 +908,14 @@
       "defect": "A frame tells no schema.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "find": "{ self.schema }",
           "replace": "{ SchemaId([0; 32]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/schema/frame.rs",
+          "file": "rust/crates/storage-encoding/src/schema/frame.rs",
           "function": "schema",
           "category": "postcondition not satisfied"
         }

@@ -186,7 +186,7 @@
       "defect": "The keys of bytes sort after those of instants, and the values before them.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/field.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
           "find": "        Key::Binary(_) => 6u8,\n        Key::Timestamp(_) => 7u8,",
           "replace": "        Key::Binary(_) => 7u8,\n        Key::Timestamp(_) => 6u8,"
         }
@@ -203,7 +203,7 @@
       "defect": "The keys of integers fall where the numbers rise.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/field.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
           "find": "        (Key::Int64(x), Key::Int64(y)) => x < y,",
           "replace": "        (Key::Int64(x), Key::Int64(y)) => x > y,"
         }

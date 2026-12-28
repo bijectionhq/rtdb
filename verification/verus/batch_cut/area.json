@@ -2,8 +2,8 @@
   "summary": "The one cut that the cursors of a batch name. The batch is refused exactly where two of them name different cuts or one names another database, in any order, and a ranked page among them is told that it has ended.",
   "caller_sources": [
     "rust/crates/typed-model/src/read/page_cuts.rs",
-    "rust/crates/value/src/coord/cut.rs",
-    "rust/crates/value/src/coord/line.rs"
+    "rust/crates/storage-encoding/src/coord/cut.rs",
+    "rust/crates/storage-encoding/src/coord/line.rs"
   ],
   "flags": [
     "--no-external-by-default"

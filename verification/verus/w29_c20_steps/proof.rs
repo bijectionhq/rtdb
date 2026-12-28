@@ -8,7 +8,7 @@ mod construction_w29_step;
 mod offset_w29_step;
 #[path = "../../../rust/crates/value/src/diagnostics_w29_step.rs"]
 mod diagnostics_w29_step;
-#[path = "../../../rust/crates/value/src/exact_sum/exact_sum_w29_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs"]
 mod exact_sum_w29_step;
 #[path = "../../../rust/crates/typed-memory/src/durable/local_w29_step.rs"]
 mod local_w29_step;

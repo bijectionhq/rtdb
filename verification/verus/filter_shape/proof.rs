@@ -1,12 +1,13 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
-#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/bound.rs"]
 pub mod bound;
 #[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;
@@ -20,13 +21,13 @@ pub mod byte_order_keys;
 pub mod lex_native;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
-#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/ordered.rs"]
 pub mod ordered;
-#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/field.rs"]
 pub mod field;
-#[path = "../../../rust/crates/value/src/index_key/order.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/order.rs"]
 pub mod order;
-#[path = "../../../rust/crates/value/src/index_key/value.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/value.rs"]
 pub mod value;
 pub mod index_key {
     pub use crate::bound::*;
@@ -34,7 +35,7 @@ pub mod index_key {
     pub use crate::value::{self, FieldValue};
     pub use crate::order::compare_scalars;
 }
-#[path = "../../../rust/crates/value/src/algebra/heap.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/heap.rs"]
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 
@@ -123,5 +124,8 @@ pub mod number_form;
 pub mod shape;
 
 mod laws;
+
+#[path = "../../../rust/crates/value/src/signed_word.rs"]
+mod signed_word;
 
 fn main() {}

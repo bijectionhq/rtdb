@@ -30,17 +30,17 @@
     "proof::account::a_sum_is_the_total": "rust/crates/typed-model/src/bound/account.rs",
     "proof::account::lease_from": "rust/crates/typed-model/src/bound/account.rs",
     "proof::account::refusal": "rust/crates/typed-model/src/bound/account.rs",
-    "proof::tally::numbers_are_orderly": "rust/crates/value/src/tally.rs",
-    "proof::tally::one_leaves_the_listing": "rust/crates/value/src/tally.rs",
-    "proof::tally::one_leaves_the_sum": "rust/crates/value/src/tally.rs",
-    "proof::tally::listings_agree": "rust/crates/value/src/tally.rs",
-    "proof::tally::any_listing_totals": "rust/crates/value/src/tally.rs",
-    "proof::tally::nothing_totals_nothing": "rust/crates/value/src/tally.rs",
-    "proof::tally::a_key_leaves": "rust/crates/value/src/tally.rs",
-    "proof::tally::a_key_is_set": "rust/crates/value/src/tally.rs",
-    "proof::tally::held_at": "rust/crates/value/src/tally.rs",
-    "proof::tally::give": "rust/crates/value/src/tally.rs",
-    "proof::tally::take": "rust/crates/value/src/tally.rs",
+    "proof::tally::numbers_are_orderly": "rust/crates/storage-encoding/src/tally.rs",
+    "proof::tally::one_leaves_the_listing": "rust/crates/storage-encoding/src/tally.rs",
+    "proof::tally::one_leaves_the_sum": "rust/crates/storage-encoding/src/tally.rs",
+    "proof::tally::listings_agree": "rust/crates/storage-encoding/src/tally.rs",
+    "proof::tally::any_listing_totals": "rust/crates/storage-encoding/src/tally.rs",
+    "proof::tally::nothing_totals_nothing": "rust/crates/storage-encoding/src/tally.rs",
+    "proof::tally::a_key_leaves": "rust/crates/storage-encoding/src/tally.rs",
+    "proof::tally::a_key_is_set": "rust/crates/storage-encoding/src/tally.rs",
+    "proof::tally::held_at": "rust/crates/storage-encoding/src/tally.rs",
+    "proof::tally::give": "rust/crates/storage-encoding/src/tally.rs",
+    "proof::tally::take": "rust/crates/storage-encoding/src/tally.rs",
     "proof::pool::size": "rust/crates/typed-model/src/bound/pool.rs",
     "proof::laws::a_refused_spend_does_not_fit": "verification/verus/bound_account/laws.rs",
     "proof::laws::a_loan_folds_back": "verification/verus/bound_account/laws.rs",
@@ -497,14 +497,14 @@
       "defect": "An owner who is given nothing is listed with 0, and a list with a 0 cannot be read back.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tally.rs",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
           "find": "    if amount == 0 { return; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tally.rs",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
           "function": "give",
           "category": "postcondition not satisfied"
         }
@@ -514,14 +514,14 @@
       "defect": "An owner who is left with nothing stays listed with 0.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tally.rs",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
           "find": "if held <= amount {",
           "replace": "if held < amount {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tally.rs",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -565,14 +565,14 @@
       "defect": "`held_at` answers `0` where it must answer `*amount` for `Some(amount)`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tally.rs",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
           "find": "Some(amount) => *amount,",
           "replace": "Some(amount) => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tally.rs",
+          "file": "rust/crates/storage-encoding/src/tally.rs",
           "function": "held_at",
           "category": "postcondition not satisfied"
         }

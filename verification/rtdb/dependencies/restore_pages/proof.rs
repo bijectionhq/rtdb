@@ -15,10 +15,10 @@ pub mod timestamp;
 #[path = "../../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 
-#[path = "../../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
 
-#[path = "../../../../rust/crates/value/src/coord/cut.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 
 pub mod coord {

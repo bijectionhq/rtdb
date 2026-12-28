@@ -18,8 +18,8 @@
     "proof::legs::Legs::place": "rust/crates/format/src/batch/legs.rs",
     "proof::legs::Legs::columns": "rust/crates/format/src/batch/legs.rs",
     "proof::legs::rank_grows": "rust/crates/format/src/batch/legs.rs",
-    "proof::position_bytes::encode": "rust/crates/value/src/time/position_bytes.rs",
-    "proof::position_bytes::decode": "rust/crates/value/src/time/position_bytes.rs",
+    "proof::position_bytes::encode": "rust/crates/storage-encoding/src/time/position_bytes.rs",
+    "proof::position_bytes::decode": "rust/crates/storage-encoding/src/time/position_bytes.rs",
     "proof::laws::a_page_names_each_rows_operation": "verification/verus/event_page/laws.rs",
     "proof::laws::a_put_reads_its_own_document": "verification/verus/event_page/laws.rs",
     "proof::laws::a_position_reads_back": "verification/verus/event_page/laws.rs"
@@ -148,14 +148,14 @@
       "defect": "The last byte of an ordinal is read twice.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/position_bytes.rs",
+          "file": "rust/crates/storage-encoding/src/time/position_bytes.rs",
           "find": "(bytes[14] as u64) << 8 | bytes[15] as u64",
           "replace": "(bytes[15] as u64) << 8 | bytes[15] as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/position_bytes.rs",
+          "file": "rust/crates/storage-encoding/src/time/position_bytes.rs",
           "function": "decode",
           "category": "postcondition not satisfied"
         }
@@ -199,14 +199,14 @@
       "defect": "A position is written as zeros.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/position_bytes.rs",
+          "file": "rust/crates/storage-encoding/src/time/position_bytes.rs",
           "find": "    out\n}",
           "replace": "    { let _ = out; [0; 16] }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/position_bytes.rs",
+          "file": "rust/crates/storage-encoding/src/time/position_bytes.rs",
           "function": "encode",
           "category": "postcondition not satisfied"
         }

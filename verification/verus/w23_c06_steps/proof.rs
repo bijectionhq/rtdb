@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/text/src/score/counts.rs"]
 mod counts;
-#[path = "../../../rust/crates/value/src/object_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/object_step.rs"]
 mod object_step;
 #[path = "../../../rust/crates/catalog/src/erasure_stage_step.rs"]
 mod erasure_stage_step;

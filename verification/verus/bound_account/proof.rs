@@ -1,11 +1,12 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/algebra/fold.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/fold.rs"]
 pub mod algebra_fold;
 pub mod algebra { pub use crate::algebra_fold as fold; }
-#[path = "../../../rust/crates/value/src/tally.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/tally.rs"]
 pub mod tally;
 
 #[path = "../../../rust/crates/typed-model/src/bound/exposure.rs"]

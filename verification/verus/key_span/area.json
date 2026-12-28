@@ -30,13 +30,13 @@
     "proof::key_bounds::present": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
     "proof::laws::scan_and_count_select_the_same_keys": "verification/verus/key_span/laws.rs",
     "proof::laws::equal_keys_select_the_same_group": "verification/verus/key_span/laws.rs",
-    "proof::span::KeySpan::new": "rust/crates/value/src/index_key/span.rs",
-    "proof::span::KeySpan::of": "rust/crates/value/src/index_key/span.rs",
-    "proof::span::KeySpan::holds": "rust/crates/value/src/index_key/span.rs",
-    "proof::span::KeySpan::reaches": "rust/crates/value/src/index_key/span.rs",
-    "proof::span::KeySpan::is_open": "rust/crates/value/src/index_key/span.rs",
-    "proof::span::intersection": "rust/crates/value/src/index_key/span.rs",
-    "proof::span::ends_nest": "rust/crates/value/src/index_key/span.rs",
+    "proof::span::KeySpan::new": "rust/crates/storage-encoding/src/index_key/span.rs",
+    "proof::span::KeySpan::of": "rust/crates/storage-encoding/src/index_key/span.rs",
+    "proof::span::KeySpan::holds": "rust/crates/storage-encoding/src/index_key/span.rs",
+    "proof::span::KeySpan::reaches": "rust/crates/storage-encoding/src/index_key/span.rs",
+    "proof::span::KeySpan::is_open": "rust/crates/storage-encoding/src/index_key/span.rs",
+    "proof::span::intersection": "rust/crates/storage-encoding/src/index_key/span.rs",
+    "proof::span::ends_nest": "rust/crates/storage-encoding/src/index_key/span.rs",
     "proof::laws::a_closed_range_holds_nothing": "verification/verus/key_span/laws.rs",
     "proof::laws::a_walk_stops_past_the_last_key": "verification/verus/key_span/laws.rs",
     "proof::lex_native::compare": "rust/crates/scalar/src/lex_native.rs"
@@ -71,14 +71,14 @@
       "defect": "Two ranges meet from the lower of their starts, so keys of one range alone are read.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "find": "if later { right.0 } else { left.0 }",
           "replace": "if later { left.0 } else { right.0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "function": "intersection",
           "category": "assertion failed"
         }
@@ -88,14 +88,14 @@
       "defect": "A range without an end is taken as the nearer end, so the end of the other range is lost.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "find": "right.1.len() == 0\n        || (left.1.len() != 0 && ",
           "replace": "("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "function": "intersection",
           "category": "assertion failed"
         }
@@ -105,14 +105,14 @@
       "defect": "A range without an end is taken to end at the empty key, below every key.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "find": "        self.hi.len() == 0 || matches!(lex_native::compare(key, self.hi), Ordering::Less)\n",
           "replace": "        matches!(lex_native::compare(key, self.hi), Ordering::Less)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -122,14 +122,14 @@
       "defect": "The end counts as a key of the range.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "find": "matches!(lex_native::compare(key, self.hi), Ordering::Less)",
           "replace": "!matches!(lex_native::compare(key, self.hi), Ordering::Greater)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -139,14 +139,14 @@
       "defect": "The start does not count as a key of the range.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "find": "!matches!(lex_native::compare(key, self.lo), Ordering::Less)",
           "replace": "matches!(lex_native::compare(key, self.lo), Ordering::Greater)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "function": "holds",
           "category": "postcondition not satisfied"
         }
@@ -173,14 +173,14 @@
       "defect": "`is_open` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "find": "self.reaches(self.lo)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "function": "is_open",
           "category": "postcondition not satisfied"
         }
@@ -190,14 +190,14 @@
       "defect": "A span is made backwards.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "find": "Self { lo, hi }",
           "replace": "Self { lo: hi, hi: lo }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -207,14 +207,14 @@
       "defect": "A range becomes a span backwards.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "find": "lo: range.0.as_slice(), hi: range.1.as_slice()",
           "replace": "lo: range.1.as_slice(), hi: range.0.as_slice()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/span.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/span.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }

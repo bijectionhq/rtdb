@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/text/src/score/score_step.rs"]
 mod score_step;
-#[path = "../../../rust/crates/value/src/record_reader_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/record_reader_step.rs"]
 mod record_reader_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/point_evidence.rs"]
 mod point_evidence;
@@ -10,7 +10,7 @@ mod point_evidence;
 mod claim_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/staged_step.rs"]
 mod staged_step;
-#[path = "../../../rust/crates/value/src/position_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/position_step.rs"]
 mod position_step;
 
 mod laws;

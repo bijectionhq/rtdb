@@ -33,8 +33,8 @@
     "rust/crates/fold-persisted/src/head.rs"
   ],
   "required_functions": {
-    "proof::line::Version::tx_id": "rust/crates/value/src/position/key.rs",
-    "proof::line::Version::transaction_key": "rust/crates/value/src/position/key.rs",
+    "proof::line::Version::tx_id": "rust/crates/storage-encoding/src/position/key.rs",
+    "proof::line::Version::transaction_key": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::laws::transaction_key": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::installed_tail": "verification/verus/segment_boundary/laws.rs",
     "proof::selection::between": "rust/crates/log/src/seat/selection.rs",
@@ -62,8 +62,8 @@
     "proof::laws::failed_refresh": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::opening_at_prefix": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::admission": "verification/verus/segment_boundary/laws.rs",
-    "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
-    "proof::position::TransactionKey::at_or_before": "rust/crates/value/src/position/key.rs",
+    "proof::position::TransactionKey::advances": "rust/crates/storage-encoding/src/position/key.rs",
+    "proof::position::TransactionKey::at_or_before": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::boundary::Boundary::through_tx": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::Boundary::replay": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::laws::exact_boundary": "verification/verus/segment_boundary/laws.rs",
@@ -81,7 +81,7 @@
     "proof::boundary::Boundary::section": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::laws::opening": "verification/verus/segment_boundary/laws.rs",
     "proof::cut::covered": "rust/crates/tx/src/replay/cut.rs",
-    "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
+    "proof::position::TransactionKey::version": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::cut::own": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::SegmentStart::admits": "rust/crates/tx/src/replay/cut.rs",
     "proof::laws::admitted_opening": "verification/verus/segment_boundary/laws.rs",
@@ -94,7 +94,7 @@
     "proof::cut::opens": "rust/crates/tx/src/replay/cut.rs",
     "proof::laws::continuation": "verification/verus/segment_boundary/laws.rs",
     "proof::boundary::stage": "rust/crates/fold-persisted/src/live/boundary.rs",
-    "proof::position::same_tx_basis": "rust/crates/value/src/position/key.rs",
+    "proof::position::same_tx_basis": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::boundary::BatchOrder::previous": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::BatchOrder::key": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::laws::version_not_time": "verification/verus/segment_boundary/laws.rs",
@@ -265,14 +265,14 @@
       "defect": "Reject the largest signed transaction id.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "find": "if self.0 > i64::MAX as u64 {",
           "replace": "if self.0 >= i64::MAX as u64 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "function": "tx_id",
           "category": "postcondition not satisfied"
         }
@@ -282,14 +282,14 @@
       "defect": "Wrap an oversized journal version into a pre-log transaction.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "find": "if self.0 > i64::MAX as u64 { return None; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "function": "tx_id",
           "category": "postcondition not satisfied"
         }
@@ -299,14 +299,14 @@
       "defect": "Use a placeholder time for a recovered transaction.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "find": "tx_id: self.tx_id()?, system_time",
           "replace": "tx_id: self.tx_id()?, system_time: Timestamp(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "function": "transaction_key",
           "category": "postcondition not satisfied"
         }
@@ -333,12 +333,12 @@
       "defect": "Weaken the shared key implementation and its contract to allow time loss.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "find": "Some(TransactionKey { tx_id: TxId(self.0 as i64), system_time })",
           "replace": "Some(TransactionKey { tx_id: TxId(self.0 as i64), system_time: Timestamp(0) })"
         },
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "find": "tx_id: self.tx_id()?, system_time",
           "replace": "tx_id: self.tx_id()?, system_time: Timestamp(0)"
         }
@@ -1071,14 +1071,14 @@
       "defect": "Admit a second transaction at the same log position.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "find": "previous.tx_id.0 < self.tx_id.0",
           "replace": "previous.tx_id.0 <= self.tx_id.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "function": "advances",
           "category": "postcondition not satisfied"
         }
@@ -1088,14 +1088,14 @@
       "defect": "Admit an increasing log position with a decreasing system time.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "find": " && previous.system_time.0 <= self.system_time.0,",
           "replace": ","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "function": "advances",
           "category": "postcondition not satisfied"
         }
@@ -1105,14 +1105,14 @@
       "defect": "Compare different system times at the same position as equal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "find": " && self.system_time.0 == through.system_time.0)",
           "replace": ")"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "function": "at_or_before",
           "category": "postcondition not satisfied"
         }
@@ -1139,14 +1139,14 @@
       "defect": "Encode a position before the log as a large unsigned version.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "find": "if self.tx_id.0 < 0 { return None; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "function": "version",
           "category": "postcondition not satisfied"
         }
@@ -1224,14 +1224,14 @@
       "defect": "Accept a stale staged predecessor with the right position and wrong time.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "find": " && a.system_time.0 == b.system_time.0,",
           "replace": ","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/position/key.rs",
+          "file": "rust/crates/storage-encoding/src/position/key.rs",
           "function": "same_tx_basis",
           "category": "postcondition not satisfied"
         }

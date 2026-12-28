@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_catalog;
 extern crate self as rtdb_value;
 
@@ -16,7 +17,7 @@ pub mod time {
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 pub use timestamp::Timestamp;
-#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/cut.rs"]
 pub mod algebra_cut;
 pub mod algebra { pub use crate::algebra_cut as cut; }
 #[path = "../../../rust/crates/fold-core/src/temporal/event_step.rs"]
@@ -27,9 +28,9 @@ mod ceiling_step;
 mod each_step;
 #[path = "../../../rust/crates/fold-core/src/temporal/range_walk.rs"]
 mod range_walk;
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
-#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 mod coord {
     pub use crate::{cut::DatabaseId, line::Version};

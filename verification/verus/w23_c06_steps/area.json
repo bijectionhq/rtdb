@@ -2,7 +2,7 @@
   "summary": "Pure decisions for rank certificates, object keys, removal stages, segment distances, follower demand and reclaim evidence.",
   "caller_sources": [
     "rust/crates/text/src/score/stability.rs",
-    "rust/crates/value/src/object.rs",
+    "rust/crates/storage-encoding/src/object.rs",
     "rust/crates/catalog/src/erasure_behind.rs",
     "rust/crates/geometry/src/predicates/segment_distance.rs",
     "rust/crates/host/src/read_demand.rs",
@@ -41,14 +41,14 @@
     "proof::counts::TextBounds::highest_idf_counts": "rust/crates/text/src/score/counts.rs",
     "proof::counts::keeps_order": "rust/crates/text/src/score/counts.rs",
     "proof::counts::climb": "rust/crates/text/src/score/counts.rs",
-    "proof::object_step::is_default_space": "rust/crates/value/src/object_step.rs",
-    "proof::object_step::allocation_half": "rust/crates/value/src/object_step.rs",
-    "proof::object_step::producer_allocation": "rust/crates/value/src/object_step.rs",
-    "proof::object_step::object_root": "rust/crates/value/src/object_step.rs",
-    "proof::object_step::is_rooted": "rust/crates/value/src/object_step.rs",
-    "proof::object_step::slash_from": "rust/crates/value/src/object_step.rs",
-    "proof::object_step::split_key": "rust/crates/value/src/object_step.rs",
-    "proof::object_step::same_spelling": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::is_default_space": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::object_step::allocation_half": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::object_step::producer_allocation": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::object_step::object_root": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::object_step::is_rooted": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::object_step::slash_from": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::object_step::split_key": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::object_step::same_spelling": "rust/crates/storage-encoding/src/object_step.rs",
     "proof::erasure_behind_step::first_stage": "rust/crates/catalog/src/erasure_behind_step.rs",
     "proof::erasure_behind_step::rank": "rust/crates/catalog/src/erasure_behind_step.rs",
     "proof::erasure_behind_step::is_held": "rust/crates/catalog/src/erasure_behind_step.rs",
@@ -127,14 +127,14 @@
       "defect": "Takes a foreign space for the default one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "find": "        if space[at] != 0 { return false; }\n",
           "replace": "        if space[at] != 0 { return true; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "function": "is_default_space",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "Repeats a byte of the allocation in place of its last one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "find": "space[29], space[30], space[31],\n",
           "replace": "space[29], space[30], space[30],\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "function": "allocation_half",
           "category": "postcondition not satisfied"
         }
@@ -161,14 +161,14 @@
       "defect": "Takes an allocation of any version.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "find": "if id[6] >> 4u8 != 4 || id[8] >> 6u8 != 2",
           "replace": "if id[8] >> 6u8 != 2"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "function": "producer_allocation",
           "category": "postcondition not satisfied"
         }
@@ -178,14 +178,14 @@
       "defect": "Starts the keys with another byte.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "find": "    [126, 111, 98,",
           "replace": "    [127, 111, 98,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "function": "object_root",
           "category": "postcondition not satisfied"
         }
@@ -195,14 +195,14 @@
       "defect": "Takes a key under another root.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "find": "    same_spelling(&root, prefix)\n",
           "replace": "    same_spelling(prefix, prefix)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "function": "is_rooted",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +212,14 @@
       "defect": "Says that no slash is there where it stands on one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "find": "        if key[at] == 47 { return Some(at); }\n",
           "replace": "        if key[at] == 47 { return None; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "function": "slash_from",
           "category": "postcondition not satisfied"
         }
@@ -229,14 +229,14 @@
       "defect": "Starts the sequence at the slash.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "find": "Some((9, end, end + 1))",
           "replace": "Some((9, end, end))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "function": "split_key",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "Takes another spelling for the key.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "find": "        if written[at] != key[at] { return false; }\n",
           "replace": "        if written[at] != key[at] { return true; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/object_step.rs",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "function": "same_spelling",
           "category": "postcondition not satisfied"
         }

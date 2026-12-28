@@ -19,12 +19,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::counter::next_u32": "rust/crates/value/src/counter.rs",
-    "proof::counter::next_u64": "rust/crates/value/src/counter.rs",
-    "proof::counter::next_usize": "rust/crates/value/src/counter.rs",
+    "proof::counter::next_u32": "rust/crates/storage-encoding/src/counter.rs",
+    "proof::counter::next_u64": "rust/crates/storage-encoding/src/counter.rs",
+    "proof::counter::next_usize": "rust/crates/storage-encoding/src/counter.rs",
     "proof::laws::no_number_is_given_twice": "verification/verus/counter/laws.rs",
     "proof::laws::a_line_with_room_goes_on": "verification/verus/counter/laws.rs",
-    "proof::counter::count": "rust/crates/value/src/counter.rs"
+    "proof::counter::count": "rust/crates/storage-encoding/src/counter.rs"
   },
   "controls": {
     "a_number_is_given_twice": {
@@ -65,14 +65,14 @@
       "defect": "A version is given again.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/counter.rs",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
           "find": "pub fn next_u64<E, F: FnOnce() -> E>(n: u64, refuse: F) -> Result<u64, E> {\n    match n.checked_add(1) {\n        Some(next) => Ok(next),",
           "replace": "pub fn next_u64<E, F: FnOnce() -> E>(n: u64, refuse: F) -> Result<u64, E> {\n    match n.checked_add(1) {\n        Some(next) => Ok(n),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/counter.rs",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
           "function": "next_u64",
           "category": "postcondition not satisfied"
         }
@@ -82,14 +82,14 @@
       "defect": "`next_u32` answers `Err(refuse())` where it must answer `Ok(next)` for `Some(next)`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/counter.rs",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
           "find": "pub fn next_u32<E, F: FnOnce() -> E>(n: u32, refuse: F) -> Result<u32, E> {\n    match n.checked_add(1) {\n        Some(next) => Ok(next),",
           "replace": "pub fn next_u32<E, F: FnOnce() -> E>(n: u32, refuse: F) -> Result<u32, E> {\n    match n.checked_add(1) {\n        Some(next) => Err(refuse()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/counter.rs",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
           "function": "next_u32",
           "category": "postcondition not satisfied"
         }
@@ -99,14 +99,14 @@
       "defect": "`next_usize` answers `Err(refuse())` where it must answer `Ok(next)` for `Some(next)`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/counter.rs",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
           "find": "pub fn next_usize<E, F: FnOnce() -> E>(n: usize, refuse: F) -> Result<usize, E> {\n    match n.checked_add(1) {\n        Some(next) => Ok(next),",
           "replace": "pub fn next_usize<E, F: FnOnce() -> E>(n: usize, refuse: F) -> Result<usize, E> {\n    match n.checked_add(1) {\n        Some(next) => Err(refuse()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/counter.rs",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
           "function": "next_usize",
           "category": "postcondition not satisfied"
         }
@@ -116,14 +116,14 @@
       "defect": "A step of work leaves its count where it was.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/counter.rs",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
           "find": "    *count = count.saturating_add(1);\n",
           "replace": "    *count = count.saturating_add(0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/counter.rs",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
           "function": "count",
           "category": "postcondition not satisfied"
         }

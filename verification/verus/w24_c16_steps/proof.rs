@@ -13,7 +13,7 @@ mod text_order;
 mod big_endian;
 #[path = "../../../rust/crates/value/src/place/key.rs"]
 mod key;
-#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/bound.rs"]
 mod index_key;
 #[path = "../../../rust/crates/value/src/place/range.rs"]
 mod range;

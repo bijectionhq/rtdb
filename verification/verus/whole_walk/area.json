@@ -43,9 +43,9 @@
     "proof::listing::ListContinuation::as_str": "rust/crates/blob/src/object/listing.rs",
     "proof::listing::ListingCursors::default": "rust/crates/blob/src/object/listing.rs",
     "proof::listing::ListingCursors::accept": "rust/crates/blob/src/object/listing.rs",
-    "proof::span_walk::SpanWalk::over": "rust/crates/value/src/span_walk.rs",
-    "proof::span_walk::SpanWalk::asks": "rust/crates/value/src/span_walk.rs",
-    "proof::span_walk::SpanWalk::take": "rust/crates/value/src/span_walk.rs",
+    "proof::span_walk::SpanWalk::over": "rust/crates/storage-encoding/src/span_walk.rs",
+    "proof::span_walk::SpanWalk::asks": "rust/crates/storage-encoding/src/span_walk.rs",
+    "proof::span_walk::SpanWalk::take": "rust/crates/storage-encoding/src/span_walk.rs",
     "proof::laws::a_walk_to_its_end_tells_the_whole_listing": "verification/verus/whole_walk/laws.rs",
     "proof::laws::a_walk_over_a_span_leaves_no_position_out": "verification/verus/whole_walk/laws.rs",
     "proof::key_page::KeyPage::begin": "rust/crates/cell-registers/src/records/key_page.rs",
@@ -54,8 +54,8 @@
     "proof::key_page::KeyPage::is_last": "rust/crates/cell-registers/src/records/key_page.rs",
     "proof::key_page::KeyPage::into_place": "rust/crates/cell-registers/src/records/key_page.rs",
     "proof::laws::a_sweep_that_saves_its_place_leaves_no_key_out": "verification/verus/whole_walk/laws.rs",
-    "proof::page::Page::is_last": "rust/crates/value/src/page.rs",
-    "proof::page::Page::as_slice": "rust/crates/value/src/page.rs",
+    "proof::page::Page::is_last": "rust/crates/storage-encoding/src/page.rs",
+    "proof::page::Page::as_slice": "rust/crates/storage-encoding/src/page.rs",
     "proof::listing::ListContinuation::precedes": "rust/crates/blob/src/object/listing.rs"
   },
   "controls": {
@@ -284,14 +284,14 @@
       "defect": "A run that begins past the next position is taken, and nobody hears of the positions between.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/span_walk.rs",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
           "find": "if first != next || ",
           "replace": "if first < next || "
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/span_walk.rs",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -301,14 +301,14 @@
       "defect": "A run that begins before the next position is taken.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/span_walk.rs",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
           "find": "if first != next || ",
           "replace": "if first > next || "
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/span_walk.rs",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -318,14 +318,14 @@
       "defect": "A run beyond the last position is taken.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/span_walk.rs",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
           "find": " || last > self.last {",
           "replace": " {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/span_walk.rs",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -335,14 +335,14 @@
       "defect": "The walk is over although positions are left.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/span_walk.rs",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
           "find": "if last < self.last { Some(last + 1) } else { None };",
           "replace": "None;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/span_walk.rs",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -352,14 +352,14 @@
       "defect": "The walk says that it is over while a position is left.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/span_walk.rs",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
           "find": "pub fn asks(&self) -> Option<u64> { self.next }",
           "replace": "pub fn asks(&self) -> Option<u64> { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/span_walk.rs",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
           "function": "asks",
           "category": "postcondition not satisfied"
         }
@@ -369,14 +369,14 @@
       "defect": "The walk begins behind the first position.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/span_walk.rs",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
           "find": "Self { next: if first <= last {",
           "replace": "Self { next: if first < last {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/span_walk.rs",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
           "function": "over",
           "category": "postcondition not satisfied"
         }

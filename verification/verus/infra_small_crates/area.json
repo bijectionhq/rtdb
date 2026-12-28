@@ -1,7 +1,7 @@
 {
   "summary": "Pure Verus-verified decision steps carved out of layout, identity-issuer, cli, scratch, identity-aws, observe, and outbound: fixed paging layout, issuer startup configuration, CLI flag/readiness/settlement gating, scratch framing/quota/seek/sweep arithmetic, AWS role/keeper/register/origin attestation, metric/traceparent/span-queue validation, and outbound egress/TLS/timeout/pooling policy.",
   "caller_sources": [
-    "rust/crates/value/src/page_layout.rs",
+    "rust/crates/storage-encoding/src/page_layout.rs",
     "rust/crates/identity-issuer/src/main.rs",
     "rust/crates/cli/src/arguments.rs",
     "rust/crates/cli/src/main.rs",
@@ -36,10 +36,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::layout_step::next_fixed_page_len": "rust/crates/value/src/page_layout/layout_step.rs",
-    "proof::layout_step::fixed_needs_empty_page": "rust/crates/value/src/page_layout/layout_step.rs",
-    "proof::layout_step::fixed_page_count": "rust/crates/value/src/page_layout/layout_step.rs",
-    "proof::layout_step::layout_pages_valid": "rust/crates/value/src/page_layout/layout_step.rs",
+    "proof::layout_step::next_fixed_page_len": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+    "proof::layout_step::fixed_needs_empty_page": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+    "proof::layout_step::fixed_page_count": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+    "proof::layout_step::layout_pages_valid": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
     "proof::issuer_step::client_domain_choice": "rust/crates/identity-issuer/src/issuer_step.rs",
     "proof::issuer_step::keepers_config_choice": "rust/crates/identity-issuer/src/issuer_step.rs",
     "proof::issuer_step::cell_name_valid": "rust/crates/identity-issuer/src/issuer_step.rs",
@@ -124,14 +124,14 @@
       "defect": "Fixed page length ignores FIXED_PAGE_BYTES cap.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/page_layout/layout_step.rs",
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
           "find": "    if remaining >= FIXED_PAGE_BYTES {\n        FIXED_PAGE_BYTES\n    } else {\n        remaining\n    }",
           "replace": "    remaining"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/page_layout/layout_step.rs",
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
           "function": "next_fixed_page_len",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "Empty-page trigger is inverted.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/page_layout/layout_step.rs",
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
           "find": "pub fn fixed_needs_empty_page(page_count: usize) -> bool {\n    page_count == 0\n}",
           "replace": "pub fn fixed_needs_empty_page(page_count: usize) -> bool {\n    page_count != 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/page_layout/layout_step.rs",
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
           "function": "fixed_needs_empty_page",
           "category": "postcondition not satisfied"
         }
@@ -158,14 +158,14 @@
       "defect": "Zero-length object returns zero pages instead of one empty page.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/page_layout/layout_step.rs",
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
           "find": "    if length == 0 {\n        1\n    } else {",
           "replace": "    if length == 0 {\n        0\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/page_layout/layout_step.rs",
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
           "function": "fixed_page_count",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
       "defect": "Layout validator accepts an empty page.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/page_layout/layout_step.rs",
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
           "find": "    page_count > 0 && !any_page_empty\n}",
           "replace": "    page_count > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/page_layout/layout_step.rs",
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
           "function": "layout_pages_valid",
           "category": "postcondition not satisfied"
         }

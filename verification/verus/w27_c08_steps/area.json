@@ -1,7 +1,7 @@
 {
   "summary": "Joined key ranges, the owed page of a due tenure, the end that a typed cell tells and the memory charge of transaction metadata.",
   "caller_sources": [
-    "rust/crates/value/src/index_key/ranges.rs",
+    "rust/crates/storage-encoding/src/index_key/ranges.rs",
     "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
     "rust/crates/fold-persisted/src/typed_cell.rs",
     "rust/crates/tx-contract/src/transaction_api/submission.rs"
@@ -14,13 +14,13 @@
     "silent"
   ],
   "required_functions": {
-    "proof::ranges_step::KeyRanges::only": "rust/crates/value/src/index_key/ranges_step.rs",
-    "proof::ranges_step::KeyRanges::is_empty": "rust/crates/value/src/index_key/ranges_step.rs",
-    "proof::ranges_step::is_unbounded": "rust/crates/value/src/index_key/ranges_step.rs",
-    "proof::ranges_step::touches": "rust/crates/value/src/index_key/ranges_step.rs",
-    "proof::ranges_step::ends_later": "rust/crates/value/src/index_key/ranges_step.rs",
-    "proof::ranges_step::holds_none": "rust/crates/value/src/index_key/ranges_step.rs",
-    "proof::ranges_step::sole": "rust/crates/value/src/index_key/ranges_step.rs",
+    "proof::ranges_step::KeyRanges::only": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
+    "proof::ranges_step::KeyRanges::is_empty": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
+    "proof::ranges_step::is_unbounded": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
+    "proof::ranges_step::touches": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
+    "proof::ranges_step::ends_later": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
+    "proof::ranges_step::holds_none": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
+    "proof::ranges_step::sole": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
     "proof::tenure_step::pages_now": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
     "proof::tenure_step::after_fire": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
     "proof::tenure_step::after_merge": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
@@ -43,14 +43,14 @@
       "defect": "Loses the only span in a nonempty singleton union.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "find": "sole(self.0.as_slice())",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "function": "only",
           "category": "postcondition not satisfied"
         }
@@ -60,14 +60,14 @@
       "defect": "Inverts the empty range union test.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "find": "holds_none(self.0.as_slice())",
           "replace": "!holds_none(self.0.as_slice())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "function": "is_empty",
           "category": "postcondition not satisfied"
         }
@@ -77,14 +77,14 @@
       "defect": "Takes an end of one byte for no bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "find": "    end.len() == 0\n",
           "replace": "    end.len() == 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "function": "is_unbounded",
           "category": "postcondition not satisfied"
         }
@@ -94,14 +94,14 @@
       "defect": "Sees a gap after a range without an upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "find": "    is_unbounded(end) || !matches!(",
           "replace": "    !matches!("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "function": "touches",
           "category": "postcondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "Shortens a range without an upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "find": "    !is_unbounded(end) && (is_unbounded(hi)",
           "replace": "    (is_unbounded(hi)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "function": "ends_later",
           "category": "postcondition not satisfied"
         }
@@ -128,14 +128,14 @@
       "defect": "Takes one range for none.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "find": "    ranges.len() == 0\n",
           "replace": "    ranges.len() <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "function": "holds_none",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "Gives the first of several ranges as the only one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "find": "if ranges.len() == 1 {",
           "replace": "if ranges.len() >= 1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/ranges_step.rs",
           "function": "sole",
           "category": "postcondition not satisfied"
         }

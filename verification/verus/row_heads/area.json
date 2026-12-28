@@ -15,8 +15,8 @@
     "proof::row_heads::arrange": "rust/crates/query-scan/src/row_heads.rs",
     "proof::row_heads::take": "rust/crates/query-scan/src/row_heads.rs",
     "proof::row_heads::leave_row": "rust/crates/query-scan/src/row_heads.rs",
-    "proof::version_rank::one_order": "rust/crates/value/src/time/row_rank.rs",
-    "proof::version_rank::precedes": "rust/crates/value/src/time/row_rank.rs",
+    "proof::version_rank::one_order": "rust/crates/storage-encoding/src/time/row_rank.rs",
+    "proof::version_rank::precedes": "rust/crates/storage-encoding/src/time/row_rank.rs",
     "proof::laws::the_newest_version_that_waits_is_read": "verification/verus/row_heads/laws.rs",
     "proof::laws::two_places_are_two_ranks": "verification/verus/row_heads/laws.rs",
     "proof::row_heads::later_row": "rust/crates/query-scan/src/row_heads.rs",
@@ -27,14 +27,14 @@
       "defect": "Of two versions of a row the older one is read first.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/row_rank.rs",
+          "file": "rust/crates/storage-encoding/src/time/row_rank.rs",
           "find": "if left.1 != right.1 { return left.1 > right.1; }",
           "replace": "if left.1 != right.1 { return left.1 < right.1; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/row_rank.rs",
+          "file": "rust/crates/storage-encoding/src/time/row_rank.rs",
           "function": "precedes",
           "category": "postcondition not satisfied"
         }
@@ -44,14 +44,14 @@
       "defect": "Two versions of one transaction are read in any order.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/row_rank.rs",
+          "file": "rust/crates/storage-encoding/src/time/row_rank.rs",
           "find": "    if left.2.1 != right.2.1 { return left.2.1 > right.2.1; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/row_rank.rs",
+          "file": "rust/crates/storage-encoding/src/time/row_rank.rs",
           "function": "precedes",
           "category": "postcondition not satisfied"
         }

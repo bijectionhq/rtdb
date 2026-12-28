@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/evidence.rs",
     "rust/crates/value/src/order.rs",
-    "rust/crates/value/src/key_id.rs"
+    "rust/crates/storage-encoding/src/key_id.rs"
   ],
   "flags": [
     "--edition",

@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 
@@ -20,19 +21,19 @@ pub mod float_bits;
 #[path = "../../../rust/crates/value/src/signed_word.rs"]
 pub mod signed_word;
 
-#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/bound.rs"]
 pub mod bound;
 
-#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/ordered.rs"]
 pub mod ordered;
 
-#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/field.rs"]
 pub mod field;
 
-#[path = "../../../rust/crates/value/src/index_key/order.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/order.rs"]
 pub mod order;
 
-#[path = "../../../rust/crates/value/src/index_key/comparison.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/comparison.rs"]
 pub mod comparison;
 
 pub mod index_key {
@@ -57,7 +58,7 @@ mod position;
 mod keys;
 mod laws;
 
-#[path = "../../../rust/crates/value/src/algebra/heap.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/heap.rs"]
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 

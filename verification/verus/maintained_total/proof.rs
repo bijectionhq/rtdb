@@ -13,7 +13,7 @@ pub mod tens;
 #[path = "../../../rust/crates/typed-model/src/maintained/counts.rs"]
 pub mod counts;
 
-#[path = "../../../rust/crates/value/src/exact_sum.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/exact_sum.rs"]
 pub mod exact_sum;
 
 #[path = "../../../rust/crates/typed-model/src/operators/maintained/publication.rs"]

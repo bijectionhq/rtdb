@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/unit-store/src/publication/claims_step.rs"]
 mod claims_step;
-#[path = "../../../rust/crates/value/src/aligned_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/aligned_step.rs"]
 mod aligned_step;
 #[path = "../../../rust/crates/query-operators/src/trace_step.rs"]
 mod trace_step;

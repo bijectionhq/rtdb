@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
 #[path = "../../../rust/crates/format/src/ordered_index_key/family.rs"]
 pub mod family;
 
@@ -26,21 +28,24 @@ pub mod scalar_order;
 #[path = "../../../rust/crates/scalar/src/decimal_order.rs"]
 pub mod decimal_order;
 
-#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/bound.rs"]
 pub mod bound;
 
-#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/ordered.rs"]
 pub mod ordered;
 
-#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/field.rs"]
 pub mod field;
 
-#[path = "../../../rust/crates/value/src/index_key/order.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/order.rs"]
 pub mod order;
 
-#[path = "../../../rust/crates/value/src/index_key/comparison.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/comparison.rs"]
 pub mod comparison;
 
 mod laws;
+
+#[path = "../../../rust/crates/value/src/signed_word.rs"]
+mod signed_word;
 
 fn main() {}

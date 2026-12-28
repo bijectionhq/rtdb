@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for whole digits, vector declarations, pool move controls, held answer names, maintenance orders and forwarded change feeds.",
   "caller_sources": [
-    "rust/crates/value/src/exact_sum/wide.rs",
+    "rust/crates/storage-encoding/src/exact_sum/wide.rs",
     "rust/crates/format/src/vector_index_spec.rs",
     "rust/crates/cell/src/lifecycle/move_fence.rs",
     "rust/crates/reclaim-ledger/src/held_answers.rs",
@@ -20,9 +20,9 @@
   "required_functions": {
     "proof::laws::transfer_database_round_trip": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::transfer_preserves_its_successor": "verification/verus/w24_c08_steps/laws.rs",
-    "proof::wide_step::lowest_half": "rust/crates/value/src/exact_sum/wide_step.rs",
-    "proof::wide_step::halves": "rust/crates/value/src/exact_sum/wide_step.rs",
-    "proof::wide_step::one_limb": "rust/crates/value/src/exact_sum/wide_step.rs",
+    "proof::wide_step::lowest_half": "rust/crates/storage-encoding/src/exact_sum/wide_step.rs",
+    "proof::wide_step::halves": "rust/crates/storage-encoding/src/exact_sum/wide_step.rs",
+    "proof::wide_step::one_limb": "rust/crates/storage-encoding/src/exact_sum/wide_step.rs",
     "proof::vector_index_spec_step::lower": "rust/crates/format/src/vector_index_spec_step.rs",
     "proof::vector_index_spec_step::names_ivf": "rust/crates/format/src/vector_index_spec_step.rs",
     "proof::vector_index_spec_step::is_unpartitioned": "rust/crates/format/src/vector_index_spec_step.rs",
@@ -83,14 +83,14 @@
       "defect": "Drops the upper half of what is left of a number.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/wide_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/wide_step.rs",
           "find": "((n % 0x1_0000_0000) as u32, n / 0x1_0000_0000)",
           "replace": "((n % 0x1_0000_0000) as u32, n / 0x1_0000_0000_0000_0000)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/wide_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/wide_step.rs",
           "function": "lowest_half",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "Writes the two lowest digits in the wrong order.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/wide_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/wide_step.rs",
           "find": "[first, second, third, rest as u32]",
           "replace": "[second, first, third, rest as u32]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/wide_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/wide_step.rs",
           "function": "halves",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "Tells the lowest limb of a number of two limbs.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/wide_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/wide_step.rs",
           "find": "if limbs > 1 {\n        return None;",
           "replace": "if limbs > 2 {\n        return None;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/wide_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/wide_step.rs",
           "function": "one_limb",
           "category": "postcondition not satisfied"
         }

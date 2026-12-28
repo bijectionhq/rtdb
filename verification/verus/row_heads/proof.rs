@@ -1,15 +1,16 @@
 #![feature(proc_macro_hygiene)]
 
 // Mounted sources name the crate that owns the heap and the order of versions.
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/algebra/heap.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/heap.rs"]
 pub mod algebra_heap;
-#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/algebra/cut.rs"]
 pub mod algebra_cut;
 pub mod algebra { pub use crate::{algebra_cut as cut, algebra_heap as heap}; }
 
-#[path = "../../../rust/crates/value/src/time/row_rank.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/time/row_rank.rs"]
 pub mod version_rank;
 pub mod time {
     pub use crate::version_rank as row_rank;

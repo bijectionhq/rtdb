@@ -95,9 +95,9 @@ mod header;
 mod handoff;
 
 extern crate self as rtdb_value;
-#[path = "../../../../rust/crates/value/src/algebra/cut.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/algebra/cut.rs"]
 pub mod algebra_cut;
-#[path = "../../../../rust/crates/value/src/algebra/join.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/algebra/join.rs"]
 pub mod algebra_join;
 pub mod algebra { pub use crate::algebra_cut as cut; pub use crate::algebra_join as join; }
 

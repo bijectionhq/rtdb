@@ -7,9 +7,10 @@ mod feed_step;
 #[path = "../../../rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs"]
 mod otlp_step;
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_history;
 extern crate self as rtdb_value;
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 pub mod coord;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;

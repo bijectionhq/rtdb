@@ -21,14 +21,14 @@
     "proof::interval::Interval::intersection": "rust/crates/value/src/time/interval.rs",
     "proof::interval::TemporalBounds::intersects": "rust/crates/value/src/time/interval.rs",
     "proof::interval::TemporalBounds::admit_fragment": "rust/crates/value/src/time/interval.rs",
-    "proof::event_position::EventPosition::coordinates": "rust/crates/value/src/time/event_position.rs",
-    "proof::event_position::EventPosition::written_in": "rust/crates/value/src/time/event_position.rs",
-    "proof::origin_bytes::encode": "rust/crates/value/src/time/origin_bytes.rs",
-    "proof::origin_bytes::ordinal": "rust/crates/value/src/time/origin_bytes.rs",
-    "proof::origin_bytes::source": "rust/crates/value/src/time/origin_bytes.rs",
-    "proof::log_cutoff::TimedLogCutoff::certified": "rust/crates/value/src/time/log_cutoff.rs",
-    "proof::log_cutoff::TimedLogCutoff::before": "rust/crates/value/src/time/log_cutoff.rs",
-    "proof::log_cutoff::TimedLogCutoff::certificate_sha256": "rust/crates/value/src/time/log_cutoff.rs",
+    "proof::event_position::EventPosition::coordinates": "rust/crates/storage-encoding/src/time/event_position.rs",
+    "proof::event_position::EventPosition::written_in": "rust/crates/storage-encoding/src/time/event_position.rs",
+    "proof::origin_bytes::encode": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
+    "proof::origin_bytes::ordinal": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
+    "proof::origin_bytes::source": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
+    "proof::log_cutoff::TimedLogCutoff::certified": "rust/crates/storage-encoding/src/time/log_cutoff.rs",
+    "proof::log_cutoff::TimedLogCutoff::before": "rust/crates/storage-encoding/src/time/log_cutoff.rs",
+    "proof::log_cutoff::TimedLogCutoff::certificate_sha256": "rust/crates/storage-encoding/src/time/log_cutoff.rs",
     "proof::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs",
     "proof::timestamp::Timestamp::following": "rust/crates/value/src/timestamp.rs",
     "proof::timestamp::Timestamp::following_or_last": "rust/crates/value/src/timestamp.rs",
@@ -38,19 +38,19 @@
     "proof::laws::an_origin_reads_back": "verification/verus/event_time/laws.rs",
     "proof::laws::an_inclusive_end_is_held": "verification/verus/event_time/laws.rs",
     "proof::interval::Interval::ascending": "rust/crates/value/src/time/interval.rs",
-    "proof::header::EventHeader::ordinal": "rust/crates/value/src/time/header.rs",
-    "proof::header::EventHeader::precedence": "rust/crates/value/src/time/header.rs",
-    "proof::header::EventHeader::version": "rust/crates/value/src/time/header.rs",
-    "proof::header::EventHeader::written_in": "rust/crates/value/src/time/header.rs",
-    "proof::header::EventOrigin::at": "rust/crates/value/src/time/header.rs",
-    "proof::header::EventOrigin::ordinal": "rust/crates/value/src/time/header.rs",
-    "proof::header::EventOrigin::source": "rust/crates/value/src/time/header.rs",
-    "proof::header::RowVersion::ordinal": "rust/crates/value/src/time/header.rs",
-    "proof::header::RowVersion::precedence": "rust/crates/value/src/time/header.rs",
-    "proof::header::RowVersion::transaction_version": "rust/crates/value/src/time/header.rs",
-    "proof::event_position::EventPosition::from_bytes": "rust/crates/value/src/time/header.rs",
-    "proof::event_position::EventPosition::to_bytes": "rust/crates/value/src/time/header.rs",
-    "proof::header::EventHeader::rank": "rust/crates/value/src/time/header.rs"
+    "proof::header::EventHeader::ordinal": "rust/crates/storage-encoding/src/time/header.rs",
+    "proof::header::EventHeader::precedence": "rust/crates/storage-encoding/src/time/header.rs",
+    "proof::header::EventHeader::version": "rust/crates/storage-encoding/src/time/header.rs",
+    "proof::header::EventHeader::written_in": "rust/crates/storage-encoding/src/time/header.rs",
+    "proof::header::EventOrigin::at": "rust/crates/storage-encoding/src/time/header.rs",
+    "proof::header::EventOrigin::ordinal": "rust/crates/storage-encoding/src/time/header.rs",
+    "proof::header::EventOrigin::source": "rust/crates/storage-encoding/src/time/header.rs",
+    "proof::header::RowVersion::ordinal": "rust/crates/storage-encoding/src/time/header.rs",
+    "proof::header::RowVersion::precedence": "rust/crates/storage-encoding/src/time/header.rs",
+    "proof::header::RowVersion::transaction_version": "rust/crates/storage-encoding/src/time/header.rs",
+    "proof::event_position::EventPosition::from_bytes": "rust/crates/storage-encoding/src/time/header.rs",
+    "proof::event_position::EventPosition::to_bytes": "rust/crates/storage-encoding/src/time/header.rs",
+    "proof::header::EventHeader::rank": "rust/crates/storage-encoding/src/time/header.rs"
   },
   "controls": {
     "an_invalid_fraction_is_reported_as_overflow": {
@@ -193,14 +193,14 @@
       "defect": "Any transaction of the same system time counts as the writer of an event.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/event_position.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_position.rs",
           "find": "Some(at) => at.transaction.0 == key.tx_id.0 && system_from.0 == key.system_time.0,\n            None",
           "replace": "Some(_) => system_from.0 == key.system_time.0,\n            None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/event_position.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_position.rs",
           "function": "written_in",
           "category": "postcondition not satisfied"
         }
@@ -210,14 +210,14 @@
       "defect": "The ordinal of an origin is read one byte late.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "file": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
           "find": "| (bytes[22] as u64) << 8 | bytes[23] as u64",
           "replace": "| (bytes[23] as u64) << 8 | bytes[24] as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "file": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
           "function": "ordinal",
           "category": "postcondition not satisfied"
         }
@@ -227,14 +227,14 @@
       "defect": "A cutoff is made under a digest that names no certificate.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "file": "rust/crates/storage-encoding/src/time/log_cutoff.rs",
           "find": "if before.0 <= 0 || unnamed {",
           "replace": "if before.0 <= 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "file": "rust/crates/storage-encoding/src/time/log_cutoff.rs",
           "function": "certified",
           "category": "postcondition not satisfied"
         }
@@ -261,14 +261,14 @@
       "defect": "`coordinates` answers `None` where it must answer `Some((at.transaction.0, at.ordinal))` for `Some(at)`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/event_position.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_position.rs",
           "find": "Some(at) => Some((at.transaction.0, at.ordinal)),\n            None => None,",
           "replace": "Some(at) => None,\n            None => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/event_position.rs",
+          "file": "rust/crates/storage-encoding/src/time/event_position.rs",
           "function": "coordinates",
           "category": "postcondition not satisfied"
         }
@@ -329,14 +329,14 @@
       "defect": "`source` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "file": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
           "find": "(bytes[24] as u64) << 56 | (bytes[25] as u64) << 48 | (bytes[26] as u64) << 40 | (bytes[27] as u64) << 32\n        | (bytes[28] as u64) << 24 | (bytes[29] as u64) << 16 | (bytes[30] as u64) << 8 | bytes[31] as u64",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "file": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
           "function": "source",
           "category": "postcondition not satisfied"
         }
@@ -431,14 +431,14 @@
       "defect": "A cutoff lies at zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "file": "rust/crates/storage-encoding/src/time/log_cutoff.rs",
           "find": "{ self.before }",
           "replace": "{ Timestamp(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "file": "rust/crates/storage-encoding/src/time/log_cutoff.rs",
           "function": "before",
           "category": "postcondition not satisfied"
         }
@@ -448,14 +448,14 @@
       "defect": "A cutoff names no certificate.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "file": "rust/crates/storage-encoding/src/time/log_cutoff.rs",
           "find": "{ self.certificate_sha256 }",
           "replace": "{ [0; 32] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "file": "rust/crates/storage-encoding/src/time/log_cutoff.rs",
           "function": "certificate_sha256",
           "category": "postcondition not satisfied"
         }
@@ -465,14 +465,14 @@
       "defect": "An origin is written as zeros.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "file": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
           "find": "    out\n}",
           "replace": "    { let _ = out; [0; 32] }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "file": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
           "function": "encode",
           "category": "postcondition not satisfied"
         }
@@ -482,14 +482,14 @@
       "defect": "A header discards the position.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "position: self.position, commit_position: self.commit_position",
           "replace": "position: None, commit_position: self.commit_position"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "version",
           "category": "postcondition not satisfied"
         }
@@ -499,14 +499,14 @@
       "defect": "A header ignores the recorded ordinal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "self.version().ordinal()",
           "replace": "self.commit_position as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "ordinal",
           "category": "postcondition not satisfied"
         }
@@ -516,14 +516,14 @@
       "defect": "A header uses the claimants time.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "EventPosition::written_in(self.position, self.system_from, key)",
           "replace": "EventPosition::written_in(self.position, key.system_time, key)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "written_in",
           "category": "postcondition not satisfied"
         }
@@ -533,14 +533,14 @@
       "defect": "A header zeroes the order.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "self.version().precedence()",
           "replace": "(self.system_from, (0, 0))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "precedence",
           "category": "postcondition not satisfied"
         }
@@ -550,14 +550,14 @@
       "defect": "A row version always takes the commit position.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "let (_, (_, ordinal)) = self.precedence();\n        ordinal",
           "replace": "self.commit_position as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "ordinal",
           "category": "postcondition not satisfied"
         }
@@ -567,14 +567,14 @@
       "defect": "A row version invents a transaction.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "Some(at) => Some(at.transaction.0), None => None",
           "replace": "Some(at) => Some(at.transaction.0), None => Some(1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "transaction_version",
           "category": "postcondition not satisfied"
         }
@@ -584,14 +584,14 @@
       "defect": "A row version zeroes the fallback.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "event_order::precedence(self.system_from, position, self.commit_position)",
           "replace": "event_order::precedence(self.system_from, position, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "precedence",
           "category": "postcondition not satisfied"
         }
@@ -601,14 +601,14 @@
       "defect": "An event origin swaps the numbers.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "origin_bytes::encode(commit, ordinal, source.0)",
           "replace": "origin_bytes::encode(commit, source.0, ordinal)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "at",
           "category": "postcondition not satisfied"
         }
@@ -618,14 +618,14 @@
       "defect": "An event origin uses the ordinal as source.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "Version(origin_bytes::source(self.0))",
           "replace": "Version(origin_bytes::ordinal(self.0))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "source",
           "category": "postcondition not satisfied"
         }
@@ -635,14 +635,14 @@
       "defect": "An event origin uses the source as ordinal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "        origin_bytes::ordinal(self.0)",
           "replace": "        origin_bytes::source(self.0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "ordinal",
           "category": "postcondition not satisfied"
         }
@@ -652,14 +652,14 @@
       "defect": "An event position forgets its ordinal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "position_bytes::encode(self.transaction.0, self.ordinal)",
           "replace": "position_bytes::encode(self.transaction.0, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "to_bytes",
           "category": "postcondition not satisfied"
         }
@@ -669,14 +669,14 @@
       "defect": "An event position forgets its transaction.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "Self { transaction: crate::position::TxId(transaction), ordinal }",
           "replace": "Self { transaction: crate::position::TxId(0), ordinal }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "from_bytes",
           "category": "postcondition not satisfied"
         }
@@ -686,14 +686,14 @@
       "defect": "A header swaps row and page.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "find": "time_step::row_rank(self.iid.0, system_from.0, order, source, row, page)",
           "replace": "time_step::row_rank(self.iid.0, system_from.0, order, source, page, row)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/header.rs",
+          "file": "rust/crates/storage-encoding/src/time/header.rs",
           "function": "rank",
           "category": "postcondition not satisfied"
         }

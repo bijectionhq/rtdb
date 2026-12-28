@@ -2,7 +2,7 @@
   "summary": "Key order and counts of the manifest tree, the columns of a wide product, recorded sketch lengths and the line of a hold.",
   "caller_sources": [
     "rust/crates/typed-memory/src/durable/local/family/manifest/tree.rs",
-    "rust/crates/value/src/exact_sum/product.rs",
+    "rust/crates/storage-encoding/src/exact_sum/product.rs",
     "rust/crates/fold-persisted/src/head/sketches.rs",
     "rust/crates/fold-persisted/src/history/retention.rs"
   ],
@@ -25,12 +25,12 @@
     "proof::tree_step::is_apart": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
     "proof::tree_step::overlap": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
     "proof::tree_step::counted": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-    "proof::product::halves": "rust/crates/value/src/exact_sum/product.rs",
-    "proof::product::product": "rust/crates/value/src/exact_sum/product.rs",
-    "proof::product::product_step::partial": "rust/crates/value/src/exact_sum/product_step.rs",
-    "proof::product::product_step::middle": "rust/crates/value/src/exact_sum/product_step.rs",
-    "proof::product::product_step::above": "rust/crates/value/src/exact_sum/product_step.rs",
-    "proof::product::product_step::limbs": "rust/crates/value/src/exact_sum/product_step.rs",
+    "proof::product::halves": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+    "proof::product::product": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+    "proof::product::product_step::partial": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
+    "proof::product::product_step::middle": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
+    "proof::product::product_step::above": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
+    "proof::product::product_step::limbs": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
     "proof::sketches_step::addressable": "rust/crates/fold-persisted/src/head/sketches_step.rs",
     "proof::sketches_step::stated": "rust/crates/fold-persisted/src/head/sketches_step.rs",
     "proof::retention_step::is_other_line": "rust/crates/fold-persisted/src/history/retention_step.rs",
@@ -233,14 +233,14 @@
       "defect": "Changes the places of the two halves.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/product.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
           "find": "(n as u64, (n >> 64) as u64)",
           "replace": "((n >> 64) as u64, n as u64)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/product.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
           "function": "halves",
           "category": "postcondition not satisfied"
         }
@@ -250,14 +250,14 @@
       "defect": "Loses the carry of the second column.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/product.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
           "find": " + carry as u128)",
           "replace": ")"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/product.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
           "function": "product",
           "category": "postcondition not satisfied"
         }
@@ -267,14 +267,14 @@
       "defect": "Adds the halves instead of multiplying them.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/product_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
           "find": "x as u128 * y as u128",
           "replace": "x as u128 + y as u128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/product_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
           "function": "partial",
           "category": "postcondition not satisfied"
         }
@@ -284,14 +284,14 @@
       "defect": "Leaves out one mixed product.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/product_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
           "find": "first_high as u128 + left_low as u128 + right_low as u128",
           "replace": "first_high as u128 + left_low as u128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/product_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
           "function": "middle",
           "category": "postcondition not satisfied"
         }
@@ -301,14 +301,14 @@
       "defect": "Leaves out the high half of one mixed product.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/product_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
           "find": "last + left_high as u128 + right_high as u128",
           "replace": "last + left_high as u128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/product_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
           "function": "above",
           "category": "postcondition not satisfied"
         }
@@ -318,14 +318,14 @@
       "defect": "Changes the places of the two middle limbs.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/exact_sum/product_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
           "find": "    [first, second, third, fourth]\n",
           "replace": "    [first, third, second, fourth]\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/exact_sum/product_step.rs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
           "function": "limbs",
           "category": "postcondition not satisfied"
         }
