@@ -12836,7 +12836,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] Embedded ownership of registered projections (source inspection only).
   Replay construction races, incompatible directory markers, partial decisions, checkpoint suffixes, rekey, clock confirmation, power loss and settlement on both storage media.
-  Remount the relocated journal steps for w32_c05_steps and w34_c07_steps, and check registration exclusion with the site proof.
+  Check the remounted journal steps in w32_c05_steps and w34_c07_steps and registration exclusion in the site proof.
   Reconcile the verification census and embedded dependency closure.
 
 - [ ] Band 2 upstream dependency quarantine (source inspection only).

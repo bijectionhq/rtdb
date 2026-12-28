@@ -8,7 +8,12 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_local_log::site::Kind;
+/// The identity namespace hashed into a journal installation.
+pub(super) enum Registration {
+    Family,
+    Installation,
+    Attachment,
+}
 
 /// How an expected write stands in the generation that was recovered.
 pub(super) enum Standing {
@@ -21,11 +26,11 @@ pub(super) enum Standing {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn domain_of(registration: Kind) -> int {
+pub(super) open spec fn domain_of(registration: Registration) -> int {
     match registration {
-        Kind::Family => 2,
-        Kind::Installation => 3,
-        Kind::Attachment => 4,
+        Registration::Family => 2,
+        Registration::Installation => 3,
+        Registration::Attachment => 4,
     }
 }
 
@@ -44,11 +49,11 @@ pub(super) open spec fn checkpoint_stands(at: u64, through: u64, same_image: boo
 
 /// The byte that keeps the installations of one registration apart from those of every other.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out as int == domain_of(registration)))]
-pub(super) fn domain(registration: Kind) -> u8 {
+pub(super) fn domain(registration: Registration) -> u8 {
     match registration {
-        Kind::Family => 2,
-        Kind::Installation => 3,
-        Kind::Attachment => 4,
+        Registration::Family => 2,
+        Registration::Installation => 3,
+        Registration::Attachment => 4,
     }
 }
 

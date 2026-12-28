@@ -835,7 +835,7 @@
       "test": "rust/crates/local-log/src/client.rs::directory_tasks_run_on_the_worker_even_outside_the_callers_runtime"
     },
     "rust/crates/local-log/src/log.rs::rekey": {
-      "test": "rust/crates/local-log/src/journal.rs::an_answer_excludes_a_checkpoint_and_a_rekey_which_change_nothing"
+      "test": "rust/crates/embedded/src/journal.rs::an_answer_excludes_a_checkpoint_and_a_rekey_which_change_nothing"
     },
     "rust/crates/log/src/scoped_head.rs::decode_public_head": {
       "test": "rust/crates/log/src/scoped_head/birth_gate.rs::a_reader_of_stored_bytes_sees_the_public_head_of_an_unfinished_birth_and_a_pending_restore"

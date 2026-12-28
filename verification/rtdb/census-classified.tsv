@@ -10959,6 +10959,40 @@ rust/crates/embedded/src/feeds.rs	push	shell	Uses group_boundary for both the re
 rust/crates/embedded/src/feeds.rs	stop_before	shell	Applies GroupBoundary by reporting an oversized delivery, emitting the complete cut or clearing partial transitions and copying the last receipt cursor.
 rust/crates/embedded/src/inline.rs	fmt	shell	Writes the fixed diagnostic for an exhausted cooperative yield budget.
 rust/crates/embedded/src/inline.rs	run_inline	shell	Polls the unconstrained local operation up to 4096 times with a no-op waker and returns Suspended on exhaustion.
+rust/crates/embedded/src/journal.rs	answer_guard	shell	Wraps the local log guard for the journal caller.
+rust/crates/embedded/src/journal.rs	append	shell	Looks up the digest and executes append_action by refusing, guarding a retry or writing the records.
+rust/crates/embedded/src/journal.rs	append_record	shell	Builds a decision at successor, appends it and maps the barrier reply.
+rust/crates/embedded/src/journal.rs	checkpoint	shell	Applies checkpoint_action, carries the selected suffix and follows the installed root even on failure.
+rust/crates/embedded/src/journal.rs	checkpoint_standing	shell	Hashes the root when compares_image permits it and passes the comparison to checkpoint_standing.
+rust/crates/embedded/src/journal.rs	clock	shell	Reads the current time from the journal client.
+rust/crates/embedded/src/journal.rs	commit	shell	Applies image_fits, dispatches by write position and wraps the log reply with the expected receipt.
+rust/crates/embedded/src/journal.rs	confirm_clock	shell	Passes the requested time to the journal client.
+rust/crates/embedded/src/journal.rs	create	shell	Acquires the registered site and initializes the log with the image admitted by image_fits.
+rust/crates/embedded/src/journal.rs	decision_standing	shell	Checks is_covered and supplies the receipt comparison to decision_standing.
+rust/crates/embedded/src/journal.rs	digest	shell	Computes the SHA-256 digest of the supplied journal decision or checkpoint image.
+rust/crates/embedded/src/journal.rs	end	shell	Adds the retained digest count to the installed root position.
+rust/crates/embedded/src/journal.rs	follow_root	shell	Reads the installed root and drains the prefix counted by newly_covered and retired_digests.
+rust/crates/embedded/src/journal.rs	held	shell	Converts digest_slot to a native index and reads the receipt.
+rust/crates/embedded/src/journal.rs	incarnation	shell	Forwards the incarnation of the opened log.
+rust/crates/embedded/src/journal.rs	installation	shell	Projects each site kind to the matching registration and hashes its domain byte and identity.
+rust/crates/embedded/src/journal.rs	object_limit	shell	names the object limit of the local log
+rust/crates/embedded/src/journal.rs	open	shell	Opens the registered site and rebuilds the digest list from carried decisions and assembled records.
+rust/crates/embedded/src/journal.rs	refused	shell	Wraps the supplied I/O error kind and message in a log refusal.
+rust/crates/embedded/src/journal.rs	rekey	shell	Passes the new key to the log and translates each failure into the corresponding journal error.
+rust/crates/embedded/src/journal.rs	replay	shell	Delivers carried and assembled decisions at successor ordinals and checks replays_whole.
+rust/crates/embedded/src/journal.rs	root	shell	Returns the installed position and the image prefix of the current root.
+rust/crates/embedded/src/journal.rs	settle	shell	Guards a store accepted by names_store and translates the selected standing to a settlement.
+rust/crates/embedded/src/journal.rs	withheld_clock	shell	Reads the withheld timestamp from the journal client.
+rust/crates/embedded/src/journal/object.rs	carried	shell	Reads each length and delivers the slice returned by root_prefix in order.
+rust/crates/embedded/src/journal/object.rs	carry	shell	appends a length-prefixed decision to the root buffer
+rust/crates/embedded/src/journal/object.rs	finish	shell	appends the covered position and image length to the root buffer
+rust/crates/embedded/src/journal/object.rs	image	shell	borrows the recorded image prefix or an empty slice when it is unavailable
+rust/crates/embedded/src/journal/object.rs	invalid	shell	Wraps the supplied record error message as invalid data.
+rust/crates/embedded/src/journal/object.rs	new	shell	copies the root image and retains its length and covered position
+rust/crates/embedded/src/journal/object.rs	read	shell	Projects the root from the checked split.
+rust/crates/embedded/src/journal/object.rs	records	shell	Copies chunks into tagged records using chunk_room, record_count and record_tag.
+rust/crates/embedded/src/journal/object.rs	split	shell	Decodes the two fixed-width suffixes and passes the image length to root_prefix.
+rust/crates/embedded/src/journal/object.rs	take	shell	Borrows or extends the buffer selected by fragment and reports malformed input.
 rust/crates/embedded/src/local.rs	apply	shell	Dispatches each decoded record to the transaction, control, or answer fold and records restored holds.
 rust/crates/embedded/src/local.rs	barrier	shell	Projects log settlement and tip equality into the inputs to publication.
 rust/crates/embedded/src/local.rs	check_image	shell	Measures the captured image with bincode and applies fits to its size.
@@ -22277,39 +22311,6 @@ rust/crates/local-log/src/images.rs	unseal	shell	has the directory of the log op
 rust/crates/local-log/src/images.rs	write	shell	writes the next image under the incarnation of its predecessor
 rust/crates/local-log/src/images.rs	write_as	shell	seals an image and the root whose bytes a proved rule lays out, and puts the image first
 rust/crates/local-log/src/images.rs	write_birth	shell	draws an incarnation and refuses one that a proved rule says is empty
-rust/crates/local-log/src/journal.rs	answer_guard	shell	Wraps the local log guard for the journal caller.
-rust/crates/local-log/src/journal.rs	append	shell	Looks up the digest and executes append_action by refusing, guarding a retry or writing the records.
-rust/crates/local-log/src/journal.rs	append_record	shell	Builds a decision at successor, appends it and maps the barrier reply.
-rust/crates/local-log/src/journal.rs	checkpoint	shell	Applies checkpoint_action, carries the selected suffix and follows the installed root even on failure.
-rust/crates/local-log/src/journal.rs	checkpoint_standing	shell	compares the image of the root and leaves the standing to a proved rule
-rust/crates/local-log/src/journal.rs	clock	shell	Reads the current time from the journal client.
-rust/crates/local-log/src/journal.rs	commit	shell	sends one write to the log and carries its answer
-rust/crates/local-log/src/journal.rs	confirm_clock	shell	Passes the requested time to the journal client.
-rust/crates/local-log/src/journal.rs	create	shell	opens the store files; the lock and the size are proved rules
-rust/crates/local-log/src/journal.rs	decision_standing	shell	reads one receipt and leaves its standing to a proved rule
-rust/crates/local-log/src/journal.rs	digest	shell	Computes the SHA-256 digest of the supplied journal decision or checkpoint image.
-rust/crates/local-log/src/journal.rs	end	shell	Adds the retained digest count to the installed root position.
-rust/crates/local-log/src/journal.rs	follow_root	shell	Reads the installed root and drains the prefix counted by newly_covered and retired_digests.
-rust/crates/local-log/src/journal.rs	held	shell	Converts digest_slot to a native index and reads the receipt.
-rust/crates/local-log/src/journal.rs	incarnation	shell	forwards to the log
-rust/crates/local-log/src/journal.rs	installation	shell	hashes a registration domain that a proved rule gives
-rust/crates/local-log/src/journal.rs	object_limit	shell	names the object limit of the local log
-rust/crates/local-log/src/journal.rs	open	shell	opens the store files; the lock is a proved rule
-rust/crates/local-log/src/journal.rs	registered	shell	maps the kind of a journal to its registration
-rust/crates/local-log/src/journal.rs	rekey	shell	hands the new key to the local log and maps its failure
-rust/crates/local-log/src/journal.rs	replay	shell	Delivers carried and assembled decisions at successor ordinals and checks replays_whole.
-rust/crates/local-log/src/journal.rs	root	shell	Returns the installed position and the image prefix of the current root.
-rust/crates/local-log/src/journal.rs	settle	shell	maps a proved standing to its settlement
-rust/crates/local-log/src/journal.rs	withheld_clock	shell	reads the withheld time of the local log
-rust/crates/local-log/src/journal/object.rs	carried	shell	Reads each length and delivers the slice returned by root_prefix in order.
-rust/crates/local-log/src/journal/object.rs	carry	shell	appends a length-prefixed decision to the root buffer
-rust/crates/local-log/src/journal/object.rs	finish	shell	appends the covered position and image length to the root buffer
-rust/crates/local-log/src/journal/object.rs	image	shell	borrows the recorded image prefix or an empty slice when it is unavailable
-rust/crates/local-log/src/journal/object.rs	new	shell	copies the root image and retains its length and covered position
-rust/crates/local-log/src/journal/object.rs	read	shell	Projects the root from the checked split.
-rust/crates/local-log/src/journal/object.rs	records	shell	Copies chunks into tagged records using chunk_room, record_count and record_tag.
-rust/crates/local-log/src/journal/object.rs	split	shell	Decodes the two fixed-width suffixes and passes the image length to root_prefix.
-rust/crates/local-log/src/journal/object.rs	take	shell	Borrows or extends the buffer selected by fragment and reports malformed input.
 rust/crates/local-log/src/lib.rs	create	shell	creates the site and the log in it
 rust/crates/local-log/src/lib.rs	new	shell	holds the path
 rust/crates/local-log/src/lib.rs	open	shell	opens the site and the log in it

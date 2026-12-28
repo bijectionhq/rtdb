@@ -25,7 +25,7 @@ use rtdb_local_log::{
     site::{self, Kind, Site},
 };
 use self::{
-    journal_step::{Append, Checkpoint, Standing},
+    journal_step::{Append, Checkpoint, Registration, Standing},
     object::{Assembly, Root, RootWriter},
 };
 
@@ -36,7 +36,12 @@ mod object;
 /// The largest decision and the largest image.
 const OBJECT_LIMIT: usize = 256 << 20;
 
-fn installation(registration: Kind, id: [u8; 16]) -> [u8; 16] {
+fn installation(kind: Kind, id: [u8; 16]) -> [u8; 16] {
+    let registration = match kind {
+        Kind::Family => Registration::Family,
+        Kind::Installation => Registration::Installation,
+        Kind::Attachment => Registration::Attachment,
+    };
     let digest = Sha256::new().chain_update(b"rtdb/local/installation/v1")
         .chain_update([journal_step::domain(registration)]).chain_update(id).finalize();
     let mut installation = [0; 16];
@@ -263,6 +268,15 @@ mod tests {
 
     fn open(path: &Path, kind: Kind) -> io::Result<Box<dyn super::Journal>> {
         super::open(path, kind, ID, KEY)
+    }
+
+    #[test]
+    fn each_site_kind_keeps_its_installation_domain() {
+        for (kind, tag) in [(Kind::Family, 2u8), (Kind::Installation, 3), (Kind::Attachment, 4)] {
+            let expected = Sha256::new().chain_update(b"rtdb/local/installation/v1")
+                .chain_update([tag]).chain_update(ID).finalize();
+            assert_eq!(installation(kind, ID).as_slice(), &expected[..16]);
+        }
     }
 
     #[test]

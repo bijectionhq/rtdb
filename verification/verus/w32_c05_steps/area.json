@@ -1,8 +1,8 @@
 {
   "summary": "Opaque journals and join pages.",
   "caller_sources": [
-    "rust/crates/local-log/src/journal.rs",
-    "rust/crates/local-log/src/journal/object.rs",
+    "rust/crates/embedded/src/journal.rs",
+    "rust/crates/embedded/src/journal/object.rs",
     "rust/crates/query/src/sections/read.rs"
   ],
   "flags": [
@@ -13,63 +13,45 @@
     "silent"
   ],
   "required_functions": {
-    "proof::journal_step::domain": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::excludes_caches": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::image_fits": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::names_store": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::is_covered": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::decision_standing": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::compares_image": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::checkpoint_standing": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::follows": "rust/crates/local-log/src/journal/journal_step.rs",
+    "proof::journal_step::domain": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::image_fits": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::names_store": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::is_covered": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::decision_standing": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::compares_image": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::checkpoint_standing": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::follows": "rust/crates/embedded/src/journal/journal_step.rs",
     "proof::read_w32_step::told_ceiling": "rust/crates/query/src/sections/read/read_w32_step.rs",
     "proof::read_w32_step::resumed_fact": "rust/crates/query/src/sections/read/read_w32_step.rs",
     "proof::laws::registrations_keep_apart": "verification/verus/w32_c05_steps/laws.rs",
     "proof::laws::a_retired_checkpoint_stays_retired": "verification/verus/w32_c05_steps/laws.rs",
     "proof::laws::a_held_checkpoint_is_the_root": "verification/verus/w32_c05_steps/laws.rs",
-    "proof::journal_step::chunk_room": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::record_count": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::record_tag": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::fragment": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::root_prefix": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::digest_slot": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::append_action": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::successor": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::checkpoint_action": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::newly_covered": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::retired_digests": "rust/crates/local-log/src/journal/journal_step.rs"
+    "proof::journal_step::chunk_room": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::record_count": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::record_tag": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::fragment": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::root_prefix": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::digest_slot": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::append_action": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::successor": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::checkpoint_action": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::newly_covered": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::retired_digests": "rust/crates/embedded/src/journal/journal_step.rs"
   },
   "controls": {
     "w32_c05_journal_domain": {
       "defect": "Gives an attachment the domain of an installation.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
-          "find": "        Registration::Attachment => 4,\n    }\n}\n\n/// Whether a journal",
-          "replace": "        Registration::Attachment => 3,\n    }\n}\n\n/// Whether a journal"
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "        Registration::Attachment => 4,\n    }\n}\n\n/// Whether an image fits",
+          "replace": "        Registration::Attachment => 3,\n    }\n}\n\n/// Whether an image fits"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "domain",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c05_journal_excludes_caches": {
-      "defect": "Lets two caches of one attachment run beside each other.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
-          "find": "        Registration::Installation | Registration::Attachment => true,\n        Registration::Family => false,",
-          "replace": "        Registration::Installation => true,\n        Registration::Family | Registration::Attachment => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
-          "function": "excludes_caches",
           "category": "postcondition not satisfied"
         }
       ]
@@ -78,14 +60,14 @@
       "defect": "Takes an image that no object of the log can hold.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "    bytes <= limit\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "image_fits",
           "category": "postcondition not satisfied"
         }
@@ -95,14 +77,14 @@
       "defect": "Settles a write against another incarnation of the store.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "    installation && incarnation\n",
           "replace": "    installation\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "names_store",
           "category": "postcondition not satisfied"
         }
@@ -112,14 +94,14 @@
       "defect": "Looks for the receipt of the last decision that a checkpoint covers.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "    at <= through\n",
           "replace": "    at < through\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "is_covered",
           "category": "postcondition not satisfied"
         }
@@ -129,14 +111,14 @@
       "defect": "Takes a decision without a receipt for a held one.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "    if found { Standing::Held } else { Standing::Excluded }",
           "replace": "    Standing::Held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "decision_standing",
           "category": "postcondition not satisfied"
         }
@@ -146,14 +128,14 @@
       "defect": "Compares the image of an earlier checkpoint with that of the root.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "    at == through\n",
           "replace": "    at <= through\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "compares_image",
           "category": "postcondition not satisfied"
         }
@@ -163,14 +145,14 @@
       "defect": "Takes another checkpoint of the same prefix for the expected one.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "    } else if at == through && same_image {\n        Standing::Held\n    } else {\n        Standing::Retired\n    }\n}\n\n/// Whether the decision",
           "replace": "    } else if at == through {\n        Standing::Held\n    } else {\n        Standing::Retired\n    }\n}\n\n/// Whether the decision"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "checkpoint_standing",
           "category": "postcondition not satisfied"
         }
@@ -180,14 +162,14 @@
       "defect": "Lets a replay leave out a decision.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "    previous < u64::MAX && next == previous + 1\n",
           "replace": "    previous < next\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "follows",
           "category": "postcondition not satisfied"
         }
@@ -231,14 +213,14 @@
       "defect": "Forgets the byte occupied by the tag.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "if limit > 1 { limit - 1 }",
           "replace": "if limit > 1 { limit }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "chunk_room",
           "category": "postcondition not satisfied"
         }
@@ -248,14 +230,14 @@
       "defect": "Drops the record for an empty decision.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "if chunks == 0 { 1 } else { chunks }",
           "replace": "chunks"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "record_count",
           "category": "postcondition not satisfied"
         }
@@ -265,14 +247,14 @@
       "defect": "Marks a final continuation as a middle record.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "(false, true) => 3,",
           "replace": "(false, true) => 2,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "record_tag",
           "category": "postcondition not satisfied"
         }
@@ -282,14 +264,14 @@
       "defect": "Completes a decision on its first continuation.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "(2, Some(buffer)) => Fragment::Middle(buffer),",
           "replace": "(2, Some(buffer)) => Fragment::Last(buffer),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "fragment",
           "category": "postcondition not satisfied"
         }
@@ -299,14 +281,14 @@
       "defect": "Rejects a payload that ends exactly at the boundary.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "if length > bytes.len() { return None; }",
           "replace": "if length >= bytes.len() { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "root_prefix",
           "category": "postcondition not satisfied"
         }
@@ -316,14 +298,14 @@
       "defect": "Skips the first retained digest.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "Some(at - through - 1)",
           "replace": "Some(at - through)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "digest_slot",
           "category": "postcondition not satisfied"
         }
@@ -333,14 +315,14 @@
       "defect": "Accepts a conflicting digest as a retry.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "Some(false) => Append::Conflict,",
           "replace": "Some(false) => Append::Retry,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "append_action",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +332,14 @@
       "defect": "Wraps the final ordinal back to zero.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "if previous == u64::MAX { None }",
           "replace": "if previous == u64::MAX { Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "successor",
           "category": "postcondition not satisfied"
         }
@@ -367,14 +349,14 @@
       "defect": "Drops every decision after a partial checkpoint.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "} else if at < end {\n        Checkpoint::CarrySuffix",
           "replace": "} else if at < end {\n        Checkpoint::AtEnd"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "checkpoint_action",
           "category": "postcondition not satisfied"
         }
@@ -384,14 +366,14 @@
       "defect": "Counts an unchanged root as covering another decision.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "installed.saturating_sub(previous)",
           "replace": "installed.saturating_sub(previous).saturating_add(1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "newly_covered",
           "category": "postcondition not satisfied"
         }
@@ -401,14 +383,14 @@
       "defect": "Retires all receipts after a partial checkpoint.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "find": "if covered < held { covered } else { held }",
           "replace": "held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
           "function": "retired_digests",
           "category": "postcondition not satisfied"
         }

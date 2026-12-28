@@ -3,7 +3,7 @@
 [RTDB embedded](../../rust/crates/embedded/src/lib.rs) binds databases to Logkeeper's local client, keeper and register, in one of two ways.
 A standalone database keeps its decisions in log segments with signed frames, through the [decision log](../../rust/crates/frame-evidence/src/decision_log.rs).
 A registered installation or a family keeps opaque images behind the [journal port](../../rust/crates/journal/src/lib.rs), which the [storage chapter](storage.md) describes.
-The [journal](../../rust/crates/local-log/src/journal.rs) behind that port is the same decision log with opaque decisions.
+The [journal](../../rust/crates/embedded/src/journal.rs) behind that port is the same decision log with opaque decisions.
 The sections below hold for the standalone database unless they name an installation.
 The installed family profile admits 128 MiB images. The opaque journal limits each stored object to 256 MiB.
 A journal decision larger than one append takes several records, and it is held once its last record is.

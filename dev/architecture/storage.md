@@ -1230,8 +1230,8 @@ and birth. A checkpoint or takeover preserves that identity. A copied memory
 image cannot supply it. `LocalFamily::observe_source`
 holds a shared guard over the admitted member until publication returns.
 
-The [opaque journal](../../rust/crates/local-log/src/journal.rs) runs over the segment log of a standalone database.
-A [simulated journal](../../rust/crates/local-log/src/simulation.rs) runs the same code on one simulated disk, which the log and its images share.
+The [opaque journal](../../rust/crates/embedded/src/journal.rs) runs over the segment log of a standalone database.
+The same journal runs on a [simulated disk](../../rust/crates/local-log/src/simulation.rs) shared by the log and its images.
 That disk owns power loss, torn and reordered writes, and failed syncs.
 
 ## Opaque committed images
