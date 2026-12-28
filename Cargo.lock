@@ -6107,6 +6107,7 @@ dependencies = [
  "rtdb-schema-vocab",
  "rtdb-storage-encoding",
  "rtdb-text",
+ "rtdb-typed-model",
  "rtdb-value",
  "serde",
  "serde_json",

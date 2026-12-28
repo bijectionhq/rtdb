@@ -12580,3 +12580,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `dev/check-static.sh`, `python3 tools/crate-graph/ideal.py` and `python3 verification/verify_queue.py --emit-commands`.
     Qualify the crate graph regressions, refresh generated census data and run the queued Lean, Verus, link, mutation and shell checks against the new source locations.
     Inspect split module mounts and mutation anchors individually, including the shared fixed-width database decoder, valid-time predicates, typed index projections and payload charges.
+
+- [ ] refactor(plan): lower section page operators at the captured cut (unverified)
+  - [ ] Run `cargo check --locked -p rtdb-plan -p rtdb-query`, `cargo test --locked -p rtdb-plan sections`, `cargo test --locked -p rtdb-query sections` and `cargo test --locked -p rtdb-adapter-feeds adapter_read`.
+    Qualify the dependency edge with and without Arrow, section cursor refusal order, fusion registries, staged expiry and scope-sensitive spatial and ordered seeks.
+  - [ ] Run `dev/check-static.sh`, `python3 tools/crate-graph/ideal.py` and `python3 verification/verify_queue.py --emit-commands`.
+    Complete deferred build, type, lint, code generation, lockfile, census, Verus, Lean, link, mutation and shell checks for the planner and moved decisions.

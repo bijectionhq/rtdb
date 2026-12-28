@@ -23,6 +23,7 @@
 //! a point read of a key written many times costs its visible valid-time timeline, one version for a table without
 //! valid time, not its retained history.
 
+use rtdb_plan::sections::PageOperator;
 use rtdb_typed_model::model::ColumnRules;
 use rtdb_typed_model::{
     filter::{
@@ -832,7 +833,7 @@ impl<'q> TypedPages<'q> {
 
     /// The data and registry tables needed to capture the batch.
     pub fn selected_tables(&self) -> BTreeSet<TableName> {
-        self.queries.iter().flat_map(Query::predicates).flat_map(Predicate::selected_tables).collect()
+        rtdb_plan::sections::selected_tables(self.queries)
     }
 
     /// Validate the batch before selecting a physical executor, including direct Arrow reads.
@@ -1546,9 +1547,6 @@ async fn answer_at<S: SectionSource>(
                 staged_additions.push(admitted_staged_rows(&query.staged, expiry_at, access, visibility).collect::<Vec<_>>());
             }
         }
-        let cached_vis = |name: &TableName| {
-            vis_cache.iter().find(|&&(seen, _)| seen == name).and_then(|&(_, vis)| vis)
-        };
         let mut indexed = Vec::with_capacity(queries.len());
         for (number, query) in queries.iter().enumerate() {
             let selection = if query.predicate.has_membership() {
@@ -1566,18 +1564,14 @@ async fn answer_at<S: SectionSource>(
         }
         let operators = queries.iter().enumerate().map(|(number, query)| {
             let def = &defined_per_query[number].def;
-            let visibility = cached_vis(&query.predicate.table);
-            let access = scope.access();
-            PageOperator::select(query, def, visibility, access, units.get(&number))
+            let unit = units.get(&number);
+            let spatial_shape = matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. });
+            let spatial = read_w43_step::may_filter_spatial(spatial_shape, query.reads_expiry())
+                && query.predicate.row_filter().is_some_and(Filter::has_spatial);
+            PageOperator::lower(query, unit, spatial, || OrderedQuery::plan(query, def, scope.access(), unit))
         }).collect::<Result<Vec<_>>>()?;
         for (query, operator) in queries.iter().zip(&operators) {
-            let ordered = matches!(operator, PageOperator::Ordered(_));
-            if matches!(query.shape, Shape::CompleteGroups { .. }) && !ordered {
-                return Err(invalid_predicate("No admitted ordered index covers the complete groups"));
-            }
-            if !read_step::admits_ordered_operator(query.section_after.is_some(), ordered) {
-                return Err(invalid_predicate("No ordered plan serves this section cursor"));
-            }
+            operator.check_order(query)?;
         }
         let visible_table = |name: &TableName| scope.access() != RowAccess::Hidden;
         let remaining = queries.iter().enumerate().filter(|(number, query)| {
@@ -1685,7 +1679,7 @@ async fn answer_at<S: SectionSource>(
             .filter(|(number, _)| !matches!(operators[*number], PageOperator::PrimaryRows))
             .flat_map(|(_, query)| query.predicate.partition_prefixes.iter().cloned()).collect();
         let all_section_places = selected.iter().any(|(number, query)| {
-            query.predicate.every_place() && operators[*number].opens_found_places()
+            query.predicate.every_place() && opens_found_places(&operators[*number])
         });
         let mut members = BTreeSet::new();
         if page_policy::opens_places(all_section_places, families.len()) {
@@ -2221,87 +2215,31 @@ enum OrderedQuery<'a> {
     Aggregate(index::AggregateIndex<'a>),
 }
 
-enum PageOperator<'a> {
-    Describe,
-    PrimaryRows,
-    SpatialFilter,
-    Units(&'a Posting),
-    Ordered(OrderedQuery<'a>),
-    Section,
-    Scalar,
+/// An aggregate over a whole section needs no discovery of individual places.
+fn opens_found_places(operator: &PageOperator<'_, OrderedQuery<'_>>) -> bool {
+    match operator {
+        PageOperator::Section | PageOperator::SpatialFilter
+            | PageOperator::Ordered(OrderedQuery::Rows(_) | OrderedQuery::Expiries { .. }) => true,
+        PageOperator::Ordered(OrderedQuery::Aggregate(plan)) => !opens_whole_section(plan),
+        PageOperator::Describe | PageOperator::PrimaryRows | PageOperator::Units(_) | PageOperator::Scalar => false,
+    }
 }
 
-impl<'a> PageOperator<'a> {
-    fn select(
-        query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess, unit: Option<&'a Posting>,
-    ) -> Result<Self> {
-        let spatial_shape = matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. });
-        let reads_expiry = query.reads_expiry();
-        if read_w43_step::may_filter_spatial(spatial_shape, reads_expiry)
-            && query.predicate.row_filter().is_some_and(Filter::has_spatial)
-        {
-            return Ok(Self::SpatialFilter);
-        }
-        if let Some(order) = Self::expiry_order(query, def, visibility, access, unit) {
-            return Ok(Self::Ordered(order));
-        }
-        if answer_step::may_order(unit.is_some(), query.staged.is_empty(), reads_expiry)
-            && let Some(ordered) = Self::ordered(query, def, visibility, access)
-        {
-            return Ok(Self::Ordered(ordered));
-        }
-        Self::unordered(query, unit)
-    }
-
-    /// The lifetime index omits rows without a deadline. A comparison on _expires excludes them.
-    fn expiry_order(
-        query: &Query, def: &TableDef, visibility: Option<&str>, access: RowAccess, unit: Option<&Posting>,
-    ) -> Option<OrderedQuery<'a>> {
-        if !read_w43_step::may_order_expiry(
+impl<'a> OrderedQuery<'a> {
+    fn plan(query: &Query, def: &'a TableDef, access: RowAccess, unit: Option<&Posting>) -> Option<Self> {
+        if !access.is_allowed() { return None; }
+        // The lifetime index omits rows without a deadline. A comparison on _expires excludes them.
+        if read_w43_step::may_order_expiry(
             def.expires, query.orders_by_expiry(), query.staged.is_empty(), unit.is_some(),
             query.predicate.has_membership(), query.section_after.is_some(),
-        ) || !access.is_allowed() {
-            return None;
+        ) && let Some((from, to)) = query.predicate.row_filter().and_then(rtdb_typed_model::seek::expiry_range) {
+            return Some(Self::Expiries { from, to });
         }
-        let (from, to) = query.predicate.row_filter().and_then(rtdb_typed_model::seek::expiry_range)?;
-        Some(OrderedQuery::Expiries { from, to })
-    }
-
-    /// The operator of a read that no ordered index answers.
-    fn unordered(query: &Query, unit: Option<&'a Posting>) -> Result<Self> {
-        Ok(match query.shape {
-            Shape::Describe => Self::Describe,
-            Shape::InstantSeries { .. } => Self::Section,
-            Shape::Rows { .. } | Shape::PrimaryRows { .. } => Self::PrimaryRows,
-            Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. }
-                | Shape::Spatial { .. } => Self::Section,
-            Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_)
-                | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } =>
-                unit.map_or(Self::Scalar, Self::Units),
-            Shape::StrictScan { .. } | Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. } =>
-                return Err(rtdb_typed_model::query::other_shape()),
-        })
-    }
-
-    /// Whether a read of every place opens each place by its name, so that the places have to be found first. The other
-    /// operators open the whole table or a whole index in one range, find places for themselves, or open nothing.
-    /// `operator_cases` holds a read of each operator, and a store tests that it reaches a row at each place.
-    fn opens_found_places(&self) -> bool {
-        match self {
-            Self::Section | Self::SpatialFilter | Self::Ordered(OrderedQuery::Rows(_) | OrderedQuery::Expiries { .. }) => true,
-            Self::Ordered(OrderedQuery::Aggregate(plan)) => !opens_whole_section(plan),
-            Self::Describe | Self::PrimaryRows | Self::Units(_) | Self::Scalar => false,
-        }
-    }
-
-    fn ordered(query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess) -> Option<OrderedQuery<'a>> {
+        if !answer_step::may_order(unit.is_some(), query.staged.is_empty(), query.reads_expiry()) { return None; }
         match &query.shape {
-            Shape::Rows { order, after, .. } if access.is_allowed() =>
-                ordered_row_plan(def, query, order, after.as_ref()).map(OrderedQuery::Rows),
-            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } => {
-                if !access.is_allowed() { return None; }
-                index::aggregate_index(def, query).map(OrderedQuery::Aggregate)
-            }
+            Shape::Rows { order, after, .. } => ordered_row_plan(def, query, order, after.as_ref()).map(Self::Rows),
+            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } =>
+                index::aggregate_index(def, query).map(Self::Aggregate),
             _ => None,
         }
     }
