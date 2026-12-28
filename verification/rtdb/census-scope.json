@@ -920,10 +920,6 @@
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/format/src/batch/selected.rs::native_selection_defers_scalar_sizing_for_a_bounded_layout"
     },
-    "rust/crates/format/src/trie/metadata.rs::select_pages_impl": {
-      "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/format/src/trie/metadata.rs::selection_checks_content_in_input_order_and_compares_only_initial_matches"
-    },
     "rust/crates/grpc/src/admission.rs::poll_ready": {
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/grpc/src/admission.rs::one_actor_leaves_places_for_another"

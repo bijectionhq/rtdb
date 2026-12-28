@@ -18501,6 +18501,7 @@ rust/crates/format/src/trie/metadata.rs	may_hold	shell	within_ids and not_ruled_
 rust/crates/format/src/trie/metadata.rs	of_header	shell	row_span decides the valid time; builds the bounds of one row
 rust/crates/format/src/trie/metadata.rs	select_pages	shell	passes the pages on
 rust/crates/format/src/trie/metadata.rs	select_pages_from_iter	shell	gives the selection its worklists
+rust/crates/format/src/trie/metadata.rs	select_pages_impl	shell	Filters IID candidates with not_ruled_out, applies prune_temporally and all_known, and passes dated matches to select_step::select in input order.
 rust/crates/format/src/trie/metadata.rs	select_pages_with_scratch	shell	passes the worklists on
 rust/crates/format/src/trie/metadata.rs	select_point_pages	shell	keeps the pages that may_hold admits
 rust/crates/format/src/trie/metadata.rs	summarize	shell	joins the bounds of each header

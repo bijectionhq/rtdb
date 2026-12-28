@@ -11,6 +11,11 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: dated_file = RTDB.Read.FileReach.CanPrune
+pub open spec fn can_prune(bypass: bool, complete: bool) -> bool {
+    !bypass && complete
+}
+
 /// The bounds of a page meet those of a read: its versions are valid from `valid_from` and until `valid_to`, start at
 /// `system_from` or later, and none is current from `until` on. The read asks for valid times in `[lo, hi)` and system
 /// times in `[since, till)`.
@@ -166,6 +171,19 @@ pub fn may_limit<P, X: Fn(&P) -> Option<Extent>>(
     ends_one(page, matches, count, extent)
 }
 
+/// Bypassing the scan must not require inspecting any page bounds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !bypass ==> call_requires(complete, ()),
+    ensures
+        bypass ==> !out,
+        !bypass ==> call_ensures(complete, (), out),
+        (out == can_prune(bypass, false) && (bypass || call_ensures(complete, (), false)))
+            || (out == can_prune(bypass, true) && call_ensures(complete, (), true)),
+))]
+pub fn prune_temporally<F: Fn() -> bool>(bypass: bool, complete: F) -> bool {
+    !bypass && complete()
+}
+
 /// Whether `known` holds of every page. A page that it does not hold of has no bounds to be skipped by.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|page: &P| #[trigger] call_requires(known, (page,)),
@@ -246,6 +264,13 @@ mod tests {
         assert!(!limits(page, Some(3), read, Some(MATCH)));
         assert!(!limits(Extent { system: (0, 4), ..page }, Some(i64::MAX), read, Some(MATCH)));
         assert!(!limits(Extent { valid: (i64::MIN, 90), ..page }, Some(i64::MAX), read, Some(MATCH)));
+    }
+
+    #[test]
+    fn bypass_never_inspects_the_bounds() {
+        assert!(!super::prune_temporally(true, || panic!("unexpected bounds check")));
+        assert!(!super::prune_temporally(false, || false));
+        assert!(super::prune_temporally(false, || true));
     }
 
     #[test]

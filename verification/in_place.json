@@ -45327,6 +45327,7 @@
         "rtdb_format::trie::partition_step::group_base4_rows": "rust/crates/format/src/trie/partition_step.rs",
         "rtdb_format::trie::published::version::read": "rust/crates/format/src/trie/published/version.rs",
         "rtdb_format::trie::published::version::write": "rust/crates/format/src/trie/published/version.rs",
+        "rtdb_format::trie::reach_step::prune_temporally": "rust/crates/format/src/trie/reach_step.rs",
         "rtdb_format::trie::reach_step::a_shown_version_is_read": "rust/crates/format/src/trie/reach_step.rs",
         "rtdb_format::trie::reach_step::a_version_that_ends_a_match_is_read": "rust/crates/format/src/trie/reach_step.rs",
         "rtdb_format::trie::reach_step::all_known": "rust/crates/format/src/trie/reach_step.rs",
@@ -45443,6 +45444,13 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_reach_step_prune_temporally": {
+          "function": "rtdb_format::trie::reach_step::prune_temporally",
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "    !bypass && complete()",
+          "replace": "    !bypass && !complete()",
+          "defect": "Prunes precisely the candidates with incomplete bounds."
+        },
         "format_layout_step_projection_bound": {
           "function": "rtdb_format::ipc::projection::layout_step::projection_bound",
           "file": "rust/crates/format/src/ipc/projection/layout_step.rs",

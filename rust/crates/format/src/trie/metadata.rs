@@ -9,8 +9,8 @@ use super::bloom::Bloom;
 mod metadata_step;
 use metadata_step::{last_recency, least_time, not_ruled_out, projects_stored_times, row_span, spans_all_time, tells_bounds, within_ids};
 
-use super::reach_step::{Extent, Limits, all_known};
-use super::select_step::{Dated, ScanBounds, may_show_page, select};
+use super::reach_step::{Extent, Limits, all_known, prune_temporally};
+use super::select_step::{Dated, ScanBounds, may_show_page, select as select_dated_pages};
 use super::summary_step::{Bounds, BoundsSummary, join_summary};
 #[cfg(test)]
 use super::summary_step::join_position;
@@ -300,7 +300,9 @@ fn select_pages_impl<'a>(
     emitted.clear();
     dependent.clear();
     eligible.extend(pages.filter(|page| not_ruled_out(options.iid.map(|iid| page.may_hold(iid)))));
-    if options.bypass_temporal_pruning || !all_known(eligible.as_slice(), |page: &PageSummary| tells_bounds(page.temporal.is_some(), page.recency.is_some())) {
+    if !prune_temporally(options.bypass_temporal_pruning, || {
+        all_known(eligible.as_slice(), |page: &PageSummary| tells_bounds(page.temporal.is_some(), page.recency.is_some()))
+    }) {
         std::mem::swap(eligible, emitted);
         return;
     }
@@ -322,7 +324,7 @@ fn select_pages_impl<'a>(
     let refs: Vec<&Dated<'a, PageSummary>> = dated.iter().collect();
     let mut selected = Vec::with_capacity(refs.len());
     let mut work = Vec::with_capacity(refs.len());
-    select(read, refs.as_slice(), &mut selected, &mut work);
+    select_dated_pages(read, refs.as_slice(), &mut selected, &mut work);
     emitted.extend(selected.into_iter().map(|dated| dated.page));
 }
 

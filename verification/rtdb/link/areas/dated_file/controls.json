@@ -1,5 +1,12 @@
 [
   {
+    "name": "bypass_still_prunes_dated_pages",
+    "file": "rust/crates/format/src/trie/reach_step.rs",
+    "find": "    !bypass && complete\n}",
+    "replace": "    complete\n}",
+    "theorem": "link_can_prune"
+  },
+  {
     "name": "a_page_must_pass_both_times",
     "file": "rust/crates/format/src/trie/reach_step.rs",
     "find": "system_from < till && (lo < until || since < until)",

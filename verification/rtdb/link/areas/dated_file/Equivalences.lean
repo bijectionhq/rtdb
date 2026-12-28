@@ -5,6 +5,10 @@ import RTDB.Read.FileReach
 
 namespace RTDB.Link.dated_file
 
+theorem link_can_prune (bypass complete : Bool) :
+    RTDB.Link.dated_file.can_prune bypass complete ↔ RTDB.Read.FileReach.CanPrune bypass complete := by
+  cases bypass <;> cases complete <;> simp [RTDB.Link.dated_file.can_prune, RTDB.Read.FileReach.CanPrune]
+
 /-- `reach_step::meets`, the contract of `may_show`, is `FileReach.meets`. -/
 theorem link_meets (validFrom validTo startFrom date lo hi since till : Int) :
     RTDB.Link.dated_file.meets validFrom validTo startFrom date lo hi since till ↔

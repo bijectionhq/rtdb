@@ -11,6 +11,7 @@
   "required_functions": {
     "proof::dated_file::a_current_version_is_never_skipped": "rust/crates/format/src/dated_file.rs",
     "proof::dated_file::may_hold": "rust/crates/format/src/dated_file.rs",
+    "proof::reach_step::prune_temporally": "rust/crates/format/src/trie/reach_step.rs",
     "proof::reach_step::a_shown_version_is_read": "rust/crates/format/src/trie/reach_step.rs",
     "proof::reach_step::may_show": "rust/crates/format/src/trie/reach_step.rs",
     "proof::reach_step::may_supersede": "rust/crates/format/src/trie/reach_step.rs",

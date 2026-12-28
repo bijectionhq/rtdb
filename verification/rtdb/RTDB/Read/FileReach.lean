@@ -427,6 +427,18 @@ theorem scan_reads_the_row {files opened : List File} {top lo hi since till vali
     exact ⟨mem_rowsOf.mpr ⟨f, opens f fm shown (Or.inl (sound f fm e held want)), held⟩, now.2.1,
       fun o om => now.2.2 o (smaller o om)⟩
 
+/-- Temporal selection needs bounds on every candidate and permission to use them. -/
+def CanPrune (bypass complete : Bool) : Prop :=
+  bypass = false ∧ complete = true
+
+/-- Bypass or incomplete metadata keeps the entire IID selection, including its order. -/
+theorem unpruned_candidates {P : Type} (eligible selected : List P) (bypass complete : Bool)
+    (keep : bypass = true ∨ complete = false) [Decidable (CanPrune bypass complete)] :
+    (if CanPrune bypass complete then selected else eligible) = eligible := by
+  apply if_neg
+  rintro ⟨enabled, bounded⟩
+  rcases keep with h | h <;> simp_all
+
 /-- The decision `reach_step::may_supersede` takes for a page that shows a version but may hold no match: read it when
 the scan is stale or when its newest version (`newest`) is as new as the oldest matching page (`oldest`). The Rust
 spec `supersedes` of `reach_step.rs` has the same body (link `link_supersedes`). -/
