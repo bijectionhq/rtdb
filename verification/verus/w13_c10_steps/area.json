@@ -37,6 +37,7 @@
     "proof::laws::terminal_round_trip": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::terminal_reencodes": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::cursor_scope": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::includes_database": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::head_advances": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::needs_audience": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::head_cut": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",

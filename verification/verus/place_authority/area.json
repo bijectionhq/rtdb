@@ -26,6 +26,7 @@
     "proof::laws::an_epoch_alone_describes_nothing": "verification/verus/place_authority/laws.rs",
     "proof::authority_step::submits": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
     "proof::authority_step::submission_epochs": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+    "proof::authority_step::receipt_disclosable": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
     "proof::authority_step::submit_failure": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
     "proof::laws::submit_after_handoff": "verification/verus/place_authority/laws.rs",
     "proof::laws::no_definitive_refusal_without_lookup": "verification/verus/place_authority/laws.rs",

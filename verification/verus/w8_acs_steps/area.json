@@ -20,6 +20,8 @@
     "proof::adapter_step::all_place_series_admitted": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::count_redemption_invalid_witness": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::should_collect_read_witnesses": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::select_witness": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::component_record": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::complete_aggregate_witness_admitted": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::speculative_cursor_refused": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::post_confirm_witness_missing": "rust/crates/adapter-services/src/data/adapter_step.rs",

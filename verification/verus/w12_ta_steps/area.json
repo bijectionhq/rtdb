@@ -26,6 +26,8 @@
     "proof::model_step::ungranted_is_uncovered": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::cell_resolution_kind": "rust/crates/tx/src/model/model_step.rs",
     "proof::seal_evidence_step::parked_cut_matches": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::point_form": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::binds_parked_head": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::parked_exact_shape_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::parked_exact_continuity_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::exact_version_matches": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
