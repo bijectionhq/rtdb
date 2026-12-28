@@ -100049,6 +100049,8 @@
         }
       },
       "required": {
+        "rtdb_storage_encoding::list_value_step::float_union_leg": "rust/crates/storage-encoding/src/list_value_step.rs",
+        "rtdb_storage_encoding::list_value_step::admits_float_union": "rust/crates/storage-encoding/src/list_value_step.rs",
         "rtdb_storage_encoding::budget::limits::Budget::new": "rust/crates/storage-encoding/src/budget/limits.rs",
         "rtdb_storage_encoding::budget::limits::Budget::spent": "rust/crates/storage-encoding/src/budget/limits.rs",
         "rtdb_storage_encoding::budget::limits::Budget::left": "rust/crates/storage-encoding/src/budget/limits.rs",
@@ -101455,6 +101457,41 @@
         "rtdb_storage_encoding::zone::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs"
       },
       "controls": {
+        "annotated_float_leg": {
+          "function": "rtdb_storage_encoding::list_value_step::float_union_leg",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "if !plain { return None; }",
+          "replace": "if !plain { return Some(seen); }",
+          "defect": "Accept a leg carrying metadata."
+        },
+        "null_erases_float": {
+          "function": "rtdb_storage_encoding::list_value_step::float_union_leg",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "FloatLeg::Null => Some(seen)",
+          "replace": "FloatLeg::Null => Some(false)",
+          "defect": "Forget an earlier float when a null leg follows."
+        },
+        "foreign_float_leg": {
+          "function": "rtdb_storage_encoding::list_value_step::float_union_leg",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "FloatLeg::Other => None",
+          "replace": "FloatLeg::Other => Some(seen)",
+          "defect": "Ignore a nonfloat data leg."
+        },
+        "null_only_float_union": {
+          "function": "rtdb_storage_encoding::list_value_step::admits_float_union",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "dense && matches!(scan(), Some(true))",
+          "replace": "dense && matches!(scan(), Some(_))",
+          "defect": "Accept an all-null dense union as a float list."
+        },
+        "sparse_float_union": {
+          "function": "rtdb_storage_encoding::list_value_step::admits_float_union",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "dense && matches!(scan(), Some(true))",
+          "replace": "!dense || matches!(scan(), Some(true))",
+          "defect": "Admit sparse unions without scanning their legs."
+        },
         "budget_starts_empty": {
           "function": "rtdb_storage_encoding::budget::limits::Budget::new",
           "file": "rust/crates/storage-encoding/src/budget/limits.rs",

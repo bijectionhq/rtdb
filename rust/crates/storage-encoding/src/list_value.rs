@@ -368,10 +368,18 @@ impl ListValue {
     pub fn from_f64(values: Float64Array) -> Self { Self(Storage::F64(Arc::new(values))) }
 
     pub fn supports_float_union(data_type: &DataType) -> bool {
-        matches!(data_type, DataType::Union(fields, UnionMode::Dense)
-            if fields.iter().any(|(_, field)| matches!(field.data_type(), DataType::Float32 | DataType::Float64))
-                && fields.iter().all(|(_, field)| field.metadata().is_empty()
-                    && matches!(field.data_type(), DataType::Float32 | DataType::Float64 | DataType::Null)))
+        use list_value_step::FloatLeg;
+        let DataType::Union(fields, mode) = data_type else { return false; };
+        list_value_step::admits_float_union(*mode == UnionMode::Dense, || {
+            fields.iter().try_fold(false, |seen, (_, field)| {
+                let leg = match field.data_type() {
+                    DataType::Float32 | DataType::Float64 => FloatLeg::Float,
+                    DataType::Null => FloatLeg::Null,
+                    _ => FloatLeg::Other,
+                };
+                list_value_step::float_union_leg(seen, field.metadata().is_empty(), leg)
+            })
+        })
     }
 
     pub fn supports_numeric_arrow(field: &Field) -> bool { numeric_list::supported(field) }
@@ -783,6 +791,25 @@ fn packed_list_serialization_retains_the_value_tags_and_float_bits() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_plain_dense_unions_with_a_float_use_float_storage() {
+        let accepts = |mode, left, right| {
+            let fields = arrow_schema::UnionFields::try_new([3, 7], [left, right]).unwrap();
+            ListValue::supports_float_union(&DataType::Union(fields, mode))
+        };
+        let null = Field::new("null", DataType::Null, true);
+        let single = Field::new("single", DataType::Float32, false);
+        let double = Field::new("double", DataType::Float64, true);
+        let annotated = null.clone().with_metadata([("key".into(), "value".into())].into());
+        assert!(accepts(UnionMode::Dense, single.clone(), null.clone()));
+        assert!(accepts(UnionMode::Dense, null.clone(), double.clone()));
+        assert!(accepts(UnionMode::Dense, single.clone(), double.clone()));
+        assert!(!accepts(UnionMode::Sparse, single.clone(), double.clone()));
+        assert!(!accepts(UnionMode::Dense, null.clone(), null));
+        assert!(!accepts(UnionMode::Dense, single, annotated));
+        assert!(!accepts(UnionMode::Dense, Field::new("int", DataType::Int32, false), double));
+    }
 
     #[test]
     fn packed_float_reads_preserve_nulls_and_materialize_the_original_widths() {

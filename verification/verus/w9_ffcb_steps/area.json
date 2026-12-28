@@ -15,6 +15,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::list_value_step::float_union_leg": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::admits_float_union": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::list_value_step::read_float": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::funded_step::aligned_block_bytes_valid": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::allocation_is_empty": "rust/crates/columnar/src/funded_step.rs",
@@ -116,6 +118,91 @@
     "proof::write_step::uncompressed_spans_complete": "rust/crates/ipc/src/write_step.rs"
   },
   "controls": {
+    "annotated_float_leg": {
+      "defect": "Accept a leg carrying metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "if !plain { return None; }",
+          "replace": "if !plain { return Some(seen); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "function": "float_union_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "null_erases_float": {
+      "defect": "Forget an earlier float when a null leg follows.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "FloatLeg::Null => Some(seen)",
+          "replace": "FloatLeg::Null => Some(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "function": "float_union_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_float_leg": {
+      "defect": "Ignore a nonfloat data leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "FloatLeg::Other => None",
+          "replace": "FloatLeg::Other => Some(seen)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "function": "float_union_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "null_only_float_union": {
+      "defect": "Accept an all-null dense union as a float list.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "dense && matches!(scan(), Some(true))",
+          "replace": "dense && matches!(scan(), Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "function": "admits_float_union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sparse_float_union": {
+      "defect": "Admit sparse unions without scanning their legs.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "dense && matches!(scan(), Some(true))",
+          "replace": "!dense || matches!(scan(), Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "function": "admits_float_union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "packed_float_dropped": {
       "defect": "A packed float component is read but its value is lost.",
       "mutate": [

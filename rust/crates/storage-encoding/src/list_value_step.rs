@@ -31,6 +31,34 @@ pub fn read_float<T, F: FnOnce() -> Option<T>>(is_float: bool, read: F) -> Optio
     if is_float { read() } else { None }
 }
 
+pub(crate) enum FloatLeg { Null, Float, Other }
+
+/// A plain null leg preserves the evidence for a float. An unsupported leg ends the scan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> (!plain || leg is Other),
+        out matches Some(found) ==> found == (seen || leg is Float),
+))]
+pub(crate) fn float_union_leg(seen: bool, plain: bool, leg: FloatLeg) -> Option<bool> {
+    if !plain { return None; }
+    match leg {
+        FloatLeg::Float => Some(true),
+        FloatLeg::Null => Some(seen),
+        FloatLeg::Other => None,
+    }
+}
+
+/// A dense union needs at least one float and no rejected leg.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires dense ==> call_requires(scan, ()),
+    ensures
+        out ==> dense && call_ensures(scan, (), Some(true)),
+        dense && !out ==> call_ensures(scan, (), None) || call_ensures(scan, (), Some(false)),
+))]
+pub(crate) fn admits_float_union<F: FnOnce() -> Option<bool>>(dense: bool, scan: F) -> bool {
+    dense && matches!(scan(), Some(true))
+}
+
 /// Whether a float slice `[start, end)` is valid over a float list of length `len`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (is_float && start <= end && end <= len),
