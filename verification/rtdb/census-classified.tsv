@@ -29460,21 +29460,15 @@ rust/crates/recovery-proof/src/cose.rs	list	shell	cose_step::awaits_item decides
 rust/crates/recovery-proof/src/cose.rs	nonzero	shell	reads a number and lets the library refuse zero
 rust/crates/recovery-proof/src/cose.rs	part	shell	gives array the count that cose_step::part_fields names
 rust/crates/recovery-proof/src/cose.rs	uuid	shell	cose_step::is_named decides whether the id is taken
-rust/crates/recovery-proof/src/failover.rs	birth	shell	builds the birth again from its parts, where there is one
-rust/crates/recovery-proof/src/failover.rs	birth	shell	puts the signed birth together again where there is one
-rust/crates/recovery-proof/src/failover.rs	decode_cbor	shell	reads each field in its order and refuses what is left over
-rust/crates/recovery-proof/src/failover.rs	decode_cbor	shell	reads the fields in order and refuses bytes that are left
-rust/crates/recovery-proof/src/failover.rs	decode_database	shell	reads each field in its order; an absent end is a spent ID
-rust/crates/recovery-proof/src/failover.rs	decode_database	shell	reads the two ids and passes the end to decode_end
+rust/crates/recovery-proof/src/failover.rs	birth	shell	Rebuilds the signed birth from a serving replacement and the supplied fence. A spent ID has no birth.
+rust/crates/recovery-proof/src/failover.rs	decode_cbor	shell	Reads the observation digest or failover certificate in wire order and rejects trailing bytes.
+rust/crates/recovery-proof/src/failover.rs	decode_database	shell	Reads the two database IDs at the width from fields and delegates the outcome to decode_end.
 rust/crates/recovery-proof/src/failover.rs	decode_end	shell	failover_w40_step::end_read decides; reads the fields of a birth
-rust/crates/recovery-proof/src/failover.rs	encode_cbor	shell	failover_w40_step::fields gives each width; writes the fields in order
-rust/crates/recovery-proof/src/failover.rs	encode_cbor	shell	writes each field in its order
+rust/crates/recovery-proof/src/failover.rs	encode_cbor	shell	Writes the observation digest or the failover grant and ordered database outcomes using the widths from fields.
 rust/crates/recovery-proof/src/failover.rs	latest	shell	Passes each live manifest entry to observed_point and streams the retained database and version pairs to new in manifest order.
 rust/crates/recovery-proof/src/failover.rs	new	shell	Encodes the header with the width from fields and hashes it followed by each database ID and big-endian version in iterator order.
-rust/crates/recovery-proof/src/failover.rs	sign	shell	signs the certificate and keeps the signature apart
-rust/crates/recovery-proof/src/failover.rs	sign	shell	signs the certificate and names the signer
-rust/crates/recovery-proof/src/failover.rs	verify	shell	attaches the signature and words the refusal
-rust/crates/recovery-proof/src/failover.rs	verify	shell	checks the attached signature and words the refusal
+rust/crates/recovery-proof/src/failover.rs	sign	shell	Detaches the failover signature and records the signer’s public key.
+rust/crates/recovery-proof/src/failover.rs	verify	shell	Attaches the detached observation or failover signature and asks Signed to verify it under the supplied key.
 rust/crates/recovery-proof/src/issuer_chain.rs	after	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/recovery-proof/src/issuer_chain.rs	verify_issuer_interval	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/recovery-proof/src/lib.rs	canonical	shell	one serde_json call after the domain

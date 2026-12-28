@@ -1169,6 +1169,21 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 
+    def test_failover_observation_mutants(self):
+        for law, original, mutant in (
+            ("a failover observation signs the covered versions of eligible live cuts in manifest order",
+             "entry.covered_version, entry.open_erase", "entry.covered_position, entry.open_erase"),
+            ("a failover observation signs the covered versions of eligible live cuts in manifest order",
+             "entry.covered_version, entry.open_erase", "entry.covered_version, None"),
+            ("the observation binds the ordered cell names, challenge and manifest before each database and big-endian version",
+             ".str(source).str(replacement)", ".str(replacement).str(source)"),
+            ("the observation binds the ordered cell names, challenge and manifest before each database and big-endian version",
+             ".bytes(challenge).bytes(manifest)", ".bytes(manifest)"),
+            ("the observation binds the ordered cell names, challenge and manifest before each database and big-endian version",
+             "hash.update(version.to_be_bytes());", "hash.update(version.to_le_bytes());"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
     def test_checked_recovery_image_mutants(self):
         for law, original, mutant in (
             ("both registered regional readbacks and the keeper tenure precede signing",

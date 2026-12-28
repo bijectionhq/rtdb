@@ -315,7 +315,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`reclaim-wiring`](shells/reclaim-wiring.json) | 30 | 3 | - | `erasure`, `gc`, `log`, `unit-store`, every crate |
 | [`record-extension`](shells/record-extension.json) | 10 | 1 | - | `fold-persisted`, `format`, `host`, `log`, `tx`, `writer` |
 | [`recorded-request`](shells/recorded-request.json) | 28 | 0 | - | `adapter-services`, `tx-contract`, `tx`, `typed-engine`, `typed-model` |
-| [`recovery-certificate`](shells/recovery-certificate.json) | 98 | 4 | - | `adapter-api`, `adapter-services`, `aws-dr`, `cell`, `crypto`, `dr-export`, `dr-recovery`, `fold-persisted`, `recovery-proof`, `writer` |
+| [`recovery-certificate`](shells/recovery-certificate.json) | 96 | 3 | - | `adapter-api`, `adapter-services`, `aws-dr`, `cell`, `dr-export`, `dr-recovery`, `fold-persisted`, `recovery-proof`, `writer` |
 | [`region-answer`](shells/region-answer.json) | 7 | 4 | - | `adapter-services`, `cell`, `database`, `host`, `writer`, every crate |
 | [`region-exposure`](shells/region-exposure.json) | 6 | 0 | - | `cell`, `writer` |
 | [`registered-retained-roots`](shells/registered-retained-roots.json) | 72 | 3 | - | `cell`, `erasure`, `fold-persisted`, `reclaim-ledger`, `tx`, `typed-memory`, `writer`, every crate |

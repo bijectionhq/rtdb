@@ -18,6 +18,15 @@
     },
     {
       "paths": [
+        "rust/crates/recovery-proof/src/failover.rs"
+      ],
+      "require": {
+        "a failover observation signs the covered versions of eligible live cuts in manifest order": "fn latest\\([^{]*\\{\\s*let cut = coverage\\.cut\\(\\);\\s*let points = cut\\.living\\(\\)\\.filter_map\\(\\|\\(entry, _\\)\\| \\{\\s*failover_w40_step::observed_point\\(\\*entry\\.bucket\\.database\\.as_bytes\\(\\), entry\\.covered_version, entry\\.open_erase\\)\\s*\\}\\);\\s*Self::new\\(&cut\\.manifest\\(\\)\\.cell, replacement, challenge, &cut\\.digest\\(\\), points\\)\\s*\\}",
+        "the observation binds the ordered cell names, challenge and manifest before each database and big-endian version": "fn new\\([^{]*\\{\\s*use sha2::\\{Digest, Sha256\\};\\s*let mut header = Writer::new\\(\\);\\s*header\\.array\\(fields\\(Layout::ObservationHeader\\)\\)\\.str\\(source\\)\\.str\\(replacement\\)\\.bytes\\(challenge\\)\\.bytes\\(manifest\\);\\s*let mut hash = Sha256::new_with_prefix\\(header\\.finish\\(\\)\\);\\s*for \\(database, version\\) in points \\{\\s*hash\\.update\\(database\\);\\s*hash\\.update\\(version\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Self\\(hash\\.finalize\\(\\)\\.into\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/recovery-proof/src/verified.rs"
       ],
       "require": {
