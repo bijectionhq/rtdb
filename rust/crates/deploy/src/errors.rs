@@ -19,7 +19,6 @@ pub const RECOVERY_READER: Code = Code::new("rtdb.deploy/recovery-reader", Kind:
 /// listing under the admitted prefix did not list it.
 pub const RECOVERY_OBJECT_MISSING: Code =
     public::MISSING_OBJECT.named("rtdb.deploy/recovery-object-missing");
-pub const KEY_HOME: Code = Code::new("rtdb.server/key-home", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const KEY_HOME_VERSIONED: Code = Code::new("rtdb.server/key-home-versioned", Kind::Incorrect(IncorrectKind::Invalid));
 /// A node on keeper hints was told no zone, or an unnamed one, to read them in.
 /// The keepers' log tier refused its configuration.

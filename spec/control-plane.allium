@@ -17,6 +17,7 @@
 -- Periodic membership, maintenance and recovery passes use the injected monotonic clock.
 -- Their first pass is due immediately and a late pass starts a new period.
 -- A dispatch budget carries the issuing monotonic clock and an absolute cutoff across lookup, retry, fencing and peer exchange.
+-- Pool signing, session-state and KEK operations preserve the key home's storage outcome, including an unsettled write.
 -- Control offers an act to one node of the pool after another. Once one of them may have applied it, every later error of the call says so, a definite refusal by another node included.
 -- An answer that may have applied and gives no way to repeat it ends the call.
 -- A node says that an act may have applied as soon as one of the writes that carry out the act can stand, whatever kind of error ended it. A write counts from the moment it is sent. Only a definite refusal of that write takes it back.

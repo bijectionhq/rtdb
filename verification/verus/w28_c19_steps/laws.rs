@@ -1,6 +1,6 @@
-//! What the refusals and names of the four callers give together.
+//! What the refusals and names of the callers give together.
 
-use crate::{due_signing_step, front_step, role};
+use crate::{front_step, role};
 use vstd::prelude::*;
 
 verus! {
@@ -25,14 +25,6 @@ proof fn an_admitted_protocol_is_served<T>(own_pool: Option<bool>, served: Optio
 proof fn a_role_byte_separates_nothing(byte: u8)
     requires role::role_byte(byte),
     ensures byte < 0x80, byte != 0, byte != 0x20, byte != 0x2e, byte != 0x2f, byte != 0x3a,
-{
-}
-
-/// Only a denial is told as one, and it keeps what storage named.
-proof fn a_told_denial_was_a_denial<D>(denial: Option<D>)
-    ensures
-        due_signing_step::telling(denial) is Denied <==> denial is Some,
-        denial is Some ==> due_signing_step::telling(denial) == due_signing_step::Told::Denied(denial->Some_0),
 {
 }
 

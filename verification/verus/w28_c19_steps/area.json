@@ -2,8 +2,7 @@
   "summary": "Production decisions in w28 c19 steps for the listed callers.",
   "caller_sources": [
     "rust/crates/catalog/src/successors.rs",
-    "rust/crates/cell-ingress/src/front.rs",
-    "rust/crates/cell-custody/src/due_signing.rs"
+    "rust/crates/cell-ingress/src/front.rs"
   ],
   "flags": [
     "--edition",
@@ -17,11 +16,9 @@
     "proof::front_step::names_pool": "rust/crates/cell-ingress/src/front_step.rs",
     "proof::front_step::required": "rust/crates/cell-ingress/src/front_step.rs",
     "proof::front_step::admitted": "rust/crates/cell-ingress/src/front_step.rs",
-    "proof::due_signing_step::told": "rust/crates/cell-custody/src/due_signing_step.rs",
     "proof::laws::another_pool_learns_no_protocol": "verification/verus/w28_c19_steps/laws.rs",
     "proof::laws::an_admitted_protocol_is_served": "verification/verus/w28_c19_steps/laws.rs",
-    "proof::laws::a_role_byte_separates_nothing": "verification/verus/w28_c19_steps/laws.rs",
-    "proof::laws::a_told_denial_was_a_denial": "verification/verus/w28_c19_steps/laws.rs"
+    "proof::laws::a_role_byte_separates_nothing": "verification/verus/w28_c19_steps/laws.rs"
   },
   "controls": {
     "w28_c19_successors_none_apply": {
@@ -111,23 +108,6 @@
       "defect": "Refuses digits.",
       "mutate": [],
       "expect": []
-    },
-    "w28_c19_due_signing_told": {
-      "defect": "Tells a denial as an outage.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/due_signing_step.rs",
-          "find": "        Some(denial) => Told::Denied(denial),\n        None => Told::Unavailable,\n",
-          "replace": "        Some(_) => Told::Unavailable,\n        None => Told::Unavailable,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/due_signing_step.rs",
-          "function": "told",
-          "category": "postcondition not satisfied"
-        }
-      ]
     },
     "w28_c19_role_valid_role": {
       "defect": "Admits a name of 65 bytes.",

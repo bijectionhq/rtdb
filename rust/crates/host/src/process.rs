@@ -860,7 +860,8 @@ const SESSION_STATE_KEY: u32 = 1;
 pub(crate) async fn session_state_keyring(
     keys: &rtdb_keys::session_state::SessionStateKeys,
 ) -> Result<rtdb_session::portable::SessionStateKeyring> {
-    let key = keys.stage(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::KEY_HOME, format!("The pool's session-state key does not open: {error}")))?;
+    let key = keys.stage(SESSION_STATE_KEY).await
+        .map_err(|error| rtdb_keys::keyrings::map_keyhome_error("pool session-state key", error))?;
     Ok(rtdb_session::portable::SessionStateKeyring::new(
         rtdb_session::portable::SessionStateKey::new(SESSION_STATE_KEY, *key.as_bytes()),
     ))
@@ -872,7 +873,8 @@ pub(crate) async fn session_state_keyring(
 pub(crate) async fn staged_session_state_keyring(
     keys: &rtdb_keys::session_state::SessionStateKeys,
 ) -> Result<rtdb_session::portable::SessionStateKeyring> {
-    let key = keys.open(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::KEY_HOME, format!("The pool's session-state key is not staged yet: {error}")))?;
+    let key = keys.open(SESSION_STATE_KEY).await
+        .map_err(|error| rtdb_keys::keyrings::map_keyhome_error("pool session-state key", error))?;
     Ok(rtdb_session::portable::SessionStateKeyring::new(
         rtdb_session::portable::SessionStateKey::new(SESSION_STATE_KEY, *key.as_bytes()),
     ))

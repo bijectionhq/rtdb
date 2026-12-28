@@ -143373,7 +143373,6 @@
     },
     "rust/crates/cell-custody": {
       "required": {
-        "rtdb_cell_custody::due_signing::due_signing_step::told": "rust/crates/cell-custody/src/due_signing_step.rs",
         "rtdb_cell_custody::head_objects::head_objects_step::lies_below": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
         "rtdb_cell_custody::head_objects::head_objects_step::read_told": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
         "rtdb_cell_custody::head_objects::head_objects_step::write_told": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
@@ -143429,7 +143428,6 @@
         "rtdb_cell_custody::logkeeper_logs::settling::settling_step::place": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
         "rtdb_cell_custody::logkeeper_logs::settling::settling_step::posture": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
         "rtdb_cell_custody::logkeeper_logs::settling::settling_step::rank": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_cell_custody::pool_kek::key_home::key_home_step::refusal": "rust/crates/cell-custody/src/pool_kek/key_home_step.rs",
         "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::answers": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
         "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::failure_count": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
         "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::nanos_part": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
@@ -143724,18 +143722,6 @@
           "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
           "find": "    if hears(state, source) { Some(place(source)) } else { None }",
           "replace": "    Some(place(source))"
-        },
-        "w28_c16_pool_kek_refusal": {
-          "function": "rtdb_cell_custody::pool_kek::key_home::key_home_step::refusal",
-          "file": "rust/crates/cell-custody/src/pool_kek/key_home_step.rs",
-          "find": "if unanswered { Refusal::AskAgain } else { Refusal::Definite }",
-          "replace": "Refusal::AskAgain"
-        },
-        "w28_c19_due_signing_told": {
-          "function": "rtdb_cell_custody::due_signing::due_signing_step::told",
-          "file": "rust/crates/cell-custody/src/due_signing_step.rs",
-          "find": "        Some(denial) => Told::Denied(denial),\n        None => Told::Unavailable,\n",
-          "replace": "        Some(_) => Told::Unavailable,\n        None => Told::Unavailable,\n"
         },
         "w39_c08_head_objects_lies_below": {
           "function": "rtdb_cell_custody::head_objects::head_objects_step::lies_below",

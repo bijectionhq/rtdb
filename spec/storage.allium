@@ -748,6 +748,9 @@ entity PublicationReceipt {
 -- A shared cache hit checks the clock under the read lock and preserves the original lease deadline.
 -- Memory homes complete both unversioned-bucket checks in one poll. A pending check refuses open
 -- without entering an executor. The general provider open awaits both checks.
+-- Every key-home adapter reports an unsettled write as an unknown outcome.
+-- A throttle is busy, a lost compare is a conflict, and a denied operation remains a definite permission refusal.
+-- Corrupt or diverged copies report damaged custody, and a punctured lineage secret reports the destruction of its fork family.
 -- The key home fixes entropy and the scheduler for every reopened publication and segment service.
 -- A refused write identity or nonce cannot issue its put. After an unknown CAS, a refused retry draw
 -- preserves the unsettled outcome. Only the original suspend-aware lease deadline authorizes key use.

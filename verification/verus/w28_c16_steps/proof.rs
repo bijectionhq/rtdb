@@ -6,8 +6,6 @@ mod matching_step;
 mod lawful_step;
 #[path = "../../../rust/crates/cell-registers/src/standing/next_step.rs"]
 mod next_step;
-#[path = "../../../rust/crates/cell-custody/src/pool_kek/key_home_step.rs"]
-mod pool_kek_step;
 
 mod laws;
 

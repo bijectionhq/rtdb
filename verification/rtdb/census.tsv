@@ -539,8 +539,7 @@ rust/crates/catalog/src/unit_set.rs	rust/crates/catalog	kernel+test	18	0	0	4	0	9
 rust/crates/catalog/src/unit_set_step.rs	rust/crates/catalog	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c05_steps
 rust/crates/catalog/tests/catalogs.rs	rust/crates/catalog	test	11	0	0	0	0	0	0	0	11	0	0	0	-
 rust/crates/cell-bridge/src/standing_admission/step.rs	rust/crates/cell-bridge	kernel	1	1	0	0	0	0	0	0	0	0	1	0	scope_verdict
-rust/crates/cell-custody/src/due_signing.rs	rust/crates/cell-custody	kernel+test	5	0	0	1	0	1	0	2	1	0	0	0	-
-rust/crates/cell-custody/src/due_signing_step.rs	rust/crates/cell-custody	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w28_c19_steps
+rust/crates/cell-custody/src/due_signing.rs	rust/crates/cell-custody	kernel	3	0	0	1	0	0	0	2	0	0	0	0	-
 rust/crates/cell-custody/src/head_objects/head_objects_step.rs	rust/crates/cell-custody	kernel	5	3	0	0	0	0	0	0	0	2	3	0	w39_c08_steps
 rust/crates/cell-custody/src/logkeeper_logs.rs	rust/crates/cell-custody	kernel	58	0	0	4	0	2	2	49	0	1	0	0	-
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs	rust/crates/cell-custody	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w49_a07_steps
@@ -561,8 +560,7 @@ rust/crates/cell-custody/src/logkeeper_logs/settling/tests.rs	rust/crates/cell-c
 rust/crates/cell-custody/src/logkeeper_logs/tests.rs	rust/crates/cell-custody	test	40	0	0	0	0	0	0	0	40	0	0	0	-
 rust/crates/cell-custody/src/logkeeper_logs/writer_key.rs	rust/crates/cell-custody	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs	rust/crates/cell-custody	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w42_a11_steps
-rust/crates/cell-custody/src/pool_kek/key_home.rs	rust/crates/cell-custody	kernel+test	4	0	0	1	0	1	0	1	1	0	0	0	-
-rust/crates/cell-custody/src/pool_kek/key_home_step.rs	rust/crates/cell-custody	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w28_c16_steps
+rust/crates/cell-custody/src/pool_kek/key_home.rs	rust/crates/cell-custody	kernel	2	0	0	1	0	0	0	1	0	0	0	0	-
 rust/crates/cell-custody/src/second_key_bucket.rs	rust/crates/cell-custody	kernel+test	23	0	0	0	0	14	1	0	8	0	0	0	-
 rust/crates/cell-custody/src/second_key_bucket_step.rs	rust/crates/cell-custody	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w19_c18_steps
 rust/crates/cell-ingress/src/front.rs	rust/crates/cell-ingress	kernel+test	9	0	0	0	0	1	0	5	3	0	0	0	-

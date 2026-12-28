@@ -7,7 +7,7 @@ use {keyhome::{AwsKms, Kms}, bijection_object_store::Versioning};
 use bijection_object_store::s3::S3Objects;
 use rtdb_host::{KeyHomeMedia, LogKeyMedia};
 use rtdb_identity_aws::network::{Aws, AwsService};
-use rtdb_keys::{BucketKeyService, KeyBucket, keyrings::HomeMedium};
+use rtdb_keys::{BucketKeyService, KeyBucket, keyrings::{HomeMedium, map_keyhome_error}};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -64,7 +64,7 @@ fn cloud_keys(cloud: &Cloud, holder: Holder) -> &KmsKeyHome {
 
 fn distinct(home: Home) -> Result<Home> {
     match step::bucket_conflict(home.0.name(), home.1.name()) {
-        Some(reason) => Err(key_home_error(keyhome::Error::Invalid(reason.into()))),
+        Some(reason) => Err(map_keyhome_error("domain key home", keyhome::Error::Invalid(reason.into()))),
         None => Ok(home),
     }
 }
@@ -73,7 +73,8 @@ type Home = (Arc<dyn bijection_object_store::Bucket>, Arc<dyn bijection_object_s
 
 fn local_home(bound: &Bound<'_>, path: &std::path::Path) -> Result<Home> {
     let sync = super::keyhome_sync_policy()?;
-    let kms = keyhome::FileKms::open(path.join(step::kms_file()), bound.effects().entropy().clone()).map_err(key_home_error)?;
+    let kms = keyhome::FileKms::open(path.join(step::kms_file()), bound.effects().entropy().clone())
+        .map_err(|error| map_keyhome_error("local domain key", error))?;
     let primary = step::primary_directory();
     let replica = step::replica_directory();
     Ok((Arc::new(logkeeper_objects_fs::FileKeyBucket::with_tree(primary, path.join(primary), sync, logkeeper_proto::SEGMENT_TREE, Arc::clone(bound.effects().monotonic()))),
@@ -139,13 +140,6 @@ pub(super) async fn key_service(bound: &Bound<'_>) -> Result<BucketKeyService> {
     }
 }
 
-fn key_home_error(error: keyhome::Error) -> Anomaly {
-    if let keyhome::Error::Denied { operation, object } = error {
-        return rtdb_log::log_error(logkeeper_proto::Cause::StorageDenied { access: logkeeper_proto::StorageAccess::of(operation.changes()), object });
-    }
-    Anomaly::from_code(crate::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
-}
-
 /// The objects of one bucket, in the region that its KMS key's ARN names.
 pub(super) fn objects(bound: &Bound<'_>, name: &str, key: &KmsKeyArn) -> Result<S3Objects> {
     Ok(S3Objects::new(s3_client(bound.aws()?, name, key)?, name, Arc::clone(bound.effects().monotonic())))
@@ -158,7 +152,7 @@ fn bucket(bound: &Bound<'_>, name: &str, key: &KmsKeyArn) -> Result<Arc<dyn bije
 /// One key bucket for a reader of that bucket alone. No key home checks it, so this refuses one that may keep versions.
 pub(super) async fn lone_bucket(bound: &Bound<'_>, name: &str, key: &KmsKeyArn) -> Result<Arc<dyn bijection_object_store::Bucket>> {
     let bucket = bucket(bound, name, key)?;
-    require_unversioned(name, bucket.versioning().await.map_err(|error| key_home_error(error.into()))?)?;
+    require_unversioned(name, bucket.versioning().await.map_err(|error| map_keyhome_error(name, error.into()))?)?;
     Ok(bucket)
 }
 

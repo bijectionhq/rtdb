@@ -4008,10 +4008,8 @@ rust/crates/cell-bridge/src/standing_admission.rs	require_reader_scope	shell	che
 rust/crates/cell-bridge/src/standing_admission.rs	writer_admission	shell	projects the closing scope, fence and retired epoch from Standing into WriterAdmission
 rust/crates/cell-bridge/src/writer_ports.rs	read	shell	reads the requested census fence or projects effective reservation limits through charging
 rust/crates/cell-bridge/src/writer_ports.rs	read_principal_revocations	shell	returns terminal principal revocations for the supplied cell
-rust/crates/cell-custody/src/due_signing.rs	denial	shell	projects the denied operation and object of a key-home error
 rust/crates/cell-custody/src/due_signing.rs	open	shell	passes the version to the custody of the keys
 rust/crates/cell-custody/src/due_signing.rs	stage	shell	passes the version to the custody of the keys
-rust/crates/cell-custody/src/due_signing.rs	unavailable	shell	builds the anomaly that told selects
 rust/crates/cell-custody/src/head_objects.rs	beside_head	shell	head_objects_step::lies_below decides; names the key within the registers
 rust/crates/cell-custody/src/head_objects.rs	failure	shell	names the errors of the store for head_objects_step
 rust/crates/cell-custody/src/head_objects.rs	get	shell	reads the object where beside_head places it
@@ -4102,8 +4100,6 @@ rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	told_break	shell	Han
 rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	untold	shell	Hands the break that stands to owes_word.
 rust/crates/cell-custody/src/logkeeper_logs/writer_key.rs	register_writer_key	shell	registers one process counter with a reader of the rival batches that the log counted
 rust/crates/cell-custody/src/pool_kek/key_home.rs	answer	shell	passes the request to keyhome::SegmentKeys and renames its answer
-rust/crates/cell-custody/src/pool_kek/key_home.rs	is_unanswered	shell	Names the errors of the key home that leave the outcome of a request open.
-rust/crates/cell-custody/src/pool_kek/key_home.rs	refused	shell	pool_kek_step::refusal decides whether the key home may be asked again; the arms name the error.
 rust/crates/cell-custody/src/read_only_reclaim.rs	admit_pending	shell	a read follower refuses it
 rust/crates/cell-custody/src/read_only_reclaim.rs	collect	shell	a read follower refuses it
 rust/crates/cell-custody/src/read_only_reclaim.rs	default	shell	passes on to new
@@ -10246,14 +10242,13 @@ rust/crates/deploy/src/providers/keepers.rs	sign	shell	asks the present node ide
 rust/crates/deploy/src/providers/keepers.rs	tier_error	shell	Attaches the I/O message to the tier failure selected by keepers_step.
 rust/crates/deploy/src/providers/keepers.rs	transport_identity	shell	passes the chain, key and roots to the identity of Logkeeper; open callees: trust (deploy/src/deployment.rs)
 rust/crates/deploy/src/providers/key_home.rs	bucket	shell	reads bucket versioning and propagates the admission result
-rust/crates/deploy/src/providers/key_home.rs	bucket	shell	reads the versioning of the bucket; require_unversioned decides; open callees: key_home_error (this file), require_unversioned (this file)
+rust/crates/deploy/src/providers/key_home.rs	bucket	shell	reads the versioning of the bucket; require_unversioned decides; open callees: map_keyhome_error (keys/src/keyrings.rs), require_unversioned (this file)
 rust/crates/deploy/src/providers/key_home.rs	cloud_home	shell	opens both regional buckets and generation clients in route order
 rust/crates/deploy/src/providers/key_home.rs	cloud_keys	shell	names the KMS keys of each holder
 rust/crates/deploy/src/providers/key_home.rs	directory	shell	lies_below of the verified key_home_w41_step decides; joins the directory
 rust/crates/deploy/src/providers/key_home.rs	distinct	shell	step::bucket_conflict decides; reports its refusal
 rust/crates/deploy/src/providers/key_home.rs	generations	shell	wraps a scoped S3 client as a generation bucket
 rust/crates/deploy/src/providers/key_home.rs	home_of	shell	opens the home on the media of the deployment and passes it to distinct; open callees: distinct, local_home, cloud_home (this file)
-rust/crates/deploy/src/providers/key_home.rs	key_home_error	shell	maps storage denial to its typed refusal and reports other provider errors
 rust/crates/deploy/src/providers/key_home.rs	key_service	shell	opens the deployed file or cloud service with the process effects
 rust/crates/deploy/src/providers/key_home.rs	kms_client	shell	builds the client in the region of its key
 rust/crates/deploy/src/providers/key_home.rs	local_home	shell	opens the file KMS and two bucket directories with the selected sync policy
@@ -10777,7 +10772,6 @@ rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	committed_
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	eligible_bucket	shell	Forwards the generation chosen by local_key or reports the absent region.
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	family_tip	shell	reads the index of the family of a bucket; open callees: read_index (dr-recovery/src/family_head/recovery/witness.rs)
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	inherited_lineage	shell	pairs the founder with what source_lineage returns; open callees: source_lineage (this file)
-rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	lineage_unavailable	shell	Formats a key-home anomaly with the lineage reader error.
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	listed_region	shell	Projects the two complete regional entries and the requested one into regional_member.
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	new	shell	The serving key reader maps named_region to the missing-region fault before construction.
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	open	shell	asks for the key of a bucket, and for a live bucket asks the witness first; open callees: bucket_key (this file), live_bucket (dr-recovery/src/family_head/recovery/witness.rs)
@@ -20130,7 +20124,6 @@ rust/crates/host/src/read_demand.rs	width	shell	follower_width of the busier min
 rust/crates/host/src/resources.rs	disk_error	shell	maps an I/O failure to a disk cache anomaly
 rust/crates/host/src/resources.rs	due_signing_keys	shell	checks the three names and hands the buckets to DueSigningKeys::new
 rust/crates/host/src/resources.rs	home	shell	opens the publication key home over both storages once and keeps it
-rust/crates/host/src/resources.rs	key_home_error	shell	maps key home denials and open failures to typed anomalies
 rust/crates/host/src/resources.rs	keyrings	shell	opens the pool lineage over the publication home; open callees: home (this file)
 rust/crates/host/src/resources.rs	metrics	shell	requests live rows
 rust/crates/host/src/resources.rs	new	shell	binds the key media and runtime to the domain
@@ -21460,6 +21453,8 @@ rust/crates/keys/src/keyrings.rs	iter	shell	thin keyring orchestration shell del
 rust/crates/keys/src/keyrings.rs	key_error	shell	passes the object's name and the error to home_error; open callees: home_error (this file)
 rust/crates/keys/src/keyrings.rs	key_lease_time	shell	Wraps the runtime monotonic clock in the suspend-aware lease clock.
 rust/crates/keys/src/keyrings.rs	keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	map_keyhome_error	shell	converts the classified storage error through the blob anomaly mapping
+rust/crates/keys/src/keyrings.rs	lineage_error	shell	names the destroyed family on puncture and otherwise uses map_keyhome_error
 rust/crates/keys/src/keyrings.rs	keyring_error	shell	passes the ring's name and the error to home_error; open callees: home_error (this file)
 rust/crates/keys/src/keyrings.rs	lease	shell	copies the owner's handles into a lease, or drops the rest of what range_lease returns; open callees: range_lease (this file)
 rust/crates/keys/src/keyrings.rs	leased	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step

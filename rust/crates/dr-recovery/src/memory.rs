@@ -23,7 +23,7 @@ pub struct RegionalKeyHome {
 pub async fn regional_key_home(domain: &str, serving: &str, recovery: &str) -> Result<RegionalKeyHome> {
     let effects = rtdb_effects::system::effects();
     let storage = StorageDomain::new(domain)?;
-    let refused = |error: keyhome::Error| rtdb_value::error::Anomaly::from_code(rtdb_keys::errors::KEY_HOME, error.to_string());
+    let refused = |error| rtdb_keys::keyrings::map_keyhome_error(domain, error);
     let (serving_key, recovery_key) = MemoryKeystore::pair("memory/domain", serving, recovery, effects.entropy().clone())?;
     let medium = |region: &str, key: MemoryKeystore| Medium { bucket: Arc::new(MemoryBucket::new(region)), keystore: Arc::new(key) };
     let (primary, replica) = (medium(serving, serving_key), medium(recovery, recovery_key));

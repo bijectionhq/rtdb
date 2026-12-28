@@ -9,7 +9,7 @@ use std::{num::NonZeroU64, sync::Arc};
 use async_trait::async_trait;
 use logkeeper_law::OnlineBounds;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_keys::errors::KEY_HOME;
+use rtdb_keys::{errors::KEY_HOME, keyrings::{lineage_error, map_keyhome_error}};
 use rtdb_recovery_proof::cell::cell_step;
 
 use super::{ExposureRecord, RecoveryWitness, authority_step};
@@ -68,7 +68,7 @@ impl RecoveryKeys for KeyHomeRecoveryKeys {
 
     async fn source_lineage(&self, bucket: &Bucket) -> Result<LineageKey> {
         require_domain(self.generations.domain(), bucket)?;
-        self.lineages.opened_for_recovery(bucket.founder).await.map_err(lineage_unavailable)
+        self.lineages.opened_for_recovery(bucket.founder).await.map_err(|error| lineage_error(bucket.founder, error))
     }
 }
 
@@ -98,9 +98,8 @@ impl ReplicaRecoveryKeys {
         if !authority_step::named_region(region.len()) {
             return Err(fault("Recovery keys need their region"));
         }
-        let replica = keyhome::RecoveryReplica::open(domain.as_str(), replica).map_err(|error| {
-            Anomaly::from_code(KEY_HOME, format!("The key replica of {} does not open: {error}", domain.as_str()))
-        })?;
+        let replica = keyhome::RecoveryReplica::open(domain.as_str(), replica)
+            .map_err(|error| map_keyhome_error(domain.as_str(), error))?;
         Ok(Self {
             region,
             generations: RegionalGenerations::open(domain, medium, effects),
@@ -123,7 +122,7 @@ impl RecoveryKeys for ReplicaRecoveryKeys {
 
     async fn source_lineage(&self, bucket: &Bucket) -> Result<LineageKey> {
         require_domain(self.generations.domain(), bucket)?;
-        self.lineages.opened_for_recovery(bucket.founder).await.map_err(lineage_unavailable)
+        self.lineages.opened_for_recovery(bucket.founder).await.map_err(|error| lineage_error(bucket.founder, error))
     }
 }
 
@@ -153,10 +152,6 @@ fn listed_region(bucket: &Bucket, region: &RegionalKey) -> bool {
         (right.region.as_bytes(), coordinates(right.generation)),
         (region.region.as_bytes(), coordinates(region.generation)),
     )
-}
-
-fn lineage_unavailable(error: keyhome::Error) -> Anomaly {
-    Anomaly::from_code(KEY_HOME, format!("The recovery region gives no source lineage key: {error}"))
 }
 
 /// Committed writer tenure, family state and closure intervals, read from their own authenticated authorities.

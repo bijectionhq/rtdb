@@ -4214,7 +4214,6 @@ dependencies = [
  "rtdb-served",
  "rtdb-storage-encoding",
  "rtdb-store",
- "rtdb-trust",
  "rtdb-unit-store",
  "rtdb-value",
  "serde_json",

@@ -8,6 +8,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_telemetry::metrics::Registry;
 use rtdb_value::error::Result;
 use rtdb_read_tiers::DiskCache;
+use rtdb_keys::keyrings::map_keyhome_error;
 
 use crate::config::NodeConfiguration;
 use rtdb_cell_custody::second_key_bucket::SecondKeyBucket;
@@ -162,7 +163,7 @@ impl KeyBuckets {
             rtdb_keys::keyrings::PublicationKeyHome::open_on(
                 self.domain.as_str(), Arc::clone(&self.primary), self.secondary(), &self.medium, self.runtime.clone(),
             )
-                .await.map(Arc::new).map_err(key_home_error)
+                .await.map(Arc::new).map_err(|error| map_keyhome_error("domain key home", error))
         }).await
     }
 
@@ -262,18 +263,9 @@ impl KeyHomeMedia {
         let clock = rtdb_keys::keyrings::key_lease_time(&self.buckets.runtime);
         let lineages = rtdb_keys::pool_lineage::PoolLineageKms::open(
             Arc::clone(self.buckets.home().await?), scope.to_string(), Arc::clone(&self.kms), Arc::clone(&clock),
-        ).map_err(key_home_error)?;
+        ).map_err(|error| map_keyhome_error(scope.to_string(), error))?;
         Ok(Arc::new(rtdb_keys::keyrings::UnitKeyrings::with_clock(lineages, clock)))
     }
-}
-
-fn key_home_error(error: keyhome::Error) -> rtdb_value::error::Anomaly {
-    if let keyhome::Error::Denied { operation, object } = error {
-        use rtdb_value::error::{Anomaly, ForbiddenKind, Kind};
-        return Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
-            format!("The key home denied {} of {object}", operation.name()));
-    }
-    rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
 }
 
 fn disk_error(error: std::io::Error) -> rtdb_value::error::Anomaly {

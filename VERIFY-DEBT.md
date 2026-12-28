@@ -12537,3 +12537,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] refactor(keys): isolate single-host key media in a provider leaf (unverified)
   - [ ] Run `cargo test --locked -p rtdb-keys-fs`, `cargo test --locked -p rtdb-keys contract`, `cargo test --locked -p rtdb-cell region_recovery::buckets` and `cargo check --locked -p rtdb-deploy -p rtdb-host --tests`.
   - [ ] Recheck the moved file decisions in w17_c01_steps and in-place Verus, regenerate census and inventory, and confirm the locked feature graph.
+
+- [ ] fix(keys): preserve key-home outcomes across custody adapters (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-keys key_home`, `cargo test --locked -p rtdb-unit-store birth_records`, `cargo test --locked -p rtdb-dr-recovery witness` and `cargo check --locked -p rtdb-cell-custody -p rtdb-deploy -p rtdb-host --tests`.
+  - [ ] Recheck auth_db_engine_steps, w28_c16_steps and w28_c19_steps after retiring the two adapter-specific decisions. Regenerate verification inventories and exercise session-state and signer refusals under provider faults.

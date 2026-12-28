@@ -1522,7 +1522,6 @@
    "rtdb.server/component-stopped",
    "rtdb.server/disk-cache",
    "rtdb.server/invalid-memory-budget",
-   "rtdb.server/key-home",
    "rtdb.server/key-home-versioned",
    "rtdb.server/task",
    "rtdb.session/characteristics-fixed",
@@ -24260,6 +24259,12 @@
     "serde.variant RootRef::pool_signer"
    ],
    "reason": "Direct authentication and database policy replaced root rotation and RootRef in the trust cutover."
+  },
+  {
+   "names": [
+    "error.code rtdb.server/key-home"
+   ],
+   "reason": "The host now preserves the key home's typed outcome through rtdb-keys instead of flattening it into one server error."
   }
  ]
 }

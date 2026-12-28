@@ -30,7 +30,6 @@ verus = ["bijection-object-store/verus",
     "rtdb-log/verus",
     "rtdb-store/verus",
     "rtdb-crypto/verus",
-    "rtdb-trust/verus",
     "rtdb-value/verus",
 ]
 
@@ -65,7 +64,6 @@ rtdb-observe.workspace = true
 rtdb-served.workspace = true
 rtdb-store.workspace = true
 rtdb-crypto.workspace = true
-rtdb-trust.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value.workspace = true
 serde_json.workspace = true

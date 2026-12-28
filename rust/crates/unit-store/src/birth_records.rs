@@ -424,6 +424,13 @@ mod tests {
     const GRANDCHILD: Uuid = Uuid::from_u128(3);
     const OTHER: Uuid = Uuid::from_u128(4);
 
+    #[test]
+    fn a_lost_lineage_write_reply_leaves_the_birth_outcome_unknown() {
+        let lost = lineage_error(ROOT, keyhome::Error::Unsettled("lost".into()));
+        assert!(lost.has_detail(rtdb_value::error::public::OUTCOME_UNKNOWN));
+        assert!(StorageError::Anomaly(lost).is_unknown_write());
+    }
+
     async fn secrets(store: Arc<UnitStore>) -> StorageKeys {
         let home = Arc::new(PublicationKeyHome::open(
             "d", Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")),

@@ -94,16 +94,17 @@ impl std::fmt::Debug for LineageKey {
     }
 }
 
-/// A key-home refusal while opening, checking or retiring a fork family's secret.
+/// Preserve the storage outcome, including a write whose acknowledgement was lost.
+pub fn map_keyhome_error(key: impl Into<String>, error: keyhome::Error) -> Anomaly {
+    home_error(key.into(), error).into()
+}
+
+/// A punctured family secret means the last member has gone.
 pub fn lineage_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
     match error {
-        keyhome::Error::Denied { operation, object } => Anomaly::from_code(
-            rtdb_blob::error::PERMISSION_DENIED, format!("The key home denied {} of {object}", operation.name()),
-        ),
         keyhome::Error::Punctured => Anomaly::from_code(crate::errors::LINEAGE_DESTROYED,
             format!("The fork family of {founder} was destroyed with its last member")),
-        keyhome::Error::Unavailable(_) | keyhome::Error::Unsettled(_) | keyhome::Error::Busy(_) | keyhome::Error::Conflict => Anomaly::from_code(crate::errors::KEY_HOME, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
-        error => Anomaly::from_code(crate::errors::KEY_HOME_FAULT, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
+        other => map_keyhome_error(format!("lineage of {founder}"), other),
     }
 }
 
@@ -1359,7 +1360,34 @@ mod tests {
     fn lost_lineage_is_distinct_from_a_key_home_conflict() {
         let founder = uuid::Uuid::from_u128(17);
         assert_eq!(super::lineage_error(founder, keyhome::Error::Punctured).code.name, crate::errors::LINEAGE_DESTROYED.name);
-        assert_eq!(super::lineage_error(founder, keyhome::Error::Conflict).code.name, crate::errors::KEY_HOME.name);
+        assert_eq!(super::lineage_error(founder, keyhome::Error::Conflict).code, rtdb_blob::error::KEY_HOME_CONFLICT);
+    }
+
+    #[test]
+    fn key_home_anomalies_keep_the_storage_outcome() {
+        use rtdb_blob::error as storage;
+        use rtdb_value::error::{Retry, public};
+
+        for (error, code) in [
+            (keyhome::Error::Busy("slow".into()), storage::KEY_HOME_BUSY),
+            (keyhome::Error::Conflict, storage::KEY_HOME_CONFLICT),
+            (keyhome::Error::Unavailable("down".into()), storage::REMOTE),
+            (keyhome::Error::Corrupt("bytes".into()), storage::KEY_HOME_DAMAGED),
+            (keyhome::Error::Diverged("buckets".into()), storage::KEY_HOME_DAMAGED),
+            (keyhome::Error::Punctured, storage::UNIT_UNREADABLE),
+            (keyhome::Error::NotFound("ring".into()), storage::UNIT_KEY_MISSING),
+        ] {
+            let anomaly = map_keyhome_error("ring", error);
+            assert_eq!(anomaly.code, code);
+            assert!(!anomaly.has_detail(public::OUTCOME_UNKNOWN));
+        }
+        let lost = map_keyhome_error("ring", keyhome::Error::Unsettled("lost".into()));
+        assert!(lost.has_detail(public::OUTCOME_UNKNOWN));
+        let denied = map_keyhome_error("ring", keyhome::Error::Denied {
+            operation: bijection_object_store::ObjectOperation::Put, object: "keys/ring".into(),
+        });
+        assert_eq!(denied.code, storage::PERMISSION_DENIED);
+        assert_eq!(denied.retry(), Retry::Never);
     }
 
     #[test]
