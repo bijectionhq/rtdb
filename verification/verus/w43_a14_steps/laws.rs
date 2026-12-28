@@ -13,24 +13,24 @@ fn readback_preserves_write_doubt(prior: bool, write: bool, readback: bool) {
     assert(!readback ==> after_read == after_write);
 }
 
-spec fn witnessed(ops: Seq<Sort>, end: int) -> bool {
-    exists|i: int| 0 <= i < end && answered(#[trigger] ops[i], Ask::Interest)
+spec fn witnessed(ops: Seq<Sort>, ask: Ask, end: int) -> bool {
+    exists|i: int| 0 <= i < end && answered(#[trigger] ops[i], ask)
 }
 
-proof fn a_longer_arm_keeps_its_witness(ops: Seq<Sort>, short: int, long: int)
-    requires 0 <= short <= long <= ops.len(), witnessed(ops, short),
-    ensures witnessed(ops, long),
+proof fn a_longer_arm_keeps_its_witness(ops: Seq<Sort>, ask: Ask, short: int, long: int)
+    requires 0 <= short <= long <= ops.len(), witnessed(ops, ask, short),
+    ensures witnessed(ops, ask, long),
 {
-    let at = choose|i: int| 0 <= i < short && answered(#[trigger] ops[i], Ask::Interest);
-    assert(0 <= at < long && answered(ops[at], Ask::Interest));
+    let at = choose|i: int| 0 <= i < short && answered(#[trigger] ops[i], ask);
+    assert(0 <= at < long && answered(ops[at], ask));
 }
 
-proof fn a_negative_scan_covers_each_prefix(ops: Seq<Sort>, short: int, long: int)
-    requires 0 <= short <= long <= ops.len(), !witnessed(ops, long),
-    ensures !witnessed(ops, short),
+proof fn a_negative_scan_covers_each_prefix(ops: Seq<Sort>, ask: Ask, short: int, long: int)
+    requires 0 <= short <= long <= ops.len(), !witnessed(ops, ask, long),
+    ensures !witnessed(ops, ask, short),
 {
-    if witnessed(ops, short) {
-        a_longer_arm_keeps_its_witness(ops, short, long);
+    if witnessed(ops, ask, short) {
+        a_longer_arm_keeps_its_witness(ops, ask, short, long);
     }
 }
 

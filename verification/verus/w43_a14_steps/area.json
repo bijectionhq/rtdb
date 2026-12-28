@@ -1,5 +1,5 @@
 {
-  "summary": "Recovery failures retain earlier write uncertainty and an interest edit in a submission prefix remains visible in every longer prefix.",
+  "summary": "Recovery failures retain earlier write uncertainty and each operation matching a request in a submission prefix remains a witness in every longer prefix.",
   "caller_sources": [
     "rust/crates/log/src/recovery_history.rs",
     "rust/crates/typed-model/src/submit.rs"
@@ -37,12 +37,12 @@
       ]
     },
     "w43-a14-answers": {
-      "defect": "A fence with no issuer counts as an issued fence.",
+      "defect": "Counter settlement no longer asks for authority over all labels.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/submit/sorts.rs",
-          "find": "Ask::IssuedFence => matches!(sort, Sort::Fence { issued: true }),",
-          "replace": "Ask::IssuedFence => matches!(sort, Sort::Fence { .. }),"
+          "find": "Ask::Unlabelled => matches!(sort, Sort::Global | Sort::SettleCounter),",
+          "replace": "Ask::Unlabelled => matches!(sort, Sort::Global),"
         }
       ],
       "expect": [

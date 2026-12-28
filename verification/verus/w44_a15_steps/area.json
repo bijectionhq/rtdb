@@ -35,12 +35,12 @@
       ]
     },
     "w44-a15-prior-use-unknown": {
-      "defect": "Reports prior use as known after fence unenrollment.",
+      "defect": "Reports an ordinary unrecorded refusal as uncertain prior use.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/submit/submit_step.rs",
-          "find": "EvidenceKind::IncarnationChanged | EvidenceKind::FencesUnenrolled",
-          "replace": "EvidenceKind::IncarnationChanged"
+          "find": "matches!(kind, EvidenceKind::IncarnationChanged)",
+          "replace": "matches!(kind, EvidenceKind::IncarnationChanged | EvidenceKind::OtherUnrecorded)"
         }
       ],
       "expect": [

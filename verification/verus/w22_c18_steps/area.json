@@ -196,8 +196,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    happened_by(requested, erased) && erased <= observed\n",
-          "replace": "    happened_by(requested, erased)\n"
+          "find": "    erased <= observed\n",
+          "replace": "    erased >= observed\n"
         }
       ],
       "expect": [
