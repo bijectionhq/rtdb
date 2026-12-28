@@ -6,7 +6,7 @@ use rtdb_cell_registers::standing::{Service, Standing, TerminalDecision};
 use rtdb_log::{MutationError, StorageRefusal};
 use rtdb_storage_encoding::coord::{Lsn, Version};
 use rtdb_store::register::{CasOutcome, Cell, Db, Tagged};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer_retention::standing::{
     CollectionPass, CommittedRestore, DatabaseStanding, End, LastRestore, Phase, RaisedFloor, StandingRevision, Standings,
 };
@@ -15,7 +15,7 @@ use uuid::Uuid;
 #[path = "standings_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standings_step;
-use standings_step::{Cause, Fault};
+use standings_step::{self as step, Source, Write};
 
 pub struct CellStandings {
     cell: Cell,
@@ -28,7 +28,7 @@ fn phase(record: &StandingRecord) -> Result<Phase> {
         Standing::Ended(TerminalDecision::Dropped { .. }) => Phase::Ended(End::Dropped),
         Standing::Ended(TerminalDecision::Sealed { .. }) => Phase::Ended(End::Decided),
         Standing::Ended(TerminalDecision::Lost { successor, .. }) => {
-            let proof = record.loss_proof().ok_or_else(|| {
+            let (successor, proof) = step::loss(successor, record.loss_proof()).ok_or_else(|| {
                 Anomaly::from_code(rtdb_log::errors::HEAD_DAMAGED, "A lost database without the proof of its loss")
             })?;
             Phase::Ended(End::Lost { successor, proof })
@@ -44,9 +44,8 @@ fn phase(record: &StandingRecord) -> Result<Phase> {
 }
 
 fn floor(recorded: RecordedFloor) -> Option<RaisedFloor> {
-    recorded.frame.map(|frame| RaisedFloor {
-        position: Version(recorded.position), time_micros: recorded.time_micros, frame: Lsn(frame),
-    })
+    step::floor(recorded.position, recorded.time_micros, recorded.frame)
+        .map(|(position, time_micros, frame)| RaisedFloor { position: Version(position), time_micros, frame: Lsn(frame) })
 }
 
 fn view(record: &StandingRecord) -> Result<DatabaseStanding> {
@@ -65,60 +64,39 @@ fn view(record: &StandingRecord) -> Result<DatabaseStanding> {
     })
 }
 
-/// What a refusal of the record or of its store says to a pass that only knows the log's words.
-fn cause(refused: &Anomaly) -> Cause {
-    let fault = match refused.category() {
-        AnomalyCategory::Fault => Fault::Damaged,
-        AnomalyCategory::NotFound => Fault::Gone,
-        AnomalyCategory::Forbidden => Fault::Denied,
-        AnomalyCategory::Incorrect | AnomalyCategory::Conflict | AnomalyCategory::Unsupported => Fault::Decided,
-        _ => Fault::Passing,
-    };
-    standings_step::cause(refused.prior_use_unknown(), fault)
-}
-
-fn refusal(refused: &Anomaly) -> StorageRefusal {
-    match cause(refused) {
-        Cause::Damaged => StorageRefusal::IntegrityFault,
-        Cause::Gone => StorageRefusal::Gone,
-        Cause::Denied => StorageRefusal::Unauthorized,
-        Cause::Decided => StorageRefusal::Invalid,
-        Cause::Passing | Cause::Unknown => StorageRefusal::Transient,
-    }
+fn refusal(refused: Anomaly) -> StorageRefusal {
+    step::refusal(step::cause(refused.prior_use_unknown(), refused.category()))
 }
 
 fn unwritten(refused: Anomaly) -> MutationError {
-    match cause(&refused) {
-        Cause::Unknown => MutationError::Unknown,
-        _ => MutationError::Refused(refusal(&refused)),
-    }
+    step::unwritten(step::cause(refused.prior_use_unknown(), refused.category()))
 }
 
 impl CellStandings {
     pub fn new(cell: Cell, records: ControlRecords) -> Self { Self { cell, records } }
 
     async fn observed(&self, database: Uuid) -> std::result::Result<Tagged<StandingRecord>, StorageRefusal> {
-        // A read changes nothing, so a doubt about an earlier use of the store is no doubt about the edit.
-        self.records.read_standing(&self.cell, Db(database)).await.map_err(|error| refusal(&error))?.ok_or(StorageRefusal::NotFound)
+        step::observed(self.records.read_standing(&self.cell, Db(database)).await.map_err(refusal)?)
     }
 
     async fn edit(
         &self, database: Uuid, prior: StandingRevision, edit: RetentionEdit,
     ) -> std::result::Result<DatabaseStanding, MutationError> {
         let held = self.observed(database).await.map_err(MutationError::Refused)?;
-        if standings_step::moved_on(held.value.revision(), prior.0) {
-            return match held.value.states(edit) {
-                Ok(true) => view(&held.value).map_err(unwritten),
-                Ok(false) | Err(_) => Err(MutationError::Refused(StorageRefusal::Changed)),
-            };
+        if step::moved_on(held.value.revision(), prior.0) {
+            step::replay(held.value.states(edit))?;
+            return view(&held.value).map_err(unwritten);
         }
-        match self.records.retain(&self.cell, &held, edit).await.map_err(unwritten)? {
-            Recorded::Stands => view(&held.value).map_err(unwritten),
-            Recorded::Written(CasOutcome::Conflict) => Err(MutationError::Refused(StorageRefusal::Changed)),
-            // The write is in force. If the record cannot be read back, the caller must still learn that it may be.
-            Recorded::Written(CasOutcome::Applied(_)) => {
-                let now = self.observed(database).await.map_err(|_| MutationError::Unknown)?;
-                view(&now.value).map_err(|_| MutationError::Unknown)
+        let write = match self.records.retain(&self.cell, &held, edit).await.map_err(unwritten)? {
+            Recorded::Stands => Write::Stands,
+            Recorded::Written(CasOutcome::Conflict) => Write::Conflict,
+            Recorded::Written(CasOutcome::Applied(_)) => Write::Applied,
+        };
+        match step::source(write)? {
+            Source::Held => view(&held.value).map_err(unwritten),
+            Source::ReadBack => {
+                let now = step::readback(self.observed(database).await)?;
+                step::readback(view(&now.value))
             }
         }
     }
@@ -127,17 +105,14 @@ impl CellStandings {
 #[async_trait::async_trait]
 impl Standings for CellStandings {
     async fn read(&self, database: Uuid) -> std::result::Result<Option<DatabaseStanding>, StorageRefusal> {
-        match self.observed(database).await {
-            Ok(held) => view(&held.value).map(Some).map_err(|error| refusal(&error)),
-            Err(StorageRefusal::NotFound) => Ok(None),
-            Err(refused) => Err(refused),
-        }
+        step::read(self.observed(database).await)?.map(|held| view(&held.value)).transpose().map_err(refusal)
     }
 
     async fn raise_floor(
         &self, database: Uuid, prior: StandingRevision, floor: RaisedFloor, image_through: Option<Lsn>,
     ) -> std::result::Result<DatabaseStanding, MutationError> {
-        let floor = RecordedFloor { position: floor.position.0, time_micros: floor.time_micros, frame: Some(floor.frame.0) };
+        let (position, time_micros, frame) = step::raise_floor(floor.position.0, floor.time_micros, floor.frame.0);
+        let floor = RecordedFloor { position, time_micros, frame };
         self.edit(database, prior, RetentionEdit::Raise { floor, image_through }).await
     }
 

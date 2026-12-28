@@ -17017,6 +17017,16 @@
         "rtdb_cell::lifecycle::seats::restore::restore_step::admits_restore": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
         "rtdb_cell::maintenance::due_kind::DueKind::advances_when_armed": "rust/crates/cell/src/maintenance/due_kind.rs",
         "rtdb_cell::standings::standings_step::cause": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::refusal": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::unwritten": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::observed": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::read": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::replay": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::readback": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::loss": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::floor": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::raise_floor": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::source": "rust/crates/cell/src/standings_step.rs",
         "rtdb_cell::standings::standings_step::moved_on": "rust/crates/cell/src/standings_step.rs"
       },
       "controls": {
@@ -24014,6 +24024,76 @@
           "find": "if doubted { return Cause::Unknown; }",
           "replace": "if doubted { return Cause::Denied; }",
           "defect": "Reports a definite refusal for an edit that may already have landed."
+        },
+        "standing_doubted_read_denied": {
+          "function": "rtdb_cell::standings::standings_step::refusal",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Cause::Unknown | Cause::Passing => StorageRefusal::Transient,",
+          "replace": "Cause::Unknown | Cause::Passing => StorageRefusal::Unauthorized,",
+          "defect": "Turns a temporary read failure into a permission denial."
+        },
+        "standing_doubted_mutation_refused": {
+          "function": "rtdb_cell::standings::standings_step::unwritten",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Cause::Unknown => MutationError::Unknown,",
+          "replace": "Cause::Unknown => MutationError::Refused(StorageRefusal::Transient),",
+          "defect": "Claims an uncertain mutation was refused."
+        },
+        "standing_missing_standing_gone": {
+          "function": "rtdb_cell::standings::standings_step::observed",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "None => Err(StorageRefusal::NotFound),",
+          "replace": "None => Err(StorageRefusal::Gone),",
+          "defect": "Treats absence as retirement."
+        },
+        "standing_retired_standing_absent": {
+          "function": "rtdb_cell::standings::standings_step::read",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Err(StorageRefusal::NotFound) => Ok(None),",
+          "replace": "Err(StorageRefusal::Gone) => Ok(None),",
+          "defect": "Hides a retired database as an absent record."
+        },
+        "standing_accept_unstated_edit": {
+          "function": "rtdb_cell::standings::standings_step::replay",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Ok(true) => Ok(()),\n        Ok(false) | Err(_) => Err(MutationError::Refused(StorageRefusal::Changed)),",
+          "replace": "Ok(true) | Ok(false) => Ok(()),\n        Err(_) => Err(MutationError::Refused(StorageRefusal::Changed)),",
+          "defect": "Acknowledges a stale edit that the record does not state."
+        },
+        "standing_applied_edit_changed": {
+          "function": "rtdb_cell::standings::standings_step::readback",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Err(_) => Err(MutationError::Unknown),",
+          "replace": "Err(_) => Err(MutationError::Refused(StorageRefusal::Changed)),",
+          "defect": "Reports a conflict when an applied edit cannot be read back."
+        },
+        "standing_discard_loss_proof": {
+          "function": "rtdb_cell::standings::standings_step::loss",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "        Some(p) => Some((successor, p)),",
+          "replace": "        Some(p) => None,",
+          "defect": "Discards a witnessed loss."
+        },
+        "standing_floor_swaps_frame_and_version": {
+          "function": "rtdb_cell::standings::standings_step::floor",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "        Some(at) => Some((position, time, at)),",
+          "replace": "        Some(at) => Some((at, time, position)),",
+          "defect": "Reports the frame as the restore boundary."
+        },
+        "standing_omit_floor_frame": {
+          "function": "rtdb_cell::standings::standings_step::raise_floor",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "    (position, time, Some(frame))",
+          "replace": "    (position, time, None)",
+          "defect": "Drops the frame that makes a raised floor visible."
+        },
+        "standing_keep_prewrite_standing": {
+          "function": "rtdb_cell::standings::standings_step::source",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "Write::Applied => Ok(Source::ReadBack),",
+          "replace": "Write::Applied => Ok(Source::Held),",
+          "defect": "Returns the old standing after a successful write."
         },
         "ignore_a_lower_standing_revision": {
           "function": "rtdb_cell::standings::standings_step::moved_on",
