@@ -12924,6 +12924,195 @@
           "find": "Some(depth) => Level { up, limit, depth, state },",
           "replace": "Some(depth) => Level { up: Up::TooDeep, limit, depth, state },",
           "defect": "Keeps the limit of a budget and drops the chain above it."
+        },
+        "a_database_gets_the_smaller_room": {
+          "function": "rtdb_budget::fair::shares::MemoryShares::available",
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "let most = if within > beyond { within } else { beyond };",
+          "replace": "let most = if within > beyond { beyond } else { within };",
+          "defect": "Offers a database the smaller of its two rooms, where either one is enough."
+        },
+        "no_database_is_open": {
+          "function": "rtdb_budget::fair::shares::MemoryShares::databases",
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "        self.handles.len()\n",
+          "replace": "        0\n",
+          "defect": "Counts no database where some are open."
+        },
+        "a_handle_counts_twice": {
+          "function": "rtdb_budget::fair::shares::MemoryShares::enter",
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "tally::give(&mut self.handles, database, 1);",
+          "replace": "tally::give(&mut self.handles, database, 2);",
+          "defect": "Counts one handle as two, so that its database never closes."
+        },
+        "returned_bytes_stay_taken": {
+          "function": "rtdb_budget::fair::shares::MemoryShares::give_back",
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "        self.taken -= returned(has, bytes);\n",
+          "replace": "        let _ = has;\n",
+          "defect": "Keeps the bytes that a database returned in the total."
+        },
+        "one_database_gets_the_whole_limit": {
+          "function": "rtdb_budget::fair::shares::MemoryShares::share",
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "{ share(limit, self.databases() as u64) }",
+          "replace": "{ share(limit, 1) }",
+          "defect": "Gives every database the share of a sole one."
+        },
+        "bytes_of_the_budget_are_free": {
+          "function": "rtdb_budget::fair::shares::MemoryShares::unheld",
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "let used = if budget_used > self.taken { budget_used } else { self.taken };",
+          "replace": "let _ = budget_used;\n        let used = self.taken;",
+          "defect": "Takes bytes for free that the budget gave to others."
+        },
+        "a_cover_takes_nothing": {
+          "function": "rtdb_budget::memory::held::Held::cover",
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "{ self.extend(bytes - self.bytes, account) } else { Ok(()) }",
+          "replace": "{ let _ = account; Ok(()) } else { Ok(()) }",
+          "defect": "Says that it covers bytes that it does not hold."
+        },
+        "an_extension_is_not_held": {
+          "function": "rtdb_budget::memory::held::Held::extend",
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "            Ok(()) => {\n                self.bytes = bytes;\n",
+          "replace": "            Ok(()) => {\n                let _ = bytes;\n",
+          "defect": "Takes bytes from the account and does not hold them."
+        },
+        "joined_bytes_are_lost": {
+          "function": "rtdb_budget::memory::held::Held::join",
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "                self.bytes = bytes;\n                other.bytes = 0;\n",
+          "replace": "                let _ = bytes;\n                other.bytes = 0;\n",
+          "defect": "Takes the bytes from their first owner and holds them nowhere."
+        },
+        "the_rest_is_not_given_back": {
+          "function": "rtdb_budget::memory::held::Held::keep",
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "            account.give_back(rest);\n",
+          "replace": "            let _ = rest;\n",
+          "defect": "Drops the rest without a return to the account."
+        },
+        "a_smaller_settlement_keeps_nothing": {
+          "function": "rtdb_budget::memory::held::Held::settle",
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "            self.keep(bytes, account);\n",
+          "replace": "            self.keep(0, account);\n",
+          "defect": "Gives back everything where less than the held bytes is settled."
+        },
+        "split_bytes_are_lost": {
+          "function": "rtdb_budget::memory::held::Held::split",
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "        Some(Self { bytes })\n",
+          "replace": "        Some(Self { bytes: 0 })\n",
+          "defect": "Takes bytes from the first owner and hands none to the second."
+        },
+        "an_admission_forgets_what_was_used": {
+          "function": "rtdb_budget::memory::held::admitted",
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "{ Some(used + bytes) } else { None }",
+          "replace": "{ Some(bytes) } else { None }",
+          "defect": "Shows the new bytes alone, without those that were used before."
+        },
+        "a_prepaid_grant_is_empty": {
+          "function": "rtdb_budget::memory::levels::Funding::prepaid",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "{ Self { bytes, settled: false } }",
+          "replace": "{ let _ = bytes; Self { bytes: 0, settled: false } }",
+          "defect": "Opens a prepaid grant without the bytes that were paid for."
+        },
+        "a_release_repays_the_larger_part": {
+          "function": "rtdb_budget::memory::overdraft::repaid",
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "    if bytes < beyond { bytes } else { beyond }\n",
+          "replace": "    if bytes < beyond { beyond } else { bytes }\n",
+          "defect": "Ends more of the excess than was released, or more than there was."
+        },
+        "a_container_grows_below_the_fewest": {
+          "function": "rtdb_budget::memory::room::grown",
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "    let more = if more < fewest { fewest } else { more };\n",
+          "replace": "    let _ = fewest;\n",
+          "defect": "Asks for less room than the fewest entries need."
+        },
+        "no_database_holds_a_slot": {
+          "function": "rtdb_budget::qos::slots::RequestSlots::databases",
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "        self.held.len()\n",
+          "replace": "        0\n",
+          "defect": "Counts no database where some hold slots."
+        },
+        "a_returned_slot_stays_with_its_database": {
+          "function": "rtdb_budget::qos::slots::RequestSlots::give_back",
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "        tally::take(&mut self.held, database, 1);\n",
+          "replace": "",
+          "defect": "Takes a returned slot from the total and leaves it with its database."
+        },
+        "a_part_of_memory_serves_one_request": {
+          "function": "rtdb_budget::qos::slots::slots_for",
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "{ parts * SLOTS_FOR_EACH }",
+          "replace": "{ parts }",
+          "defect": "Gives one slot for each part of the memory."
+        },
+        "interactive_work_has_half_the_gate": {
+          "function": "rtdb_budget::traffic_lane::lanes::LaneConcurrencyLimits::from_total",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "part(total, 60)",
+          "replace": "part(total, 50)",
+          "defect": "Reserves 50 of 100 places for interactive work, where 60 are due."
+        },
+        "interactive_work_leaves_two_places": {
+          "function": "rtdb_budget::traffic_lane::lanes::LaneConcurrencyLimits::from_total_keeping_one",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "limits.interactive_max = total - 1;",
+          "replace": "limits.interactive_max = total - 2;",
+          "defect": "Keeps two places from interactive work, where one is due."
+        },
+        "the_last_bulk_place_never_returns": {
+          "function": "rtdb_budget::traffic_lane::lanes::Lanes::give_back",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "if self.bulk > 0 { self.bulk -= 1; }",
+          "replace": "if self.bulk > 1 { self.bulk -= 1; }",
+          "defect": "Keeps the last place of bulk work."
+        },
+        "background_work_shows_the_bulk_count": {
+          "function": "rtdb_budget::traffic_lane::lanes::Lanes::used",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "active_background: self.background,",
+          "replace": "active_background: self.bulk,",
+          "defect": "Shows the places of bulk work as those of background work."
+        },
+        "the_peak_is_the_last_charge": {
+          "function": "rtdb_budget::workspace::meter::Meter::hold",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "{ self.peak = self.held; }",
+          "replace": "{ self.peak = bytes; }",
+          "defect": "Records the last charge as the highest amount held."
+        },
+        "released_bytes_stay_held": {
+          "function": "rtdb_budget::workspace::meter::Meter::release",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "        self.held -= released;\n",
+          "replace": "",
+          "defect": "Says that it returned bytes and holds them still."
+        },
+        "a_ceiling_leaves_what_is_beyond_it": {
+          "function": "rtdb_budget::workspace::meter::capped",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "part(room, cap.saturating_sub(held))",
+          "replace": "part(room, held.saturating_sub(cap))",
+          "defect": "Takes the excess over the ceiling for the room under it."
+        },
+        "a_ceiling_is_named_as_exhaustion": {
+          "function": "rtdb_budget::workspace::meter::settled",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "Charge::OverCeiling => Err(over_ceiling()),",
+          "replace": "Charge::OverCeiling => Err(exhausted()),",
+          "defect": "Refuses a charge over the ceiling with the cause of a spent budget."
         }
       },
       "left_out": {
@@ -101800,6 +101989,90 @@
           "file": "rust/crates/register-schema/src/register/write_discipline.rs",
           "find": "matches!(self, Self::CreateThenDelete | Self::CasThenDelete)",
           "replace": "matches!(self, Self::CreateOnly | Self::CreateThenDelete | Self::CasThenDelete)"
+        },
+        "an_admin_record_has_the_segment_of_a_mutable_one": {
+          "function": "rtdb_register_schema::register::family::GrantClass::as_str",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "Self::CellAdmin => \"cell-admin\",",
+          "replace": "Self::CellAdmin => \"cell-mutable\",",
+          "defect": "Gives two grant classes one key segment, so that a policy over one reaches the other."
+        },
+        "a_domain_has_the_segment_of_a_cell": {
+          "function": "rtdb_register_schema::register::family::ScopeKind::as_str",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "Self::Domain => \"domain\",",
+          "replace": "Self::Domain => \"cell\",",
+          "defect": "Gives two scopes one key segment."
+        },
+        "an_owner_has_no_segment": {
+          "function": "rtdb_register_schema::register::family::Owner::as_str",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "    pub const fn as_str(self) -> &'static str {\n        self.segment\n",
+          "replace": "    pub const fn as_str(self) -> &'static str {\n        \"\"\n",
+          "defect": "Leaves the owner out of every key."
+        },
+        "a_family_loses_its_name": {
+          "function": "rtdb_register_schema::register::family::RegisterFamily::new",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "        Self { grant_class, write_discipline, owner, family, format }\n",
+          "replace": "        let _ = family;\n        Self { grant_class, write_discipline, owner, family: \"\", format }\n",
+          "defect": "Declares a family without the name that it was given."
+        },
+        "an_empty_key_fits": {
+          "function": "rtdb_register_schema::register::key_step::fits",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "{ length > 0 && length <= MAX_REGISTER_KEY_BYTES }",
+          "replace": "{ length <= MAX_REGISTER_KEY_BYTES }",
+          "defect": "Takes a key that has no byte."
+        },
+        "a_part_stands_where_a_byte_differs": {
+          "function": "rtdb_register_schema::register::key_step::has_at",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "            proof! { assert(raw@[at + i as int] != part@[i as int]); }\n            return false;\n",
+          "replace": "            proof! { assert(raw@[at + i as int] != part@[i as int]); }\n            return true;\n",
+          "defect": "Finds a part where a byte of the key differs from it."
+        },
+        "a_longer_key_extends_every_prefix": {
+          "function": "rtdb_register_schema::register::key_step::has_proper_prefix",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "    prefix.len() < key.len() && has_at(key, 0, prefix)\n",
+          "replace": "    prefix.len() < key.len() || has_at(key, 0, prefix)\n",
+          "defect": "Takes a longer key for an extension of a prefix that it does not start with."
+        },
+        "a_directory_ends_without_a_slash": {
+          "function": "rtdb_register_schema::register::key_step::has_trailing_slash",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "directory[directory.len() - 1] == b'/'",
+          "replace": "directory[directory.len() - 1] != b'/'",
+          "defect": "Finds a trailing slash where there is none."
+        },
+        "a_hyphen_is_not_plain": {
+          "function": "rtdb_register_schema::register::key_step::is_plain",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "| b'_' | b'-') { return false; }",
+          "replace": "| b'_') { return false; }",
+          "defect": "Refuses a word that has a hyphen."
+        },
+        "a_longer_first_word_is_reserved": {
+          "function": "rtdb_register_schema::register::key_step::is_reserved_rtdb_root",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "        && directory[3] == b'b'\n        && directory[4] == b'/'\n",
+          "replace": "        && directory[3] == b'b'\n",
+          "defect": "Reserves every directory whose first word begins with `rtdb`."
+        },
+        "two_lengths_are_the_same": {
+          "function": "rtdb_register_schema::register::key_step::same_bytes",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "if left.len() != right.len() { return false; }",
+          "replace": "if left.len() != right.len() { return true; }",
+          "defect": "Takes two slices of different length for equal."
+        },
+        "a_deletable_record_is_never_replaced": {
+          "function": "rtdb_register_schema::register::write_discipline::WriteDiscipline::allows_replace",
+          "file": "rust/crates/register-schema/src/register/write_discipline.rs",
+          "find": "matches!(self, Self::Cas | Self::CasThenDelete)",
+          "replace": "matches!(self, Self::Cas)",
+          "defect": "Refuses to replace a record that may be deleted later."
         }
       }
     },
@@ -104467,6 +104740,90 @@
           "file": "rust/crates/seal/src/frame_step.rs",
           "find": "if format != RECORD_FORMAT_V1 {\n        return None;\n    }",
           "replace": "let _ = format;"
+        },
+        "a_chunk_range_stops_before_the_last": {
+          "function": "rtdb_seal::frame_step::chunk_range_valid",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "    start < end && end <= chunk_count\n",
+          "replace": "    start < end && end < chunk_count\n",
+          "defect": "Refuses a chunk range that reaches the last chunk."
+        },
+        "the_first_column_is_a_page": {
+          "function": "rtdb_seal::frame_step::code_is_page",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "    code == 0\n",
+          "replace": "    code <= 1\n",
+          "defect": "Reads the code of the first column as a whole page."
+        },
+        "the_last_column_has_no_code": {
+          "function": "rtdb_seal::frame_step::column_code",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "if column == u16::MAX { None }",
+          "replace": "if column >= u16::MAX - 1 { None }",
+          "defect": "Refuses the last column that has a code."
+        },
+        "a_derived_payload_counts_its_tag": {
+          "function": "rtdb_seal::frame_step::derived_payload_len",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "    Some(ciphertext_len - RECORD_SIV_TAG_BYTES)\n",
+          "replace": "    Some(ciphertext_len)\n",
+          "defect": "Counts the tag of a derived record as payload."
+        },
+        "a_table_entry_is_one_byte": {
+          "function": "rtdb_seal::frame_step::header_bytes_for",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "    Some(FIXED_HEADER_BYTES + chunks * ENTRY_BYTES)\n",
+          "replace": "    Some(FIXED_HEADER_BYTES + chunks)\n",
+          "defect": "Counts one byte for each entry of the chunk table."
+        },
+        "a_layout_without_pages_is_valid": {
+          "function": "rtdb_seal::frame_step::layout_counts_valid",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "fn layout_counts_valid(pages: usize, chunks: usize) -> bool {\n    pages != 0\n",
+          "replace": "fn layout_counts_valid(pages: usize, chunks: usize) -> bool {\n    chunks != 0\n",
+          "defect": "Asks a layout for a chunk, and takes one that has no page."
+        },
+        "an_unknown_page_mark_stays_on_its_page": {
+          "function": "rtdb_seal::frame_step::next_entry_page",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "(0, Some(page)) => Some(page),",
+          "replace": "(_, Some(page)) => Some(page),",
+          "defect": "Reads a page mark that is neither 0 nor 1 as one that starts no page."
+        },
+        "an_empty_plaintext_range_is_refused": {
+          "function": "rtdb_seal::frame_step::plaintext_range_valid",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "    start <= end && end <= length\n",
+          "replace": "    start < end && end <= length\n",
+          "defect": "Refuses a range that holds no byte."
+        },
+        "a_derived_record_has_the_nonce": {
+          "function": "rtdb_seal::frame_step::record_sealed_size",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "if random { RECORD_NONCE_BYTES } else { 0 };",
+          "replace": "if random { 0 } else { RECORD_NONCE_BYTES };",
+          "defect": "Counts a nonce in a derived record and none in a random one."
+        },
+        "a_stored_object_has_no_tags": {
+          "function": "rtdb_seal::frame_step::stored_length",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "    Some(overhead + plaintext)\n",
+          "replace": "    Some(header + plaintext)\n",
+          "defect": "Leaves the tags of the chunks out of the stored length."
+        },
+        "the_last_page_is_the_count": {
+          "function": "rtdb_seal::frame_step::table_tiles",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "Some(p) => p < u32::MAX && p + 1 == expected_pages,",
+          "replace": "Some(p) => p < u32::MAX && p == expected_pages,",
+          "defect": "Compares the ordinal of the last page with the number of pages."
+        },
+        "the_nonces_start_at_their_end": {
+          "function": "rtdb_seal::chunk_nonce::ChunkNonces::new",
+          "file": "rust/crates/seal/src/chunk_nonce.rs",
+          "find": "Self { next: 0 }",
+          "replace": "Self { next: u64::MAX }",
+          "defect": "Starts the nonces of a frame at the last one."
         }
       }
     },
@@ -109271,6 +109628,69 @@
           "find": "|| first == b'_') {",
           "replace": "|| first == b'-') {",
           "defect": "Takes a name that begins with a hyphen for a simple one, and none that begins with an underscore."
+        },
+        "every_word_is_a_keyword": {
+          "function": "rtdb_sql_ident::lexicon::is_keyword_in",
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n",
+          "defect": "Takes a word that no entry spells for a keyword."
+        },
+        "every_keyword_is_the_first": {
+          "function": "rtdb_sql_ident::lexicon::lookup_in",
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "Some(at) => Some(keywords[at]),",
+          "replace": "Some(_) => Some(keywords[0]),",
+          "defect": "Gives the first keyword for every word that an entry spells."
+        },
+        "a_spelled_entry_is_not_found": {
+          "function": "rtdb_sql_ident::lexicon::position",
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "            return Some(at);\n",
+          "replace": "            return None;\n",
+          "defect": "Says that no entry spells the word once it reaches the one that does."
+        },
+        "a_small_letter_stays_small": {
+          "function": "rtdb_sql_ident::lexicon::upper_byte",
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "{ byte - 32 } else { byte }",
+          "replace": "{ byte } else { byte }",
+          "defect": "Leaves a small letter as it is."
+        },
+        "a_quoted_identifier_is_lost": {
+          "function": "rtdb_sql_ident::qualified::quote_ident_bytes",
+          "file": "rust/crates/sql-ident/src/qualified.rs",
+          "find": "        quoting::quote(ident)\n",
+          "replace": "        Vec::new()\n",
+          "defect": "Renders nothing for an identifier that needs quotes."
+        },
+        "a_dollar_ends_a_word": {
+          "function": "rtdb_sql_ident::unquoted::is_in_word",
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": " || (byte >= b'0' && byte <= b'9') || byte == b'$'\n",
+          "replace": " || (byte >= b'0' && byte <= b'9')\n",
+          "defect": "Ends a word at a dollar sign."
+        },
+        "a_tab_is_no_space": {
+          "function": "rtdb_sql_ident::unquoted::is_space",
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "fn is_space(byte: u8) -> bool {\n    byte == b' ' || byte == b'\\t' || ",
+          "replace": "fn is_space(byte: u8) -> bool {\n    byte == b' ' || ",
+          "defect": "Takes a tab for a part of a word."
+        },
+        "the_first_high_byte_starts_no_word": {
+          "function": "rtdb_sql_ident::unquoted::is_start",
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "byte == b'_' || byte >= 128\n",
+          "replace": "byte == b'_' || byte > 128\n",
+          "defect": "Refuses a word that starts with the byte 128."
+        },
+        "an_underscore_needs_quotes": {
+          "function": "rtdb_sql_ident::unquoted::is_word_byte",
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": " || (byte >= b'0' && byte <= b'9') || byte == b'_'\n",
+          "replace": " || (byte >= b'0' && byte <= b'9')\n",
+          "defect": "Leaves the underscore out of the bytes of an unquoted name."
         }
       }
     },
