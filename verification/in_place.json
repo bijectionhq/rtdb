@@ -12016,6 +12016,426 @@
           "find": "Self::Seeds => Owner::Bounds,",
           "replace": "Self::Seeds => Owner::Typed,",
           "defect": "Gives the tables of a bound to the typed writer."
+        },
+        "a_conserved_account_counts_as_broken": {
+          "function": "rtdb_bounds::bound::account::Accounts::conserved",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "        pool::conserved(self.max, self.blocks, self.free, self.debt)",
+          "replace": "        !pool::conserved(self.max, self.blocks, self.free, self.debt)",
+          "defect": "Reports every conserved account as broken and every broken one as conserved."
+        },
+        "a_block_holds_only_its_headroom": {
+          "function": "rtdb_bounds::bound::account::BlockRow::granted",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "{ self.spent.saturating_add(self.headroom) }",
+          "replace": "{ self.headroom }",
+          "defect": "Leaves what the block spent out of what it holds."
+        },
+        "a_spend_keeps_its_headroom": {
+          "function": "rtdb_bounds::bound::account::BlockRow::spend",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "Ok((spent, headroom)) => Ok(Self { spent, headroom, ..*self }),",
+          "replace": "Ok((spent, _)) => Ok(Self { spent, ..*self }),",
+          "defect": "Spends an amount and keeps the headroom it came from."
+        },
+        "an_account_forgets_its_debt": {
+          "function": "rtdb_bounds::bound::account::BoundRow::accounts",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "Some(Accounts { max: self.max, blocks, free: self.free, debt: self.debt })",
+          "replace": "Some(Accounts { max: self.max, blocks, free: self.free, debt: 0 })",
+          "defect": "Shows an account in debt as one that owes nothing."
+        },
+        "a_loan_that_moved_reports_a_full_bound": {
+          "function": "rtdb_bounds::bound::account::BoundRow::borrow",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "Err(_) => Loan::NoEnd,",
+          "replace": "Err(_) => Loan::Full,",
+          "defect": "Calls the bound full after the parent already lent the amount."
+        },
+        "a_credit_clears_the_whole_spend": {
+          "function": "rtdb_bounds::bound::account::BoundRow::credit_exact",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "        block.spent -= returned;",
+          "replace": "        block.spent = 0;",
+          "defect": "Clears all that the block spent for a smaller credit."
+        },
+        "the_exposure_is_always_nothing": {
+          "function": "rtdb_bounds::bound::account::BoundRow::exposure",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "            }\n        }\n        net\n",
+          "replace": "            }\n        }\n        match net { Some(_) => Some(0), None => None }\n",
+          "defect": "Reports no exposure for a bound that spent."
+        },
+        "a_fold_reports_nothing_returned": {
+          "function": "rtdb_bounds::bound::account::BoundRow::fold",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "        self.take_back(owner, back);\n        back\n",
+          "replace": "        self.take_back(owner, back);\n        0\n",
+          "defect": "Returns the headroom to the parent and reports that nothing went back."
+        },
+        "no_owner_holds_a_block": {
+          "function": "rtdb_bounds::bound::account::BoundRow::granted",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "{ tally::held_at(&self.blocks, &owner) }",
+          "replace": "{ let _ = owner; 0 }",
+          "defect": "Finds nothing granted to an owner whose block the parent lists."
+        },
+        "a_loan_reports_only_the_need": {
+          "function": "rtdb_bounds::bound::account::BoundRow::lend",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "        *block = held;\n        Some(amount)\n",
+          "replace": "        *block = held;\n        Some(need)\n",
+          "defect": "Reports the amount asked where more was lent."
+        },
+        "a_new_bound_starts_in_debt": {
+          "function": "rtdb_bounds::bound::account::BoundRow::new",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "max, free: max, debt: 0",
+          "replace": "max, free: max, debt: max",
+          "defect": "Opens a bound that already owes its whole maximum."
+        },
+        "an_overdraft_leaves_the_block_as_it_was": {
+          "function": "rtdb_bounds::bound::account::BoundRow::overdraw",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "        *block = after;\n        Some(owed)\n",
+          "replace": "        Some(owed)\n",
+          "defect": "Charges the parent and leaves the spend out of the block."
+        },
+        "an_owed_spend_goes_on_lending": {
+          "function": "rtdb_bounds::bound::account::BoundRow::owe",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "        self.mode = Mode::Exact;\n        block.lapse(i64::MIN);",
+          "replace": "        block.lapse(i64::MIN);",
+          "defect": "Leaves the parent lending after a spend that did not fit."
+        },
+        "a_lowered_maximum_records_no_debt": {
+          "function": "rtdb_bounds::bound::account::BoundRow::set_max",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "        self.debt = debt;\n        self.max = max;",
+          "replace": "        self.debt = 0;\n        self.max = max;",
+          "defect": "Drops the debt that a lower maximum leaves."
+        },
+        "a_refused_spend_is_settled": {
+          "function": "rtdb_bounds::bound::account::BoundRow::settle_exact",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "Some(refused) => Settled::Refused(refused),",
+          "replace": "Some(_) => Settled::Spent(block),",
+          "defect": "Settles a spend that is larger than what is free."
+        },
+        "a_stored_block_ignores_its_spend": {
+          "function": "rtdb_bounds::bound::account::BoundRow::stores",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "pool::stored(block.spent, block.headroom, self.granted(owner))",
+          "replace": "pool::stored(0, block.headroom, self.granted(owner))",
+          "defect": "Compares the parent with the headroom of a block and not with its spend."
+        },
+        "a_return_stays_on_the_list": {
+          "function": "rtdb_bounds::bound::account::BoundRow::take_back",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "        tally::take(&mut self.blocks, owner, amount);\n",
+          "replace": "",
+          "defect": "Frees an amount that the parent still lists under its owner."
+        },
+        "a_refusal_names_the_spend_as_the_maximum": {
+          "function": "rtdb_bounds::bound::account::refusal",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "Some(Refused { max: parent.max, spent, delta })",
+          "replace": "Some(Refused { max: spent, spent, delta })",
+          "defect": "Names what is spent as the maximum of the bound."
+        },
+        "a_lesser_bound_is_the_same": {
+          "function": "rtdb_bounds::bound::bound_key::BoundKey::eq",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
+          "find": "matches!(self.cmp(other), Ordering::Equal)",
+          "replace": "matches!(self.cmp(other), Ordering::Less)",
+          "defect": "Takes a bound that sorts before another as the same one."
+        },
+        "the_bounds_compare_backwards": {
+          "function": "rtdb_bounds::bound::bound_key::BoundKey::partial_cmp",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
+          "find": "{ Some(self.cmp(other)) }",
+          "replace": "{ Some(other.cmp(self)) }",
+          "defect": "Orders two bounds the wrong way round."
+        },
+        "the_blocks_sum_to_nothing": {
+          "function": "rtdb_bounds::bound::exposure::granted",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
+          "find": "    Some(total)\n}",
+          "replace": "    Some(0)\n}",
+          "defect": "Reports nothing granted whatever the blocks hold."
+        },
+        "the_net_of_a_bound_is_nothing": {
+          "function": "rtdb_bounds::bound::exposure::net",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
+          "find": "    Some(net)\n}",
+          "replace": "    Some(0)\n}",
+          "defect": "Reports a net of nothing whatever was spent and credited."
+        },
+        "the_listed_blocks_spent_nothing": {
+          "function": "rtdb_bounds::bound::exposure::spent",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
+          "find": "if unread.is_empty() { Ok(spent) }",
+          "replace": "if unread.is_empty() { Ok(0) }",
+          "defect": "Reports that blocks which were all read spent nothing."
+        },
+        "a_scope_that_groups_has_no_bytes": {
+          "function": "rtdb_bounds::bound::scope::bytes",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "    Some(encode(&parts))\n",
+          "replace": "    let _ = encode(&parts);\n    None\n",
+          "defect": "Refuses a scope whose values can all be grouped."
+        },
+        "a_scope_encodes_to_no_bytes": {
+          "function": "rtdb_bounds::bound::scope::encode",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "=~= scalars(parts@)); }\n    out\n",
+          "replace": "=~= scalars(parts@)); }\n    Vec::new()\n",
+          "defect": "Drops the bytes of the scope, so all scopes are one."
+        },
+        "a_flag_is_grouped_as_its_opposite": {
+          "function": "rtdb_bounds::bound::scope::part",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "Value::Bool(value) => Part::Bool(*value),",
+          "replace": "Value::Bool(value) => Part::Bool(!*value),",
+          "defect": "Groups a true flag under false."
+        },
+        "an_empty_text_is_not_written": {
+          "function": "rtdb_bounds::bound::scope::put_sized",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "fn put_sized(out: &mut Vec<u8>, value: u8, bytes: &[u8]) {",
+          "replace": "fn put_sized(out: &mut Vec<u8>, value: u8, bytes: &[u8]) {\n    if bytes.len() == 0 { return; }",
+          "defect": "Leaves out the tag and the length of an empty value."
+        },
+        "the_first_tag_is_not_written": {
+          "function": "rtdb_bounds::bound::scope::put_tag",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "fn put_tag(out: &mut Vec<u8>, value: u8) {",
+          "replace": "fn put_tag(out: &mut Vec<u8>, value: u8) {\n    if value == 0 { return; }",
+          "defect": "Leaves out the tag of a null."
+        },
+        "a_word_of_zero_is_not_written": {
+          "function": "rtdb_bounds::bound::scope::put_word",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "fn put_word(out: &mut Vec<u8>, value: u64) {",
+          "replace": "fn put_word(out: &mut Vec<u8>, value: u64) {\n    if value == 0 { return; }",
+          "defect": "Leaves out the eight bytes of a zero."
+        },
+        "an_earlier_instant_is_the_same": {
+          "function": "rtdb_bounds::bound::timeline::scan::At::eq",
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
+          "find": "{ self.0 == other.0 }\n}\n\nimpl Eq for At",
+          "replace": "{ self.0 <= other.0 }\n}\n\nimpl Eq for At",
+          "defect": "Takes an earlier instant as the same one."
+        },
+        "the_instants_compare_backwards": {
+          "function": "rtdb_bounds::bound::timeline::scan::At::partial_cmp",
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
+          "find": "{ Some(self.cmp(other)) }",
+          "replace": "{ Some(other.cmp(self)) }",
+          "defect": "Orders two instants the wrong way round."
+        },
+        "stored_children_are_read_as_none": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::read_children",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "    Some(children)\n}",
+          "replace": "    Some(Vec::new())\n}",
+          "defect": "Reads a node with children as one without any."
+        },
+        "stored_points_are_refused": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::read_points",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "    Some(points)\n}",
+          "replace": "    None\n}",
+          "defect": "Refuses the bytes of points that were laid out right."
+        },
+        "stored_rows_are_refused": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::read_rows",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "    Some(rows)\n}",
+          "replace": "    None\n}",
+          "defect": "Refuses the bytes of rows that all fit."
+        },
+        "every_place_has_the_bytes_of_the_root": {
+          "function": "rtdb_bounds::bound::timeline::place::Place::to_bytes",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "        bytes\n    }",
+          "replace": "        [0; 9]\n    }",
+          "defect": "Gives every place the bytes of the root."
+        },
+        "every_instant_is_the_epoch": {
+          "function": "rtdb_bounds::bound::timeline::scan::At::micros",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "        signed_order(self.0 as i64) as i64\n",
+          "replace": "        0\n",
+          "defect": "Reads every instant back as the epoch."
+        },
+        "an_instant_loses_half_its_word": {
+          "function": "rtdb_bounds::bound::timeline::scan::At::new",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "{ Self(signed_order(micros)) }",
+          "replace": "{ Self(signed_order(micros) / 2) }",
+          "defect": "Stores two neighbouring instants as one."
+        },
+        "a_canonical_node_is_refused": {
+          "function": "rtdb_bounds::bound::timeline::tree::Node::decode",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "        Some(node)\n    }",
+          "replace": "        None\n    }",
+          "defect": "Refuses the bytes of a node that fits its place."
+        },
+        "a_node_encodes_to_no_bytes": {
+          "function": "rtdb_bounds::bound::timeline::tree::Node::encode",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "        bytes.into_bytes()\n",
+          "replace": "        Vec::new()\n",
+          "defect": "Drops the bytes of the node."
+        },
+        "a_place_leaves_out_its_first_instant": {
+          "function": "rtdb_bounds::bound::timeline::place::Place::contains",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "self.first.0 <= at.0 && at.0 <= self.last().0",
+          "replace": "self.first.0 < at.0 && at.0 <= self.last().0",
+          "defect": "Leaves the first instant of a place out of it."
+        },
+        "the_deepest_node_has_no_free_bits": {
+          "function": "rtdb_bounds::bound::timeline::place::Place::free",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "else if depth <= 10 { u64::MAX >> (6 * depth as u64 - 2) }",
+          "replace": "else if depth < 10 { u64::MAX >> (6 * depth as u64 - 2) }",
+          "defect": "Leaves the lowest digit out of the places above the last depth."
+        },
+        "every_place_ends_with_the_root": {
+          "function": "rtdb_bounds::bound::timeline::place::Place::last",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "At(self.first.0 | Self::free(self.depth))",
+          "replace": "At(self.first.0 | Self::free(0))",
+          "defect": "Ends every place at the last instant of all."
+        },
+        "two_instants_meet_below_the_tree": {
+          "function": "rtdb_bounds::bound::timeline::place::Place::meet",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "        Self::of(depth, a)\n",
+          "replace": "        Self::of(DEPTHS, a)\n",
+          "defect": "Answers the place of one instant where two part above it."
+        },
+        "a_place_starts_at_its_end": {
+          "function": "rtdb_bounds::bound::timeline::place::Place::of",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "At(at.0 & !Self::free(depth))",
+          "replace": "At(at.0 | Self::free(depth))",
+          "defect": "Starts a place at its last instant."
+        },
+        "places_of_one_depth_share_a_key": {
+          "function": "rtdb_bounds::bound::timeline::place::Place::to_key",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "fn to_key(self) -> u128 { self.depth as u128 * 0x1_0000_0000_0000_0000 + self.first.0 as u128 }",
+          "replace": "fn to_key(self) -> u128 { self.depth as u128 * 0x1_0000_0000_0000_0000 }",
+          "defect": "Gives all places of one depth the same key."
+        },
+        "the_first_digit_loses_its_top_bit": {
+          "function": "rtdb_bounds::bound::timeline::scan::At::digit",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "if depth == 0 { (self.0 >> 60u64) & 0xF }",
+          "replace": "if depth == 0 { (self.0 >> 60u64) & 0x7 }",
+          "defect": "Drops the highest bit of the first digit."
+        },
+        "a_leaf_of_one_point_is_not_scanned": {
+          "function": "rtdb_bounds::bound::timeline::scan::Scan::leaf",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "fn leaf(&mut self, points: &[Point]) -> Result<(), Overflow> {",
+          "replace": "fn leaf(&mut self, points: &[Point]) -> Result<(), Overflow> {\n        if points.len() == 1 { return Ok(()); }",
+          "defect": "Passes over the only point of a leaf."
+        },
+        "a_scan_forgets_its_end": {
+          "function": "rtdb_bounds::bound::timeline::scan::Scan::new",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "Self { from, to, level: 0, high: None }",
+          "replace": "Self { from, to: None, level: 0, high: None }",
+          "defect": "Scans past the end that was asked."
+        },
+        "what_lies_before_the_range_moves_nothing": {
+          "function": "rtdb_bounds::bound::timeline::scan::Scan::take",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "fn take(&mut self, first: At, last: At, span: Span) -> Result<bool, Overflow> {",
+          "replace": "fn take(&mut self, first: At, last: At, span: Span) -> Result<bool, Overflow> {\n        if last.0 <= self.from.0 { return Ok(true); }",
+          "defect": "Passes the points before the range and leaves the level as it was."
+        },
+        "the_first_change_of_a_leaf_is_lost": {
+          "function": "rtdb_bounds::bound::timeline::scan::merge",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "fn merge(points: &mut Vec<Point>, point: Point) -> Result<(), Overflow> {",
+          "replace": "fn merge(points: &mut Vec<Point>, point: Point) -> Result<(), Overflow> {\n    if points.len() == 0 { return Ok(()); }",
+          "defect": "Reports a change as added to an empty leaf and drops it."
+        },
+        "a_joined_run_forgets_its_first_peak": {
+          "function": "rtdb_bounds::bound::timeline::span::Span::then",
+          "file": "rust/crates/bounds/src/bound/timeline/span.rs",
+          "find": "Some(Self { points, net, high })",
+          "replace": "Some(Self { points, net, high: later })",
+          "defect": "Loses a peak of the first run that the second does not reach."
+        },
+        "a_single_place_is_not_added": {
+          "function": "rtdb_bounds::bound::timeline::tree::add_each",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "fn add_each(places: &mut Vec<Place>, more: &[Place]) {",
+          "replace": "fn add_each(places: &mut Vec<Place>, more: &[Place]) {\n    if more.len() == 1 { return; }",
+          "defect": "Drops the place where only one is to be added."
+        },
+        "an_absent_node_is_copied_as_a_leaf": {
+          "function": "rtdb_bounds::bound::timeline::tree::copy_of",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        Some(node) => Some(node.copy()),\n        None => None,",
+          "replace": "        Some(node) => Some(node.copy()),\n        None => Some(Node::Leaf(Vec::new())),",
+          "defect": "Copies an absent node as an empty leaf."
+        },
+        "children_that_sum_have_no_span": {
+          "function": "rtdb_bounds::bound::timeline::tree::inner_span",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "assert(children@.take(at as int) =~= children@); }\n    Some(span)\n",
+          "replace": "assert(children@.take(at as int) =~= children@); }\n    None\n",
+          "defect": "Refuses children whose sums all fit."
+        },
+        "a_leaf_has_the_span_of_one_point": {
+          "function": "rtdb_bounds::bound::timeline::tree::leaf_span",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "assert(points@.take(at as int) =~= points@); }\n    Some(span)\n",
+          "replace": "assert(points@.take(at as int) =~= points@); }\n    Some(Span::one(0))\n",
+          "defect": "Sums a leaf as one point that changes nothing."
+        },
+        "a_list_of_one_is_empty": {
+          "function": "rtdb_bounds::bound::timeline::tree::one_of",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "    list\n}",
+          "replace": "    Vec::new()\n}",
+          "defect": "Drops the only element of the list."
+        },
+        "two_empty_lists_of_children_differ": {
+          "function": "rtdb_bounds::bound::timeline::tree::same_children",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "fn same_children(one: &[Child], other: &[Child]) -> bool {",
+          "replace": "fn same_children(one: &[Child], other: &[Child]) -> bool {\n    if one.len() == 0 { return false; }",
+          "defect": "Finds a difference between two lists without children."
+        },
+        "any_points_equal_none": {
+          "function": "rtdb_bounds::bound::timeline::tree::same_points",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "fn same_points(one: &[Point], other: &[Point]) -> bool {",
+          "replace": "fn same_points(one: &[Point], other: &[Point]) -> bool {\n    if other.len() == 0 { return true; }",
+          "defect": "Takes a list of points as the same as an empty one."
+        },
+        "an_only_child_is_never_the_way": {
+          "function": "rtdb_bounds::bound::timeline::tree::toward",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "fn toward(children: &[Child], at: At) -> Option<Place> {",
+          "replace": "fn toward(children: &[Child], at: At) -> Option<Place> {\n    if children.len() == 1 { return None; }",
+          "defect": "Finds no way to an instant that the only child holds."
+        },
+        "a_full_leaf_does_not_fit": {
+          "function": "rtdb_bounds::bound::timeline::tree::Node::fits",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "if points.is_empty() || points.len() > LEAF { return false; }",
+          "replace": "if points.is_empty() || points.len() >= LEAF { return false; }",
+          "defect": "Refuses a leaf with as many points as it may hold."
         }
       }
     },
