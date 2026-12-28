@@ -107592,6 +107592,12 @@
         "rtdb_store_fs::settled::unpack_object_metadata": "rust/crates/store-fs/src/settled.rs"
       },
       "controls": {
+        "ascii_lower_changes_punctuation": {
+          "function": "rtdb_store_fs::settled::ascii_lower",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "b >= b'A' && b <= b'Z'",
+          "replace": "b >= b'@' && b <= b'Z'"
+        },
         "bucket_accepts_torn_counter": {
           "function": "rtdb_store_fs::bucket_step::counter_bytes",
           "file": "rust/crates/store-fs/src/bucket_step.rs",
@@ -107652,17 +107658,89 @@
           "find": "        Entry::Invalid\n",
           "replace": "        Entry::Skip\n"
         },
+        "capacity_drops_maximum": {
+          "function": "rtdb_store_fs::settled::read_capacity",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "if length <= usize::MAX as u64 { length as usize }",
+          "replace": "if length < usize::MAX as u64 { length as usize }"
+        },
+        "changed_count_invalidates_equal": {
+          "function": "rtdb_store_fs::settled::is_changed",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    settled != count\n",
+          "replace": "    settled <= count\n"
+        },
         "checked_range_len_allows_past_eof": {
           "function": "rtdb_store_fs::settled::checked_range_len",
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "    if start > end || end > length {",
           "replace": "    if start > end {"
         },
+        "child_cursor_resumes_wrong_prefix": {
+          "function": "rtdb_store_fs::settled::child_cursor_matches",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    same_namespace && same_prefix\n",
+          "replace": "    same_namespace\n"
+        },
+        "child_listing_ignores_certification": {
+          "function": "rtdb_store_fs::settled::child_listing_ended",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    !interrupted && certified\n",
+          "replace": "    !interrupted\n"
+        },
+        "child_page_ignores_smaller_request": {
+          "function": "rtdb_store_fs::settled::child_page_limit",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if requested < cap { requested } else { cap }",
+          "replace": "    cap"
+        },
         "decode_change_count_accepts_torn_bytes": {
           "function": "rtdb_store_fs::settled::decode_change_count",
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "    if bytes.len() != 8 {\n        return None;\n    }",
           "replace": "    if bytes.len() != 8 {\n        return Some(0);\n    }"
+        },
+        "dot_entry_skips_hidden_children": {
+          "function": "rtdb_store_fs::settled::is_dot_entry",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "name.len() == 2 && name[0] == b'.' && name[1] == b'.'",
+          "replace": "name.len() == 2 && name[0] == b'.'"
+        },
+        "identity_ignores_inode": {
+          "function": "rtdb_store_fs::settled::is_same_identity",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    expected.0 == observed.0 && expected.1 == observed.1\n",
+          "replace": "    expected.0 == observed.0\n"
+        },
+        "inventory_exposes_key_home": {
+          "function": "rtdb_store_fs::settled::is_hidden_inventory_name",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    starts_with_dot || (at_root && is_key_home)\n",
+          "replace": "    starts_with_dot\n"
+        },
+        "inventory_hides_invalid_parent": {
+          "function": "rtdb_store_fs::settled::inventory_path_step",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "        InventoryPathStep::Invalid\n",
+          "replace": "        InventoryPathStep::Absent\n"
+        },
+        "inventory_skips_later_leaf": {
+          "function": "rtdb_store_fs::settled::should_skip_inventory_entry",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    at_or_before_after && (!is_dir || !after_under_dir)\n",
+          "replace": "    !is_dir || (at_or_before_after && !after_under_dir)\n"
+        },
+        "length_accepts_shorter_object": {
+          "function": "rtdb_store_fs::settled::matches_expected_length",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "        Some(len) => len == actual,",
+          "replace": "        Some(len) => len >= actual,"
+        },
+        "metadata_accepts_trailing_bytes": {
+          "function": "rtdb_store_fs::settled::is_xattr_length_valid",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    length == METADATA_BYTES as isize\n",
+          "replace": "    length >= METADATA_BYTES as isize\n"
         },
         "pack_object_metadata_corrupts_generation": {
           "function": "rtdb_store_fs::settled::pack_object_metadata",
@@ -107676,17 +107754,47 @@
           "find": "if count < u64::MAX { Some(count + 1) } else { None }",
           "replace": "if count < u64::MAX { Some(count + 1) } else { Some(count) }"
         },
+        "read_descends_through_file": {
+          "function": "rtdb_store_fs::settled::inspect_path_step",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if is_symlink || (has_more && !is_dir) {",
+          "replace": "    if is_symlink {"
+        },
         "settled_answer_ignores_failed_sync": {
           "function": "rtdb_store_fs::settled::Unsettled::settled",
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "            Flush::Ran(Err(error)) => Err(Refused { error, unknown }),\n",
           "replace": "            Flush::Ran(Err(_)) => Ok((self.value, false)),\n"
         },
+        "sync_accepts_plain_file": {
+          "function": "rtdb_store_fs::settled::is_sync_dir_valid",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    is_dir && !is_symlink\n",
+          "replace": "    !is_symlink\n"
+        },
+        "sync_downgrades_explicit_full": {
+          "function": "rtdb_store_fs::settled::parse_sync_setting",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "&& ascii_lower(bytes[3]) == b'l'\n    {\n        return Some(SyncChoice::Full);",
+          "replace": "&& ascii_lower(bytes[3]) == b'l'\n    {\n        return Some(SyncChoice::Fsync);"
+        },
         "unpack_object_metadata_loses_digest": {
           "function": "rtdb_store_fs::settled::unpack_object_metadata",
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "    (generation, digest)\n}",
           "replace": "    (generation, [0u8; 32])\n}"
+        },
+        "unsettled_forgets_prior_change": {
+          "function": "rtdb_store_fs::settled::Unsettled::new",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "Self { value, found, step }",
+          "replace": "Self { value, found, step: Step::Before }"
+        },
+        "windows_accepts_wrong_kind": {
+          "function": "rtdb_store_fs::settled::is_plain_windows_entry",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    is_expected_kind && (attributes & reparse_flag == 0)\n",
+          "replace": "    attributes & reparse_flag == 0\n"
         }
       }
     },
