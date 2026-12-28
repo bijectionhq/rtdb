@@ -24994,6 +24994,9 @@
         "rtdb_crypto::cbor::put_part": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::put_whole": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::der_step::SignatureAlgorithm::key_form": "rust/crates/crypto/src/der_step.rs",
+        "rtdb_crypto::der_step::key_algorithm": "rust/crates/crypto/src/der_step.rs",
+        "rtdb_crypto::der_step::encode_spki": "rust/crates/crypto/src/der_step.rs",
+        "rtdb_crypto::der_step::raw_key": "rust/crates/crypto/src/der_step.rs",
         "rtdb_crypto::der_step::a_length_shows_itself": "rust/crates/crypto/src/der_step.rs",
         "rtdb_crypto::der_step::behind_the_tag": "rust/crates/crypto/src/der_step.rs",
         "rtdb_crypto::der_step::behind_version": "rust/crates/crypto/src/der_step.rs",
@@ -25056,6 +25059,27 @@
           "file": "rust/crates/crypto/src/cbor.rs",
           "find": "byte == 0xf5",
           "replace": "byte == 0xf4"
+        },
+        "p256_identified_as_ed25519": {
+          "function": "rtdb_crypto::der_step::key_algorithm",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "        Some(SignatureAlgorithm::EcdsaP256Sha256)\n",
+          "replace": "        Some(SignatureAlgorithm::Ed25519)\n",
+          "defect": "Labels a canonical P-256 key as Ed25519."
+        },
+        "spki_repeats_prefix": {
+          "function": "rtdb_crypto::der_step::encode_spki",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "    spki.extend_from_slice(raw);",
+          "replace": "    spki.extend_from_slice(prefix);",
+          "defect": "Writes the algorithm prefix twice and omits the raw key."
+        },
+        "raw_key_includes_prefix": {
+          "function": "rtdb_crypto::der_step::raw_key",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "    raw\n}",
+          "replace": "    spki\n}",
+          "defect": "Returns the complete SubjectPublicKeyInfo in the raw key field."
         },
         "p256_wrong_point_marker": {
           "function": "rtdb_crypto::der_step::SignatureAlgorithm::key_form",

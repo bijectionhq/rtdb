@@ -5,7 +5,7 @@
         "rust/crates/crypto/src/sign.rs"
       ],
       "require": {
-        "a certificate and a key are read by the proved steps": "\\.find\\(\\|algorithm\\| der_step::is_key\\(spki, algorithm\\.key_form\\(\\)\\)\\)[\\s\\S]+?\\.parse\\(\\)[\\s\\S]+?let spki = der_step::certified_key\\(cert_der\\)[\\s\\S]+?Self::from_spki\\(spki\\)"
+        "a certificate and a key are read by the proved steps": "let algorithm = der_step::key_algorithm\\(spki\\)\\s+\\.ok_or_else\\([^;]+\\)\\?;\\s+UnparsedPublicKey::new\\(algorithm\\.der_signature\\(\\), spki\\)\\s+\\.parse\\(\\)\\s+\\.map_err\\([^;]+\\)\\?;\\s+Ok\\(Self \\{ spki: spki\\.into\\(\\), algorithm \\}\\)[\\s\\S]+?let spki = der_step::certified_key\\(cert_der\\)\\s+\\.ok_or_else\\([^;]+\\)\\?;\\s+Self::from_spki\\(spki\\)"
       }
     },
     {

@@ -43,7 +43,7 @@ pub(crate) const COSE_ES256: i32 = -7;
 pub(crate) const COSE_EDDSA: i32 = -8;
 
 /// Whether a raw public key fits within the maximum P-256 uncompressed point width.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> len <= MAX_RAW_KEY_BYTES))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> len <= 65))]
 pub(crate) fn raw_key_fits(len: usize) -> bool {
     len <= MAX_RAW_KEY_BYTES
 }

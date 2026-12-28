@@ -262,6 +262,7 @@ mod tests {
         ];
         let algorithm = SignatureAlgorithm::EcdsaP256Sha256;
         let public = PublicKey::from_raw(algorithm, PUBLIC).unwrap();
+        assert_eq!(public.raw(), PUBLIC);
         let value = Statement(7);
         let prepared = Signed::prepare(&value, algorithm).unwrap();
         let signed = prepared.attach_der(DER).unwrap();

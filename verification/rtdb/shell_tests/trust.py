@@ -186,7 +186,7 @@ class TrustShellTests(ShellCase):
             ("whoever is let in passes the login rules under the name that was proved, by every method",
              "self.configured_proved(self.let_account_in(login)?),", ("self.configured_proved(login.who),",)),
             ("a certificate and a key are read by the proved steps",
-             "der_step::is_key(spki, algorithm.key_form())", ("spki.len() > algorithm.key_form().width",)),
+             "der_step::key_algorithm(spki)", ("Some(SignatureAlgorithm::Ed25519)",)),
             ("a statement is opened only under the header of its domain and by the signature over it",
              "if !key.verify_cose_signature(&signed_bytes(&header, claim.payload), signature) {",
              ("if !key.verify_cose_signature(claim.payload, signature) {",)),

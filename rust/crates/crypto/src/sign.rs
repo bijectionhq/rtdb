@@ -30,7 +30,7 @@ pub struct PublicKey {
 
 impl PublicKey {
     pub fn from_spki(spki: &[u8]) -> Result<Self> {
-        let algorithm = SignatureAlgorithm::ALL.into_iter().find(|algorithm| der_step::is_key(spki, algorithm.key_form()))
+        let algorithm = der_step::key_algorithm(spki)
             .ok_or_else(|| refused("Expected canonical P-256 or Ed25519 SubjectPublicKeyInfo"))?;
         UnparsedPublicKey::new(algorithm.der_signature(), spki)
             .parse()
@@ -42,11 +42,7 @@ impl PublicKey {
         if !crate::sign_step::raw_key_fits(raw.len()) {
             return Err(refused("The public key is too long"));
         }
-        let prefix = algorithm.key_form().prefix;
-        let mut spki = Vec::with_capacity(prefix.len() + raw.len());
-        spki.extend_from_slice(prefix);
-        spki.extend_from_slice(raw);
-        Self::from_spki(&spki)
+        Self::from_spki(&der_step::encode_spki(algorithm, raw))
     }
 
     pub fn from_x509_der(cert_der: &[u8]) -> Result<Self> {
@@ -63,9 +59,8 @@ impl PublicKey {
         &self.spki
     }
 
-    #[allow(clippy::indexing_slicing, reason = "`from_spki` keeps only an SPKI that begins with the prefix of its algorithm.")]
     pub fn raw(&self) -> &[u8] {
-        &self.spki[self.algorithm.key_form().prefix.len()..]
+        der_step::raw_key(self.algorithm, &self.spki)
     }
 
     pub fn digest(&self) -> KeyDigest {
@@ -154,16 +149,20 @@ mod tests {
         let mut point = der_step::P256_SPKI.to_vec();
         point.push(4);
         point.extend_from_slice(&[0; 64]);
+        assert_eq!(der_step::key_algorithm(&point), Some(SignatureAlgorithm::EcdsaP256Sha256));
         assert!(der_step::is_key(&point, p256));
         assert!(!der_step::is_key(&point, ed));
         point[der_step::P256_SPKI.len()] = 2;
+        assert_eq!(der_step::key_algorithm(&point), None);
         assert!(!der_step::is_key(&point, p256));
 
         let mut key = der_step::ED25519_SPKI.to_vec();
         key.extend_from_slice(&[0; 32]);
+        assert_eq!(der_step::key_algorithm(&key), Some(SignatureAlgorithm::Ed25519));
         assert!(der_step::is_key(&key, ed));
         assert!(!der_step::is_key(&key, p256));
         key.push(0);
+        assert_eq!(der_step::key_algorithm(&key), None);
         assert!(!der_step::is_key(&key, ed));
     }
 
@@ -171,6 +170,7 @@ mod tests {
     fn ed25519_spki_has_one_encoding_for_a_key() {
         let pair = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
         let key = PublicKey::from_raw(SignatureAlgorithm::Ed25519, pair.public_key().as_ref()).unwrap();
+        assert_eq!(key.raw(), pair.public_key().as_ref());
         assert_eq!(PublicKey::from_spki(key.spki()).unwrap(), key);
 
         let mut nonminimal = vec![0x30, 0x81];

@@ -24,6 +24,9 @@
     "proof::der_step::behind_version": "rust/crates/crypto/src/der_step.rs",
     "proof::der_step::certified_key": "rust/crates/crypto/src/der_step.rs",
     "proof::der_step::SignatureAlgorithm::key_form": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::key_algorithm": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::encode_spki": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::raw_key": "rust/crates/crypto/src/der_step.rs",
     "proof::der_step::is_key": "rust/crates/crypto/src/der_step.rs",
     "proof::laws::one_number": "verification/verus/der_form/laws.rs",
     "proof::laws::a_signature_has_one_form": "verification/verus/der_form/laws.rs",
@@ -199,6 +202,57 @@
         {
           "file": "rust/crates/crypto/src/der_step.rs",
           "function": "certified_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "p256_identified_as_ed25519": {
+      "defect": "Labels a canonical P-256 key as Ed25519.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "        Some(SignatureAlgorithm::EcdsaP256Sha256)\n",
+          "replace": "        Some(SignatureAlgorithm::Ed25519)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "key_algorithm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spki_repeats_prefix": {
+      "defect": "Writes the algorithm prefix twice and omits the raw key.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "    spki.extend_from_slice(raw);",
+          "replace": "    spki.extend_from_slice(prefix);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "encode_spki",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "raw_key_includes_prefix": {
+      "defect": "Returns the complete SubjectPublicKeyInfo in the raw key field.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "    raw\n}",
+          "replace": "    spki\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "raw_key",
           "category": "postcondition not satisfied"
         }
       ]

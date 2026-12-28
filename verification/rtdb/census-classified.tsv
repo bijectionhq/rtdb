@@ -10007,11 +10007,10 @@ rust/crates/crypto/src/sign.rs	algorithm	shell	delegates to public_key().algorit
 rust/crates/crypto/src/sign.rs	der_signature	shell	returns static aws-lc-rs VerificationAlgorithm for SignatureAlgorithm
 rust/crates/crypto/src/sign.rs	deserialize	shell	serde Deserialize adapter delegating to PublicKey::from_raw
 rust/crates/crypto/src/sign.rs	digest	shell	computes SHA-256 digest of SPKI bytes
-rust/crates/crypto/src/sign.rs	from_raw	shell	Checks raw_key_fits, prepends the prefix from SignatureAlgorithm::key_form and passes the result to from_spki.
-rust/crates/crypto/src/sign.rs	from_spki	shell	checks canonical SPKI via verified der_step::is_key and validates curve point via aws-lc-rs
+rust/crates/crypto/src/sign.rs	from_raw	shell	Checks raw_key_fits and sends the bytes from der_step::encode_spki to from_spki.
+rust/crates/crypto/src/sign.rs	from_spki	shell	Passes the algorithm from der_step::key_algorithm and the original SPKI to the provider and retains both only after parsing succeeds.
 rust/crates/crypto/src/sign.rs	from_x509_der	shell	extracts SPKI via verified der_step::certified_key and validates key
 rust/crates/crypto/src/sign.rs	key_digest	shell	delegates to public_key().digest()
-rust/crates/crypto/src/sign.rs	raw	shell	Returns the bytes behind the prefix selected by SignatureAlgorithm::key_form.
 rust/crates/crypto/src/sign.rs	refused	shell	constructs SIGNATURE Anomaly
 rust/crates/crypto/src/sign.rs	serialize	shell	serde Serialize adapter for PublicKey
 rust/crates/crypto/src/sign.rs	spki	shell	returns cloned SPKI bytes from public_key()

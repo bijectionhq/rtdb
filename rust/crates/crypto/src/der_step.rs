@@ -240,6 +240,20 @@ pub open spec fn is_of_form(spki: Seq<u8>, form: KeyForm) -> bool {
     spki.len() == marked(form).len() + form.width && spki.take(marked(form).len() as int) == marked(form)
 }
 
+pub(crate) open spec fn spki_prefix(algorithm: SignatureAlgorithm) -> Seq<u8> {
+    match algorithm {
+        SignatureAlgorithm::EcdsaP256Sha256 => P256_SPKI@,
+        SignatureAlgorithm::Ed25519 => ED25519_SPKI@,
+    }
+}
+
+pub(crate) open spec fn key_encoding(spki: Seq<u8>, algorithm: SignatureAlgorithm) -> bool {
+    match algorithm {
+        SignatureAlgorithm::EcdsaP256Sha256 => spki.len() == 91 && spki.take(27) == P256_SPKI@ + seq![4u8],
+        SignatureAlgorithm::Ed25519 => spki.len() == 44 && spki.take(12) == ED25519_SPKI@,
+    }
+}
+
 } // verus!
 
 /// The length that is next, in its fewest bytes and in four at most.
@@ -573,4 +587,55 @@ pub fn is_key(spki: &[u8], form: KeyForm<'_>) -> bool {
         }
     }
     out
+}
+
+/// Identify the exact wire form before the provider checks the public key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Some(SignatureAlgorithm::EcdsaP256Sha256)) <==> key_encoding(spki@, SignatureAlgorithm::EcdsaP256Sha256),
+    (out == Some(SignatureAlgorithm::Ed25519)) <==> key_encoding(spki@, SignatureAlgorithm::Ed25519),
+    out matches Some(algorithm) ==> key_encoding(spki@, algorithm),
+))]
+pub(crate) fn key_algorithm(spki: &[u8]) -> Option<SignatureAlgorithm> {
+    if is_key(spki, SignatureAlgorithm::EcdsaP256Sha256.key_form()) {
+        Some(SignatureAlgorithm::EcdsaP256Sha256)
+    } else if is_key(spki, SignatureAlgorithm::Ed25519.key_form()) {
+        Some(SignatureAlgorithm::Ed25519)
+    } else {
+        None
+    }
+}
+
+/// The raw P-256 point already includes its uncompressed point marker.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires raw@.len() <= 65,
+    ensures out@ == spki_prefix(algorithm) + raw@,
+))]
+pub(crate) fn encode_spki(algorithm: SignatureAlgorithm, raw: &[u8]) -> Vec<u8> {
+    let prefix = algorithm.key_form().prefix;
+    let mut spki = Vec::with_capacity(prefix.len() + raw.len());
+    spki.extend_from_slice(prefix);
+    spki.extend_from_slice(raw);
+    spki
+}
+
+/// PublicKey retains the algorithm identified by key_algorithm alongside the original bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires key_encoding(spki@, algorithm),
+    ensures out@ == spki@.skip(spki_prefix(algorithm).len() as int),
+        spki_prefix(algorithm) + out@ == spki@,
+        out@.len() <= 65,
+))]
+pub(crate) fn raw_key(algorithm: SignatureAlgorithm, spki: &[u8]) -> &[u8] {
+    let prefix = algorithm.key_form().prefix;
+    let raw = spki.split_at(prefix.len()).1;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if algorithm is EcdsaP256Sha256 {
+            assert(spki@.take(26) =~= spki@.take(27).take(26));
+            assert((P256_SPKI@ + seq![4u8]).take(26) =~= P256_SPKI@);
+        }
+        assert(spki@.take(prefix@.len() as int) =~= prefix@);
+        assert(prefix@ + raw@ =~= spki@);
+    }
+    raw
 }
