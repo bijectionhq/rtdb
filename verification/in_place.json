@@ -28916,6 +28916,202 @@
           "find": "    same\n}",
           "replace": "    operation == loss\n}",
           "defect": "Accepts a certificate for a different lost cell when the loss identifier matches."
+        },
+        "a_reply_stays_within_its_memory": {
+          "function": "rtdb_client::arrow::admission::reply_step::within_budget",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "memory <= 128 * 1024 * 1024",
+          "replace": "memory <= 256 * 1024 * 1024",
+          "defect": "Admits a reply that needs twice the memory allowed."
+        },
+        "a_page_has_an_answer": {
+          "function": "rtdb_client::arrow::admission::reply_step::one_page",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "!audit && answers == 1",
+          "replace": "!audit && answers <= 1",
+          "defect": "Takes a reply without an answer for a page."
+        },
+        "a_short_name_is_no_database": {
+          "function": "rtdb_client::arrow::admission::reply_step::same_database",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "received.len() == 16 && matches!(",
+          "replace": "received.len() <= 16 && matches!(",
+          "defect": "Accepts a database whose name is too short, where the request has the same."
+        },
+        "an_addressed_reply_is_not_foreign": {
+          "function": "rtdb_client::arrow::admission::reply_step::envelope",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "if !same_database(received, requested) {",
+          "replace": "if same_database(received, requested) {",
+          "defect": "Refuses the reply of the database that was asked, and takes that of another."
+        },
+        "a_certificate_is_optional": {
+          "function": "rtdb_client::arrow::admission::reply_step::known_opening",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n",
+          "defect": "Refuses a reply that has no certificate."
+        },
+        "only_a_timed_cut_at_zero_is_genesis": {
+          "function": "rtdb_client::arrow::admission::reply_step::select_cut",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "} else if position == 0 && timed {",
+          "replace": "} else if position == 0 || timed {",
+          "defect": "Takes every timed cut, and every cut at zero, for the genesis."
+        },
+        "one_ranked_part_is_enough_to_refuse": {
+          "function": "rtdb_client::arrow::admission::reply_step::primary_rows",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "bytes != 0 && !ranked_resume && !ranked_meta",
+          "replace": "bytes != 0 && !(ranked_resume && ranked_meta)",
+          "defect": "Accepts rows that have only one of the ranked parts."
+        },
+        "rows_with_one_ranked_part_are_invalid": {
+          "function": "rtdb_client::arrow::admission::reply_step::answer",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "primary_rows(rows.bytes, rows.ranked_resume, rows.ranked_meta)",
+          "replace": "primary_rows(rows.bytes, rows.ranked_resume && rows.ranked_meta, false)",
+          "defect": "Hands on rows that have only one of the ranked parts."
+        },
+        "an_earlier_key_never_advances": {
+          "function": "rtdb_client::arrow::admission::reply_step::advances",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "let equal = matches!(order, Ordering::Equal);",
+          "replace": "let equal = matches!(order, Ordering::Greater);",
+          "defect": "Goes back to an earlier key that has a later time."
+        },
+        "a_later_key_advances_at_any_time": {
+          "function": "rtdb_client::arrow::admission::reply_step::after_key",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "greater || (equal && a < b)",
+          "replace": "(greater || equal) && a < b",
+          "defect": "Stops at a later key whose time is earlier."
+        },
+        "a_timed_cursor_has_two_terms": {
+          "function": "rtdb_client::arrow::admission::reply_step::cursor_shape",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "if timed { 2usize } else { 1usize }",
+          "replace": "if timed { 1usize } else { 2usize }",
+          "defect": "Asks a cursor without a time for two terms, and one with a time for one."
+        },
+        "a_cursor_counts_its_terms": {
+          "function": "rtdb_client::arrow::admission::reply_step::cursor_position",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "if !cursor_shape(arity, bytes.len(), start.is_some()) {",
+          "replace": "if !cursor_shape(bytes.len(), arity, start.is_some()) {",
+          "defect": "Takes the length of the key for the number of terms."
+        },
+        "a_scan_starts_without_a_predecessor": {
+          "function": "rtdb_client::arrow::admission::reply_step::progress",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "        None => Progress::Forward,\n",
+          "replace": "        None => Progress::Stalled,\n",
+          "defect": "Stops a scan at its first page."
+        },
+        "a_page_requires_the_features_that_it_uses": {
+          "function": "rtdb_client::arrow::request_step::required_features",
+          "file": "rust/crates/client/src/arrow/request_step.rs",
+          "find": "if system_from {",
+          "replace": "if !system_from {",
+          "defect": "Requires the system time of a page that does not use it, and not of one that does."
+        },
+        "a_start_is_written_with_its_time": {
+          "function": "rtdb_client::arrow::request_step::write_term",
+          "file": "rust/crates/client/src/arrow/request_step.rs",
+          "find": "CursorTerm::Start(start) => Scalar::TimestampMicros(start),",
+          "replace": "CursorTerm::Start(_) => Scalar::Null,",
+          "defect": "Writes a null in place of the valid time."
+        },
+        "each_copy_takes_its_own_slot": {
+          "function": "rtdb_client::hedge::hedge_w38_step::occupied",
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "find": "-> u32 {\n    active + 1\n}",
+          "replace": "-> u32 {\n    if active == 0 { 1 } else { active }\n}",
+          "defect": "Counts all copies in flight as one."
+        },
+        "the_last_copy_gives_its_slot_back": {
+          "function": "rtdb_client::hedge::hedge_w38_step::released",
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "find": "-> u32 {\n    active - 1\n}",
+          "replace": "-> u32 {\n    if active > 1 { active - 1 } else { active }\n}",
+          "defect": "Keeps the slot of the last copy for ever."
+        },
+        "a_delay_waits_for_reads_and_for_time": {
+          "function": "rtdb_client::hedge::hedge_w38_step::is_due",
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "find": "    reads >= window && open >= refresh\n",
+          "replace": "    reads >= window || open >= refresh\n",
+          "defect": "Computes the delay again from a window that lacks its reads."
+        },
+        "a_slow_window_takes_the_ceiling": {
+          "function": "rtdb_client::hedge::hedge_w38_step::bounded",
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "find": "    } else if measured > ceiling as u128 {\n        ceiling\n",
+          "replace": "    } else if measured > ceiling as u128 {\n        floor\n",
+          "defect": "Gives the shortest delay after the slowest window."
+        },
+        "only_a_local_failure_is_passed_over": {
+          "function": "rtdb_client::hedge::hedge_w38_step::classified",
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "find": "    } else if local {\n",
+          "replace": "    } else if !local {\n",
+          "defect": "Passes over a failure that the other copy shares, and stops at one that it does not."
+        },
+        "a_served_read_earns_its_share": {
+          "function": "rtdb_client::hedge::hedge_w38_step::earns",
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "find": "        Answer::Served => true,\n",
+          "replace": "        Answer::Served => false,\n",
+          "defect": "Lets no read earn a share of a copy."
+        },
+        "a_queue_past_its_bound_is_full": {
+          "function": "rtdb_client::pipeline::pipeline_w38_step::is_full",
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "find": "    active >= most\n",
+          "replace": "    active == most\n",
+          "defect": "Starts a submission where more are in flight than the bound allows."
+        },
+        "each_start_takes_its_own_place": {
+          "function": "rtdb_client::pipeline::pipeline_w38_step::after_start",
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "find": "    active + 1\n",
+          "replace": "    if active == 0 { 1 } else { active }\n",
+          "defect": "Counts all submissions in flight as one."
+        },
+        "the_last_submission_leaves_its_place": {
+          "function": "rtdb_client::pipeline::pipeline_w38_step::after_leaving",
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "find": "if started { active - 1 } else { active }",
+          "replace": "if started && active > 1 { active - 1 } else { active }",
+          "defect": "Keeps the place of the last submission in flight."
+        },
+        "only_an_entry_that_meets_is_waited_for": {
+          "function": "rtdb_client::pipeline::pipeline_w38_step::with_earlier",
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "find": "if meets { behind + 1 } else { behind }",
+          "replace": "if meets { behind } else { behind + 1 }",
+          "defect": "Waits for the earlier entries that have nothing in common with the new one."
+        },
+        "the_last_earlier_entry_lets_go": {
+          "function": "rtdb_client::pipeline::pipeline_w38_step::still_behind",
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "find": "if meets { behind - 1 } else { behind }",
+          "replace": "if meets && behind > 1 { behind - 1 } else { behind }",
+          "defect": "Waits for ever for the last earlier entry."
+        },
+        "each_entry_takes_a_later_ticket": {
+          "function": "rtdb_client::pipeline::pipeline_w38_step::next_ticket",
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "find": "    ticket + 1\n",
+          "replace": "    if ticket == 0 { 1 } else { ticket }\n",
+          "defect": "Gives every entry after the first the same ticket."
+        },
+        "a_later_generation_raises_the_route": {
+          "function": "rtdb_client::session::session_step::raised",
+          "file": "rust/crates/client/src/session/session_step.rs",
+          "find": "pub(super) fn raised(held: Option<u64>, named: u64) -> u64 {\n    match held {\n        Some(known) => if known > named { known } else { named },",
+          "replace": "pub(super) fn raised(held: Option<u64>, named: u64) -> u64 {\n    match held {\n        Some(known) => known,",
+          "defect": "Keeps the first generation that an answer named."
         }
       },
       "areas_only": [
