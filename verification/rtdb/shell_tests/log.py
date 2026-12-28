@@ -1487,6 +1487,12 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements("owner-segments", law, original, mutants)
 
+    def test_disposal_derives_the_issuer_from_the_dropped_database_and_head(self):
+        self.check_rejected_replacements(
+            "disposal-tombstone", "the disposal witness takes the cut and the retention time that the proven drop names",
+            "EndedIssuer::from_head(db, head)", ("EndedIssuer::from_head(Uuid::nil(), head)",),
+        )
+
     def test_terminal_drop_compares_the_recorded_cut_successor_and_capture(self):
         for original, replacement in (
             ("cut.through.0", "self.expected.position"),

@@ -152,7 +152,7 @@
         "rust/crates/log/src/ended.rs"
       ],
       "require": {
-        "the disposal witness takes the cut and the retention time that the proven drop names": "let Dropped \\{ cut, retain_until \\} = judged\\.map_err\\(\\|_: NotDropped\\| not_ended\\(db\\)\\)\\?;\\s*Ok\\(Self \\{ db, end: Lsn\\(cut\\.end\\), last_masking: Lsn\\(cut\\.last_masking\\), kind: EndKind::Dropped, certified_from: None, retain_until \\}\\)"
+        "the disposal witness takes the cut and the retention time that the proven drop names": "let Dropped \\{ cut, retain_until \\} = judged\\.map_err\\(\\|_: NotDropped\\| not_ended\\(db\\)\\)\\?;\\s*let issuer = EndedIssuer::from_head\\(db, head\\)\\.ok_or_else\\(\\|\\| not_ended\\(db\\)\\)\\?;\\s*Ok\\(Self \\{ issuer, end: Lsn\\(cut\\.end\\), last_masking: Lsn\\(cut\\.last_masking\\), kind: EndKind::Dropped, certified_from: None, retain_until \\}\\)"
       }
     },
     {

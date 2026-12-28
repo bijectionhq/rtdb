@@ -142,7 +142,7 @@
       ],
       "require": {
         "the unsealed fork witness requires a checked drop before the first record of the child log": "pub\\s+fn\\s+unsealed_fork\\(db:\\s+Uuid,\\s+head:\\s+\\&Versioned<Head>\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+let\\s+ended\\s+=\\s+Self::checked\\(db,\\s+EndWitness::Drop\\(head\\)\\)\\?;\\s+if\\s+ended\\.end\\s+!=\\s+Lsn\\(0\\)\\s+\\{\\s+return\\s+Err\\(not_ended\\(db\\)\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+kind:\\s+EndKind::UnsealedFork,\\s+\\.\\.ended\\s+\\}\\)\\s+\\}",
-        "the unborn end requires the receipt of the expected retirement request": "pub\\s+fn\\s+retired_unborn\\(request:\\s*&RetireUnborn,\\s*receipt:\\s*&UnbornFenceReceipt\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+db\\s+=\\s+request\\.child\\.db;\\s+if\\s+\\*receipt\\s+!=\\s+request\\.clone\\(\\)\\.receipt\\(\\)\\s+\\{\\s+return\\s+Err\\(not_ended\\(db\\)\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+db,\\s+end:\\s+Lsn\\(0\\),\\s+last_masking:\\s+Lsn\\(0\\),\\s+kind:\\s+EndKind::Unborn,\\s+certified_from:\\s+None,\\s+retain_until:\\s+None\\s+\\}\\)\\s*\\}"
+        "the unborn end requires the receipt of the expected retirement request": "pub\\s+fn\\s+retired_unborn\\(request:\\s*&RetireUnborn,\\s*receipt:\\s*&UnbornFenceReceipt\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+db\\s+=\\s+request\\.child\\.db;\\s+if\\s+\\*receipt\\s+!=\\s+request\\.clone\\(\\)\\.receipt\\(\\)\\s+\\{\\s+return\\s+Err\\(not_ended\\(db\\)\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+issuer:\\s+EndedIssuer::from_unborn\\(receipt\\),\\s+end:\\s+Lsn\\(0\\),\\s+last_masking:\\s+Lsn\\(0\\),\\s+kind:\\s+EndKind::Unborn,\\s+certified_from:\\s+None,\\s+retain_until:\\s+None\\s+\\}\\)\\s*\\}"
       }
     },
     {
