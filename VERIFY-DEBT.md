@@ -12720,6 +12720,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] refactor(unit-store): track fence tickets and settlement in storage coordinates (Wave 37 Lane 5, unverified)
   - [ ] Check unit-store and writer builds and lints and run the fork-fence gate and recovery tests. Recheck gate proofs. A simultaneous writer API cutover is required for the input positions on descendant, check, acknowledge, settle_recovered and FenceLease::settles.
 
+- [ ] refactor(cell-registers): report missing probe answers independently of keeper refusals (Wave 37 Lane 5, unverified)
+  - [ ] Check cell-registers and custody integration, run probe tests and recheck probe contracts. The LogHealth trait still needs a coordinated change with the cell-custody implementation to return RTDB readiness.
+
 - [ ] dev(crate-graph): enforce the Band 2 Logkeeper boundary (Wave 37 Lane 5, unverified)
   - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
     Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.

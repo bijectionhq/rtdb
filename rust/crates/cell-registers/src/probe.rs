@@ -72,7 +72,10 @@ impl NodeProbe {
         *self.last.lock() = Some(probe_step::started(began));
         let readiness = bijection_effects::within(self.clock.as_ref(), PROBE_WITHIN, self.log.readiness()).await
             .ok_or_else(|| no_word("The probe of the keepers took too long"))?;
-        if let Some(why) = unready(&readiness) {
+        if let Some(missing) = probe_w49_step::first_missing(
+            readiness.keepers.is_ok(), readiness.heads.is_ok(), readiness.keys.is_ok(),
+        ) {
+            let why = reason(missing);
             tracing::warn!(keepers = ?readiness.keepers, heads = ?readiness.heads, keys = ?readiness.keys, "{why}");
             return Err(no_word(why));
         }
@@ -82,13 +85,13 @@ impl NodeProbe {
 }
 
 /// The first part that a new segment would miss.
-fn unready(readiness: &WriteReadiness) -> Option<&'static str> {
-    use probe_w49_step::{Missing, first_missing};
-    first_missing(readiness.keepers.is_ok(), readiness.heads.is_ok(), readiness.keys.is_ok()).map(|part| match part {
+fn reason(part: probe_w49_step::Missing) -> &'static str {
+    use probe_w49_step::Missing;
+    match part {
         Missing::Keepers => "Too few keepers answered for a new segment",
         Missing::Heads => "The store of the logs' heads did not answer",
         Missing::Keys => "A copy of the key home did not answer",
-    })
+    }
 }
 
 fn no_word(why: &'static str) -> Anomaly {
@@ -114,31 +117,24 @@ pub trait PeerProbes: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::Refusal;
-
-    use super::*;
+    use super::{probe_w49_step::first_missing, reason};
 
     #[test]
     fn a_node_is_ready_only_if_all_three_parts_answered() {
-        let ready = WriteReadiness { keepers: Ok(()), heads: Ok(()), keys: Ok(()) };
-        assert_eq!(unready(&ready), None);
-        let silent = Err(Refusal::Transient);
-        for missing in [
-            WriteReadiness { keepers: silent, ..ready }, WriteReadiness { heads: silent, ..ready }, WriteReadiness { keys: silent, ..ready },
-        ] {
-            assert!(unready(&missing).is_some());
+        assert!(first_missing(true, true, true).is_none());
+        for (keepers, heads, keys) in [(false, true, true), (true, false, true), (true, true, false)] {
+            assert!(first_missing(keepers, heads, keys).is_some());
         }
     }
 
     #[test]
     fn a_probe_reports_the_first_missing_part() {
-        let mut probe = WriteReadiness {
-            keepers: Err(Refusal::Transient), heads: Err(Refusal::Transient), keys: Err(Refusal::Transient),
-        };
-        assert_eq!(unready(&probe), Some("Too few keepers answered for a new segment"));
-        probe.keepers = Ok(());
-        assert_eq!(unready(&probe), Some("The store of the logs' heads did not answer"));
-        probe.heads = Ok(());
-        assert_eq!(unready(&probe), Some("A copy of the key home did not answer"));
+        for (heads, keys) in [(false, false), (false, true), (true, false), (true, true)] {
+            assert_eq!(first_missing(false, heads, keys).map(reason), Some("Too few keepers answered for a new segment"));
+        }
+        for keys in [false, true] {
+            assert_eq!(first_missing(true, false, keys).map(reason), Some("The store of the logs' heads did not answer"));
+        }
+        assert_eq!(first_missing(true, true, false).map(reason), Some("A copy of the key home did not answer"));
     }
 }
