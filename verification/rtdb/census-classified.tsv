@@ -21720,7 +21720,6 @@ rust/crates/keys/src/bucket/file.rs	read_key	shell	file calls, error texts and t
 rust/crates/keys/src/bucket/file.rs	remove_left_overs	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/file.rs	replace	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/file.rs	replace_file	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	sync_policy	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/file.rs	task_failure	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/file.rs	temp_prefix	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/file.rs	unwrap	shell	one Record::open call, which decides whether the record is authentic; data_key takes only a whole key; open callees: open (this file), bind (keys/src/bucket.rs)
@@ -21986,18 +21985,9 @@ rust/crates/keys/src/lineage.rs	table_iid	shell	Passes the table and complete ty
 rust/crates/keys/src/lineage.rs	tables	shell	iterates keys of the table map
 rust/crates/keys/src/lineage.rs	text_statistics_label	shell	frames the label with the statistics domain before signing
 rust/crates/keys/src/lineage.rs	text_statistics_term	shell	feeds the projection, length-framed place and term into the statistics MAC
-rust/crates/keys/src/log_bucket.rs	condition_of	shell	maps each condition to its counterpart
-rust/crates/keys/src/log_bucket.rs	get	shell	passes the call to the bucket and maps its answer
-rust/crates/keys/src/log_bucket.rs	list	shell	passes the call to the bucket and maps its answer
-rust/crates/keys/src/log_bucket.rs	object_operation	shell	maps each operation to its counterpart
-rust/crates/keys/src/log_bucket.rs	put_if	shell	passes the call to the bucket and maps its answer
-rust/crates/keys/src/log_bucket.rs	register_error	shell	maps each error to its counterpart
-rust/crates/keys/src/log_bucket.rs	tag_of	shell	maps a tag to its counterpart
-rust/crates/keys/src/log_bucket.rs	versioning	shell	passes the call to the bucket and maps its answer
 rust/crates/keys/src/memory.rs	advance	shell	adds to the held time under the lock
 rust/crates/keys/src/memory.rs	boot_clock_keyrings	shell	passes the boot clock to memory_keyrings
 rust/crates/keys/src/memory.rs	create	shell	key_state::create decides; writes the drawn key under the lock
-rust/crates/keys/src/memory.rs	database_subkeys	shell	passes the fixed memory secret to fixed_subkeys
 rust/crates/keys/src/memory.rs	destroy_fixture_generation	shell	passes the generation to destroy_key
 rust/crates/keys/src/memory.rs	destroy_key	shell	key_state::destroy decides; writes the tombstone under the lock
 rust/crates/keys/src/memory.rs	get	shell	passes the object read through the simulated outage check

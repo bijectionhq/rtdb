@@ -71,7 +71,7 @@ WRAPPED = {
 }
 # Media of tests and simulations, which reach no AWS.
 SIMULATED = {
-    "rust/crates/keys/src/log_bucket.rs", "rust/crates/keys/src/memory.rs",
+    "rust/crates/keys/src/memory.rs",
     "rust/crates/cell-custody/src/logkeeper_logs.rs", "rust/crates/host/src/memory.rs", "rust/crates/keys/src/compartment.rs",
 }
 
