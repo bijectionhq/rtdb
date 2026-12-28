@@ -80358,19 +80358,30 @@
         "rtdb_query::sections::read::page_policy::aggregate_stops": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::batch_has_room": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::batch_mode": "rust/crates/query/src/sections/read/page_policy.rs",
+        "rtdb_query::sections::read::page_policy::compare_seeks": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::considers_seek": "rust/crates/query/src/sections/read/page_policy.rs",
+        "rtdb_query::sections::read::page_policy::cost_alternatives": "rust/crates/query/src/sections/read/page_policy.rs",
+        "rtdb_query::sections::read::page_policy::count_input": "rust/crates/query/src/sections/read/page_policy.rs",
+        "rtdb_query::sections::read::page_policy::discovered_place": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::empty_replay": "rust/crates/query/src/sections/read/page_policy.rs",
+        "rtdb_query::sections::read::page_policy::family_probe": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::indexed_input": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::loads_routers": "rust/crates/query/src/sections/read/page_policy.rs",
+        "rtdb_query::sections::read::page_policy::membership_deadline": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::needs_families": "rust/crates/query/src/sections/read/page_policy.rs",
+        "rtdb_query::sections::read::page_policy::needs_point": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::opens_places": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::output_limit": "rust/crates/query/src/sections/read/page_policy.rs",
+        "rtdb_query::sections::read::page_policy::primary_families": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::reads_group_carry": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::region_boundary": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::region_cell": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::reports_section": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::samples_text": "rust/crates/query/src/sections/read/page_policy.rs",
+        "rtdb_query::sections::read::page_policy::scalar_path": "rust/crates/query/src/sections/read/page_policy.rs",
+        "rtdb_query::sections::read::page_policy::table_route": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::takes_group": "rust/crates/query/src/sections/read/page_policy.rs",
+        "rtdb_query::sections::read::page_policy::unit_candidate": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::whole_table": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::wrong_posting": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_room::WalkCount::advance": "rust/crates/query/src/sections/read/page_room.rs",
@@ -82739,6 +82750,20 @@
           "replace": "    holds_unit",
           "defect": "An invalid slice of a unit enters the shared row evaluator."
         },
+        "page_policy_table_route": {
+          "function": "rtdb_query::sections::read::page_policy::table_route",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    if series { TableRoute::Series }",
+          "replace": "    if series && allowed { TableRoute::Series }",
+          "defect": "A series query skips its dedicated selection path on restricted access."
+        },
+        "page_policy_discovered_place": {
+          "function": "rtdb_query::sections::read::page_policy::discovered_place",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    every || matches_family",
+          "replace": "    matches_family",
+          "defect": "A request covering every place drops those without a named family."
+        },
         "page_policy_batch_mode": {
           "function": "rtdb_query::sections::read::page_policy::batch_mode",
           "file": "rust/crates/query/src/sections/read/page_policy.rs",
@@ -82773,8 +82798,8 @@
         "page_policy_needs_families": {
           "function": "rtdb_query::sections::read::page_policy::needs_families",
           "file": "rust/crates/query/src/sections/read/page_policy.rs",
-          "find": "    !indexed && (!unit || spatial)\n",
-          "replace": "    !indexed && !unit\n"
+          "find": "    !primary && !indexed && (!unit || spatial)\n",
+          "replace": "    !indexed && (!unit || spatial)\n"
         },
         "page_policy_opens_places": {
           "function": "rtdb_query::sections::read::page_policy::opens_places",

@@ -35799,6 +35799,12 @@ rust/crates/query/src/sections/read/answers.rs	section	shell	Passes captured pla
 rust/crates/query/src/sections/read/answers.rs	unit_expiry	shell	Resolves the first future deadline among valid members that held the requested unit.
 rust/crates/query/src/sections/read/answers.rs	ordered_rows	shell	Runs the ordered plan with a standalone section cursor or a joined keyset and records the row evidence.
 rust/crates/query/src/sections/read/answers.rs	ranked	shell	Dispatches the captured rank boundary, admitted places and additions to the requested scorer.
+rust/crates/query/src/sections/read/answers.rs	series	shell	Pages the selected series, strips the undeclared acceptance column and retains its digest and erasure evidence.
+rust/crates/query/src/sections/read/answers.rs	hidden	shell	Reports no access and constructs the empty result or leaves the shared evaluator to finish the shape.
+rust/crates/query/src/sections/read/answers.rs	empty_total	shell	Reads the number of sums from the declared total and supplies one zero for each.
+rust/crates/query/src/sections/read/answers.rs	empty_ranking	shell	Finishes an empty ranking through the requested window with its byte limit and captured cut.
+rust/crates/query/src/sections/read/answers.rs	requested_families	shell	Collects prefixes selected by needs_families outside primary walks, which probe their own prefixes.
+rust/crates/query/src/sections/read/answers.rs	discover_places	shell	Opens the place index under opens_places and retains decoded destinations admitted by discovered_place.
 rust/crates/query/src/sections/read.rs	section_places	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/query/src/sections/read.rs	section_time	shell	Pairs the selected valid window, when present, with the supplied read time.
 rust/crates/query/src/sections/read.rs	sections	shell	thin forwarding shell delegating to its underlying helper or verified rule

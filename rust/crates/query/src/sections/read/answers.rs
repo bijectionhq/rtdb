@@ -1,6 +1,7 @@
 //! A typed batch at one captured cut, from validation to answers in request order.
 
 use super::*;
+use page_policy::TableRoute;
 
 type Membership = (BTreeSet<Vec<u8>>, Vec<MembershipRange>);
 type Operator<'a> = PageOperator<'a, OrderedQuery<'a>>;
@@ -191,87 +192,27 @@ pub(super) async fn answer_at<S: SectionSource>(
         let visibility = table_vis[table_idx];
         let access = scope.access();
         let mut selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| !query.is_describe() && query.predicate.table == *name).collect();
-        if defined.def.instant_series() {
-            for &(number, query) in &selected {
-                let max_page_bytes = page_limit(number);
-                let selection = captured.instant_selection(query, admission).await?;
-                if let Some(digest) = selection.digest { slots[number].digest = Some(digest); }
-                let (mut answer, erasure) = selection.page(query, &page_cut)?;
-                if defined.def.column("accepted_micros").is_none()
-                    && let Answer::Rows { rows, .. } = &mut answer
-                {
-                    for (row, _) in rows {
-                        row.columns.remove("accepted_micros");
-                    }
+        match page_policy::table_route(defined.def.instant_series(), access.is_allowed()) {
+            TableRoute::Series => {
+                for &(number, query) in &selected {
+                    let selection = captured.instant_selection(query, admission).await?;
+                    slots[number].series(selection, query, &page_cut, &defined.def)?;
                 }
-                slots[number].erasure = Some(erasure.into());
-                slots[number].page = Some((answer, Some(ReadFootprint::from(&query.predicate))));
+                continue;
             }
-            continue;
-        }
-        if access == RowAccess::Hidden {
-            for &(number, query) in &selected {
-                let max_page_bytes = page_limit(number);
-                if let Some(telemetry) = work.get_mut(number) {
-                    telemetry.path(AccessPath::NoAccess, None);
-                    telemetry.set_plan(PlanReceipt::new(
-                        PlanDomain::Scan,
-                        PhysicalStrategy::NoAccess,
-                        SelectionBasis::OnlyLegalCandidate,
-                    ));
+            TableRoute::Hidden => {
+                for &(number, query) in &selected {
+                    slots[number].hidden(query, &operators[number], &defined.def, cut, page_limit(number), work.get_mut(number))?;
                 }
-                match &query.shape {
-                    Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => {
-                        slots[number].page = Some((Answer::Rows { rows: Vec::new(), resume: None }, None));
-                        if matches!(operators[number], PageOperator::PrimaryRows | PageOperator::SpatialFilter | PageOperator::Ordered(OrderedQuery::Rows(_))) {
-                            slots[number].erasure = Some(RowEvidence::default());
-                        }
-                    }
-                    Shape::Text { .. } => {
-                        let window = query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32])?
-                            .with_max_page_bytes(max_page_bytes);
-                        slots[number].page = Some((Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
-                    }
-                    Shape::Spatial { .. } => {
-                        let window = query.spatial_window::<AdapterOrigin>(cut, [0; 32])?
-                            .with_max_page_bytes(max_page_bytes);
-                        slots[number].page = Some((Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
-                    }
-                    Shape::Vector { .. } => {
-                        let (_, ranking) = query.vector_rank::<AdapterOrigin>(&defined.def, cut, [0; 32])?;
-                        slots[number].page = Some((ranking.with_max_page_bytes(max_page_bytes).finish_bounded(None, None, 0)?, None));
-                    }
-                    Shape::Total { index, .. } => {
-                        let Some(IndexKind::Total { sums, .. }) = defined.def.index(index).map(|index| &index.kind) else {
-                            return Err(invalid_predicate("No total projection"));
-                        };
-                        slots[number].page = Some((Answer::Total { count: 0, sums: vec![0; sums.len()] }, None));
-                    }
-                    _ => {}
-                }
+                continue;
             }
-            continue;
+            TableRoute::Sections => {}
         }
-        let families: BTreeSet<Vec<u8>> = selected.iter()
-            .filter(|(number, _)| page_policy::needs_families(
-                indexed[*number].is_some(), units.contains_key(number), matches!(operators[*number], PageOperator::SpatialFilter),
-            ))
-            .filter(|(number, _)| !matches!(operators[*number], PageOperator::PrimaryRows))
-            .flat_map(|(_, query)| query.predicate.partition_prefixes.iter().cloned()).collect();
-        let all_section_places = selected.iter().any(|(number, query)| {
-            query.predicate.every_place() && opens_found_places(&operators[*number])
+        let families = requested_families(&selected, &indexed, &units, &operators);
+        let all_section_places = selected.iter().any(|&(number, query)| {
+            query.predicate.every_place() && opens_found_places(&operators[number])
         });
-        let mut members = BTreeSet::new();
-        if page_policy::opens_places(all_section_places, families.len()) {
-            let ranges = if all_section_places { vec![rtdb_typed_model::seek::whole_range()] }
-                else { families.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect() };
-            let found = captured.keys(KeyIndex::Places, name, ranges, None, admission).await?;
-            for key in found {
-                if let Some((place, _)) = split_ordered_component_cow(&key) && (all_section_places || families.iter().any(|prefix| place.starts_with(prefix))) {
-                    members.insert(place.into_owned());
-                }
-            }
-        }
+        let members = discover_places(captured, admission, name, &families, all_section_places).await?;
         for &(number, query) in &selected {
             let max_page_bytes = page_limit(number);
             let read = PageRead {
@@ -764,4 +705,89 @@ impl PageRead<'_> {
         };
         Ok((answer, None))
     }
+}
+
+impl PageSlot {
+    fn series(&mut self, selection: series::Selection, query: &Query, cut: &SectionPageCut, def: &TableDef) -> Result<()> {
+        self.digest = selection.digest;
+        let (mut answer, erasure) = selection.page(query, cut)?;
+        if def.column("accepted_micros").is_none() && let Answer::Rows { rows, .. } = &mut answer {
+            for (row, _) in rows { row.columns.remove("accepted_micros"); }
+        }
+        self.erasure = Some(erasure.into());
+        self.page = Some((answer, Some(ReadFootprint::from(&query.predicate))));
+        Ok(())
+    }
+
+    fn hidden(
+        &mut self, query: &Query, operator: &Operator<'_>, def: &TableDef, cut: Cut, limit: Option<u64>,
+        work: Option<&mut QueryWork>,
+    ) -> Result<()> {
+        if let Some(report) = work {
+            report.path(AccessPath::NoAccess, None);
+            report.set_plan(PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::NoAccess, SelectionBasis::OnlyLegalCandidate));
+        }
+        let answer = match &query.shape {
+            Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => {
+                if matches!(operator, PageOperator::PrimaryRows | PageOperator::SpatialFilter | PageOperator::Ordered(OrderedQuery::Rows(_))) {
+                    self.erasure = Some(RowEvidence::default());
+                }
+                Answer::Rows { rows: Vec::new(), resume: None }
+            }
+            Shape::Text { .. } | Shape::Spatial { .. } | Shape::Vector { .. } => empty_ranking(query, def, cut, limit)?,
+            Shape::Total { index, .. } => empty_total(def, index)?,
+            _ => return Ok(()),
+        };
+        self.page = Some((answer, None));
+        Ok(())
+    }
+}
+
+fn empty_total(def: &TableDef, index: &str) -> Result<Answer<AdapterRow>> {
+    let Some(IndexKind::Total { sums, .. }) = def.index(index).map(|index| &index.kind) else {
+        return Err(invalid_predicate("No total projection"));
+    };
+    Ok(Answer::Total { count: 0, sums: vec![0; sums.len()] })
+}
+
+fn empty_ranking(query: &Query, def: &TableDef, cut: Cut, limit: Option<u64>) -> Result<Answer<AdapterRow>> {
+    let page = match &query.shape {
+        Shape::Text { .. } => query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32])?
+            .with_max_page_bytes(limit).finish_bounded(None, None, None, 0)?,
+        Shape::Spatial { .. } => query.spatial_window::<AdapterOrigin>(cut, [0; 32])?
+            .with_max_page_bytes(limit).finish_bounded(None, None, None, 0)?,
+        Shape::Vector { .. } => query.vector_rank::<AdapterOrigin>(def, cut, [0; 32])?.1
+            .with_max_page_bytes(limit).finish_bounded(None, None, 0)?,
+        _ => return Err(rtdb_typed_model::query::other_shape()),
+    };
+    Ok(Answer::Ranked(page))
+}
+
+#[allow(clippy::indexing_slicing, reason = "Each selection retains its position in the batch that supplied both slices.")]
+fn requested_families(
+    selected: &[(usize, &Query)], indexed: &[Option<Membership>], units: &BTreeMap<usize, Posting>, operators: &[Operator<'_>],
+) -> Places {
+    selected.iter()
+        .filter(|(number, _)| page_policy::needs_families(
+            indexed[*number].is_some(), units.contains_key(number), matches!(operators[*number], PageOperator::SpatialFilter),
+            matches!(operators[*number], PageOperator::PrimaryRows),
+        ))
+        .flat_map(|(_, query)| query.predicate.partition_prefixes.iter().cloned()).collect()
+}
+
+async fn discover_places<S: SectionSource>(
+    source: &S, budget: &mut S::Budget, name: &TableName, families: &Places, every: bool,
+) -> Result<Places> {
+    let mut members = BTreeSet::new();
+    if !page_policy::opens_places(every, families.len()) { return Ok(members); }
+    let ranges = if every { vec![rtdb_typed_model::seek::whole_range()] }
+        else { families.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect() };
+    let found = source.keys(KeyIndex::Places, name, ranges, None, budget).await?;
+    for key in found {
+        if let Some((place, _)) = split_ordered_component_cow(&key) {
+            let in_family = !every && families.iter().any(|prefix| place.starts_with(prefix));
+            if page_policy::discovered_place(every, in_family) { members.insert(place.into_owned()); }
+        }
+    }
+    Ok(members)
 }

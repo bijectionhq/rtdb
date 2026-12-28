@@ -13,9 +13,9 @@ pub(super) fn considers_seek(scalar: bool, membership: bool, visible: bool) -> b
     scalar && !membership && visible
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> indexed || (unit && !spatial)))]
-pub(super) fn needs_families(indexed: bool, unit: bool, spatial: bool) -> bool {
-    !indexed && (!unit || spatial)
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> primary || indexed || (unit && !spatial)))]
+pub(super) fn needs_families(indexed: bool, unit: bool, spatial: bool, primary: bool) -> bool {
+    !primary && !indexed && (!unit || spatial)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !every && families == 0))]
@@ -217,6 +217,30 @@ pub(super) fn unit_candidate(holds_unit: bool, valid: bool) -> bool {
     holds_unit && valid
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum TableRoute {
+    Series,
+    Hidden,
+    Sections,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Series) == series,
+    (out is Hidden) == (!series && !allowed),
+    (out is Sections) == (!series && allowed),
+))]
+pub(super) fn table_route(series: bool, allowed: bool) -> TableRoute {
+    if series { TableRoute::Series }
+    else if allowed { TableRoute::Sections }
+    else { TableRoute::Hidden }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !every && !matches_family))]
+pub(super) fn discovered_place(every: bool, matches_family: bool) -> bool {
+    every || matches_family
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,6 +273,17 @@ mod tests {
     }
 
     #[test]
+    fn series_use_their_own_selection_and_only_allowed_tables_open_sections() {
+        assert!(matches!(table_route(true, false), TableRoute::Series));
+        assert!(matches!(table_route(true, true), TableRoute::Series));
+        assert!(matches!(table_route(false, false), TableRoute::Hidden));
+        assert!(matches!(table_route(false, true), TableRoute::Sections));
+        assert!(discovered_place(true, false));
+        assert!(discovered_place(false, true));
+        assert!(!discovered_place(false, false));
+    }
+
+    #[test]
     fn costing_a_seek_does_not_authorize_reporting_its_alternatives() {
         assert!(!compare_seeks(false, 1));
         assert!(!compare_seeks(true, 0));
@@ -261,6 +296,8 @@ mod tests {
 
     #[test]
     fn family_probes_require_an_independent_id_walk_and_bound_only_unrestricted_reads() {
+        assert!(!needs_families(false, false, false, true));
+        assert!(needs_families(false, true, true, false));
         assert!(primary_families(false, 1, true, false));
         assert!(!primary_families(true, 1, true, false));
         assert!(!primary_families(false, 1, true, true));

@@ -28,6 +28,8 @@
     "proof::page_policy::needs_point": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::membership_deadline": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::unit_candidate": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::table_route": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::discovered_place": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::batch_mode": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::region_cell": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::region_boundary": "rust/crates/query/src/sections/read/page_policy.rs",
@@ -319,6 +321,40 @@
         {
           "file": "rust/crates/query/src/sections/read/page_policy.rs",
           "function": "unit_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_table_route": {
+      "defect": "A series query skips its dedicated selection path on restricted access.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    if series { TableRoute::Series }",
+          "replace": "    if series && allowed { TableRoute::Series }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "table_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_discovered_place": {
+      "defect": "A request covering every place drops those without a named family.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    every || matches_family",
+          "replace": "    matches_family"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "discovered_place",
           "category": "postcondition not satisfied"
         }
       ]
