@@ -13017,3 +13017,4 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - Exercise the hosted session and route recovery cases after a durable trim, parked history with missing birth evidence, and retirement under a replica partition followed by retry.
 - Check lost-log collection pending counts for unreleased, busy, pending and completed records, including last-word passes.
 - Finish replacing the held-trim writer fixture and run the affected writer and cell suites. No executable verification ran in the implementation-only pass.
+- Check move identity for canonical and malformed fences, including repeated quarantine amendment after adoption and settlement after an intervening standing write.

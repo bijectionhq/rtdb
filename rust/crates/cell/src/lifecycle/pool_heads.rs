@@ -1400,12 +1400,13 @@ impl PoolHeads {
             let at = holder(&observed.head)?;
             let owner = self.pools.of(&at).await?.database(db.0);
             let id = fence.id()?;
+            let selected = fence.selected_digest()?;
             fence.standing = fence.standing.step(StandingEvent::RecordQuarantine(mark))
                 .map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
             let changed = match phase {
                 MoveStep::Fenced => owner.finish_move(&observed, id, fence.standing.encode()?).await,
                 MoveStep::Adopted => {
-                    fence.original_digest = Some(fence.selected_digest(&observed.head)?);
+                    fence.original_digest = Some(selected);
                     owner.revise_move(&observed, id, fence.encode()?).await
                 }
             }.map_err(rtdb_log::write_error)?;
@@ -1768,6 +1769,7 @@ mod tests {
             assert!(fields.get("predecessor_head_version").is_none());
             let mut different = fence.clone();
             different.predecessor_head_version += 1;
+            assert_ne!(different.selected_digest().unwrap(), fence.selected_digest().unwrap());
             assert!(!different.same_selection(&fence));
             source_db.fence_parked_for_move(&before, id, encoded).await.unwrap();
             let fenced = source_db.observe_head().await.unwrap();
@@ -1788,7 +1790,7 @@ mod tests {
             if already_adopted {
                 let (amended, phase) = MoveFence::open(&destination_db, &quarantined).await.unwrap().unwrap();
                 assert!(phase == MoveStep::Adopted && amended.same_selection(&fence));
-                assert_eq!(amended.original_digest, Some(fence.selected_digest(&fenced.head).unwrap()));
+                assert_eq!(amended.original_digest, Some(fence.selected_digest().unwrap()));
                 assert!(amended.standing.is_quarantined());
             } else {
                 assert!(source_db.move_control(&quarantined.head).await.unwrap().is_none());

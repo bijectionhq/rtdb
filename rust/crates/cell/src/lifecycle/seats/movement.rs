@@ -88,13 +88,13 @@ fn place_of(log: &DatabaseLog, observed: &HeadObservation) -> Place {
 fn is_resuming(standing: &Standing) -> bool { matches!(standing, Standing::Live { service: Service::Resuming { .. }, .. }) }
 
 async fn selected_control(
-    log: &DatabaseLog, old: &HeadObservation, fence: &MoveFence, adopted: &HeadObservation,
+    log: &DatabaseLog, fence: &MoveFence, adopted: &HeadObservation,
 ) -> Result<Option<bool>> {
     let opened = MoveFence::open(log, adopted).await?.map(|(control, step)| (control, matches!(step, MoveStep::Adopted)));
     let Some(candidate) = movement_step::candidate(opened) else { return Ok(None) };
     let same = candidate.same_selection(fence);
     let Some(control) = movement_step::matching_control(candidate, same) else { return Ok(None) };
-    Ok(Some(movement_step::same_digest(&control.selected_digest(&adopted.head)?, &fence.selected_digest(&old.head)?)))
+    Ok(Some(movement_step::same_digest(&control.selected_digest()?, &fence.selected_digest()?)))
 }
 
 /// What an ended adoption tells the caller of the destination.
@@ -266,13 +266,13 @@ impl Seats {
     /// `cut + 1` (`Superseded`, which a landed Move may precede) and a head still at the predecessor leave the outcome
     /// unknown, as a committed send does that the read does not show.
     async fn landing(&self, adoption: &MoveAdoption<'_>, cut: u64, adopted: &HeadObservation) -> Result<Landing> {
-        let MoveAdoption { log, old, fence, .. } = *adoption;
+        let MoveAdoption { log, fence, .. } = *adoption;
         let settlement = Next::Move { to: log_address::group_id(&log.db.pool) }.settle_unknown(HeadVersion(cut), &adopted.head, adopted.last_seal);
         use movement_step::Review;
         match movement_step::settlement(settlement_read(settlement)) {
             Review::Control => {
-                let digest = selected_control(log, old, fence, adopted).await?;
-                // Later annex writes can replace the selected control without changing the last seal.
+                let digest = selected_control(log, fence, adopted).await?;
+                // Later standing writes can replace the selected control without changing the last seal.
                 let (selected, exact) = movement_step::seal_evidence(cut, adopted.head.version.0, digest);
                 Ok(Landing::Seal { selected, exact })
             }

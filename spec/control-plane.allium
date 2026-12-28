@@ -291,6 +291,8 @@
 -- Control reopens the loss witness after publication before acknowledging the import.
 -- Failure here can leave a published route and an unknown outcome.
 -- Imported Restore evidence requires the replacement claim, installed receipt, recorded timed cut, normalized name binding and original route incarnation even when the singleton survives independently.
+-- A move binds the canonical encoding of its initial fence with a domain-separated digest.
+-- An adopted move preserves that digest across amendments to its carried standing.
 -- A move may change the serving pool while the genesis continues to identify its recorded birth pool.
 -- An installation read returns the commissioned Control key on the authenticated operator route and the independently opened root digest.
 -- The capability head response binds the complete observation under the enrolled pool key.
