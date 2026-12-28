@@ -93,6 +93,8 @@ impl Supervising {
             out is Starting ==> self is Starting,
             out is Serving ==> self.runs(),
             out is Draining ==> self.runs() && event is Shutdown || self is Draining,
+            self.runs() && event is Ready ==> out is Serving,
+            self.runs() && !(event is Ready || event is Shutdown || event is Stop) ==> out == self,
             // It has stopped only after all its components have, and for the cause that it stopped for.
             self matches Supervising::Stopping(cause) ==> (event is AllStopped ==> out == Supervising::Stopped(cause)),
             self is Stopping && !(event is AllStopped) || self is Stopped ==> out == self,
@@ -102,6 +104,7 @@ impl Supervising {
             event is Shutdown && self.runs() ==> out is Draining,
             // Only a drain that ended makes the process a drained one.
             self is Draining && event is DrainEnded ==> out == Supervising::Stopping(Cause::Drained),
+            self is Draining && !(event is DrainEnded) ==> out == self,
     ))]
     pub(super) fn turn(self, event: HostEvent) -> Self {
         match (self, event) {
@@ -133,12 +136,22 @@ impl ExclusiveCore for Supervising {
     type Message = HostEvent;
     type Act = HostAct;
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures call_ensures(Supervising::turn, (self, message), out)))]
     fn step(self, message: HostEvent) -> Self {
         self.turn(message)
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+        Supervising::Starting | Supervising::Serving => out is Resting,
+        Supervising::Draining => out == Posture::Acting(HostAct::Drain),
+        Supervising::Stopping(_) => out == Posture::Acting(HostAct::StopComponents),
+        Supervising::Stopped(_) => out is Ended,
+    }))]
     fn posture(&self) -> Posture<HostAct> { supervision_step::posture_of(self) }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if supervision_step::heard(*self, source) { Some(supervision_step::order(source)) } else { None },
+    ))]
     fn rank(&self, source: HostSource) -> Option<u8> { supervision_step::place_of(self, source) }
 }
 

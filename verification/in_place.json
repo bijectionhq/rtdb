@@ -59068,6 +59068,9 @@
         "rtdb_host::driver::ending_step::failure_of": "rust/crates/host/src/driver/ending_step.rs",
         "rtdb_host::driver::ending_step::first_failure": "rust/crates/host/src/driver/ending_step.rs",
         "rtdb_host::driver::supervision::Supervising::cause": "rust/crates/host/src/driver/supervision.rs",
+        "rtdb_host::driver::supervision::Supervising::posture": "rust/crates/host/src/driver/supervision.rs",
+        "rtdb_host::driver::supervision::Supervising::rank": "rust/crates/host/src/driver/supervision.rs",
+        "rtdb_host::driver::supervision::Supervising::step": "rust/crates/host/src/driver/supervision.rs",
         "rtdb_host::driver::supervision::Supervising::turn": "rust/crates/host/src/driver/supervision.rs",
         "rtdb_host::driver::supervision::supervision_step::act_of": "rust/crates/host/src/driver/supervision_step.rs",
         "rtdb_host::driver::supervision::supervision_step::awaits_addresses": "rust/crates/host/src/driver/supervision_step.rs",
@@ -60724,6 +60727,41 @@
           "file": "rust/crates/host/src/driver/supervision.rs",
           "find": "HostEvent::Stop(cause)) => Self::Stopping(cause),",
           "replace": "HostEvent::Stop(cause)) => Self::Draining,"
+        },
+        "supervisor_skips_ready": {
+          "function": "rtdb_host::driver::supervision::Supervising::turn",
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "(Self::Starting, HostEvent::Ready) => Self::Serving,",
+          "replace": "(Self::Starting, HostEvent::Ready) => Self::Starting,",
+          "defect": "The process stays in startup after its addresses arrive."
+        },
+        "supervisor_interrupts_drain": {
+          "function": "rtdb_host::driver::supervision::Supervising::turn",
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "(state, _) => state,",
+          "replace": "(Self::Draining, HostEvent::Stop(cause)) => Self::Stopping(cause),\n            (state, _) => state,",
+          "defect": "A late stop interrupts the drain before it completes."
+        },
+        "supervisor_drops_message": {
+          "function": "rtdb_host::driver::supervision::Supervising::step",
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "self.turn(message)",
+          "replace": "self.turn(HostEvent::ComponentEnded)",
+          "defect": "The driver treats every message as a component ending normally."
+        },
+        "supervisor_rests_during_drain": {
+          "function": "rtdb_host::driver::supervision::Supervising::posture",
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "supervision_step::posture_of(self)",
+          "replace": "if matches!(self, Self::Draining) { Posture::Resting } else { supervision_step::posture_of(self) }",
+          "defect": "The driver waits for news instead of carrying out the drain."
+        },
+        "supervisor_folds_exit_into_commands": {
+          "function": "rtdb_host::driver::supervision::Supervising::rank",
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "supervision_step::place_of(self, source)",
+          "replace": "supervision_step::place_of(self, if matches!(source, HostSource::Exit) { HostSource::Commands } else { source })",
+          "defect": "An exit competes at the same priority as a handle command."
         },
         "supervising_cause_confuses_stopping_cause_stopped_cause": {
           "function": "rtdb_host::driver::supervision::Supervising::cause",

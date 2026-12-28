@@ -3,6 +3,31 @@ use rtdb_effects::actor::tla::{Tla, exclusive_transitions};
 use super::*;
 
 #[test]
+fn readiness_is_heard_once_and_commands_precede_exit_and_component_news() {
+    let starting = Supervising::Starting;
+    assert_eq!(starting.rank(HostSource::Ready), Some(0));
+    assert_eq!(starting.step(HostEvent::ComponentEnded), starting);
+    let serving = starting.step(HostEvent::Ready);
+    assert_eq!(serving, Supervising::Serving);
+    assert_eq!(serving.posture(), Posture::Resting);
+    assert_eq!(serving.rank(HostSource::Ready), None);
+    assert_eq!(serving.rank(HostSource::Commands), Some(1));
+    assert_eq!(serving.rank(HostSource::Exit), Some(2));
+    assert_eq!(serving.rank(HostSource::Components), Some(3));
+}
+
+#[test]
+fn late_news_cannot_interrupt_a_drain_or_replace_its_cause() {
+    let draining = Supervising::Serving.step(HostEvent::Shutdown);
+    assert_eq!(draining.step(HostEvent::Stop(Cause::Killed)), draining);
+    assert_eq!(draining.step(HostEvent::AllStopped), draining);
+    let stopping = draining.step(HostEvent::DrainEnded);
+    let stopped = stopping.step(HostEvent::AllStopped);
+    assert_eq!(stopped.posture(), Posture::Ended);
+    assert_eq!(stopped.step(HostEvent::Stop(Cause::Failed)).cause(), Some(Cause::Drained));
+}
+
+#[test]
 fn only_a_requested_shutdown_drains() {
     for running in [Supervising::Starting, Supervising::Serving] {
         let drained = running.step(HostEvent::Shutdown);

@@ -1,5 +1,5 @@
 {
-  "summary": "The supervisor of a process: it never serves again once it stops, it stops for the first cause that it heard and only after all its components, and only an ended drain makes a drained process. `rank` and `posture` have no contract here: what a state does and hears is checked over the exported states in `verification/tla/Supervision`.",
+  "summary": "The supervisor serves once ready, drains on shutdown and preserves the first stop cause through component shutdown. The exclusive driver applies each transition, carries out the required action and listens to the permitted sources in priority order.",
   "caller_sources": [
     "rust/crates/host/src/driver.rs",
     "rust/crates/effects/src/actor.rs"
@@ -12,7 +12,10 @@
   "required_functions": {
     "proof::supervision::Supervising::turn": "rust/crates/host/src/driver/supervision.rs",
     "proof::laws::a_stopped_process_stays_stopped": "verification/verus/host_supervision/laws.rs",
-    "proof::supervision::Supervising::cause": "rust/crates/host/src/driver/supervision.rs"
+    "proof::supervision::Supervising::cause": "rust/crates/host/src/driver/supervision.rs",
+    "proof::supervision::Supervising::step": "rust/crates/host/src/driver/supervision.rs",
+    "proof::supervision::Supervising::posture": "rust/crates/host/src/driver/supervision.rs",
+    "proof::supervision::Supervising::rank": "rust/crates/host/src/driver/supervision.rs"
   },
   "controls": {
     "a_stopped_process_starts_again": {
@@ -79,6 +82,91 @@
         {
           "file": "rust/crates/host/src/driver/supervision.rs",
           "function": "cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "supervisor_skips_ready": {
+      "defect": "The process stays in startup after its addresses arrive.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "(Self::Starting, HostEvent::Ready) => Self::Serving,",
+          "replace": "(Self::Starting, HostEvent::Ready) => Self::Starting,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "supervisor_interrupts_drain": {
+      "defect": "A late stop interrupts the drain before it completes.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "(state, _) => state,",
+          "replace": "(Self::Draining, HostEvent::Stop(cause)) => Self::Stopping(cause),\n            (state, _) => state,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "supervisor_drops_message": {
+      "defect": "The driver treats every message as a component ending normally.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "self.turn(message)",
+          "replace": "self.turn(HostEvent::ComponentEnded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "supervisor_rests_during_drain": {
+      "defect": "The driver waits for news instead of carrying out the drain.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "supervision_step::posture_of(self)",
+          "replace": "if matches!(self, Self::Draining) { Posture::Resting } else { supervision_step::posture_of(self) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "function": "posture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "supervisor_folds_exit_into_commands": {
+      "defect": "An exit competes at the same priority as a handle command.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "supervision_step::place_of(self, source)",
+          "replace": "supervision_step::place_of(self, if matches!(source, HostSource::Exit) { HostSource::Commands } else { source })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "function": "rank",
           "category": "postcondition not satisfied"
         }
       ]
