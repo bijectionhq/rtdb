@@ -5,7 +5,7 @@
 //! predicate null and cross-family byte dispatch, extremum tie-breaking,
 //! and decimal coefficient emptiness.
 //!
-//! `verification/verus/w10_ffcv_steps` mounts this file and `rust/crates/value` verifies it in place.
+//! `verification/verus/w10_ffcv_steps` mounts this file and `rust/crates/storage-encoding` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 #![cfg_attr(not(feature = "arrow"), allow(dead_code))]

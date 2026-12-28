@@ -258,7 +258,7 @@ fn database() -> Result<&'static Database> {
 
 include!(concat!(env!("OUT_DIR"), "/tzdb.rs"));
 
-/// Version and digest of the checked-in IANA time-zone database bundled in `rtdb-value`.
+/// Version and digest of the checked-in IANA time-zone database bundled in `rtdb-storage-encoding`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TzdbVersion {
     pub version: &'static str,

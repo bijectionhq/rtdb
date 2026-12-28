@@ -1,6 +1,6 @@
 //! Which ids name an offset, and which spellings leave a digit of the hour out.
 //!
-//! `verification/verus/w35_c01_steps` mounts this file and `rust/crates/value` verifies it in place.
+//! `verification/verus/w35_c01_steps` mounts this file and `rust/crates/storage-encoding` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

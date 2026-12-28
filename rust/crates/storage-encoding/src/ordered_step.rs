@@ -3,7 +3,7 @@
 //! Covers `StructFields::table_bytes_bound` checked arithmetic, non-empty capacity
 //! and pop-first slot guards, sort/comparison short-circuiting, and map equality steps.
 //!
-//! `verification/verus/w11_fccfv_steps` mounts this file and `rust/crates/value` verifies it in place.
+//! `verification/verus/w11_fccfv_steps` mounts this file and `rust/crates/storage-encoding` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 

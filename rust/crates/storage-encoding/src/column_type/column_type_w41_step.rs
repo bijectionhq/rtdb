@@ -1,6 +1,6 @@
 //! The time zone of a column.
 //!
-//! `verification/verus/w41_c06_steps` mounts this file and `rust/crates/value` verifies it in place.
+//! `verification/verus/w41_c06_steps` mounts this file and `rust/crates/storage-encoding` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
