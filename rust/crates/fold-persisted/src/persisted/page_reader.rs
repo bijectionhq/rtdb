@@ -1553,24 +1553,21 @@ impl RoutedPages {
     pub(super) async fn retain_feed_keys(
         &mut self, trie: &CatalogTrie, memory: &Arc<MemoryBudget>, keys: &[(&[u8], &[u8])],
     ) -> Result<()> {
-        if self.skip_feed_keys(keys) { return Ok(()); }
+        if reader_step::skip_feed_keys(self.pages.len(), keys) { return Ok(()); }
         let loaded = self.load_feed_metadata(trie, memory).await?;
         let metadata = self._full.as_ref().or(loaded.as_ref()).ok_or_else(|| self.file.damaged("Missing metadata"))?;
-        let _scratch = memory.reserve(self.pages.len().saturating_mul(96))?;
+        let _scratch = memory.reserve(reader_step::feed_scratch(self.pages.len()))?;
         let mut admitted = BTreeMap::new();
         for node in metadata.file.nodes() {
             let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
             if !self.pages.contains_key(data_page_index) { continue; }
             let stats = columns.statistics()?;
             let possible = page_choice::keys_meet(stats.root_column("_id").and_then(|column| column.byte_bounds()), keys);
-            *admitted.entry(*data_page_index).or_insert(false) |= possible;
+            let seen = admitted.entry(*data_page_index).or_insert(false);
+            *seen = reader_step::include_leaf(*seen, possible);
         }
-        self.pages.retain(|page, _| admitted.get(page).copied().unwrap_or(true));
+        self.pages.retain(|page, _| reader_step::keep_feed_page(admitted.get(page).copied()));
         Ok(())
-    }
-
-    fn skip_feed_keys(&self, keys: &[(&[u8], &[u8])]) -> bool {
-        self.pages.is_empty() || keys.iter().any(|(lo, hi)| lo.is_empty() && hi.is_empty())
     }
 
     async fn load_feed_metadata(&self, trie: &CatalogTrie, memory: &Arc<MemoryBudget>) -> Result<Option<OpenedTrieMetadata>> {
@@ -2801,6 +2798,21 @@ impl CachedLayout {
 #[cfg(test)]
 pub(in crate::persisted) mod zone_map_tests {
     use super::*;
+
+    #[test]
+    fn feed_pruning_needs_a_bounded_request_and_evidence_from_every_leaf() {
+        use reader_step::{feed_scratch, include_leaf, keep_feed_page, skip_feed_keys};
+        let ends: &[(&[u8], &[u8])] = &[(b"", b"m"), (b"x", b""), (b"", b"")];
+        assert!(skip_feed_keys(0, &[]));
+        assert!(!skip_feed_keys(1, &[]));
+        assert!(!skip_feed_keys(1, &ends[..2]));
+        assert!(skip_feed_keys(1, ends));
+        assert!(keep_feed_page(None));
+        assert!(!keep_feed_page(Some(include_leaf(false, false))));
+        assert!(keep_feed_page(Some(include_leaf(include_leaf(false, true), false))));
+        assert_eq!(feed_scratch(2), 192);
+        assert_eq!(feed_scratch(usize::MAX), usize::MAX);
+    }
 
     #[test]
     fn a_merge_may_leave_out_a_row_behind_a_newer_one_of_its_time() {

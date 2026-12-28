@@ -16111,7 +16111,7 @@ rust/crates/fold-persisted/src/persisted/page_reader.rs	resident_meta_entry	shel
 rust/crates/fold-persisted/src/persisted/page_reader.rs	resident_page_lease	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	resident_trie_leases	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	resolve_erased_routes	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
-rust/crates/fold-persisted/src/persisted/page_reader.rs	retain_feed_keys	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	retain_feed_keys	shell	Uses skip_feed_keys and feed_scratch before scanning metadata, then folds keys_meet with include_leaf and retains pages under keep_feed_page.
 rust/crates/fold-persisted/src/persisted/page_reader.rs	retain_matching	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	retain_points	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	retain_selected_membership	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
@@ -16127,7 +16127,6 @@ rust/crates/fold-persisted/src/persisted/page_reader.rs	scan_erased_page	shell	t
 rust/crates/fold-persisted/src/persisted/page_reader.rs	selection_is_points	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	serial	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	show_at	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
-rust/crates/fold-persisted/src/persisted/page_reader.rs	skip_feed_keys	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	skip_refused_event	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	skip_units_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	told	shell	gives back what `data_told` answers and names its error; adds no argument

@@ -3137,9 +3137,11 @@ class HistoryShellTests(ShellCase):
              "                numbered_mut(&mut histories, index)?.take(needs, event, charge, pool)\n",
              "                if index > 64 { return Ok(()); }\n                numbered_mut(&mut histories, index)?.take(needs, event, charge, pool)\n"),
             ("a feed drops a page by its keys only when each of its leaves rules it out",
-             "or_insert(false) |= possible;", "or_insert(true) &= possible;"),
+             "reader_step::skip_feed_keys(self.pages.len(), keys)", "keys.is_empty()"),
             ("a feed drops a page by its keys only when each of its leaves rules it out",
-             "admitted.get(page).copied().unwrap_or(true)", "admitted.get(page).copied().unwrap_or(false)"),
+             "reader_step::include_leaf(*seen, possible)", "possible"),
+            ("a feed drops a page by its keys only when each of its leaves rules it out",
+             "reader_step::keep_feed_page(admitted.get(page).copied())", "admitted.get(page).copied().unwrap_or(false)"),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 

@@ -10,6 +10,62 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A single unbounded range admits every key, even among narrower ranges.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the range index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> pages == 0 || exists|i: int| 0 <= i < ranges@.len()
+        && (#[trigger] ranges@[i]).0@.len() == 0 && ranges@[i].1@.len() == 0,
+))]
+pub(super) fn skip_feed_keys(pages: usize, ranges: &[(&[u8], &[u8])]) -> bool {
+    if pages == 0 { return true; }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            pages > 0,
+            at <= ranges@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] ranges@[i]).0@.len() != 0 || ranges@[i].1@.len() != 0,
+        decreases ranges@.len() - at,
+    ))]
+    while at < ranges.len() {
+        let (lo, hi) = ranges[at];
+        if lo.is_empty() && hi.is_empty() {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(ranges@[at as int].0@.len() == 0 && ranges@[at as int].1@.len() == 0); }
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        96 * pages <= usize::MAX ==> out == 96 * pages,
+        96 * pages > usize::MAX ==> out == usize::MAX,
+))]
+pub(super) fn feed_scratch(pages: usize) -> usize {
+    pages.saturating_mul(96)
+}
+
+/// A later leaf cannot revoke an earlier match for the same data page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !previous && !possible,
+))]
+pub(super) fn include_leaf(previous: bool, possible: bool) -> bool {
+    previous || possible
+}
+
+/// Only a page for which every observed leaf excluded the key may be dropped.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> observed == Some(false),
+))]
+pub(super) fn keep_feed_page(observed: Option<bool>) -> bool {
+    match observed {
+        Some(possible) => possible,
+        None => true,
+    }
+}
+
 /// Normalizes prefetch lookahead to at least 1 concurrent page.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

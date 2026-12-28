@@ -33,6 +33,10 @@
     "proof::roots_step::inherited_fork_obligations_match": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::unflushed_loss_custody": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::birth_custody_allowed": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::reader_step::skip_feed_keys": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::feed_scratch": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::include_leaf": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::keep_feed_page": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::reader_step::normalized_lookahead": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::reader_step::trie_inferred_arrow": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::reader_step::format_probe_action": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
@@ -110,6 +114,74 @@
     "proof::laws::unflushed_custody_is_monotone": "verification/verus/fold_tx_engine_steps/laws.rs"
   },
   "controls": {
+    "feed_prunes_without_pages": {
+      "defect": "An empty page set still requests key metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "if pages == 0 { return true; }",
+          "replace": "if pages == 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "skip_feed_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "feed_scratch_short_by_one_slot": {
+      "defect": "Reserve too little scratch space for each candidate page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "pages.saturating_mul(96)",
+          "replace": "pages.saturating_mul(95)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "feed_scratch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "feed_forgets_matching_leaf": {
+      "defect": "A later exclusion overrides an earlier matching leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "previous || possible",
+          "replace": "previous && possible"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "include_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "feed_drops_unobserved_page": {
+      "defect": "A page absent from the metadata walk is treated as excluded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "Some(possible) => possible,\n        None => true,",
+          "replace": "Some(possible) => possible,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "keep_feed_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tx_staged_carrier": {
       "defect": "Promote the unrooted floor without ordinary replay.",
       "mutate": [

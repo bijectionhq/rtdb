@@ -36716,6 +36716,10 @@
         "rtdb_fold_persisted::persisted::page_reader::reader_step::magic_prefix_len": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
         "rtdb_fold_persisted::persisted::page_reader::reader_step::merge_row_taken": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
         "rtdb_fold_persisted::persisted::page_reader::reader_step::metadata_charge_bytes": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::skip_feed_keys": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::feed_scratch": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::include_leaf": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::keep_feed_page": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
         "rtdb_fold_persisted::persisted::page_reader::reader_step::normalized_lookahead": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
         "rtdb_fold_persisted::persisted::page_reader::reader_step::page_cache_reusable": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
         "rtdb_fold_persisted::persisted::page_reader::reader_step::page_is_puts_only": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
@@ -37374,6 +37378,34 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "feed_prunes_without_pages": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::skip_feed_keys",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "if pages == 0 { return true; }",
+          "replace": "if pages == 0 { return false; }",
+          "defect": "An empty page set still requests key metadata."
+        },
+        "feed_scratch_short_by_one_slot": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::feed_scratch",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "pages.saturating_mul(96)",
+          "replace": "pages.saturating_mul(95)",
+          "defect": "Reserve too little scratch space for each candidate page."
+        },
+        "feed_forgets_matching_leaf": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::include_leaf",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "previous || possible",
+          "replace": "previous && possible",
+          "defect": "A later exclusion overrides an earlier matching leaf."
+        },
+        "feed_drops_unobserved_page": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::keep_feed_page",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "Some(possible) => possible,\n        None => true,",
+          "replace": "Some(possible) => possible,\n        None => false,",
+          "defect": "A page absent from the metadata walk is treated as excluded."
+        },
         "iid_lookup_bypasses_prepaid": {
           "function": "rtdb_fold_persisted::live::state::table_step::iid_lookup_step",
           "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
