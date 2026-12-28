@@ -1235,6 +1235,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "track_uncompressed_frames": {
+      "defect": "Every unprepared file incurs LZ4 tracking even without compressed buffers.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/projection/layout_step.rs",
+          "find": "!prepared && compressed_lz4",
+          "replace": "!prepared"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/projection/layout_step.rs",
+          "function": "tracks_lz4",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "projection_omits_retained": {
+      "defect": "The projection accounts for the base and alignment copy but drops the retained descriptors.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/projection/layout_step.rs",
+          "find": "match base.checked_add(retained) {",
+          "replace": "match Some(base) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/projection/layout_step.rs",
+          "function": "projection_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

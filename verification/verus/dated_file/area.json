@@ -397,6 +397,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "prune_on_bypass": {
+      "defect": "Bypassing the temporal check authorizes skipping the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "!bypass && complete()",
+          "replace": "bypass || complete()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "function": "prune_temporally",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

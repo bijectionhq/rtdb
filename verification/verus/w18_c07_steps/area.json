@@ -1168,6 +1168,159 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "plan_charges_one_row": {
+      "defect": "The gather plan reserves a single descriptor even for a multi-row batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "rows.checked_mul(descriptor)",
+          "replace": "Some(descriptor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "function": "plan_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "alias_charged_as_reader": {
+      "defect": "An alias pays for eight copies of its field instead of two.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "FieldUse::Alias => field.checked_mul(2),",
+          "replace": "FieldUse::Alias => field.checked_mul(8),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "function": "field_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plain_row_ignores_type": {
+      "defect": "An in-bounds cell with the wrong physical type qualifies for the size shortcut.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "row < rows && same_type\n}",
+          "replace": "row < rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "function": "plain_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ordinary_missing_is_undefined": {
+      "defect": "A missing cell in an ordinary nullable column is reported as undefined.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "if bottom { Missing::Undefined } else { Missing::Null }",
+          "replace": "Missing::Undefined"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "function": "missing_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bottom_accepts_null": {
+      "defect": "A bottom field accepts a null even when the field is non-nullable.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "Missing::Null => nullable,",
+          "replace": "Missing::Null => nullable || bottom,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "function": "accepts_missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slot_ignores_array": {
+      "defect": "Matching row numbers in different arrays qualify for reuse.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "field && array && left == right\n}",
+          "replace": "field && left == right\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "function": "same_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unique_leg_loses_tag": {
+      "defect": "A unique union match uses tag zero regardless of the selected leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "if another { None } else { Some((position, tag)) }",
+          "replace": "if another { None } else { Some((position, 0)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "function": "unique_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_non_numeric": {
+      "defect": "Every non-extension column qualifies for numeric packing.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "!extension && numeric",
+          "replace": "!extension"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "function": "may_pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "variable_list_reserves_padding": {
+      "defect": "A masked variable-width list reserves one child position.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "Some(places) => places,\n        None => 0,",
+          "replace": "Some(places) => places,\n        None => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "function": "padding_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
