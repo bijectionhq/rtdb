@@ -317,7 +317,7 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
 }
 
 #[tokio::test]
-async fn a_waiting_change_page_answers_when_the_next_write_applies() {
+async fn a_change_page_pending_before_the_write_wakes_at_its_applied_basis() {
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
@@ -329,11 +329,18 @@ async fn a_waiting_change_page_answers_when_the_next_write_applies() {
         tables: BTreeSet::new(), after: Some(first.basis), until: None,
         order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 1, wait,
     };
+    let (pending, started) = tokio::sync::oneshot::channel();
     let waiting = tokio::spawn({
         let (driver, cancel) = (Arc::clone(&driver), cancel.clone());
-        async move { driver.feed().changes(request, &cancel).await }
+        async move {
+            let feed = driver.feed();
+            let mut page = std::pin::pin!(feed.changes(request, &cancel));
+            assert!(futures::poll!(&mut page).is_pending());
+            pending.send(()).unwrap();
+            page.await
+        }
     });
-    tokio::task::yield_now().await;
+    started.await.unwrap();
     let second = driver.write().transact(write(2, "two", None).into(), &cancel).await.unwrap();
     let page = tokio::time::timeout(Duration::from_secs(10), waiting).await
         .expect("the page answers when the write applies, not when the wait runs out").unwrap().unwrap();

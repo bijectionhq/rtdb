@@ -1703,6 +1703,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn retirement_clears_the_lease_and_blocks_a_new_reader_until_the_tombstone_lands() {
+        let (keys, _, bucket, object, seal) = pausing_keyring_reads(0).await;
+        keys.lease(&object, seal).await.unwrap();
+        assert!(keys.leases.live_cached(&seal.ring()).is_some());
+
+        bucket.pause_write.store(true, Ordering::SeqCst);
+        let mut retiring = std::pin::pin!(keys.retire(seal.ring()));
+        tokio::select! {
+            _ = bucket.opened.notified() => {}
+            _ = &mut retiring => panic!("retirement finished before the tombstone write"),
+        }
+        assert!(keys.leases.live_cached(&seal.ring()).is_none());
+        let mut reader = std::pin::pin!(keys.lease(&object, seal));
+        assert!(futures::poll!(&mut reader).is_pending());
+
+        bucket.resume.notify_one();
+        retiring.await.unwrap();
+        assert!(matches!(reader.await, Err(Error::KeyPunctured { .. })));
+        assert!(keys.leases.live_cached(&seal.ring()).is_none());
+    }
+
+    #[tokio::test]
     async fn a_fresh_assignment_discards_a_reply_at_the_lease_cutoff() {
         let (keyrings, clock, bucket, object, seal) = pausing_keyring_reads(1).await;
         let opening = tokio::spawn({

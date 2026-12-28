@@ -792,7 +792,7 @@
     },
     "rust/crates/database/src/serving.rs::changes_with_storage": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/host/tests/session_serving.rs::a_waiting_change_page_answers_when_the_next_write_applies"
+      "test": "rust/crates/host/tests/session_serving.rs::a_change_page_pending_before_the_write_wakes_at_its_applied_basis"
     },
     "rust/crates/database/src/view_cache.rs::run": {
       "model": "DatabaseAndSessionConcurrency",
@@ -812,7 +812,7 @@
     },
     "rust/crates/keys/src/keyrings.rs::retire": {
       "model": "KeysConcurrency",
-      "test": "rust/crates/keys/src/keyrings.rs::a_fresh_assignment_discards_a_reply_at_the_lease_cutoff"
+      "test": "rust/crates/keys/src/keyrings.rs::retirement_clears_the_lease_and_blocks_a_new_reader_until_the_tombstone_lands"
     },
     "rust/crates/keys/src/pool_keys.rs::home": {
       "test": "rust/crates/keys/src/pool_keys.rs::concurrent_openers_share_one_key_home"
