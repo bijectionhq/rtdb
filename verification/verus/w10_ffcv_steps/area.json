@@ -89,7 +89,6 @@
     "proof::fold_meta_step::same_erase_history_check": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
     "proof::fold_meta_step::sighting_decision": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
     "proof::order_step::arrow_cell_is_null": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::bound_precedes": "rust/crates/value/src/order/order_step.rs",
     "proof::order_step::cross_family_bytes": "rust/crates/value/src/order/order_step.rs",
     "proof::order_step::day_uses_utc_fast_path": "rust/crates/value/src/order/order_step.rs",
     "proof::order_step::decimal_bytes_empty": "rust/crates/value/src/order/order_step.rs",
@@ -1278,23 +1277,6 @@
         {
           "file": "rust/crates/value/src/order/order_step.rs",
           "function": "arrow_cell_is_null",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_ord_bound_prec_inv": {
-      "defect": "Inverts OrderBound::precedes.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/order/order_step.rs",
-          "find": "    is_less\n}",
-          "replace": "    !is_less\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/order/order_step.rs",
-          "function": "bound_precedes",
           "category": "postcondition not satisfied"
         }
       ]

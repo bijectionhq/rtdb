@@ -6,6 +6,8 @@ mod tokens_step;
 mod tag_step;
 #[path = "../../../rust/crates/value/src/id/id_step.rs"]
 mod id_step;
+#[path = "../../../rust/crates/storage-encoding/src/id/id_step.rs"]
+mod storage_id_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/submit/submit_step.rs"]
 mod submit_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/submit_stream_step.rs"]

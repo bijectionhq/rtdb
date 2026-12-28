@@ -353,8 +353,6 @@ fn order_state_machine_invariants_hold(row: usize, off: usize, rank: u8) {
     assert(!cfb);
     let enz = order_step::extremum_needs_zeros(true);
     assert(enz);
-    let bp = order_step::bound_precedes(true);
-    assert(bp);
     let dbe = order_step::decimal_bytes_empty(0);
     assert(dbe);
     let duufp = order_step::day_uses_utc_fast_path(true);

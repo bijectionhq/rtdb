@@ -4,6 +4,7 @@
     "rust/crates/token-issuer/src/lib.rs",
     "rust/crates/domain/src/scope.rs",
     "rust/crates/value/src/id.rs",
+    "rust/crates/storage-encoding/src/id.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
     "rust/crates/adapter-api/src/typed/submit_stream.rs",
     "rust/crates/tx-contract/src/values.rs",
@@ -39,10 +40,10 @@
     "proof::id_step::keyword_spelled": "rust/crates/value/src/id/id_step.rs",
     "proof::id_step::at_most_once": "rust/crates/value/src/id/id_step.rs",
     "proof::id_step::part_spelled": "rust/crates/value/src/id/id_step.rs",
-    "proof::id_step::seed_word": "rust/crates/value/src/id/id_step.rs",
-    "proof::id_step::seed_half": "rust/crates/value/src/id/id_step.rs",
-    "proof::id_step::low_word": "rust/crates/value/src/id/id_step.rs",
-    "proof::id_step::keys_alike": "rust/crates/value/src/id/id_step.rs",
+    "proof::storage_id_step::seed_word": "rust/crates/storage-encoding/src/id/id_step.rs",
+    "proof::storage_id_step::seed_half": "rust/crates/storage-encoding/src/id/id_step.rs",
+    "proof::storage_id_step::low_word": "rust/crates/storage-encoding/src/id/id_step.rs",
+    "proof::storage_id_step::keys_alike": "rust/crates/storage-encoding/src/id/id_step.rs",
     "proof::id_step::uuid_bytes": "rust/crates/value/src/id/id_step.rs",
     "proof::submit_stream_step::can_validate": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "proof::submit_stream_step::decision": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
@@ -503,14 +504,14 @@
       "defect": "Gives each seed one word.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/id_step.rs",
           "find": "    word\n}",
           "replace": "    [0u8; 8]\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/id_step.rs",
           "function": "seed_word",
           "category": "postcondition not satisfied"
         }
@@ -520,14 +521,14 @@
       "defect": "Gives each seed one half word.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/id_step.rs",
           "find": "    half\n}",
           "replace": "    [0u8; 4]\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/id_step.rs",
           "function": "seed_half",
           "category": "postcondition not satisfied"
         }
@@ -537,14 +538,14 @@
       "defect": "Takes the high word of a hash.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/id_step.rs",
           "find": "(hash % 0x1_0000_0000) as u32",
           "replace": "(hash / 0x1_0000_0000) as u32"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/id_step.rs",
           "function": "low_word",
           "category": "postcondition not satisfied"
         }
@@ -554,14 +555,14 @@
       "defect": "Keeps one shared keying apart from itself.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/id_step.rs",
           "find": "    same_table && (same_instance || same_key)\n",
           "replace": "    same_table && same_key\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/id_step.rs",
           "function": "keys_alike",
           "category": "postcondition not satisfied"
         }

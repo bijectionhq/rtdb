@@ -8409,6 +8409,8 @@ rust/crates/storage-encoding/src/coord/line.rs	session_values	verus	keep	r-w1-co
 rust/crates/storage-encoding/src/coord/line.rs	w26_c07_steps	verus	keep	r-w1-core	The snapshot comparison uses the production Cut and Version for the admitted read. (w26_c07_steps)	inferred	active
 rust/crates/storage-encoding/src/format_tag.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
 rust/crates/storage-encoding/src/format_tag.rs	stored_key	verus	keep	r-w1-core	A slot's bytes say whether its key is destroyed (stored_key)	design	active
+rust/crates/storage-encoding/src/id.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
+rust/crates/storage-encoding/src/id/id_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
 rust/crates/storage-encoding/src/index_key/component.rs	change_posting	verus	keep	r-w11-adapter	Shared input of change_posting	design	active
 rust/crates/storage-encoding/src/index_key/component.rs	change_reach	verus	keep	r-w4-query	Shared input of change_reach	design	active
 rust/crates/storage-encoding/src/index_key/component.rs	cursor_binding	verus	keep	r-w4-query	Shared input of cursor_binding	design	active
