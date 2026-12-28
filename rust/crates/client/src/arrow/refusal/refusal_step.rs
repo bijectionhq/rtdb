@@ -162,8 +162,25 @@ pub open spec fn smaller_page_spec(kind: int) -> bool {
     ensures out == read_envelope_spec(effect as int, recorded, work as nat),
         out <==> (effect == NOT_APPLIED && !recorded && work == 0),
 ))]
-pub(super) fn read_envelope(effect: i32, recorded: bool, work: usize) -> bool {
+fn read_envelope(effect: i32, recorded: bool, work: usize) -> bool {
     effect == NOT_APPLIED && !recorded && work == 0
+}
+
+/// PrimaryRows sends no order and requests no work report.
+/// Only a read-only envelope may expose its original reason to the decoder.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if read_envelope_spec(effect as int, recorded, work as nat) {
+        Ok::<T, ReadError>(refusal)
+    } else {
+        Err::<T, ReadError>(ReadError::Protocol("invalid Data.Read refusal envelope"))
+    },
+))]
+pub(super) fn admit_refusal_step<T>(effect: i32, recorded: bool, work: usize, refusal: T) -> Result<T, ReadError> {
+    if read_envelope(effect, recorded, work) {
+        Ok(refusal)
+    } else {
+        Err(ReadError::Protocol("invalid Data.Read refusal envelope"))
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

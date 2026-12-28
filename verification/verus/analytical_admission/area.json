@@ -32,6 +32,7 @@
     "proof::laws::forward_only": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::skip_page": "verification/verus/analytical_admission/laws.rs",
     "proof::refusal_step::read_limit": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+    "proof::refusal_step::admit_refusal_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::refusal_step::read_envelope": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::refusal_step::smaller_page": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::refusal_step::ReadError::page_size_exceeded": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
@@ -725,6 +726,23 @@
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "read_envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "primary_rows_exposes_recorded_refusal": {
+      "defect": "Decode the reason of a recorded refusal despite its invalid envelope.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "if read_envelope(effect, recorded, work) {",
+          "replace": "if read_envelope(effect, false, work) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "admit_refusal_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -265,7 +265,7 @@ fn only_an_admitted_refusal_can_reduce_the_page_size() {
         wire::Refusal { recorded_cut: Some(wire::Cut::default()), ..valid.clone() },
         wire::Refusal { work: vec![Default::default()], ..valid },
     ] {
-        assert!(matches!(admit(malformed), ReadError::Protocol(_)));
+        assert_eq!(admit(malformed), ReadError::Protocol("invalid Data.Read refusal envelope"));
     }
 }
 

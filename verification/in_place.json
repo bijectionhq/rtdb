@@ -20248,6 +20248,7 @@
         "rtdb_client::arrow::refusal::refusal_step::diagnose": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::erased_since_basis": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::gone": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+        "rtdb_client::arrow::refusal::refusal_step::admit_refusal_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::read_envelope": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::read_limit": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::smaller_page": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
@@ -20551,6 +20552,13 @@
           "file": "rust/crates/client/src/window_step.rs",
           "find": "fn registration(at_cursor: bool, awaited: bool) -> Registration {\n    if !at_cursor {\n        Registration::Reopen\n    } else if awaited {\n        Registration::Take\n    } else {\n        Registration::Foreign\n    }\n}",
           "replace": "fn registration(at_cursor: bool, awaited: bool) -> Registration {\n    if !at_cursor {\n        Registration::Reopen\n    } else if awaited {\n        Registration::Take\n    } else {\n        Registration::Take\n    }\n}"
+        },
+        "primary_rows_exposes_recorded_refusal": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::admit_refusal_step",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "if read_envelope(effect, recorded, work) {",
+          "replace": "if read_envelope(effect, false, work) {",
+          "defect": "Decode the reason of a recorded refusal despite its invalid envelope."
         },
         "primary_rows_accepts_one_work_report": {
           "function": "rtdb_client::arrow::refusal::refusal_step::read_envelope",

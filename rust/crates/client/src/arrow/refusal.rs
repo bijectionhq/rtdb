@@ -72,10 +72,12 @@ fn route_cause(reason: Reason) -> Cause {
 
 impl From<wire::Refusal> for ReadError {
     fn from(refusal: wire::Refusal) -> Self {
-        // PrimaryRows sends no order and requests no work report.
-        if !refusal_step::read_envelope(refusal.effect, refusal.recorded_cut.is_some(), refusal.work.len()) {
-            return Self::Protocol("invalid Data.Read refusal envelope");
-        }
+        let refusal = match refusal_step::admit_refusal_step(
+            refusal.effect, refusal.recorded_cut.is_some(), refusal.work.len(), &refusal,
+        ) {
+            Ok(admitted) => admitted,
+            Err(error) => return error,
+        };
         let cause = refusal.reason().map(selection_cause);
         refusal_step::diagnose(cause, ERASED_SINCE_BASIS.as_bytes())
     }
