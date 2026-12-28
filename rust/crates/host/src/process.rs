@@ -22,7 +22,7 @@ use crate::database_runtime::{self, Installation};
 #[cfg(feature = "servers")]
 use crate::spec::IngressSections;
 use crate::spec::NodeSections;
-use rtdb_cell_custody::pools::PoolCustody;
+use rtdb_cell_custody::pools::{NodeClaims, PoolCustody, ServedLogWatch};
 #[cfg(feature = "servers")]
 use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
 use crate::{HostedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
@@ -123,7 +123,7 @@ pub(crate) async fn connect_pool(
         cell: rtdb_domain::names::CellName::try_from(cell.as_str().to_owned())?,
         pool: records.log_pool(pool).await?,
     };
-    if scope.pool.domain.as_str() != domain.as_str() {
+    if !step::owns_domain(scope.pool.domain.as_str(), domain.as_str()) {
         return Err(rtdb_log::StorageRefusal::Unauthorized.anomaly());
     }
     let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
@@ -703,6 +703,94 @@ impl rtdb_auth::PolicyLookup for CellTrustRoots {
 
 }
 
+/// What a stateless reader asks to keep its served claims. A node that writes keeps its own, and has none.
+#[cfg(feature = "servers")]
+fn pool_readers(
+    stateless: bool, network: &Arc<dyn Network>, identity: &NodeIdentity, effects: &rtdb_effects::Effects,
+    records: &rtdb_cell_registers::records::ControlRecords,
+    cell: &rtdb_store::register::Cell, pool: &rtdb_store::register::Pool,
+) -> Result<Option<Arc<rtdb_cell::peer::served_claims::ServedByPool>>> {
+    stateless.then(|| served_by_pool(network, identity, effects, records.clone(), cell, pool)).transpose()
+}
+
+#[cfg(not(feature = "servers"))]
+fn pool_readers(
+    stateless: bool, _: &Arc<dyn Network>, _: &NodeIdentity, _: &rtdb_effects::Effects,
+    _: &rtdb_cell_registers::records::ControlRecords, _: &rtdb_store::register::Cell, _: &rtdb_store::register::Pool,
+) -> Result<Option<Arc<rtdb_cell::peer::served_claims::ServedByPool>>> {
+    if stateless { Err(serves_no_reader()) } else { Ok(None) }
+}
+
+#[cfg(not(feature = "servers"))]
+fn serves_no_reader() -> Anomaly {
+    Anomaly::from_code(crate::errors::NOT_SERVING, "Stateless analytical reader nodes require the rtdb-host `servers` feature")
+}
+
+/// Opens the served claims of this node: with the nodes of its pool where it has `readers`, and in its own log otherwise.
+async fn open_claims(
+    logs: &PoolCustody, readers: Option<&Arc<rtdb_cell::peer::served_claims::ServedByPool>>, identity: &NodeIdentity,
+) -> Result<Option<NodeClaims>> {
+    if let Some(readers) = readers {
+        readers.open().await?;
+        return Ok(None);
+    }
+    let node = rtdb_store::register::NodeId::new(identity.node().to_string());
+    logs.open_served(&node).await.map(Some)
+}
+
+/// Observes the store admission of the cell once, and refuses a node that would write with a build that it does not admit.
+async fn admit_store(
+    admission: &rtdb_cell::store_admission::StoreAdmission, log: &dyn rtdb_log::RtdbLog, stateless_analytical: bool,
+) -> Result<watch::Receiver<bool>> {
+    if let Err(error) = admission.observe(log).await {
+        tracing::warn!(code = %error.code.name, "The store admission could not be observed at startup; the node writes nothing until it is");
+    }
+    let store_admitted = admission.admitted();
+    // A stateless reader writes nothing, so its build needs no admission.
+    if !step::may_start(stateless_analytical, *store_admitted.borrow()) {
+        return Err(Anomaly::from_code(crate::errors::STORE_NOT_ADMITTED, "The cell does not admit this build to write"));
+    }
+    Ok(store_admitted)
+}
+
+/// The revision of this build, as the cell admits it.
+fn build_revision() -> String {
+    #[cfg(feature = "servers")]
+    { rtdb_adapter_services::verbs::capabilities().revision }
+    #[cfg(not(feature = "servers"))]
+    { option_env!("RTDB_REVISION").unwrap_or_default().to_owned() }
+}
+
+/// Starts the components of the node's role.
+async fn start_role(
+    stateless_analytical: bool, settings: NodeSettings, domain: DomainMedia, supervision: Supervision,
+) -> Result<(HostHandle, HostDriver)> {
+    if !stateless_analytical { return node(settings, domain, supervision).await; }
+    #[cfg(feature = "servers")]
+    { stateless_analytical_node(settings, domain, supervision).await }
+    #[cfg(not(feature = "servers"))]
+    { Err(serves_no_reader()) }
+}
+
+/// Runs what a node of every role watches until it ends.
+fn watch_node(
+    driver: &mut HostDriver, admission: Arc<rtdb_cell::store_admission::StoreAdmission>,
+    admission_time: Arc<dyn rtdb_log::RtdbLog>,
+    region: Option<Arc<rtdb_cell::lifecycle::region_recovery::CellWriterEnrollment>>, served_watch: Option<Arc<ServedLogWatch>>,
+) {
+    let cancellation = driver.cancellation();
+    let admission_cancellation = cancellation.clone();
+    driver.watch(async move { admission.run(admission_time, admission_cancellation).await });
+    // Every node role answers reads, so each one keeps asking whether another region replaced its cell.
+    if let Some(region) = region {
+        let cancellation = cancellation.clone();
+        driver.watch(async move { region.run(cancellation).await });
+    }
+    if let Some(watch) = served_watch {
+        driver.watch(async move { watch.run(cancellation).await });
+    }
+}
+
 /// Assembles a node: its serving engine, storage domain, agent, client front and peer relay, as components of one
 /// [`HostDriver`]. The node serves once its listeners are bound and its member record names its peer address.
 pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
@@ -729,36 +817,14 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     let runtime = database_runtime::install();
     let region = region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.writer));
     let enrollment = region.clone().map(|region| region as Arc<dyn rtdb_domain::write_fence::CellWriteFence>);
-    #[cfg(feature = "servers")]
-    let revision = rtdb_adapter_services::verbs::capabilities().revision;
-    #[cfg(not(feature = "servers"))]
-    let revision = option_env!("RTDB_REVISION").unwrap_or_default().to_owned();
     let admission = Arc::new(rtdb_cell::store_admission::StoreAdmission::new(
-        registers.control_records(), cell.clone(), revision,
+        registers.control_records(), cell.clone(), build_revision(),
         Arc::clone(effects.monotonic()), enrollment,
     ));
     let stateless_analytical = configuration.is_stateless_analytical_reader();
-    #[cfg(feature = "servers")]
-    let readers = stateless_analytical.then(|| {
-        served_by_pool(&network, &identity, &effects, records.clone(), &cell, &pool)
-    }).transpose()?;
-    #[cfg(not(feature = "servers"))]
-    let readers: Option<Arc<rtdb_cell::peer::served_claims::ServedByPool>> = if stateless_analytical {
-        return Err(Anomaly::from_code(
-            crate::errors::NOT_SERVING,
-            "Stateless analytical reader nodes require the rtdb-host `servers` feature",
-        ));
-    } else {
-        None
-    };
+    let readers = pool_readers(stateless_analytical, &network, &identity, &effects, &records, &cell, &pool)?;
     let logs = connect_pool(&cell, &pool, &domain.storage.domain, directory, records, &effects).await?;
-    let claims = if let Some(readers) = &readers {
-        readers.open().await?;
-        None
-    } else {
-        let node = rtdb_store::register::NodeId::new(identity.node().to_string());
-        Some(logs.open_served(&node).await?)
-    };
+    let claims = open_claims(&logs, readers.as_ref(), &identity).await?;
     let served_watch = claims.as_ref().map(|own| own.watch.clone());
     let keeper_probe = claims.as_ref().map(|own| own.probe.clone());
     let lifecycle_logs = logs.lifecycle_logs();
@@ -770,14 +836,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     );
     let registers = registers.with_peers(Arc::new(other_pools));
     let admission_time = Arc::clone(&own_log.log);
-    if let Err(error) = admission.observe(admission_time.as_ref()).await {
-        tracing::warn!(code = %error.code.name, "The store admission could not be observed at startup; the node writes nothing until it is");
-    }
-    let store_admitted = admission.admitted();
-    // A stateless reader writes nothing, so its build needs no admission.
-    if !step::may_start(stateless_analytical, *store_admitted.borrow()) {
-        return Err(Anomaly::from_code(crate::errors::STORE_NOT_ADMITTED, "The cell does not admit this build to write"));
-    }
+    let store_admitted = admit_store(&admission, admission_time.as_ref(), stateless_analytical).await?;
     let access = rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
         cell,
@@ -796,30 +855,8 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
     };
-    let (handle, mut driver) = if stateless_analytical {
-        #[cfg(feature = "servers")]
-        { stateless_analytical_node(settings, domain, supervision).await? }
-        #[cfg(not(feature = "servers"))]
-        {
-            return Err(Anomaly::from_code(
-                crate::errors::NOT_SERVING,
-                "Stateless analytical reader nodes require the rtdb-host `servers` feature",
-            ));
-        }
-    } else {
-        node(settings, domain, supervision).await?
-    };
-    let cancellation = driver.cancellation();
-    let admission_cancellation = cancellation.clone();
-    driver.watch(async move { admission.run(admission_time, admission_cancellation).await });
-    // Every node role answers reads, so each one keeps asking whether another region replaced its cell.
-    if let Some(region) = region {
-        let cancellation = cancellation.clone();
-        driver.watch(async move { region.run(cancellation).await });
-    }
-    if let Some(watch) = served_watch {
-        driver.watch(async move { watch.run(cancellation).await });
-    }
+    let (handle, mut driver) = start_role(stateless_analytical, settings, domain, supervision).await?;
+    watch_node(&mut driver, admission, admission_time, region, served_watch);
     driver.hold(certification);
     Ok((handle, driver))
 }

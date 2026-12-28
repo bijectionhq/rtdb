@@ -2692,6 +2692,7 @@ rust/crates/adapter-services/src/protocol/release.rs	map	shell	passes the call o
 rust/crates/adapter-services/src/protocol/renewed.rs	once	shell	awaits principal revalidation at the wall clock sample before constructing the one-release witness
 rust/crates/adapter-services/src/protocol/renewed.rs	role_session	shell	Borrows the role session of the renewed principal.
 rust/crates/adapter-services/src/protocol/renewed.rs	within	shell	polls the live capability and account, samples the two clocks and enacts the retry_micros and after_asking decision
+rust/crates/adapter-services/src/protocol/requirement.rs	data_features	shell	Reads the feature names from the compiled release manifest once and borrows the cached list
 rust/crates/adapter-services/src/protocol/requirement.rs	has_feature	shell	Passes the compiled release manifest and complete name to known_feature
 rust/crates/adapter-services/src/protocol/requirement.rs	judge_requirements	shell	Reads each requirement header in order and hands every nonempty comma-delimited name to the judge up to the first refusal
 rust/crates/adapter-services/src/protocol/requirement.rs	require	shell	Hands a name, whether the release has it and the offer to judge, and renders a refusal as the corresponding RPC status
@@ -2817,7 +2818,6 @@ rust/crates/adapter-services/src/verbs.rs	check_read_page	shell	Validates the wi
 rust/crates/adapter-services/src/verbs.rs	check_read_page_seal	shell	validates provenance with fields, projects window presence and cut position into verbs_step, and checks the requested seal kind before page delivery
 rust/crates/adapter-services/src/verbs.rs	check_sealed_restore_meets	shell	Maps a failed restore_meets check to a non-applying internal status.
 rust/crates/adapter-services/src/verbs.rs	check_sealed_rows_page	shell	Checks the requested form with sealed_rows_page_admitted before passing the page to directory::sealed_change_page.
-rust/crates/adapter-services/src/verbs.rs	data_features	shell	Reads the feature names from the compiled release manifest once and borrows the cached list
 rust/crates/adapter-services/src/verbs.rs	database_route	shell	Dispatches the entire DecodedRoute including its optional fork reservation and echoes the decoded directory identity.
 rust/crates/adapter-services/src/verbs.rs	drain	shell	Moves the ready prefix of pending invalidations into delivery order and stops at the first witness still awaiting rows.
 rust/crates/adapter-services/src/verbs.rs	drop_database	shell	Decodes the drop, checks the receipt against the decoded database with identifies and renders order refusals through for_order.
@@ -7826,16 +7826,13 @@ rust/crates/client/src/admin/messages.rs	suspended	shell	Reads the nonempty toke
 rust/crates/client/src/admin/messages.rs	suspension	shell	projects a suspension as it was answered
 rust/crates/client/src/answers.rs	applied_at	shell	decodes the evidence and marks a late one
 rust/crates/client/src/answers.rs	asked_at	shell	maps each way to name a cut
-rust/crates/client/src/answers.rs	cut	shell	checks the database and decodes the cut
 rust/crates/client/src/answers.rs	decision	shell	hands each outcome of a reply to its reader
 rust/crates/client/src/answers.rs	expired	shell	reads where a feed ended and the last restore
 rust/crates/client/src/answers.rs	failed	shell	reads the details of a status and hands one without details to undetailed
-rust/crates/client/src/answers.rs	from_database	shell	compares the ID with that of the database
 rust/crates/client/src/answers.rs	invalid	shell	gives the refusal of a query that is not sent
 rust/crates/client/src/answers.rs	joined	shell	answers_step::{is_whole,fits} decide; decodes the join and hands the page to the evidence
 rust/crates/client/src/answers.rs	logical	shell	Passes a decoded status without a wire retirement to logical_refusal.
 rust/crates/client/src/answers.rs	logical_refusal	shell	Projects writer kinds and notices to retry_writer and renders the resulting anomaly.
-rust/crates/client/src/answers.rs	malformed	shell	gives the anomaly of a reply that breaks the contract
 rust/crates/client/src/answers.rs	observed_versions	shell	answers_w40_step::{versions,is_unchanged} decide; decodes the versions
 rust/crates/client/src/answers.rs	page	shell	answers_step::fits and is_whole decide; decodes the definitions and each answer
 rust/crates/client/src/answers.rs	query	shell	refuses a query with a continuation of its own, and encodes the others
@@ -7952,12 +7949,16 @@ rust/crates/client/src/database/pins.rs	order	shell	Sends the repeated pin RPC, 
 rust/crates/client/src/database/pins.rs	place	shell	Encodes each pin class as its hold action, decodes the recorded cut and applies pin_advances.
 rust/crates/client/src/database/pins.rs	release	shell	Sends the release action and decodes only the Released reply arm.
 rust/crates/client/src/database/pins.rs	release_on_drop	shell	Transfers the pin ID and the retained store to spawn_release on the runtime captured at placement.
+rust/crates/client/src/database/pins.rs	spawn_release	shell	starts the release on the captured runtime
 rust/crates/client/src/evidence.rs	account	shell	Uses configured_account to derive the receipt namespace from the name and incarnation and pairs its owner ID with the supplied anchors.
 rust/crates/client/src/evidence.rs	authorities	shell	Passes both bundles to the writer authority and only current roots to the TLS anchors.
 rust/crates/client/src/evidence.rs	commitment	shell	passes each recorded outcome to the check of its own name
+rust/crates/client/src/evidence.rs	cut	shell	checks the database and decodes the cut
 rust/crates/client/src/evidence.rs	decision	shell	makes the receipt of a verified commitment
 rust/crates/client/src/evidence.rs	fmt	shell	Prints the type and cell name without key material.
 rust/crates/client/src/evidence.rs	from_bytes	shell	Decodes bundle and pool fields with has_fields, binds the bundle with bundle_cell and installs keys through joins and new_control.
+rust/crates/client/src/evidence.rs	from_database	shell	compares the ID with that of the database
+rust/crates/client/src/evidence.rs	malformed	shell	gives the anomaly of a reply that breaks the contract
 rust/crates/client/src/evidence.rs	member	shell	Uses capability_member to derive the receipt namespace from the anchored cell and stable member digest and pairs its owner ID with the anchors.
 rust/crates/client/src/evidence.rs	page	shell	verifies the record and the signature that is there; evidence_w40_step::shows_committed decides
 rust/crates/client/src/evidence.rs	receipt	shell	Builds the timed cut from the verified opening and wraps the encoded reply as a DECISION_V1 proof alongside the commitment evidence.
@@ -20144,7 +20145,6 @@ rust/crates/host/src/follower.rs	admits_pool_node	shell	Membership::admits_data_
 rust/crates/host/src/follower.rs	drain	shell	closes the relays, tells the pool and waits for the reads in flight
 rust/crates/host/src/follower.rs	reader	shell	admits the caller to the followed database and attaches the replica
 rust/crates/host/src/follower.rs	recheck_certified_read	shell	admits the caller again and compares the database by follower_step::still_names
-rust/crates/host/src/follower.rs	served_by_pool	shell	builds the dialer and hands it to ServedByPool::new
 rust/crates/host/src/follower.rs	serving_node	shell	names the node of the follower
 rust/crates/host/src/follower.rs	writer	shell	refuses every write, and a speculative one as not of this seat
 rust/crates/host/src/handle.rs	attach	shell	attaching decides who may; binds or creates, then wakes the database
@@ -20238,11 +20238,14 @@ rust/crates/host/src/meters/untaken_jobs.rs	register_untaken_jobs	shell	register
 rust/crates/host/src/meters/untaken_jobs.rs	series	shell	makes one series of each kind, in the proved order of the kinds
 rust/crates/host/src/process.rs	accept_cell_ingress	shell	hands the stream to the server
 rust/crates/host/src/process.rs	admit_database	shell	the pool reads, the principal and its capability decide; maps their refusals to one
+rust/crates/host/src/process.rs	admit_store	shell	observes the admission once; process_step::may_start decides
 rust/crates/host/src/process.rs	agent	shell	upgrades the held agent
 rust/crates/host/src/process.rs	analytical_reader_opener	shell	opens the domain and hands its parts to DatabaseOpener::new; open callees: service (host/src/providers.rs), open_domain (this file)
+rust/crates/host/src/process.rs	build_revision	shell	reads the revision of the build
 rust/crates/host/src/process.rs	certified_follower	shell	passes the call to the mover; open callees: agent (this file)
 rust/crates/host/src/process.rs	checking_statements	shell	hands the check of control statements to the unit store; open callees: control_records (cell-registers/src/registers.rs)
 rust/crates/host/src/process.rs	client	shell	hands the stream and its proof to the server; open callees: as_tcp (net/src/lib.rs)
+rust/crates/host/src/process.rs	connect_pool	shell	process_step::owns_domain decides; opens the custody of the pool under its recorded address
 rust/crates/host/src/process.rs	count_certified	shell	passes the call to place_certified; open callees: place_certified (host/src/read_demand.rs)
 rust/crates/host/src/process.rs	erasure_policy	shell	EraseInflight::new and ErasurePolicy::with_bounds decide
 rust/crates/host/src/process.rs	fmt	shell	prints the names that are no secret
@@ -20250,21 +20253,27 @@ rust/crates/host/src/process.rs	followed_attachment	shell	opens the reader of a 
 rust/crates/host/src/process.rs	follower_opener	shell	refuses media of another key role by their type and wires the opener
 rust/crates/host/src/process.rs	has_read_followers	shell	passes the question to the mover
 rust/crates/host/src/process.rs	node_domain	shell	refuses media of another key role by their type and wires the parts of the domain
+rust/crates/host/src/process.rs	open_claims	shell	opens the claims with the readers of the pool, or in the journal of the node
 rust/crates/host/src/process.rs	open_domain	shell	opens the units with the caches and incidents that are configured
 rust/crates/host/src/process.rs	open_read	shell	admit_database decides; narrows the scope and opens the cut view
 rust/crates/host/src/process.rs	peer	shell	hands the stream to accept_pool_relay; open callees: accept_pool_relay (grpc/src/server.rs)
 rust/crates/host/src/process.rs	policy_for	shell	Checks the cell with serves_policy before requesting the specified versions from the policy cache.
+rust/crates/host/src/process.rs	pool_readers	shell	dials the pool for a stateless reader; a host without servers refuses one
 rust/crates/host/src/process.rs	reader	shell	the admission of the pool reads, the governor and PoolReadDemand::place decide
 rust/crates/host/src/process.rs	recheck_certified_read	shell	the admission of the pool reads and still_serves decide
 rust/crates/host/src/process.rs	require_policy	shell	Checks the cell with serves_policy before asking the observed roots to validate the policy digest.
-rust/crates/host/src/process.rs	resolved_analytical_endpoints	shell	endpoint_joins decides
 rust/crates/host/src/process.rs	root_resolver	shell	clones the resolver held by the logs or reports the missing log tier input
 rust/crates/host/src/process.rs	run_keepers	shell	Waits for cancellation or the refresh interval, reports acknowledgements and logs any failure to refresh keeper hints.
+rust/crates/host/src/process.rs	served_by_pool	shell	builds the dialer of the node and the reader of the claims over it
+rust/crates/host/src/process.rs	serves_no_reader	shell	builds one anomaly
 rust/crates/host/src/process.rs	serving_node	shell	projects the name of the node
 rust/crates/host/src/process.rs	session_state_keyring	shell	stages the key and wraps it
 rust/crates/host/src/process.rs	staged_session_state_keyring	shell	opens the staged key and wraps it
+rust/crates/host/src/process.rs	start_node	shell	assembles the ports of the node in order; admit_store, open_claims and start_role take its decisions
+rust/crates/host/src/process.rs	start_role	shell	passes the settings to the role of the node
 rust/crates/host/src/process.rs	suspended_reader	shell	the admission of the pool reads and the governor decide
 rust/crates/host/src/process.rs	sync_analytical_directory	shell	hands the pool view to the directory, or reads the snapshot without one
+rust/crates/host/src/process.rs	watch_node	shell	hands the watchers that the node has to its driver
 rust/crates/host/src/process.rs	worker_jobs	shell	refuses media of another key role by their type and wires the jobs
 rust/crates/host/src/process.rs	writer	shell	the principal, its capability and the mover decide; dispatches by the purpose of the writer
 rust/crates/host/src/proof_clock.rs	of	shell	Wires the monotonic clock and optional keeper floor into CredentialClock.
@@ -20327,6 +20336,7 @@ rust/crates/host/src/runtime.rs	register	shell	Registers the node, trace recorde
 rust/crates/host/src/runtime.rs	register_services	shell	Binds data, peer directory and admin to the same gRPC admission layer.
 rust/crates/host/src/runtime.rs	reject_listeners	shell	Closes the unstarted node and cache before refusing listeners in a build without servers.
 rust/crates/host/src/runtime.rs	remember	shell	stores the first reportable task failure
+rust/crates/host/src/runtime.rs	resolved_analytical_endpoints	shell	runtime_step::include_endpoint and runtime_step::include_static decide
 rust/crates/host/src/runtime.rs	shutdown	shell	one cancellation
 rust/crates/host/src/runtime.rs	unexpected	shell	constructs the typed premature stop anomaly
 rust/crates/host/src/runtime.rs	validated_options	shell	Validates authentication and analytics, checks runtime_w50_step::execution_budget and reports any missing erase reserve.

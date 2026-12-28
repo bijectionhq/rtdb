@@ -102,3 +102,11 @@ pub(super) fn member_stands(same_address: bool, draining: bool) -> bool {
 pub(super) fn wide_bytes(bytes: usize) -> u64 {
     bytes as u64
 }
+
+/// Whether the storage domain that a process opened is the one that the records of the cell give its pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (recorded@ == opened@),
+))]
+pub(super) fn owns_domain(recorded: &str, opened: &str) -> bool {
+    recorded == opened
+}

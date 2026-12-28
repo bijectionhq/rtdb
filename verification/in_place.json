@@ -69688,7 +69688,8 @@
         "rtdb_host::spec::listener_step::names_one": "rust/crates/host/src/spec/listener_step.rs",
         "rtdb_host::spec::listener_step::outsider": "rust/crates/host/src/spec/listener_step.rs",
         "rtdb_host::worker::worker_step::cache_bytes": "rust/crates/host/src/worker_step.rs",
-        "rtdb_host::worker::worker_step::has_reader": "rust/crates/host/src/worker_step.rs"
+        "rtdb_host::worker::worker_step::has_reader": "rust/crates/host/src/worker_step.rs",
+        "rtdb_host::process::process_step::owns_domain": "rust/crates/host/src/process/process_step.rs"
       },
       "controls": {
         "configured_authentication": {
@@ -71240,6 +71241,13 @@
           "file": "rust/crates/host/src/process/process_step.rs",
           "find": "    requested == served\n}",
           "replace": "    !(requested == served)\n}"
+        },
+        "node_opens_a_foreign_domain": {
+          "function": "rtdb_host::process::process_step::owns_domain",
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    recorded == opened\n",
+          "replace": "    recorded.len() == opened.len()\n",
+          "defect": "Start a node over a storage domain that is not its pool's."
         }
       }
     },
