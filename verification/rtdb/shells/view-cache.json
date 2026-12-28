@@ -395,7 +395,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "the admitted unscoped and labelled routes use the same attached writer with their own scopes": "(?s)fn transaction_writer\\(&self\\) -> TransactionWriter<\\x27_> \\{\\s*let writer = self\\.ports\\.database\\.serving\\(\\)\\.write\\(\\);\\s*match &self\\.coordinates \\{\\s*ReadCoordinates::Main \\{ receipt_namespace \\} => TransactionWriter::Unscoped \\{ writer, namespace: \\*receipt_namespace \\},\\s*ReadCoordinates::Projected\\(scope\\) => TransactionWriter::Scoped \\{ writer, scope: scope\\.clone\\(\\) \\},"
+        "an admitted write goes to the attached writer under the receipt namespace of its caller": "fn transaction_writer\\(&self\\) -> TransactionWriter<'_> \\{\\s*let writer = self\\.ports\\.database\\.serving\\(\\)\\.write\\(\\);\\s*TransactionWriter \\{ writer, namespace: self\\.receipt_namespace \\}\\s*\\}"
       }
     },
     {
@@ -435,7 +435,7 @@
         "rust/crates/session/src/scoped_writer.rs"
       ],
       "require": {
-        "the anchor chooses the shard of an unscoped receipt only; a scoped receipt is never anchored": "\\(Self::Unscoped \\{ writer, namespace \\}, anchor\\) => writer\\.native_tx_status\\(key, namespace, anchor, cancellation\\)\\.await,\\s*\\(Self::Scoped\\s*\\{\\s*writer,\\s*scope\\s*\\},\\s*None\\)\\s*=>\\s*writer\\.tx_status_scoped\\(key,\\s*\\&scope,\\s*cancellation\\)\\.await,\\s*\\(Self::Scoped\\s*\\{\\s*\\.\\.\\s*\\},\\s*Some\\(_\\)\\)\\s*=>\\s*Err\\(rtdb_value::error::Anomaly::from_code\\(crate::errors::ANCHOR_UNSUPPORTED,"
+        "a receipt is read under its caller's namespace, at the place that its anchor names": "pub\\(crate\\) async fn receipt\\([^{]*\\{\\s*self\\.writer\\.native_tx_status\\(key, self\\.namespace, anchor, cancellation\\)\\.await\\s*\\}"
       }
     },
     {
@@ -516,7 +516,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "a query at the database's own cut carries the reader scope of its admission": "let read = query\\.admit\\(at, now, ports\\.cancellation\\)\\.await\\?;\\s*Ok\\(AdmittedQuery \\{ cut: read\\.cut\\(\\), read, claim: None, reader_scope: self\\.reader_scope\\(\\)\\.clone\\(\\) \\}\\)"
+        "a query at the database's own cut carries the reader scope of its admission": "let read = ports\\.database\\.serving\\(\\)\\.query\\(\\)\\.admit\\(at, now, ports\\.cancellation\\)\\.await\\?;\\s*Ok\\(AdmittedQuery \\{ cut: read\\.cut\\(\\), read, reader_scope: \\*self\\.reader_scope\\(\\) \\}\\)"
       }
     },
     {
@@ -551,14 +551,6 @@
       ],
       "require": {
         "a feed waits at a confirmed head on a seat": "pub async fn feed_head\\(&self\\) -> Result<UnopenedHead> \\{\\s*if self\\.is_seat\\(\\) \\{\\s*return self\\.linearizable_head\\(\\)\\.await\\.map\\(ConfirmedHead::into_head\\);\\s*\\}\\s*self\\.applied_head\\(\\)\\.await\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/session/src/serving/multi.rs"
-      ],
-      "require": {
-        "a scoped statement takes the head of an unscoped one": "placed\\.admit_statement_cut\\(cancellation, \\|\\| async \\{\\s*let head = placed\\.handle\\(\\)\\.statement_head\\(at\\)\\.await\\?;"
       }
     }
   ]
