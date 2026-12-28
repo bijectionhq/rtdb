@@ -35277,7 +35277,7 @@ rust/crates/query/src/client_write.rs	clear_untyped	shell	Checks all the tables 
 rust/crates/query/src/client_write.rs	cleared	shell	Returns the effect clearance carried by an admitted submission.
 rust/crates/query/src/client_write.rs	reach	shell	Dispatches each mutation to its table action or its non-table class.
 rust/crates/query/src/client_write.rs	typed_may	shell	Supplies the named table owner to the typed permission step.
-rust/crates/query/src/client_write.rs	unit_name	shell	Recognizes receipt and dated binding names in priority order.
+rust/crates/query/src/client_write.rs	unit_name	shell	Maps names_receipt_dependency to Receipt or Free.
 rust/crates/query/src/sections/count_contributors.rs	admit_replay	shell	checks the supplied cut and captured selection, resolves projection columns and obtains the delivered count from initial
 rust/crates/query/src/sections/count_contributors.rs	collect	shell	Supplies liveness at the selected expiry instant, database access, selected_commit, fragment and custody callbacks to cursor::collect.
 rust/crates/query/src/sections/count_contributors.rs	committed	shell	Binds the committed origin to the version held in erasure custody.
@@ -35298,9 +35298,9 @@ rust/crates/query/src/sections/count_contributors.rs	start_count	shell	checks th
 rust/crates/query/src/sections/count_contributors.rs	walk	shell	advances the place ranges from the settled key and truncates staged input at settled_lookahead
 rust/crates/query/src/sections/count_contributors.rs	window	shell	fetches one primary window, obtains its unresolved frontier and sends its rows to collect
 rust/crates/query/src/erase.rs	check_units	shell	collect the borrowed units for open_in_ledger and translate its closed and unread failures under erased-units
-rust/crates/query/src/erase/dated_work.rs	admit	shell	passes the checks and dates each first mint; earliest_end, finite and fixed_expiry decide; open callees: check_request (this file), check_units (this file)
+rust/crates/query/src/erase/dated_work.rs	admit	shell	Checks the request and its units, then uses finite, earliest_end and fixed_expiry to bound the work and date each first mint.
 rust/crates/query/src/erase/dated_work.rs	check_request	shell	compares the evidence of a request with the request; request_window decides its times
-rust/crates/query/src/erase/dated_work.rs	check_units	shell	walks the evidence of the units and refuses one that is not written; open callees: is_evidenced (this file)
+rust/crates/query/src/erase/dated_work.rs	check_units	shell	Rejects evidence for unwritten units and passes each proof to is_evidenced with the immediate predecessor.
 rust/crates/query/src/erase/dated_work.rs	is_evidenced	shell	compares the evidence of one unit with its decision; committed_origin decides the order
 rust/crates/query/src/erase/parts.rs	bytes	shell	dispatches erase costs and serialized sizes for the batch budget
 rust/crates/query/src/erase/parts.rs	changed	shell	collects the row keys of non-erase writes
@@ -35330,7 +35330,6 @@ rust/crates/query/src/sections/filter/cells.rs	typed	shell	casts the array to it
 rust/crates/query/src/sections/filter/cells.rs	units	shell	casts the unit lists and their members
 rust/crates/query/src/sections/filter/cells.rs	unsupported	shell	gives the refusal
 rust/crates/query/src/sections/filter/cells.rs	valid	shell	takes the null mask of a column that the batch has
-rust/crates/query/src/interest.rs	capture	shell	resolves the places once and puts the evidence together
 rust/crates/query/src/interest.rs	capture_interest	shell	checks the projection and predicate, resolves membership at the cut and attaches rows for a positioned observation
 rust/crates/query/src/interest.rs	captured_bytes	shell	measures both parts; interest_step::captured_bytes adds them
 rust/crates/query/src/interest.rs	drained	shell	no rows, or what scan::told_through says
@@ -35416,7 +35415,6 @@ rust/crates/query/src/judge.rs	replace	shell	thin judge shell over verified deci
 rust/crates/query/src/judge.rs	require_guards	shell	Classifies guards in submission order, stops on a terminal result and offsets the guard index returned by judge_step::fold_guards.
 rust/crates/query/src/judge.rs	require_read	shell	Maps a DecisionScope::require_read refusal to ProtectedRowUnreadable.
 rust/crates/query/src/judge.rs	require_write	shell	Translates DecisionScope::may_write into success or ProtectedRowUnreadable.
-rust/crates/query/src/judge.rs	required_sum	shell	Maps an absent atomic_add::checked result to CounterBound at the supplied mutation.
 rust/crates/query/src/judge.rs	resolve_put	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/query/src/judge.rs	resolve_unique_index	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/query/src/judge.rs	retired	shell	thin judge shell over verified decision_step and judge submodules
@@ -35464,7 +35462,6 @@ rust/crates/query/src/judge/bounds.rs	judge_bound	shell	thin bounds judge wrappe
 rust/crates/query/src/judge/bounds.rs	ledger_write_key	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	make_subject	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	maximum	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
-rust/crates/query/src/judge/bounds.rs	new	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	others	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	over	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	parent	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
@@ -36115,10 +36112,9 @@ rust/crates/query/src/sections/batch.rs	redeem	shell	rebinds the cursor, counts 
 rust/crates/query/src/sections/batch.rs	unanswered	shell	constructs the typed QUERY_EXECUTION_FAILED anomaly for an absent result slot
 rust/crates/query/src/changes/feed.rs	map	shell	projects a covered page and forwards restore and expiration markers unchanged
 rust/crates/query/src/changes/feed.rs	page	shell	asks the store for its window and then for the events, and ends a feed whose erase no event tells
-rust/crates/query/src/submit.rs	definition	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/query/src/submit.rs	require_series_labels	shell	thin constructor or default accessor returning a fixed structural value
-rust/crates/query/src/submit.rs	unnamed_versions	shell	thin constructor or default accessor returning a fixed structural value
-rust/crates/query/src/submit.rs	unread_cells	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/query/src/submit.rs	require_series_labels	shell	The default predecessor reports EvidenceUnavailable when it cannot check displaced series labels.
+rust/crates/query/src/submit.rs	unnamed_versions	shell	The default predecessor leaves no versions out of unit_versions.
+rust/crates/query/src/submit.rs	unread_cells	shell	The default predecessor reports no undecoded cells for the row.
 rust/crates/query/src/sections/text.rs	add_expansion	shell	text range and dictionary traversal over text_step and the ordered key codecs
 rust/crates/query/src/sections/text.rs	candidate_digest	shell	encodes the score, identity and slice of one text candidate into the cursor digest
 rust/crates/query/src/sections/text.rs	collect_document_rows	shell	text range and dictionary traversal over text_step and the ordered key codecs
