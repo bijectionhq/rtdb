@@ -125,7 +125,7 @@
         "rust/crates/plan/src/sections.rs"
       ],
       "require": {
-        "the batch lowers unit postings to unit operators": "(?s)pub fn lower\\(.*?Shape::UnitRows \\{ \\.\\. \\} \\| Shape::Count \\| Shape::CompleteCount \\| Shape::CountContributors\\(_\\).*?unit\\.map_or\\(Self::Scalar, Self::Units\\),"
+        "the batch lowers unit postings to unit operators": "(?s)fn page_shape\\(.*?Shape::UnitRows \\{ \\.\\. \\} \\| Shape::Count \\| Shape::CompleteCount \\| Shape::CountContributors\\(_\\)\\s*\\| Shape::Aggregate \\{ \\.\\. \\} \\| Shape::CompleteGroups \\{ \\.\\. \\} => PageShape::Folded,.*?pub fn lower\\(.*?section_access::page_access\\(spatial, ordered, page_shape\\(\\&query\\.shape\\), unit\\)"
       }
     },
     {

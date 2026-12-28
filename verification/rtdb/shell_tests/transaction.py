@@ -867,7 +867,7 @@ class TransactionShellTests(ShellCase):
         held = "held aggregate state stays in the authenticated recipe and is restored only after the erasure check"
         restore = "held live restoration replaces the matcher on the original authenticated section ranges"
         for law, original, mutants in (
-            ("complete groups require a covering ordered operator", "Shape::CompleteGroups { .. }) && !ordered", ("Shape::CompleteGroups { .. }) && false",)),
+            ("complete groups require a covering ordered operator", "matches!(query.shape, Shape::CompleteGroups { .. })", ("false",)),
             ("the batch checks every lowered operator before reading sections", "operator.check_order(query)?;", ("",)),
             (groups, "if page_policy::aggregate_stops(self.complete, self.examined, SECTION_PAGE_WORK) {",
              ("if self.examined == SECTION_PAGE_WORK {",)),
@@ -4647,7 +4647,7 @@ class TransactionShellTests(ShellCase):
             ("typed Contains Units is answered by index postings and row points outside the general row seek (R75)",
              "keys.map(|key| rtdb_typed_model::seek::row_point(&key)).collect()", "vec![index::whole_range()]"),
             ("the batch lowers unit postings to unit operators",
-             "unit.map_or(Self::Scalar, Self::Units),", "Self::Scalar,"),
+             "page_shape(&query.shape), unit)", "page_shape(&query.shape), None)"),
             ("unit operators run before scalar ranges and never enter scalar seeks",
              "matches!(operator, PageOperator::Scalar), query.predicate.has_membership()",
              "matches!(operator, PageOperator::Scalar | PageOperator::Units(_)), query.predicate.has_membership()"),
@@ -4768,8 +4768,8 @@ class TransactionShellTests(ShellCase):
             ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
              "if !found.exhausted {\n                walk.end();\n                break;\n            }\n            walk.drained(range)?;", ""),
             ("the batch lowers ordinary rows to primary rows when no ordered plan applies",
-             "Shape::Rows { .. } | Shape::PrimaryRows { .. } => Self::PrimaryRows,",
-             "Shape::Rows { .. } | Shape::PrimaryRows { .. } => Self::Scalar,"),
+             "Shape::Rows { .. } | Shape::PrimaryRows { .. } => PageShape::Rows,",
+             "Shape::Rows { .. } | Shape::PrimaryRows { .. } => PageShape::Folded,"),
             ("ordinary Rows selects a bounded row plan before the scalar read ranges",
              "let page = self.primary(source, budget, families.as_ref(), work.as_deref_mut(), slot).await;", "return Ok(());"),
             ("ordinary Rows selects a bounded row plan before the scalar read ranges",

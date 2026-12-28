@@ -103,7 +103,7 @@
         "rust/crates/plan/src/sections.rs"
       ],
       "require": {
-        "the batch lowers ordinary rows to primary rows when no ordered plan applies": "(?s)pub fn lower\\(.*?if let Some\\(plan\\) = ordered\\(\\) \\{ return Ok\\(Self::Ordered\\(plan\\)\\); \\}.*?Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\} => Self::PrimaryRows,"
+        "the batch lowers ordinary rows to primary rows when no ordered plan applies": "(?s)fn page_shape\\(.*?Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\} => PageShape::Rows,.*?pub fn lower\\(.*?section_access::page_access\\(spatial, ordered, page_shape\\(\\&query\\.shape\\), unit\\)"
       }
     },
     {
