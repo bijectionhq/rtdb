@@ -39886,16 +39886,16 @@ rust/crates/typed-model/src/recorded_answer.rs	add_version_id	shell	thin recorde
 rust/crates/typed-model/src/recorded_answer.rs	check	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/recorded_answer.rs	contains_unit	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/recorded_answer.rs	contains_version	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	decode_recorded_body	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	facts	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
+rust/crates/typed-model/src/recorded_answer.rs	decode_recorded_body	shell	Strips the matching answer tag and decodes the remaining bytes with that exact size limit, mapping failures to an invalid read token.
+rust/crates/typed-model/src/recorded_answer.rs	facts	shell	Projects the query shape, staging, placement, membership and section facts into the inputs of recordable.
 rust/crates/typed-model/src/recorded_answer.rs	from	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	holds	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
+rust/crates/typed-model/src/recorded_answer.rs	holds	shell	Passes the query facts and aggregate pagination flag to recordable.
 rust/crates/typed-model/src/recorded_answer.rs	intersects	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	is_recorded_body	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
+rust/crates/typed-model/src/recorded_answer.rs	is_recorded_body	shell	Checks the three supported answer prefixes without decoding the payload.
 rust/crates/typed-model/src/recorded_answer.rs	open	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/recorded_answer.rs	reads	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/recorded_answer.rs	recordable_page	shell	forwards query membership and aggregate pagination to holds
-rust/crates/typed-model/src/recorded_answer.rs	recorded_erasure	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
+rust/crates/typed-model/src/recorded_answer.rs	recorded_erasure	shell	Returns the cut and erasure evidence from the same decoded answer, propagating decoding errors.
 rust/crates/typed-model/src/replication.rs	admit_custody	shell	obtains ancestry for an owned span and maps the custody verdict to the archive refusal
 rust/crates/typed-model/src/replication.rs	advanced	shell	maps the answer of replication_w33_step::advance
 rust/crates/typed-model/src/replication.rs	affected	shell	intersects the closed units with those of the predecessor

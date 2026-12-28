@@ -206,9 +206,9 @@ mod tests {
 
     #[test]
     fn purge_refuses_malformed_recognized_answer_bodies() {
-        for body in [HELD_ENCODING.to_vec(), AGGREGATE_PAGE_ENCODING.to_vec()] {
-            assert!(is_recorded_body(&body));
-            assert!(recorded_erasure(&body).is_err());
+        for body in [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, LIVE_AGGREGATE_ENCODING] {
+            assert!(is_recorded_body(body));
+            assert!(recorded_erasure(body).is_err());
         }
     }
 
