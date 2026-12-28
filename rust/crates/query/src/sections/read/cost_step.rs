@@ -6,6 +6,84 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What a planner knew about a candidate's committed window before executing it.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+pub enum Estimate {
+    /// The complete signed count of committed entries in the window at the held cut, with erasure and valid time.
+    Exact(u64),
+    /// No count supports the choice. Never read as zero.
+    Withheld(Withheld),
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+pub enum Withheld {
+    /// A signed summary was negative or overflowed `u64`.
+    Unrepresentable,
+    /// The static candidate alone exceeded the speculative range allowance and executed without a count.
+    Uncosted,
+}
+
+/// Why the executed candidate won.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+pub enum Reason {
+    /// A contradictory window or a complete zero count. Nothing cheaper exists.
+    CompleteZero,
+    /// Least [`super::Cost`] among the costed candidates; ties keep the static preference.
+    LeastCost,
+    /// No comparison was possible, so the static preference executed.
+    StaticOrder,
+}
+
+/// An explainable physical choice. Operator telemetry only: not a bound on result bytes, IO or work.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+pub struct Choice {
+    pub estimate: Estimate,
+    pub reason: Reason,
+    /// Candidates whose complete window was opened and counted, including the winner.
+    pub costed: u16,
+    /// Candidates never counted: a contradictory window, a static seek executed directly, over the range allowance, after
+    /// the byte allowance ran out or after a complete zero.
+    /// Both counts saturate independently at the largest reportable value.
+    pub uncosted: u16,
+    /// Bytes charged to candidates that did not execute. Released before the winner ran; their IO remains spent.
+    pub discarded_bytes: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Choice {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.estimate == Estimate::Exact(0),
+        out.reason == Reason::CompleteZero,
+        out.costed == 0,
+        out.uncosted as int == narrow(candidates as int),
+        out.discarded_bytes == 0,
+    ))]
+    pub fn complete_zero(candidates: usize) -> Self {
+        Self {
+            estimate: Estimate::Exact(0), reason: Reason::CompleteZero, costed: 0,
+            uncosted: narrowed(candidates), discarded_bytes: 0,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.estimate == Estimate::Withheld(Withheld::Uncosted),
+        out.reason == Reason::StaticOrder,
+        out.costed == 0,
+        out.uncosted as int == narrow(candidates as int),
+        out.discarded_bytes == 0,
+    ))]
+    pub fn uncosted(candidates: usize) -> Self {
+        Self {
+            estimate: Estimate::Withheld(Withheld::Uncosted), reason: Reason::StaticOrder, costed: 0,
+            uncosted: narrowed(candidates), discarded_bytes: 0,
+        }
+    }
+}
+
 /// What becomes of a speculative step.
 pub enum Ended<T, E> {
     Kept(T),
@@ -78,13 +156,16 @@ pub(crate) fn may_cost(exhausted: bool, ranges: usize) -> bool {
         ScanReceipt::WholeTable
     } else {
         ScanReceipt::Seek {
-            higher_cost: costed >= 2 || (zero && uncosted != 0),
-            exhausted: !zero && uncosted != 0,
+            higher_cost: choice.costed >= 2 || (choice.reason is CompleteZero && choice.uncosted != 0),
+            exhausted: !(choice.reason is CompleteZero) && choice.uncosted != 0,
         }
     },
 ))]
-pub(super) fn scan_receipt(whole: bool, zero: bool, costed: u16, uncosted: u16) -> ScanReceipt {
+pub(super) fn scan_receipt(whole: bool, choice: &Choice) -> ScanReceipt {
     if whole { return ScanReceipt::WholeTable; }
+    let zero = matches!(choice.reason, Reason::CompleteZero);
+    let costed = choice.costed;
+    let uncosted = choice.uncosted;
     ScanReceipt::Seek {
         higher_cost: costed > 1 || (uncosted > 0 && zero),
         exhausted: uncosted > 0 && !zero,

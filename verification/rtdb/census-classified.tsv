@@ -28189,12 +28189,10 @@ rust/crates/query/src/scan_admission.rs	normalize	shell	Requires the table and a
 rust/crates/query/src/scan_admission.rs	require_table	shell	Checks the captured catalog and partition pins in the order locked by sql-pinned-capture.
 rust/crates/query/src/sections/read/cost.rs	admits_ranges	shell	Applies the remaining slot count returned by ranges_after only on admission.
 rust/crates/query/src/sections/read/cost.rs	begin	shell	Installs the ceiling computed from the current admission charge and records the mark.
-rust/crates/query/src/sections/read/cost.rs	complete_zero	shell	Builds the zero-cost choice with the candidate count saturated by narrowed.
 rust/crates/query/src/sections/read/cost.rs	default	shell	Initializes speculation with the published range and byte allowances.
 rust/crates/query/src/sections/read/cost.rs	end	shell	Lifts the ceiling, debits the allowance through without and applies the release or propagation returned by ended.
 rust/crates/query/src/sections/read/cost.rs	scan_receipt_from_choice	shell	Maps scan_receipt and the choice basis to plan enums, then sanitizes both strategies for the reader.
 rust/crates/query/src/sections/read/cost.rs	seek	shell	Widens the range count and packages the units and fetches returned by seek_cost.
-rust/crates/query/src/sections/read/cost.rs	uncosted	shell	Builds the static choice with the candidate count saturated by narrowed.
 rust/crates/query/src/side_indexes.rs	claim_providers	shell	lists the claim port of each plug-in
 rust/crates/query/src/side_indexes.rs	for_decisions	shell	keeps the kinds that serves_scan admits for a decision
 rust/crates/query/src/side_indexes.rs	functions	shell	reads the bound functions or the shared ones

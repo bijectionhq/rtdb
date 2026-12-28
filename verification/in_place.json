@@ -79775,6 +79775,8 @@
         "rtdb_query::sections::read::bound_step::read_entries": "rust/crates/query/src/sections/read/bound_step.rs",
         "rtdb_query::sections::read::bound_step::reports_parts": "rust/crates/query/src/sections/read/bound_step.rs",
         "rtdb_query::sections::read::bound_step::unit_exhausted": "rust/crates/query/src/sections/read/bound_step.rs",
+        "rtdb_query::sections::read::cost::cost_step::Choice::complete_zero": "rust/crates/query/src/sections/read/cost_step.rs",
+        "rtdb_query::sections::read::cost::cost_step::Choice::uncosted": "rust/crates/query/src/sections/read/cost_step.rs",
         "rtdb_query::sections::read::cost::cost_step::ceiling": "rust/crates/query/src/sections/read/cost_step.rs",
         "rtdb_query::sections::read::cost::cost_step::ended": "rust/crates/query/src/sections/read/cost_step.rs",
         "rtdb_query::sections::read::cost::cost_step::may_cost": "rust/crates/query/src/sections/read/cost_step.rs",
@@ -82716,6 +82718,20 @@
           "find": "pub(super) fn reports_parts(clocked: bool, parts: usize) -> bool {\n    clocked && parts > 0",
           "replace": "pub(super) fn reports_parts(clocked: bool, parts: usize) -> bool {\n    clocked",
           "defect": "Reports a join of which no part ran."
+        },
+        "seek_choice_complete_zero": {
+          "function": "rtdb_query::sections::read::cost::cost_step::Choice::complete_zero",
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "estimate: Estimate::Exact(0), reason: Reason::CompleteZero",
+          "replace": "estimate: Estimate::Exact(1), reason: Reason::CompleteZero",
+          "defect": "Reports an entry for a contradictory window."
+        },
+        "seek_choice_uncosted": {
+          "function": "rtdb_query::sections::read::cost::cost_step::Choice::uncosted",
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "estimate: Estimate::Withheld(Withheld::Uncosted), reason: Reason::StaticOrder",
+          "replace": "estimate: Estimate::Exact(0), reason: Reason::StaticOrder",
+          "defect": "Misreports an uncounted window as empty."
         },
         "cost_step_ceiling": {
           "function": "rtdb_query::sections::read::cost::cost_step::ceiling",

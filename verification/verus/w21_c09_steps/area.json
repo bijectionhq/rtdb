@@ -49,7 +49,9 @@
     "proof::cost_step::ranges_after": "rust/crates/query/src/sections/read/cost_step.rs",
     "proof::cost_step::scan_receipt": "rust/crates/query/src/sections/read/cost_step.rs",
     "proof::cost_step::seek_cost": "rust/crates/query/src/sections/read/cost_step.rs",
-    "proof::cost_step::without": "rust/crates/query/src/sections/read/cost_step.rs"
+    "proof::cost_step::without": "rust/crates/query/src/sections/read/cost_step.rs",
+    "proof::cost_step::Choice::complete_zero": "rust/crates/query/src/sections/read/cost_step.rs",
+    "proof::cost_step::Choice::uncosted": "rust/crates/query/src/sections/read/cost_step.rs"
   },
   "controls": {
     "w21_c09_idle_owner_session_failure": {
@@ -558,6 +560,40 @@
         {
           "file": "rust/crates/query/src/sections/read/cost_step.rs",
           "function": "without",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seek_choice_complete_zero": {
+      "defect": "Reports an entry for a contradictory window.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "estimate: Estimate::Exact(0), reason: Reason::CompleteZero",
+          "replace": "estimate: Estimate::Exact(1), reason: Reason::CompleteZero"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "function": "complete_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seek_choice_uncosted": {
+      "defect": "Misreports an uncounted window as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "estimate: Estimate::Withheld(Withheld::Uncosted), reason: Reason::StaticOrder",
+          "replace": "estimate: Estimate::Exact(0), reason: Reason::StaticOrder"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "function": "uncosted",
           "category": "postcondition not satisfied"
         }
       ]

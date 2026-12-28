@@ -32,63 +32,7 @@ pub const SPECULATIVE_RANGES: usize = MAX_ORDERED_PREFIXES;
 /// Bytes that opening alternatives after the static candidate may charge, cumulatively, including those later released.
 pub const SPECULATIVE_BYTES: u64 = 1 << 20;
 
-/// What a planner knew about a candidate's committed window before executing it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Estimate {
-    /// The complete signed count of committed entries in the window at the held cut, with erasure and valid time.
-    Exact(u64),
-    /// No count supports the choice. Never read as zero.
-    Withheld(Withheld),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Withheld {
-    /// A signed summary was negative or overflowed `u64`.
-    Unrepresentable,
-    /// The static candidate alone exceeded the speculative range allowance and executed without a count.
-    Uncosted,
-}
-
-/// Why the executed candidate won.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reason {
-    /// A contradictory window or a complete zero count. Nothing cheaper exists.
-    CompleteZero,
-    /// Least [`Cost`] among the costed candidates; ties keep the static preference.
-    LeastCost,
-    /// No comparison was possible, so the static preference executed.
-    StaticOrder,
-}
-
-/// An explainable physical choice. Operator telemetry only: not a bound on result bytes, IO or work.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Choice {
-    pub estimate: Estimate,
-    pub reason: Reason,
-    /// Candidates whose complete window was opened and counted, including the winner.
-    pub costed: u16,
-    /// Candidates never counted: a contradictory window, a static seek executed directly, over the range allowance, after
-    /// the byte allowance ran out or after a complete zero. `costed + uncosted` is the number of candidates.
-    pub uncosted: u16,
-    /// Bytes charged to candidates that did not execute. Released before the winner ran; their IO remains spent.
-    pub discarded_bytes: u64,
-}
-
-impl Choice {
-    pub fn complete_zero(candidates: usize) -> Self {
-        Self {
-            estimate: Estimate::Exact(0), reason: Reason::CompleteZero, costed: 0,
-            uncosted: cost_step::narrowed(candidates), discarded_bytes: 0,
-        }
-    }
-
-    pub fn uncosted(candidates: usize) -> Self {
-        Self {
-            estimate: Estimate::Withheld(Withheld::Uncosted), reason: Reason::StaticOrder, costed: 0,
-            uncosted: cost_step::narrowed(candidates), discarded_bytes: 0,
-        }
-    }
-}
+pub use cost_step::{Choice, Estimate, Reason, Withheld};
 
 /// Translate an RTDB [`Choice`] from speculative ordered-index
 /// costing into a closed, scope-safe [`PlanReceipt`].
@@ -98,9 +42,7 @@ pub(super) fn scan_receipt_from_choice(
     allow_cost_alternatives: bool,
     subsumed_by_whole_table: bool,
 ) -> PlanReceipt {
-    let cost_step::ScanReceipt::Seek { higher_cost, exhausted } = cost_step::scan_receipt(
-        subsumed_by_whole_table, choice.reason == Reason::CompleteZero, choice.costed, choice.uncosted,
-    ) else {
+    let cost_step::ScanReceipt::Seek { higher_cost, exhausted } = cost_step::scan_receipt(subsumed_by_whole_table, choice) else {
         return PlanReceipt::with_rejected(
             PlanDomain::Scan, PhysicalStrategy::WholeTableScan, SelectionBasis::DeclarativePreference,
             [RejectedCandidate::new(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost)],
@@ -196,7 +138,7 @@ impl Speculation {
 mod tests {
     use super::{
         AccessPredicate, Choice, Cost, Estimate, PhysicalStrategy, Reason, RejectedCandidate, RejectionReason,
-        SelectionBasis, Speculation, SPECULATIVE_BYTES, SPECULATIVE_RANGES, scan_receipt_from_choice,
+        SelectionBasis, Speculation, Withheld, SPECULATIVE_BYTES, SPECULATIVE_RANGES, scan_receipt_from_choice,
     };
     use rtdb_budget::admission::Admission;
     use rtdb_value::error::Result;
@@ -214,6 +156,18 @@ mod tests {
         fn charged(&self) -> u64 { self.charged }
         fn release(&mut self, bytes: u64) { self.charged = self.charged.saturating_sub(bytes); }
         fn ceiling(&mut self) -> &mut Option<u64> { &mut self.ceiling }
+    }
+
+    #[test]
+    fn a_saturated_candidate_count_does_not_turn_an_unknown_estimate_into_zero() {
+        let candidates = usize::from(u16::MAX) + 1;
+        let zero = Choice::complete_zero(candidates);
+        let unknown = Choice::uncosted(candidates);
+        assert_eq!((zero.estimate, zero.reason), (Estimate::Exact(0), Reason::CompleteZero));
+        assert_eq!((unknown.estimate, unknown.reason), (Estimate::Withheld(Withheld::Uncosted), Reason::StaticOrder));
+        for choice in [zero, unknown] {
+            assert_eq!((choice.costed, choice.uncosted, choice.discarded_bytes), (0, u16::MAX, 0));
+        }
     }
 
     #[test]
