@@ -299,7 +299,7 @@ impl FrameHeader {
     ))]
     pub fn address(&self, at: Lsn) -> Result<FrameAddress> {
         match self.coordinates() {
-            Ok(coordinates) => coordinates.address(at),
+            Ok(coordinates) => coordinates.address(rtdb_storage_encoding::coord::Lsn(at.0)),
             Err(refusal) => Err(refusal),
         }
     }

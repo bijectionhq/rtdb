@@ -5208,6 +5208,9 @@ name = "rtdb-frame-evidence"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "logkeeper-contract",
+ "logkeeper-law",
+ "logkeeper-proto",
  "rtdb-domain",
  "rtdb-history",
  "rtdb-storage-encoding",
@@ -6429,6 +6432,7 @@ name = "rtdb-seal-history"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "logkeeper-contract",
  "rtdb-history",
  "rtdb-storage-encoding",
  "rtdb-store",

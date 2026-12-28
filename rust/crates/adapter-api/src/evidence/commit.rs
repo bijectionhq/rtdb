@@ -6,21 +6,16 @@ use rtdb_frame_evidence::{
 };
 use rtdb_storage_encoding::{coord::Cut, hash::Digest};
 
-use rtdb_history::proof;
 use crate::v1::tables as proto;
 
-/// Absence means the original batch is the only evidence.
-pub fn to_wire(proof: &CommitProof) -> Option<proto::CommitProof> {
-    if *proof == CommitProof::default() { return None; }
-    let (links, successor, seal, held) = proof.encode();
-    let parts = [successor.as_slice(), seal.as_slice(), held.as_slice()];
-    let bytes = proof::encode(parts.into_iter().chain(links.iter().map(Vec::as_slice)));
-    Some(proto::CommitProof { kind: proof::COMMIT_PATH_V1, bytes: bytes.into() })
+/// Logkeeper's portable commit evidence, as it travels.
+pub fn to_wire(proof: &CommitProof) -> proto::CommitProof {
+    proto::CommitProof { kind: proof.kind as u32, bytes: proof.bytes.clone() }
 }
 
-/// Decoding verifies nothing: [`CommitProof::verify`] does.
-pub fn from_wire(wire: Option<&proto::CommitProof>) -> Result<CommitProof, Invalid> {
-    CommitProof::from_envelope(envelope(wire))
+/// Absence means the original batch is the only evidence. Decoding verifies nothing: [`CommitProof::verify`] does.
+pub fn from_wire(wire: Option<&proto::CommitProof>) -> Result<Option<CommitProof>, Invalid> {
+    wire.map(|wire| CommitProof::from_wire(wire.kind, wire.bytes.clone()).ok_or(Invalid::Malformed)).transpose()
 }
 
 fn envelope(wire: Option<&proto::CommitProof>) -> Option<CommitEnvelope<'_>> {
@@ -35,26 +30,19 @@ pub(super) fn verify_at(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_frame_evidence::commit_proof::MAX_HELD_BYTES;
+    use rtdb_frame_evidence::commit_proof::ProofKind;
 
     use super::*;
 
     #[test]
-    fn only_empty_commit_evidence_can_be_omitted() {
-        let empty = CommitProof::default();
-        assert_eq!(to_wire(&empty), None);
-        assert_eq!(from_wire(None), Ok(empty.clone()));
-        let path = |fields: &[&[u8]]| proto::CommitProof {
-            kind: proof::COMMIT_PATH_V1, bytes: proof::encode(fields.iter().copied()).into(),
-        };
+    fn absent_evidence_stays_absent_and_unknown_or_empty_evidence_is_malformed() {
+        assert_eq!(from_wire(None), Ok(None));
+        let proof = CommitProof { kind: ProofKind::Append, bytes: bytes::Bytes::from_static(b"votes") };
+        assert_eq!(from_wire(Some(&to_wire(&proof))), Ok(Some(proof)));
         for wire in [
             proto::CommitProof::default(),
-            proto::CommitProof::batch(&[0; 16], &[1], &[]),
-            path(&[&[], &[], &[]]),
-            path(&[&[1], &[], &[]]),
-            path(&[&[], &[1], &[]]),
-            path(&[&[], &[], &[], &[]]),
-            path(&[&[], &[], &vec![0; MAX_HELD_BYTES + 1]]),
+            proto::CommitProof { kind: ProofKind::Append as u32, bytes: bytes::Bytes::new() },
+            proto::CommitProof { kind: 3, bytes: bytes::Bytes::from_static(b"votes") },
         ] {
             assert_eq!(from_wire(Some(&wire)), Err(Invalid::Malformed));
         }

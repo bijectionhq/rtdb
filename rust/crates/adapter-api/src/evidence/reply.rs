@@ -133,7 +133,7 @@ impl<'a> ReplyVerifier<'a> {
             return Err(Invalid::Malformed.anomaly());
         }
         let frame = SealedFrame::decode_birth(
-            id, genesis, seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
+            id, genesis, seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.tags,
         ).map_err(Invalid::anomaly)?;
         self.admit_writer(&frame)?;
         let birth = frame.birth(&AlignedFacts)?;

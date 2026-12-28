@@ -448,8 +448,8 @@ mod tests {
     use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, hiding_digest, record_leaf};
     use {logkeeper_contract::{
     BatchSeal, Caller, ClusterId, Checkpoint, CheckpointEvidence, LogId, LogRef, ScopeId, ED25519, FenceCertificate,
-    IdentitySignature, IdentitySigner, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NO_ROOT, NodeId, PlainBatch, GroupId,
-    OwnerGroup, PositionState, Role, SignKind, SignedPosition, Signer, StoreIncarnation, ZERO_NONCE, Zone, chain_base, plain_root,
+    IdentitySignature, IdentitySigner, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NO_ROOT, NodeId, GroupId,
+    OwnerGroup, PositionState, Role, SignKind, SignedPosition, Signer, StoreIncarnation, ZERO_NONCE, Zone, chain_base, batch_digest,
     verify_signature,
 }, rtdb_domain::lapse::ClockBounds, logkeeper_proto::{Predecessor, SegmentGenesis}};
     use rtdb_value::timestamp::Timestamp;
@@ -576,10 +576,10 @@ mod tests {
         let opening = FrameOpening { header, record_leaf: leaf };
         let commit = opening.commitment().unwrap();
         let at = Lsn(version);
-        let root = plain_root(at, [commit].into_iter()).unwrap();
+        let root = batch_digest(at, [commit].into_iter()).unwrap();
         let chain = chain_base(genesis.id());
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(version - 1), chain, chain, root, at);
-        let path = PlainBatch::new(seal, vec![commit]).unwrap().path(at).unwrap();
+        let path = crate::writer_evidence::BatchOpening { index: 0, tags: vec![commit] };
         SealedFrame { genesis, seal, opening, path }
     }
 

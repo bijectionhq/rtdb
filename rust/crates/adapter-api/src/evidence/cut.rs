@@ -109,7 +109,7 @@ fn signed_tip(signed: &proto::SignedCut, segment: &CertifiedSegment, seal: &[u8]
     }
     let (last, commit) = match &signed.frame {
         Some(frame) => segment.signed_versions(
-            seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
+            seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.tags,
         ),
         None => segment.signed_version_floor(seal),
     }.map_err(Invalid::anomaly)?;

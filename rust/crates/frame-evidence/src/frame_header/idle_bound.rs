@@ -492,7 +492,7 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
             decreases votes@.len() - k,
         ))]
         while k < votes.len() {
-            let Some(wider) = under.union(votes[k].clock_bounds) else {
+            let Some(wider) = under.union(super::idle::rtdb_bounds(votes[k].clock_bounds)) else {
                 #[cfg(verus_keep_ghost)]
                 proof! { assert(!rounds@[i as int].stamps.stamps@[k as int].clock_bounds.valid()); }
                 return None;
@@ -520,7 +520,7 @@ mod tests {
     fn vote(keeper: u128, accepted: u64, chain: u8) -> SignedPosition {
         SignedPosition {
             keeper: KeeperId(keeper), store: StoreIncarnation(keeper), state: PositionState::Open, accepted: Lsn(accepted),
-            chain: [chain; 32], at_us: 1, clock_bounds: ClockBounds::EXACT, nonce: ZERO_NONCE,
+            chain: [chain; 32], at_us: 1, clock_bounds: super::super::idle::keeper_bounds(ClockBounds::EXACT), nonce: ZERO_NONCE,
             signature: IdentitySignature::new(logkeeper_contract::SignerCredential::CertChain(vec![vec![1]]), 0x0403, vec![1]).unwrap(),
         }
     }

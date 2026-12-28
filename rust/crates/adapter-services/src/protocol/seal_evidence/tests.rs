@@ -1240,7 +1240,7 @@ mod birth_cut {
             certificate: None,
             frame: Some(proto::FrameEvidence {
                 header: opening.header.encode().unwrap().into(), record_leaf: Bytes::from_static(&[5; 32]),
-                batch_index: 0, siblings: Vec::new(),
+                batch_index: 0, tags: Vec::new(),
             }),
         }
     }
@@ -1562,7 +1562,7 @@ mod audited_page {
         proto::owner_frame::Sealed {
             sealed: Some(seal_evidence(segment, Some(&batch), proto::SealKind::Exact)),
             frame: Some(proto::FrameEvidence {
-                header: opening.header.encode().unwrap().into(), record_leaf: wire(&opening.record_leaf), batch_index: 0, siblings: Vec::new(),
+                header: opening.header.encode().unwrap().into(), record_leaf: wire(&opening.record_leaf), batch_index: 0, tags: Vec::new(),
             }),
         }
     }

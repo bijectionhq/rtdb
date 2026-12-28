@@ -1,29 +1,30 @@
 //! Base vocabulary for facts projected from one authenticated frame.
 
-use {logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, Replication}, logkeeper_proto::SegmentGenesis};
-use rtdb_storage_encoding::coord::Version;
+use {logkeeper_contract::{BatchSeal, Lsn, Replication}, logkeeper_proto::SegmentGenesis};
+use rtdb_storage_encoding::coord::{Lsn as HomeLsn, Version};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::certificate::Invalid;
+use crate::writer_evidence::BatchOpening;
 use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
 
 /// A signed opening bound to the position at which the writer sealed it.
 #[derive(Debug)]
 pub struct VerifiedOpening {
-    at: Lsn,
+    at: HomeLsn,
     opening: FrameOpening,
 }
 
 impl VerifiedOpening {
     pub fn verify(
-        at: Lsn, opening: FrameOpening, genesis: &SegmentGenesis, seal: &BatchSeal, path: &PlainCommitmentPath,
+        at: Lsn, opening: FrameOpening, genesis: &SegmentGenesis, seal: &BatchSeal, path: &BatchOpening,
         replication: Replication,
     ) -> std::result::Result<Self, Invalid> {
         crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at, replication)?;
-        Ok(Self { at, opening })
+        Ok(Self { at: HomeLsn(at.0), opening })
     }
 
-    pub fn at(&self) -> Lsn { self.at }
+    pub fn at(&self) -> HomeLsn { self.at }
 
     pub fn opening(&self) -> &FrameOpening { &self.opening }
     pub fn into_opening(self) -> FrameOpening { self.opening }
@@ -45,7 +46,7 @@ pub enum FenceTime {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestoreCommitment {
-    pub at: Lsn,
+    pub at: HomeLsn,
     pub version: Version,
     pub digest: [u8; 32],
 }

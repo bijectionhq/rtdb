@@ -30,7 +30,7 @@ pub fn verify_at(
     verifier: &dyn ProofVerifier, proof: Option<CommitEnvelope<'_>>, cut: Cut, header_digest: Digest,
 ) -> Result<CommitEvidence, Invalid> {
     let envelope = proof.map(|p| (p.kind, p.bytes.len()));
-    if !commit_proof::admits_envelope(envelope, rtdb_history::proof::COMMIT_PATH_V1) {
+    if !commit_proof::admits_envelope(envelope, commit_proof::ProofKind::Append as u32) {
         return Err(Invalid::Malformed);
     }
     let verified = verifier.verify(proof)?;
@@ -44,13 +44,15 @@ pub fn verify_at(
 mod tests {
     use super::*;
 
+    const APPEND: u32 = commit_proof::ProofKind::Append as u32;
+
     struct Frame;
 
     impl ProofVerifier for Frame {
         fn verify(&self, proof: Option<CommitEnvelope<'_>>) -> Result<VerifiedCommit, Invalid> {
             let evidence = match proof {
                 None => CommitEvidence::CertifiedWriter,
-                Some(CommitEnvelope { kind: rtdb_history::proof::COMMIT_PATH_V1, bytes: [4, 5] }) => CommitEvidence::KeeperQuorum,
+                Some(CommitEnvelope { kind: APPEND, bytes: [4, 5] }) => CommitEvidence::KeeperQuorum,
                 Some(_) => return Err(Invalid::Seal),
             };
             Ok(VerifiedCommit { cut: Cut::new([1; 16], 7), header_digest: [2; 32], evidence })
@@ -77,7 +79,7 @@ mod tests {
 
     #[test]
     fn supplied_path_keeps_its_grade_only_for_the_verified_header() {
-        let proof = Some(CommitEnvelope { kind: rtdb_history::proof::COMMIT_PATH_V1, bytes: &[4, 5] });
+        let proof = Some(CommitEnvelope { kind: APPEND, bytes: &[4, 5] });
         let cut = Cut::new([1; 16], 7);
         assert_eq!(verify_at(&Frame, proof, cut, [2; 32]), Ok(CommitEvidence::KeeperQuorum));
         assert_eq!(verify_at(&Frame, proof, cut, [3; 32]), Err(Invalid::Ack));
@@ -86,8 +88,8 @@ mod tests {
     #[test]
     fn bad_additional_evidence_never_falls_back_to_the_frame() {
         let check = |kind, bytes: &[u8]| verify_at(&Frame, Some(CommitEnvelope { kind, bytes }), Cut::new([1; 16], 7), [2; 32]);
-        assert_eq!(check(rtdb_history::proof::BATCH_V1, &[1]), Err(Invalid::Malformed));
-        assert_eq!(check(rtdb_history::proof::COMMIT_PATH_V1, &[]), Err(Invalid::Malformed));
-        assert_eq!(check(rtdb_history::proof::COMMIT_PATH_V1, &[1]), Err(Invalid::Seal));
+        assert_eq!(check(commit_proof::ProofKind::Loss as u32, &[1]), Err(Invalid::Malformed));
+        assert_eq!(check(APPEND, &[]), Err(Invalid::Malformed));
+        assert_eq!(check(APPEND, &[1]), Err(Invalid::Seal));
     }
 }

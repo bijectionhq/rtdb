@@ -359,7 +359,9 @@ LOGKEEPER_BAND_ONE = {
     ('dev', 'rtdb-writer'): {'logkeeper', 'logkeeper-testkit'},
     ('normal', 'rtdb-deploy'): {'logkeeper'},
     ('normal', 'rtdb-dr-recovery'): {'logkeeper-contract', 'logkeeper-proto'},
+    ('normal', 'rtdb-frame-evidence'): {'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto'},
     ('normal', 'rtdb-identity'): {'logkeeper-contract', 'logkeeper-pki'},
+    ('normal', 'rtdb-seal-history'): {'logkeeper-contract'},
 }
 # The documented list concerns the log contract. Key custody has one owner across all bands.
 LOG_CONTRACT_QUARANTINE = {

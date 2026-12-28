@@ -6,7 +6,7 @@
 use std::{future::Future, io, sync::{Arc, mpsc}};
 
 use bijection_effects::{Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
-use logkeeper::{Clock as _, ClusterId, GroupId, GroupRef, OwnerGroup};
+use logkeeper::{ClusterId, GroupId, GroupRef, LogBackend as _, OwnerGroup};
 use logkeeper_local::{Key32, LocalConfig, LocalError, LocalLog};
 use crate::InstallationId;
 use rtdb_value::timestamp::Timestamp;
@@ -212,12 +212,9 @@ impl Client {
     }
 
     pub fn clock(&self) -> io::Result<ClockReading> {
-        let (signed, withheld) = self.run(|log| async move {
-            let signed = log.witness(log.group_ref()).await;
-            (signed, log.withheld_clock())
-        })?;
-        let time = signed.map_err(io::Error::other)?.time;
-        Ok(ClockReading { now: Timestamp(time.lo), withheld: withheld.map(|at| Timestamp(at.as_micros())) })
+        let (time, withheld) = self.run(|log| async move { (log.trusted_time().await, log.withheld_clock()) })?;
+        let now = i64::try_from(time.map_err(io::Error::other)?.bound_us).map_err(io::Error::other)?;
+        Ok(ClockReading { now: Timestamp(now), withheld: withheld.map(|at| Timestamp(at.as_micros())) })
     }
 
     pub fn stopwatch(&self) -> io::Result<Stopwatch> {

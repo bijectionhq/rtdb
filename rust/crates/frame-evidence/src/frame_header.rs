@@ -3,8 +3,9 @@
 #![allow(unexpected_cfgs)]
 
 use sha2::{Digest as _, Sha256};
-use {logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, PlainCommitmentPath, SegmentHeader, SegmentId}, logkeeper_proto::SegmentGenesis};
+use {logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, SegmentHeader, SegmentId}, logkeeper_proto::SegmentGenesis};
 use std::collections::BTreeMap;
+use crate::writer_evidence::BatchOpening;
 use rtdb_history::lineage::Birth;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
@@ -197,7 +198,7 @@ pub fn derive_idle_witness(
         if !header.log_ref.same_log(&genesis.log_ref) {
             return None;
         }
-        let bound = judge.append_bound(&round.stamps, header, floor).ok()?;
+        let bound = judge.append_bound(&round.stamps, header, floor)?;
         folded.push(idle_bound::Folded { through: round.through, segment, bound });
     }
     let older: Vec<SegmentId> = tail.into_iter().flat_map(|tail| tail.keys().copied()).collect();
@@ -312,14 +313,19 @@ impl FrameOpening {
 
     /// Checks the writer's seal and this opening at the supplied position in the named segment.
     pub fn matches_seal(
-        &self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn, path: &PlainCommitmentPath,
+        &self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn, path: &BatchOpening,
         replication: logkeeper_contract::Replication,
     ) -> Result<bool> {
         let commitment = self.commitment()?;
         Ok(crate::writer_evidence::sealed_at(
             self.header.segment().0, genesis.id().0, self.batch_position(genesis, seal, path.index).map(|position| position.0), at.0,
             genesis.well_formed_with_replication(replication), &commitment,
-            |commitment| seal.verifies_plain_commitment_with_replication(&genesis.header(), at, commitment, path, replication),
+            |commitment| {
+                let header = genesis.header();
+                path.opens(seal, commitment)
+                    && header.well_formed_with_replication(replication)
+                    && logkeeper_contract::signed_seals::within(seal, header.base, header.last_allowed, header.id(), &header.segment_key)
+            },
         ))
     }
 }
@@ -585,8 +591,8 @@ mod tests {
 
     fn verified_test_opening(mut header: FrameHeader, at: Lsn) -> crate::frame_facts::VerifiedOpening {
         use {logkeeper_contract::{
-    ClusterId, LogId, LogRef, ScopeId, KeeperId, LOG_FORMAT, Member, NodeId, PlainBatch, GroupId, OwnerGroup, Signer, Zone,
-    chain_base, plain_root,
+    ClusterId, LogId, LogRef, ScopeId, KeeperId, LOG_FORMAT, Member, NodeId, GroupId, OwnerGroup, Signer, Zone,
+    chain_base, batch_digest,
 }, logkeeper_proto::Predecessor};
 
         let signer = Signer::from_seed(&[1; 32]);
@@ -608,10 +614,10 @@ mod tests {
         next.segment = genesis.id();
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let commit = opening.commitment().unwrap();
-        let root = plain_root(at, [commit].into_iter()).unwrap();
+        let root = batch_digest(at, [commit].into_iter()).unwrap();
         let chain = chain_base(genesis.id());
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(at.0 - 1), chain, chain, root, at);
-        let path = PlainBatch::new(seal, vec![commit]).unwrap().path(at).unwrap();
+        let path = crate::writer_evidence::BatchOpening { index: 0, tags: vec![commit] };
         crate::frame_facts::VerifiedOpening::verify(at, opening, &genesis, &seal, &path, logkeeper_contract::Replication::Standard).unwrap()
     }
 

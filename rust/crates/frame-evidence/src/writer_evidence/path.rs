@@ -83,7 +83,7 @@ pub open spec fn step(start: BatchEnd, path: Seq<VerifiedSeal>, i: int) -> bool 
             let prev = path[i - 1].value();
             &&& next.last == prev.last
             &&& next.previous_last == prev.previous_last && next.previous == prev.previous
-            &&& next.chain == prev.chain && next.plain_root == prev.plain_root
+            &&& next.chain == prev.chain && next.batch_digest == prev.batch_digest
         })
 }
 
@@ -106,7 +106,7 @@ pub open spec fn same_batch(a: VerifiedSeal, b: VerifiedSeal) -> bool {
     &&& a.tip() == b.tip()
     &&& a.value().previous_last == b.value().previous_last
     &&& a.value().previous == b.value().previous
-    &&& a.value().plain_root == b.value().plain_root
+    &&& a.value().batch_digest == b.value().batch_digest
 }
 
 // The boundary can be supplied by a birth or the previous owner. Only
@@ -197,7 +197,7 @@ pub open spec fn at_checkpoint(
             &&& c.commit.0 >= through.0
             &&& c.last == through && c.chain == chain
             &&& c.previous_last == b.previous_last && c.previous == b.previous
-            &&& c.plain_root == b.plain_root
+            &&& c.batch_digest == b.batch_digest
         },
     }
 }
@@ -381,7 +381,7 @@ impl VerifiedSeal {
             let b = other.value();
             if a.last == b.last {
                 a.previous_last != b.previous_last || a.previous != b.previous
-                    || a.chain != b.chain || a.plain_root != b.plain_root
+                    || a.chain != b.chain || a.batch_digest != b.batch_digest
             } else if b.previous_last == a.last {
                 b.previous != a.chain
             } else if a.previous_last == b.last {
@@ -493,7 +493,7 @@ mod tests {
     fn batch(segment: u128, start: u64, end: u64, previous: u8, commit: u64) -> VerifiedBatch {
         let seal = BatchSeal {
             previous_last: Lsn(start), last: Lsn(end), commit: Lsn(commit),
-            previous: [previous; 32], chain: [2; 32], plain_root: [3; 32], signature: Signature([4; 64]),
+            previous: [previous; 32], chain: [2; 32], batch_digest: [3; 32], signature: Signature([4; 64]),
         };
         VerifiedBatch { database: [5; 16], seal: VerifiedSeal { segment: SegmentId(segment), seal } }
     }

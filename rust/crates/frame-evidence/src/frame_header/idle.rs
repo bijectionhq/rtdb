@@ -42,19 +42,35 @@ impl RoundJudge<'_> {
     pub(super) fn asked_bound(self, stamps: &Stamps, segment: &SegmentHeader, floor: ClockBounds) -> Option<SafeLowerBound> {
         let nonce = stamps.nonce.as_ref()?;
         let bounds = match self {
-            Self::Fresh(verifier) => stamps.offline_bounds(segment, nonce, verifier, floor),
-            Self::Kept(verifier) => stamps.offline_bounds_kept(segment, nonce, verifier, floor),
+            Self::Fresh(verifier) => stamps.offline_bounds(segment, nonce, verifier, keeper_bounds(floor)),
+            Self::Kept(verifier) => stamps.offline_bounds_kept(segment, nonce, verifier, keeper_bounds(floor)),
         };
-        Some(bounds.ok()?.lower_bound())
+        rtdb_lower_bound(bounds.ok()?.lower_bound())
     }
 
     /// The lower bound of an append's round, which answers no nonce.
-    pub(super) fn append_bound(self, stamps: &Stamps, segment: &SegmentHeader, floor: ClockBounds) -> ReadResult<SafeLowerBound> {
-        match self {
-            Self::Fresh(verifier) => stamps.append_lower_bound(segment, verifier, floor),
-            Self::Kept(verifier) => stamps.append_lower_bound_kept(segment, verifier, floor),
-        }
+    pub(super) fn append_bound(self, stamps: &Stamps, segment: &SegmentHeader, floor: ClockBounds) -> Option<SafeLowerBound> {
+        let bound = match self {
+            Self::Fresh(verifier) => stamps.append_lower_bound(segment, verifier, keeper_bounds(floor)),
+            Self::Kept(verifier) => stamps.append_lower_bound_kept(segment, verifier, keeper_bounds(floor)),
+        };
+        rtdb_lower_bound(bound.ok()?)
     }
+}
+
+/// Logkeeper's form of an RTDB clock policy, which its stamp checks take.
+pub(super) fn keeper_bounds(bounds: ClockBounds) -> logkeeper_law::ClockBounds {
+    logkeeper_law::ClockBounds { max_behind_us: bounds.max_behind_us, max_ahead_us: bounds.max_ahead_us, max_rate_ppm: bounds.max_rate_ppm }
+}
+
+/// RTDB's form of the clock bounds that a keeper signed.
+pub(super) fn rtdb_bounds(bounds: logkeeper_law::ClockBounds) -> ClockBounds {
+    ClockBounds { max_behind_us: bounds.max_behind_us, max_ahead_us: bounds.max_ahead_us, max_rate_ppm: bounds.max_rate_ppm }
+}
+
+/// RTDB's form of a lower bound that Logkeeper widened, none where its bounds are not valid.
+fn rtdb_lower_bound(bound: logkeeper_law::SafeLowerBound) -> Option<SafeLowerBound> {
+    SafeLowerBound::from_widened(bound.as_micros(), rtdb_bounds(bound.clock_bounds()))
 }
 
 /// One round of signed positions, referring to its membership by the segment ID in its stamps.
@@ -263,7 +279,7 @@ fn signed(
             accepted: Lsn(vote.accepted),
             chain: vote.chain,
             at_us: vote.at_us,
-            clock_bounds: ClockBounds::from_be_bytes(vote.clock_bounds).ok_or_else(malformed)?,
+            clock_bounds: keeper_bounds(ClockBounds::from_be_bytes(vote.clock_bounds).ok_or_else(malformed)?),
             nonce,
             signature: IdentitySignature::new(credential, vote.scheme, vote.signature.into_bytes()).map_err(|_| malformed())?,
         })

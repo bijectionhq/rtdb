@@ -32,7 +32,7 @@ pub struct Frame<'a> {
     pub header: &'a [u8],
     pub record_leaf: [u8; 32],
     pub index: u64,
-    pub siblings: &'a [[u8; 32]],
+    pub tags: &'a [[u8; 32]],
 }
 
 /// A logical version can differ from its physical slot after an import.
@@ -53,7 +53,7 @@ impl Frame<'_> {
     }
 
     fn placed(&self) -> Result<OpenedFrame, Invalid> {
-        let opened = self.segment.open_frame(self.batch, self.header, self.record_leaf, self.index, self.siblings)?;
+        let opened = self.segment.open_frame(self.batch, self.header, self.record_leaf, self.index, self.tags)?;
         if !step::stands_in_batch(self.batch.previous_end(), self.index, opened.at, self.batch.end()) {
             return Err(Invalid::Seal);
         }

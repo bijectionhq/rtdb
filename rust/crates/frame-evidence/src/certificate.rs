@@ -27,12 +27,13 @@ use certificate_w32_step::{self as page_step, EmbeddedCut, Turn};
 
 pub use logkeeper_contract::EvidenceVerifier;
 
-use {logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentId}, logkeeper_proto::SegmentGenesis};
+use {logkeeper_contract::{BatchSeal, Lsn, SegmentId}, logkeeper_proto::SegmentGenesis};
 use rtdb_storage_encoding::coord::{HOME_OWNER, Lsn as HomeLsn, Version};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use rtdb_domain::cell::CellRange;
 
 use crate::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, is_local_cell};
+use crate::writer_evidence::BatchOpening;
 use crate::writer_evidence::authenticate_frame;
 use crate::commit::{CommitEnvelope, ProofVerifier, VerifiedCommit};
 
@@ -131,7 +132,7 @@ pub struct SealedFrame {
     pub genesis: SegmentGenesis,
     pub seal: BatchSeal,
     pub opening: FrameOpening,
-    pub path: PlainCommitmentPath,
+    pub path: BatchOpening,
 }
 
 struct FrameVerifier<'a> {
@@ -141,15 +142,22 @@ struct FrameVerifier<'a> {
 
 impl ProofVerifier for FrameVerifier<'_> {
     fn verify(&self, proof: Option<CommitEnvelope<'_>>) -> Result<VerifiedCommit, Invalid> {
-        let proof = crate::commit_proof::CommitProof::from_envelope(proof)?;
         let frame = self.frame;
         let header = &frame.opening.header;
         let at = frame.position()?;
-        let version = header.coordinates().and_then(|line| line.version(at)).map_err(|_| Invalid::Malformed)?;
+        let version = header.coordinates().and_then(|line| line.version(HomeLsn(at.0))).map_err(|_| Invalid::Malformed)?;
+        let evidence = match proof {
+            None => crate::commit_proof::writer_only(&frame.genesis, &frame.seal, at)?,
+            Some(envelope) => {
+                let proof = crate::commit_proof::CommitProof::from_wire(envelope.kind, bytes::Bytes::copy_from_slice(envelope.bytes))
+                    .ok_or(Invalid::Malformed)?;
+                proof.verify(&frame.genesis, &frame.seal, self.trust)?
+            }
+        };
         Ok(VerifiedCommit {
             cut: rtdb_storage_encoding::coord::Cut::new(frame.genesis.log_ref.log.0.to_be_bytes(), version.0),
             header_digest: header.digest(),
-            evidence: proof.verify(&frame.genesis, &frame.seal, at, self.trust)?,
+            evidence,
         })
     }
 }
@@ -171,7 +179,7 @@ pub struct OpenedFrame {
 }
 
 impl OpenedFrame {
-    pub(crate) fn from_authenticated(at: Lsn, header: FrameHeader, database: [u8; 16]) -> Result<Self, Invalid> {
+    pub(crate) fn from_authenticated(at: HomeLsn, header: FrameHeader, database: [u8; 16]) -> Result<Self, Invalid> {
         let version = header.coordinates().and_then(|coordinates| coordinates.version(at)).map_err(|_| Invalid::Malformed)?.0;
         Ok(Self { at: at.0, version, header, database })
     }
@@ -221,37 +229,37 @@ impl CertifiedSegment {
         crate::writer_evidence::VerifiedSeal::verify(&self.0, &seal).map_err(|_| Invalid::Seal)?;
         let lowest = FrameCoordinates::default();
         let version = |at| lowest.version(at).map_err(|_| Invalid::Malformed);
-        Ok((version(seal.last)?, version(seal.commit)?))
+        Ok((version(HomeLsn(seal.last.0))?, version(HomeLsn(seal.commit.0))?))
     }
 
     /// The versions of the end of the batch `seal` signs and of the commit signed with it. The other arguments
     /// open one frame of that batch. A hosted log keeps one distance between its positions and its versions, so the frame's
     /// header states it for both. The log of an embedded database keeps none, and its segments are refused.
     pub fn signed_versions<S: AsRef<[u8]>>(
-        &self, seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
+        &self, seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, tags: &[S],
     ) -> Result<(Version, Version), Invalid> {
         self.require_hosted()?;
         let seal = BatchSeal::decode(seal).ok_or(Invalid::Malformed)?;
-        let (opening, path) = decode_opening(header, record_leaf, batch_index, siblings, FrameHeader::decode)?;
+        let (opening, path) = decode_opening(header, record_leaf, batch_index, tags, FrameHeader::decode)?;
         let opened = SealedFrame { genesis: self.0.clone(), seal, opening, path }.verified_opening()?;
         let header = &opened.opening().header;
         if header.requires_extension() { return Err(Invalid::FrameExtensionUnsupported); }
         let line = header.coordinates().and_then(|coordinates| coordinates.require_aligned()).map_err(|_| Invalid::Malformed)?;
         let version = |at| line.version(at).map_err(|_| Invalid::Malformed);
-        Ok((version(seal.last)?, version(seal.commit)?))
+        Ok((version(HomeLsn(seal.last.0))?, version(HomeLsn(seal.commit.0))?))
     }
 }
 
 /// The frame opening and batch path that wire fields carry. Decoding verifies nothing.
 fn decode_opening<S: AsRef<[u8]>>(
-    header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
+    header: &[u8], record_leaf: &[u8], batch_index: u64, tags: &[S],
     decode: impl FnOnce(&[u8]) -> rtdb_value::error::Result<FrameHeader>,
-) -> Result<(FrameOpening, PlainCommitmentPath), Invalid> {
+) -> Result<(FrameOpening, BatchOpening), Invalid> {
     let header = decode(header).map_err(|_| Invalid::Malformed)?;
     let record_leaf = record_leaf.try_into().map_err(|_| Invalid::Malformed)?;
-    let siblings = siblings.iter().map(|sibling| sibling.as_ref().try_into().map_err(|_| Invalid::Malformed))
+    let tags = tags.iter().map(|sibling| sibling.as_ref().try_into().map_err(|_| Invalid::Malformed))
         .collect::<Result<Vec<[u8; 32]>, _>>()?;
-    Ok((FrameOpening { header, record_leaf }, PlainCommitmentPath { index: batch_index, siblings }))
+    Ok((FrameOpening { header, record_leaf }, BatchOpening { index: batch_index, tags }))
 }
 
 /// Refuses a segment that another replication policy than that of `trust` wrote. Whoever goes on to call it invalid asks this
@@ -275,20 +283,20 @@ impl SealedFrame {
     /// leaf and the frame's path in the batch. The birth record is a frame of its own version too, and [`Self::open`]
     /// checks its place.
     pub fn decode<S: AsRef<[u8]>>(
-        segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
+        segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, tags: &[S],
     ) -> Result<Self, Invalid> {
-        Self::decode_with(segment_id, genesis, seal, header, record_leaf, batch_index, siblings, FrameHeader::decode)
+        Self::decode_with(segment_id, genesis, seal, header, record_leaf, batch_index, tags, FrameHeader::decode)
     }
 
     /// The singleton birth opens with the genesis header codec.
     pub fn decode_birth<S: AsRef<[u8]>>(
-        segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
+        segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, tags: &[S],
     ) -> Result<Self, Invalid> {
-        Self::decode_with(segment_id, genesis, seal, header, record_leaf, batch_index, siblings, FrameHeader::decode_genesis)
+        Self::decode_with(segment_id, genesis, seal, header, record_leaf, batch_index, tags, FrameHeader::decode_genesis)
     }
 
     fn decode_with<S: AsRef<[u8]>>(
-        segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
+        segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, tags: &[S],
         decode: impl FnOnce(&[u8]) -> rtdb_value::error::Result<FrameHeader>,
     ) -> Result<Self, Invalid> {
         let segment = SegmentId(u128::from_be_bytes(segment_id.try_into().map_err(|_| Invalid::Malformed)?));
@@ -300,7 +308,7 @@ impl SealedFrame {
             return Err(Invalid::Malformed);
         }
         let seal = BatchSeal::decode(seal).ok_or(Invalid::Malformed)?;
-        let (opening, path) = decode_opening(header, record_leaf, batch_index, siblings, decode)?;
+        let (opening, path) = decode_opening(header, record_leaf, batch_index, tags, decode)?;
         Ok(Self { genesis, seal, opening, path })
     }
 
@@ -333,7 +341,7 @@ impl SealedFrame {
     pub fn committed(
         &self, proof: &crate::commit_proof::CommitProof, trust: &dyn EvidenceVerifier,
     ) -> Result<crate::writer_evidence::CommitEvidence, Invalid> {
-        proof.verify(&self.genesis, &self.seal, self.position()?, trust)
+        proof.verify(&self.genesis, &self.seal, trust)
     }
 
     pub fn verified_opening(&self) -> Result<crate::frame_facts::VerifiedOpening, Invalid> {
@@ -401,7 +409,7 @@ impl SealedFrame {
             FrameHeader::Extension { .. } => return Err(Invalid::FrameExtensionUnsupported),
             FrameHeader::Genesis { birth, .. } => self.require_birth_place(*birth)?,
         }
-        OpenedFrame::from_authenticated(at, header, self.genesis.log_ref.log.0.to_be_bytes())
+        OpenedFrame::from_authenticated(HomeLsn(at.0), header, self.genesis.log_ref.log.0.to_be_bytes())
     }
 }
 
@@ -649,8 +657,8 @@ mod tests {
     use {logkeeper_contract::{
     BatchSeal, Caller, Checkpoint, CheckpointEvidence, ClusterId, FenceCertificate, LogId, LogRef, ScopeId, ED25519,
     IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NodeId,
-    PlainCommitmentPath, GroupId, OwnerGroup, PositionState, Replication, SegmentHeader, SegmentId, SignKind, SignedPosition,
-    Signer, ZERO_NONCE, Zone, plain_root, verify_signature,
+    BatchOpening, GroupId, OwnerGroup, PositionState, Replication, SegmentHeader, SegmentId, SignKind, SignedPosition,
+    Signer, ZERO_NONCE, Zone, batch_digest, verify_signature,
 }, rtdb_domain::lapse::ClockBounds, logkeeper_proto::{Predecessor, SegmentGenesis, Stamps}};
     use rtdb_domain::cell::CellRange;
     use rtdb_storage_encoding::coord::{HOME_OWNER, Lsn as HomeLsn, Version};
@@ -877,7 +885,7 @@ mod tests {
     ) -> SealedFrame {
         let opening = FrameOpening { header, record_leaf: [0x44; 32] };
         let commitment = opening.commitment().expect("encodable frame opening");
-        let root = plain_root(at, std::iter::once(commitment)).expect("1-leaf plain root");
+        let root = batch_digest(at, std::iter::once(commitment)).expect("1-leaf plain root");
         let seal = BatchSeal::sign_batch(
             segment_signer,
             genesis.id(),
@@ -892,7 +900,7 @@ mod tests {
             genesis: genesis.clone(),
             seal,
             opening,
-            path: PlainCommitmentPath { index: 0, siblings: Vec::new() },
+            path: BatchOpening { index: 0, tags: Vec::new() },
         }
     }
 
@@ -1701,10 +1709,10 @@ mod tests {
         let mut previous = writer.genesis_chain();
         for (at, header, version) in [(Lsn(1), birth, 1), (Lsn(2), next, 19)] {
             let opening = FrameOpening { header, record_leaf: [0x44; 32] };
-            let root = plain_root(at, std::iter::once(opening.commitment().unwrap())).unwrap();
+            let root = batch_digest(at, std::iter::once(opening.commitment().unwrap())).unwrap();
             let seal = BatchSeal::sign_batch(&signer, segment, at, Lsn(at.0 - 1), previous, [at.0 as u8; 32], root, at);
             previous = seal.chain;
-            let path = PlainCommitmentPath { index: 0, siblings: Vec::new() };
+            let path = BatchOpening { index: 0, tags: Vec::new() };
             let frame = SealedFrame { genesis: genesis.clone(), seal, opening, path };
             let mut bytes = Vec::new();
             frame.seal.put(&mut bytes);
@@ -1715,7 +1723,7 @@ mod tests {
             assert_eq!((opened.database, opened.at, opened.version), (database, at.0, version));
             assert_eq!(opened.header, frame.opening.header);
             use crate::historical_cut::{Frame, ReceiptAt};
-            let receipt = Frame { segment: &writer, batch: &batch, header: &encoded, record_leaf: leaf, index: 0, siblings: &[] };
+            let receipt = Frame { segment: &writer, batch: &batch, header: &encoded, record_leaf: leaf, index: 0, tags: &[] };
             assert_eq!(receipt.receipt(ReceiptAt::Version(version)).unwrap(), opened);
             assert_eq!(receipt.receipt(ReceiptAt::Position(at.0)).unwrap(), opened);
             assert!(receipt.receipt(ReceiptAt::Version(version - 1)).is_err());

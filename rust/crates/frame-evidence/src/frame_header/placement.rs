@@ -44,16 +44,16 @@ pub(super) fn origin(database: u128, child: u128, created: Option<u64>, empty: b
 /// the inclusion check only if its header reproduces all the supplied bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        segment == batch && siblings@.len() <= 64 ==> decode.requires((header, index)),
-        forall |opening: H, at: u64| verify.requires((opening, at, index, siblings)),
+        segment == batch && tags@.len() <= 64 ==> decode.requires((header, index)),
+        forall |opening: H, at: u64| verify.requires((opening, at, index, tags)),
     ensures
-        if segment != batch || siblings@.len() > 64 {
+        if segment != batch || tags@.len() > 64 {
             out == Err(seal)
         } else {
             exists |d: Option<(H, Vec<u8>, Option<u64>)>| #[trigger] decode.ensures((header, index), d) &&
                 match d {
                     Some((opening, bytes, member)) if bytes@ == header@ => match member {
-                        Some(at) => verify.ensures((opening, at, index, siblings), out),
+                        Some(at) => verify.ensures((opening, at, index, tags), out),
                         None => out == Err(seal),
                     },
                     _ => out == Err(malformed),
@@ -61,12 +61,12 @@ pub(super) fn origin(database: u128, child: u128, created: Option<u64>, empty: b
         },
 ))]
 pub(crate) fn open_receipt<H, R, E>(
-    segment: u128, batch: u128, header: &[u8], index: u64, siblings: &[[u8; 32]],
+    segment: u128, batch: u128, header: &[u8], index: u64, tags: &[[u8; 32]],
     seal: E, malformed: E,
     decode: impl FnOnce(&[u8], u64) -> Option<(H, Vec<u8>, Option<u64>)>,
     verify: impl FnOnce(H, u64, u64, &[[u8; 32]]) -> Result<R, E>,
 ) -> Result<R, E> {
-    if segment != batch || siblings.len() > u64::BITS as usize {
+    if segment != batch || tags.len() > u64::BITS as usize {
         return Err(seal);
     }
     let decoded = decode(header, index);
@@ -77,5 +77,5 @@ pub(crate) fn open_receipt<H, R, E>(
     #[cfg(verus_keep_ghost)]
     proof! { assert(bytes@ =~= header@); };
     let Some(at) = member else { return Err(seal); };
-    verify(opening, at, index, siblings)
+    verify(opening, at, index, tags)
 }

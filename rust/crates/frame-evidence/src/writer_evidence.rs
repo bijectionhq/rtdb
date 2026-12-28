@@ -1,6 +1,6 @@
 //! Shared checks of a writer's segment, signed batches, and frame openings.
 
-use {logkeeper_contract::{BatchSeal, Digest32, Lsn, PlainCommitmentPath, Replication, SegmentId, chain_base}, logkeeper_proto::SegmentGenesis};
+use {logkeeper_contract::{BatchSeal, Digest32, Lsn, Replication, SegmentId, chain_base}, logkeeper_proto::SegmentGenesis};
 
 use crate::{certificate::{Invalid, OpenedFrame}, frame_facts::VerifiedOpening, frame_header::{FrameHeader, FrameOpening, open_receipt}};
 
@@ -12,9 +12,26 @@ pub fn segment_genesis_digest(genesis: &[u8]) -> Digest32 {
     hash.finalize().into()
 }
 
+/// Where a frame sits in its batch, beside every tag that the batch's seal folds. Logkeeper signs one sequential digest of
+/// a batch's tags and keeps no inclusion path, so a frame opens against its seal only with all the tags of its batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BatchOpening {
+    pub index: u64,
+    pub tags: Vec<[u8; 32]>,
+}
+
+impl BatchOpening {
+    /// Whether `commitment` is the tag at this index and the tags fold to the seal's batch digest. The caller
+    /// authenticates the seal and binds the position separately.
+    pub fn opens(&self, seal: &BatchSeal, commitment: &Digest32) -> bool {
+        usize::try_from(self.index).ok().and_then(|index| self.tags.get(index)) == Some(commitment)
+            && seal.matches_tag_slice(&self.tags)
+    }
+}
+
 /// Authenticates the frame opening at its physical position without interpreting the header.
 pub(crate) fn authenticate_frame(
-    genesis: &SegmentGenesis, seal: &BatchSeal, opening: &FrameOpening, path: &PlainCommitmentPath, at: Lsn,
+    genesis: &SegmentGenesis, seal: &BatchSeal, opening: &FrameOpening, path: &BatchOpening, at: Lsn,
     replication: Replication,
 ) -> Result<(), Invalid> {
     if !opening.matches_seal(genesis, seal, at, path, replication).map_err(|_| Invalid::Malformed)? {
@@ -150,11 +167,11 @@ impl WriterSegment {
     /// The segment brings its own key: [`Self::verify_writer`] says whether the cell certified it.
     pub fn open_frame(
         &self, batch: &VerifiedBatch, header: &[u8], record_leaf: [u8; 32],
-        index: u64, siblings: &[[u8; 32]],
+        index: u64, tags: &[[u8; 32]],
     ) -> Result<OpenedFrame, Invalid> {
         let seal = batch.seal.seal();
         let verified = open_receipt(
-            self.0.id().0, batch.seal.segment_id().0, header, index, siblings, Invalid::Seal, Invalid::Malformed,
+            self.0.id().0, batch.seal.segment_id().0, header, index, tags, Invalid::Seal, Invalid::Malformed,
             |bytes, index| {
                 let header = FrameHeader::decode(bytes).ok()?;
                 if matches!(header, FrameHeader::Local(_)) { return None; }
@@ -163,8 +180,8 @@ impl WriterSegment {
                 let at = opening.batch_position(&self.0, seal, index).map(|p| p.0);
                 Some((opening, canonical, at))
             },
-            |opening, at, index, siblings| {
-                let path = PlainCommitmentPath { index, siblings: siblings.to_vec() };
+            |opening, at, index, tags| {
+                let path = BatchOpening { index, tags: tags.to_vec() };
                 VerifiedOpening::verify(Lsn(at), opening, &self.0, seal, &path, self.1)
             },
         )?;

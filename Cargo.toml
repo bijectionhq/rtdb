@@ -272,6 +272,7 @@ bijection-effects = { git = "https://github.com/bijectionhq/datum.git", rev = "4
 logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f6fb1852ce03758749fef414a0309b30a9720ea0" }
 logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f6fb1852ce03758749fef414a0309b30a9720ea0", features = ["serde"] }
 logkeeper-pki = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f6fb1852ce03758749fef414a0309b30a9720ea0" }
+logkeeper-law = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f6fb1852ce03758749fef414a0309b30a9720ea0" }
 logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f6fb1852ce03758749fef414a0309b30a9720ea0", default-features = false }
 logkeeper-local = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f6fb1852ce03758749fef414a0309b30a9720ea0" }
 logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f6fb1852ce03758749fef414a0309b30a9720ea0" }

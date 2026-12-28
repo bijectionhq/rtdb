@@ -206,7 +206,7 @@ pub fn frame_evidence(frame: &rtdb_log::sealed_frame::FrameProof) -> rtdb_value:
         header: frame.opening.header.encode()?.into(),
         record_leaf: bytes::Bytes::copy_from_slice(&frame.opening.record_leaf),
         batch_index: frame.path.index,
-        siblings: frame.path.siblings.iter().map(|value| bytes::Bytes::copy_from_slice(value)).collect(),
+        tags: frame.path.tags.iter().map(|value| bytes::Bytes::copy_from_slice(value)).collect(),
     })
 }
 
