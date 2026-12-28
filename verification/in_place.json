@@ -65593,6 +65593,8 @@
         "rtdb_lang::aggregate::aggregate_step::ordered_scalar": "rust/crates/lang/src/aggregate_step.rs",
         "rtdb_lang::aggregate::spatial::SpatialAggregate::name": "rust/crates/lang/src/aggregate/spatial.rs",
         "rtdb_lang::aggregate::spatial::SpatialAggregate::id": "rust/crates/lang/src/aggregate/spatial.rs",
+        "rtdb_lang::aggregate::spatial::SpatialAggregate::release_empty": "rust/crates/lang/src/aggregate/spatial.rs",
+        "rtdb_lang::aggregate::spatial::SpatialAggregate::reduction": "rust/crates/lang/src/aggregate/spatial.rs",
         "rtdb_lang::aggregate_absence::may_be_null": "rust/crates/lang/src/aggregate_absence.rs",
         "rtdb_lang::aggregate_inputs::mixes_clocks": "rust/crates/lang/src/aggregate_inputs.rs",
         "rtdb_lang::aggregate_inputs::sum_digits": "rust/crates/lang/src/aggregate_inputs.rs",
@@ -67135,6 +67137,34 @@
           "find": "Self::Collect => AggregateId::StCollect,",
           "replace": "Self::Collect => AggregateId::StExtent,",
           "defect": "Binds a collection to the extent operator."
+        },
+        "spatial_collect_discards_member": {
+          "function": "rtdb_lang::aggregate::spatial::SpatialAggregate::release_empty",
+          "file": "rust/crates/lang/src/aggregate/spatial.rs",
+          "find": "Self::Collect => false,",
+          "replace": "Self::Collect => true,",
+          "defect": "Drops every collection member."
+        },
+        "spatial_missing_group_is_empty": {
+          "function": "rtdb_lang::aggregate::spatial::SpatialAggregate::reduction",
+          "file": "rust/crates/lang/src/aggregate/spatial.rs",
+          "find": "return Reduction::Absent",
+          "replace": "return Reduction::Extent(Vec::new())",
+          "defect": "Conflates a group with no geometry and a present empty extent."
+        },
+        "spatial_rewraps_single_extent": {
+          "function": "rtdb_lang::aggregate::spatial::SpatialAggregate::reduction",
+          "file": "rust/crates/lang/src/aggregate/spatial.rs",
+          "find": "Self::Extent if items.len() == 1",
+          "replace": "Self::Extent if items.len() == 2",
+          "defect": "Wraps a singleton extent and loses the second member of a pair."
+        },
+        "spatial_collect_envelopes_members": {
+          "function": "rtdb_lang::aggregate::spatial::SpatialAggregate::reduction",
+          "file": "rust/crates/lang/src/aggregate/spatial.rs",
+          "find": "Self::Collect => Reduction::Collection(items),",
+          "replace": "Self::Collect => Reduction::Extent(items),",
+          "defect": "Computes an envelope instead of retaining the ordered collection."
         },
         "sql_calls_window_dense_spelling": {
           "function": "rtdb_lang::call_id::window_signatures",

@@ -14,7 +14,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     value::Value,
 }};
 
-use crate::aggregate::SpatialAggregate;
+use crate::aggregate::{SpatialAggregate, spatial::Reduction};
 use crate::catalog::ScalarId;
 use crate::context::EvalContext;
 
@@ -488,22 +488,20 @@ impl SpatialAggregate {
     fn read_members<T: AsRef<Value>>(
         self, rows: impl Iterator<Item = Result<T>>, work: &mut GeometryWork,
     ) -> Result<Option<Vec<Geometry>>> {
-        let mut members = Vec::new();
-        let mut present = false;
+        let mut members = None;
         for row in rows {
             let row = row?;
             if is_null(row.as_ref()) { continue; }
             let Value::Binary(bytes) = row.as_ref() else { return Err(invalid("Expected binary geometry")); };
             let geometry = decode_geometry(bytes, work)?;
-            present = true;
-            self.add_member(&mut members, geometry, work)?;
+            self.add_member(members.get_or_insert_with(Vec::new), geometry, work)?;
         }
-        Ok(present.then_some(members))
+        Ok(members)
     }
 
     fn add_member(self, members: &mut Vec<Geometry>, geometry: Geometry, work: &mut GeometryWork) -> Result<()> {
         use spatial_step::Member;
-        let empty_extent = matches!(self, Self::Extent) && geometry.is_empty();
+        let empty_extent = self.release_empty(|| geometry.is_empty());
         match spatial_step::member_step(empty_extent, members.len(), members.capacity()) {
             Member::Release => {
                 work.release(geometry.retained_bytes());
@@ -528,16 +526,16 @@ impl SpatialAggregate {
         let _lease = budget.reserve(WORK_BYTES)?;
         let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
         let result = work.scoped(|work| -> Result<Option<Geometry>> {
-            let Some(members) = self.read_members(rows, work)? else { return Ok(None) };
+            let members = self.read_members(rows, work)?;
             let space = GeometrySpace::wgs84_xy();
-            let result = match self {
-                // A scratch collection lets the envelope visit every original arc
-                // and sample before choosing the widest gap, once for the group.
-                Self::Extent => match members.as_slice() {
-                    [only] => envelope(only, work)?,
-                    _ => envelope(&Geometry::new(Kind::GeometryCollection, Coords::Collection(members), space), work)?,
-                },
-                Self::Collect => {
+            let result = match self.reduction(members) {
+                Reduction::Absent => return Ok(None),
+                Reduction::Single(only) => envelope(&only, work)?,
+                // Visit every original arc and sample before choosing the widest gap once for the group.
+                Reduction::Extent(members) => {
+                    envelope(&Geometry::new(Kind::GeometryCollection, Coords::Collection(members), space), work)?
+                }
+                Reduction::Collection(members) => {
                     let collection = Geometry::new(Kind::GeometryCollection, Coords::Collection(members), space);
                     work.allocate(collection.wkb_len()).map_err(geometry_error)?;
                     wkb::decode_with_work(&collection.wkb(), &collection.space, &LARGE, work).map_err(geometry_error)?

@@ -1,8 +1,9 @@
 {
-  "summary": "SQL syntax selects the designated aggregate or percentile operator. Its catalog identity determines the displayed symbol and DISTINCT support. Each built-in window spelling has one identity and signature. Session values, period predicates, SQL overrides, bitwise operators and session-sensitive comparisons bind by scalar identity.",
+  "summary": "SQL syntax selects the designated aggregate or percentile operator. Its catalog identity determines the displayed symbol and DISTINCT support. Spatial aggregates retain typed empties only in collections and preserve singleton extents. Each built-in window spelling has one identity and signature. Session values, period predicates, SQL overrides, bitwise operators and session-sensitive comparisons bind by scalar identity.",
   "caller_sources": [
     "rust/crates/plan/src/relation.rs",
     "rust/crates/lang/src/aggregate.rs",
+    "rust/crates/lang/src/functions/spatial/execution.rs",
     "rust/crates/lang/src/catalog.rs",
     "rust/crates/lang/src/functions/mod.rs",
     "rust/crates/sql/src/expression.rs"
@@ -19,6 +20,8 @@
   "required_functions": {
     "proof::spatial::SpatialAggregate::name": "rust/crates/lang/src/aggregate/spatial.rs",
     "proof::spatial::SpatialAggregate::id": "rust/crates/lang/src/aggregate/spatial.rs",
+    "proof::spatial::SpatialAggregate::release_empty": "rust/crates/lang/src/aggregate/spatial.rs",
+    "proof::spatial::SpatialAggregate::reduction": "rust/crates/lang/src/aggregate/spatial.rs",
     "proof::call_id::window_signatures": "rust/crates/lang/src/call_id.rs",
     "proof::call_step::user_column": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::builtin_form": "rust/crates/sql/src/expression/call_step.rs",
@@ -56,6 +59,26 @@
       "defect": "Binds a collection to the extent operator.",
       "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Collect => AggregateId::StCollect,", "replace": "Self::Collect => AggregateId::StExtent,"}],
       "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "id", "category": "postcondition not satisfied"}]
+    },
+    "spatial_collect_discards_member": {
+      "defect": "Drops every collection member.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Collect => false,", "replace": "Self::Collect => true,"}],
+      "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "release_empty", "category": "postcondition not satisfied"}]
+    },
+    "spatial_missing_group_is_empty": {
+      "defect": "Conflates a group with no geometry and a present empty extent.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "return Reduction::Absent", "replace": "return Reduction::Extent(Vec::new())"}],
+      "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "reduction", "category": "postcondition not satisfied"}]
+    },
+    "spatial_rewraps_single_extent": {
+      "defect": "Wraps a singleton extent and loses the second member of a pair.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Extent if items.len() == 1", "replace": "Self::Extent if items.len() == 2"}],
+      "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "reduction", "category": "postcondition not satisfied"}]
+    },
+    "spatial_collect_envelopes_members": {
+      "defect": "Computes an envelope instead of retaining the ordered collection.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Collect => Reduction::Collection(items),", "replace": "Self::Collect => Reduction::Extent(items),"}],
+      "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "reduction", "category": "postcondition not satisfied"}]
     },
     "user_ignores_matching_column": {
       "defect": "The session value hides a bound USER column or a resolution refusal.",
