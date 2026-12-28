@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_due_erase_loses_its_actual_deadline",
+    "theorem": "link_retirement_time",
+    "file": "rust/crates/reclaim/src/physical_step.rs",
+    "find": "FoldedDeadline::Due(micros) => Some(micros),",
+    "replace": "FoldedDeadline::Due(micros) => Some(minimum),"
+  },
+  {
     "name": "a_mark_at_the_entry_requires_another_pass",
     "theorem": "link_needs_masking",
     "file": "rust/crates/reclaim/src/physical_step.rs",

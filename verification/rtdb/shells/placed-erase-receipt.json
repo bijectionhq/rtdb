@@ -21,7 +21,7 @@
         "rust/crates/reclaim/src/physical.rs"
       ],
       "require": {
-        "retirement uses the minimum timestamp for an elapsed deadline only": "match\\s+deadline\\s*\\{\\s*EraseBy::Passed\\s*=>\\s*Some\\(Timestamp::MIN\\),\\s*EraseBy::Due\\(deadline\\)\\s*=>\\s*Some\\(deadline\\),\\s*EraseBy::Unknown\\s*=>\\s*None,\\s*\\}",
+        "retirement uses the minimum timestamp for an elapsed deadline only": "let\\s+folded\\s*=\\s*match\\s+deadline\\s*\\{\\s*EraseBy::Passed\\s*=>\\s*step::FoldedDeadline::Passed,\\s*EraseBy::Due\\(time\\)\\s*=>\\s*step::FoldedDeadline::Due\\(time\\.0\\),\\s*EraseBy::Unknown\\s*=>\\s*step::FoldedDeadline::Unknown,\\s*\\};\\s*step::retirement_time\\(Timestamp::MIN\\.0,\\s*folded\\)\\.map\\(Timestamp\\)\\s*\\}",
         "the public masking check is the contracted physical step": "pub\\s+use\\s+physical_step::needs_masking;"
       }
     },

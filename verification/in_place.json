@@ -87888,6 +87888,7 @@
         "rtdb_reclaim::physical::physical_step::late_evidence": "rust/crates/reclaim/src/physical_step.rs",
         "rtdb_reclaim::physical::physical_step::met_deadline": "rust/crates/reclaim/src/physical_step.rs",
         "rtdb_reclaim::physical::physical_step::needs_masking": "rust/crates/reclaim/src/physical_step.rs",
+        "rtdb_reclaim::physical::physical_step::retirement_time": "rust/crates/reclaim/src/physical_step.rs",
         "rtdb_reclaim::physical::physical_step::owes_incident": "rust/crates/reclaim/src/physical_step.rs",
         "rtdb_reclaim::physical::physical_step::past_deadline": "rust/crates/reclaim/src/physical_step.rs",
         "rtdb_reclaim::physical::physical_step::proven_late": "rust/crates/reclaim/src/physical_step.rs",
@@ -88351,6 +88352,13 @@
           "file": "rust/crates/reclaim/src/physical_step.rs",
           "find": "    upper <= by\n",
           "replace": "    upper < by\n"
+        },
+        "unknown_deadline_treated_as_elapsed": {
+          "function": "rtdb_reclaim::physical::physical_step::retirement_time",
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "FoldedDeadline::Unknown => None,\n    }\n",
+          "replace": "FoldedDeadline::Unknown => Some(minimum),\n    }\n",
+          "defect": "Retires immediately when the fold knows no deadline."
         },
         "mask_zero_without_mark": {
           "function": "rtdb_reclaim::physical::physical_step::needs_masking",

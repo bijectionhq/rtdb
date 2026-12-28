@@ -15,6 +15,15 @@ contract `disposal_of` restates `verdictWith` clause for clause.
 
 namespace RTDB.Link.reclaim_kernel_step
 
+private def foldedDeadline : RTDB.Erase.Receipts.EraseDeadline → FoldedDeadline
+  | .elapsed => .Passed
+  | .due micros => .Due micros
+  | .unknown => .Unknown
+
+theorem link_retirement_time (minimum : Int) (deadline : RTDB.Erase.Receipts.EraseDeadline) :
+    retirement_time minimum (foldedDeadline deadline) = RTDB.Erase.Receipts.retirementDeadline minimum deadline := by
+  cases deadline <;> rfl
+
 /-- A ledger entry requires masking exactly when no mark covers its position. -/
 theorem link_needs_masking (newest masked : Option Nat) :
     needs_masking newest masked ↔ RTDB.Erase.Receipts.needsMasking newest masked := by

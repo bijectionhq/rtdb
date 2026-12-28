@@ -1,4 +1,4 @@
-//! Erase ledger masking, keeper witness bounds and the incident owed by a puncture landing.
+//! Erase ledger masking, retirement deadlines, keeper witness bounds and puncture incidents.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -22,6 +22,32 @@ pub fn needs_masking(newest_entry: Option<u64>, masked_through: Option<u64>) -> 
         (None, _) => false,
         (Some(_), None) => true,
         (Some(newest), Some(masked)) => newest > masked,
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: reclaim_kernel_step
+pub(super) enum FoldedDeadline {
+    Passed,
+    Due(i64),
+    Unknown,
+}
+
+/// An elapsed deadline requires immediate retirement. Missing evidence supplies no time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match deadline {
+        FoldedDeadline::Unknown => None,
+        FoldedDeadline::Due(micros) => Some(micros),
+        FoldedDeadline::Passed => Some(minimum),
+    }),
+))]
+// lean-link: reclaim_kernel_step = RTDB.Erase.Receipts.retirementDeadline
+pub(super) fn retirement_time(minimum: i64, deadline: FoldedDeadline) -> Option<i64> {
+    match deadline {
+        FoldedDeadline::Passed => Some(minimum),
+        FoldedDeadline::Due(time) => Some(time),
+        FoldedDeadline::Unknown => None,
     }
 }
 

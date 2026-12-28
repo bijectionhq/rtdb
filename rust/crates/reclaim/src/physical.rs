@@ -111,16 +111,28 @@ pub fn classify_deadline_incident(verdict: DeadlineVerdict) -> Option<IncidentKi
 /// its open deadline if still due, or `None` when unknown.
 pub fn retirement_deadline(deadline: rtdb_value::coord::EraseBy) -> Option<Timestamp> {
     use rtdb_value::coord::EraseBy;
-    match deadline {
-        EraseBy::Passed => Some(Timestamp::MIN),
-        EraseBy::Due(deadline) => Some(deadline),
-        EraseBy::Unknown => None,
-    }
+    let folded = match deadline {
+        EraseBy::Passed => step::FoldedDeadline::Passed,
+        EraseBy::Due(time) => step::FoldedDeadline::Due(time.0),
+        EraseBy::Unknown => step::FoldedDeadline::Unknown,
+    };
+    step::retirement_time(Timestamp::MIN.0, folded).map(Timestamp)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retirement_preserves_due_times_and_distinguishes_elapsed_from_unknown() {
+        use rtdb_value::coord::EraseBy;
+
+        assert_eq!(retirement_deadline(EraseBy::Passed), Some(Timestamp::MIN));
+        assert_eq!(retirement_deadline(EraseBy::Unknown), None);
+        for time in [Timestamp::MIN, Timestamp(-1), Timestamp(0), Timestamp::MAX] {
+            assert_eq!(retirement_deadline(EraseBy::Due(time)), Some(time));
+        }
+    }
 
     #[test]
     fn masking_requires_an_entry_strictly_beyond_any_existing_mark() {

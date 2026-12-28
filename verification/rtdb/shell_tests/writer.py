@@ -1684,8 +1684,8 @@ class WriterShellTests(ShellCase):
     def test_placed_erase_receipts_require_the_ordered_position_and_ledger_notice(self):
         for law, original, replacement in (
             ("retirement uses the minimum timestamp for an elapsed deadline only",
-             "EraseBy::Due(deadline) => Some(deadline),\n        EraseBy::Unknown => None,",
-             "EraseBy::Due(deadline) => Some(deadline),\n        EraseBy::Unknown => Some(Timestamp::MIN),"),
+             "EraseBy::Unknown => step::FoldedDeadline::Unknown,",
+             "EraseBy::Unknown => step::FoldedDeadline::Passed,"),
             ("idle reclaim and sealed recovery service the folded notice",
              "self.finish_owed_erasure().await?;\n                self.database.forks().settle_fork_caps().await?;",
              "self.database.forks().settle_fork_caps().await?;"),

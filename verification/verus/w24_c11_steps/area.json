@@ -51,6 +51,7 @@
     "proof::histories_step::resident": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
     "proof::histories_step::first_identity": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
     "proof::physical_step::needs_masking": "rust/crates/reclaim/src/physical_step.rs",
+    "proof::physical_step::retirement_time": "rust/crates/reclaim/src/physical_step.rs",
     "proof::physical_step::past_deadline": "rust/crates/reclaim/src/physical_step.rs",
     "proof::physical_step::met_deadline": "rust/crates/reclaim/src/physical_step.rs",
     "proof::physical_step::late_evidence": "rust/crates/reclaim/src/physical_step.rs",
@@ -665,6 +666,23 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
           "function": "first_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_deadline_treated_as_elapsed": {
+      "defect": "Retires immediately when the fold knows no deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "FoldedDeadline::Unknown => None,\n    }\n",
+          "replace": "FoldedDeadline::Unknown => Some(minimum),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "function": "retirement_time",
           "category": "postcondition not satisfied"
         }
       ]
