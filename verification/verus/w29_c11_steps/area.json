@@ -16,7 +16,7 @@
   "required_functions": {
     "proof::commit_proof_step::admits_envelope": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::matches_frame": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-    "proof::commit_proof_step::requirement": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "proof::commit_proof_step::CommitRequirement::for_reply": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::budget": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::links_fit": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::successor_form": "rust/crates/frame-evidence/src/commit_proof_step.rs",
@@ -121,18 +121,18 @@
       ]
     },
     "w29_c11_requirement": {
-      "defect": "Asks a quorum of the replies that did not require one.",
+      "defect": "A reply that requires a keeper quorum accepts standard evidence.",
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-          "find": "pub(super) fn requirement<T>(keepers_only: bool, keepers: T, standard: T) -> T {\n    if keepers_only { keepers } else { standard }\n}\n",
-          "replace": "pub(super) fn requirement<T>(keepers_only: bool, keepers: T, standard: T) -> T {\n    if keepers_only { standard } else { keepers }\n}\n"
+          "find": "if require_keeper_quorum { Self::KeeperQuorum } else { Self::Standard }",
+          "replace": "Self::Standard"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-          "function": "requirement",
+          "function": "for_reply",
           "category": "postcondition not satisfied"
         }
       ]

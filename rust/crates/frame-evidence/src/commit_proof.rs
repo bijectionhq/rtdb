@@ -15,6 +15,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit_proof_step;
 use commit_proof_step as step;
+pub use commit_proof_step::CommitRequirement;
 pub(crate) use commit_proof_step::{admits_envelope, matches_frame};
 
 use {logkeeper_contract::{BatchSeal, EvidenceVerifier, Lsn}, logkeeper_proto::{HeldVotes, Predecessor, SegmentGenesis, SegmentRef}};
@@ -22,22 +23,6 @@ use {logkeeper_contract::{BatchSeal, EvidenceVerifier, Lsn}, logkeeper_proto::{H
 use crate::certificate::{Invalid, MAX_GENESIS_BYTES, verify_writer};
 use crate::commit::CommitEnvelope;
 use crate::writer_evidence::{BatchEnd, CommitEvidence, Continuation, VerifiedSeal, shown};
-
-/// The proof a caller requires for this attempt. Never part of the durable decision or retry identity.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CommitRequirement {
-    /// A certified writer or keeper quorum for a new decision. A replay may return a signed opening alone.
-    #[default]
-    Standard,
-    /// Only a verified keeper quorum suffices, even on replay.
-    KeeperQuorum,
-}
-
-impl CommitRequirement {
-    pub fn for_reply(require_keeper_quorum: bool) -> Self {
-        step::requirement(require_keeper_quorum, Self::KeeperQuorum, Self::Standard)
-    }
-}
 
 /// The most later seals one proof carries, including the path inside its votes.
 pub const MAX_LINKS: usize = 64;

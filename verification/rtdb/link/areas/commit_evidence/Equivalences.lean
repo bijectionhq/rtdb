@@ -17,6 +17,18 @@ theorem link_matches_frame_spec (actual expected : Vector UInt8 16 × Nat × Vec
     matches_frame_spec actual expected ↔ CommitEvidence.matchesFrame actual expected := by
   simp [matches_frame_spec, CommitEvidence.matchesFrame]
 
+theorem link_for_reply_spec {R : Type} [Nonempty R] (requested : Bool) (quorum standard : R) :
+    for_reply_spec requested quorum standard = CommitEvidence.replyRequirement requested quorum standard := by
+  cases requested <;> simp [for_reply_spec, CommitEvidence.replyRequirement]
+
+theorem quorum_exactly_when_requested {R : Type} [Nonempty R] (requested : Bool) {quorum standard : R}
+    (distinct : standard ≠ quorum) :
+    for_reply_spec requested quorum standard = quorum ↔ requested = true := by
+  rw [link_for_reply_spec]
+  exact CommitEvidence.quorum_required_iff requested distinct
+
+#print axioms link_for_reply_spec
+#print axioms quorum_exactly_when_requested
 #print axioms link_admits_envelope_spec
 #print axioms link_matches_frame_spec
 

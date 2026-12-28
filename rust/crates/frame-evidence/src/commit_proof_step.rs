@@ -8,6 +8,18 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The proof a caller requires for this attempt. Never part of the durable decision or retry identity.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum CommitRequirement {
+    /// A certified writer or keeper quorum for a new decision. A replay may return a signed opening alone.
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
+    Standard,
+    /// Only a verified keeper quorum suffices, even on replay.
+    KeeperQuorum,
+}
+
 /// What stands in the two fields that name the continuing segment.
 pub(super) enum Successor {
     Absent,
@@ -31,6 +43,11 @@ pub(crate) open spec fn matches_frame_spec(
     actual: ([u8; 16], u64, [u8; 32]), expected: ([u8; 16], u64, [u8; 32]),
 ) -> bool {
     actual == expected
+}
+
+// lean-link: commit_evidence = RTDB.Log.CommitEvidence.replyRequirement
+pub open spec fn for_reply_spec<T>(requested: bool, quorum: T, standard: T) -> T {
+    if requested { quorum } else { standard }
 }
 
 /// How many seals may stand before votes that already carry `used` of the `most` links.
@@ -84,12 +101,15 @@ pub(crate) fn matches_frame(
     same_database && version == wanted_version && same_digest
 }
 
-/// The requirement that a reply asks of its proof.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if keepers_only { keepers } else { standard },
-))]
-pub(super) fn requirement<T>(keepers_only: bool, keepers: T, standard: T) -> T {
-    if keepers_only { keepers } else { standard }
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl CommitRequirement {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == for_reply_spec(require_keeper_quorum, Self::KeeperQuorum, Self::Standard),
+        (out is KeeperQuorum) == require_keeper_quorum,
+    ))]
+    pub fn for_reply(require_keeper_quorum: bool) -> Self {
+        if require_keeper_quorum { Self::KeeperQuorum } else { Self::Standard }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

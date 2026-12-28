@@ -49662,7 +49662,7 @@
         "rtdb_frame_evidence::commit_proof::commit_proof_step::graded": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::links_fit": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::matches_frame": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-        "rtdb_frame_evidence::commit_proof::commit_proof_step::requirement": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::CommitRequirement::for_reply": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::successor_form": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::writer_refusal": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::decision_log::decision_log_step::counters_after": "rust/crates/frame-evidence/src/decision_log_step.rs",
@@ -50459,10 +50459,10 @@
           "replace": "pub(super) fn links_fit(links: usize, budget: Option<usize>) -> bool {\n    match budget {\n        Some(room) => room <= links,\n        None => false,\n    }\n}\n"
         },
         "w29_c11_requirement": {
-          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::requirement",
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::CommitRequirement::for_reply",
           "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-          "find": "pub(super) fn requirement<T>(keepers_only: bool, keepers: T, standard: T) -> T {\n    if keepers_only { keepers } else { standard }\n}\n",
-          "replace": "pub(super) fn requirement<T>(keepers_only: bool, keepers: T, standard: T) -> T {\n    if keepers_only { standard } else { keepers }\n}\n"
+          "find": "if require_keeper_quorum { Self::KeeperQuorum } else { Self::Standard }",
+          "replace": "Self::Standard"
         },
         "w29_c11_successor_form": {
           "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::successor_form",

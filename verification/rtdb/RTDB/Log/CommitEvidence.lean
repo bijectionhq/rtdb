@@ -36,6 +36,16 @@ def admitsEnvelope (envelope : Option (Nat × Nat)) (pathKind : Nat) : Prop :=
 def matchesFrame {D H : Type} (actual expected : D × Nat × H) : Prop :=
   actual = expected
 
+/-- Which evidence the caller asks for on this attempt, including a replay. -/
+def replyRequirement {R : Type} (requested : Bool) (quorum standard : R) : R :=
+  if requested then quorum else standard
+
+/-- A request for quorum evidence cannot be answered under the standard policy. -/
+theorem quorum_required_iff {R : Type} (requested : Bool) {quorum standard : R}
+    (distinct : standard ≠ quorum) :
+    replyRequirement requested quorum standard = quorum ↔ requested = true := by
+  cases requested <;> simp [replyRequirement, distinct]
+
 /-- A supplied path must carry bytes of the requested kind even when the frame alone shows commitment. -/
 theorem supplied_path_required {kind size pathKind : Nat}
     (admitted : admitsEnvelope (some (kind, size)) pathKind) :

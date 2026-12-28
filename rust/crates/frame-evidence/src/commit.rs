@@ -58,6 +58,14 @@ mod tests {
     }
 
     #[test]
+    fn only_a_quorum_request_requires_keeper_evidence() {
+        use crate::commit_proof::CommitRequirement;
+
+        assert_eq!(CommitRequirement::for_reply(false), CommitRequirement::Standard);
+        assert_eq!(CommitRequirement::for_reply(true), CommitRequirement::KeeperQuorum);
+    }
+
+    #[test]
     fn commitment_binds_the_database_version_and_exact_frame() {
         let cut = Cut::new([1; 16], 7);
         let digest = [2; 32];
