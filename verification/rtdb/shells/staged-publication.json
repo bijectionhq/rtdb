@@ -54,7 +54,8 @@
         "Submit and Publish share the principal-scoped receipt key": "pub fn receipt_key\\(&self\\) -> RetryIdentity \\{\\s*rtdb_submit::submit::receipt_key\\(&self\\.principal, &self\\.key\\)\\s*\\}",
         "the rooted part decoder requires canonical body bytes": "if part\\.encode\\(\\) != bytes \\{ return Err\\(PartError::InvalidEncoding\\); \\}",
         "a publication manifest binds the cell range independently of the part name": "pub fn manifest_digest<'a>\\([^{]*\\{\\s*let mut manifest = rtdb_domain::publication::Manifest::default\\(\\);\\s*for \\(key, part\\) in parts \\{\\s*manifest\\.append\\(key\\.cell\\.0, &key\\.name, part\\);\\s*\\}\\s*manifest\\.finish\\(\\)\\s*\\}",
-        "each staged row address must lie within the claimed cell range": "if !scope\\.contains\\(cell\\) \\{\\s*return Err\\(PartError::CellMismatch\\);\\s*\\}"
+        "each staged row address must lie within the claimed cell range": "if !scope\\.contains\\(cell\\) \\{\\s*return Err\\(PartError::CellMismatch\\);\\s*\\}",
+        "a Stage carries no erase and registers the units of every put, delete and retract": "pub\\s+fn\\s+validate_stage\\([\\s\\S]*?if\\s+self\\.carries_erasure\\(\\)\\s+\\{\\s+return\\s+Err\\(PartError::WriterControl\\);\\s+\\}\\s+self\\.validate_cell\\(snapshot,\\s+scope\\)\\?;\\s+let\\s+mut\\s+units\\s+=\\s+BTreeSet::new\\(\\);\\s+for\\s+op\\s+in\\s+self\\.ops\\(\\)\\s+\\{\\s+match\\s+op\\s+\\{\\s+Mutation::Put\\s+\\{\\s+row,\\s+\\.\\.\\s+\\}\\s+=>\\s+units\\.extend\\(row\\.units\\.iter\\(\\)\\.cloned\\(\\)\\),\\s+Mutation::Delete\\s+\\{\\s+units:\\s+carried,\\s+\\.\\.\\s+\\}\\s+\\|\\s+Mutation::Retract\\s+\\{\\s+units:\\s+carried,\\s+\\.\\.\\s+\\}\\s+=>\\s+units\\.extend\\(carried\\.iter\\(\\)\\.cloned\\(\\)\\),\\s+_\\s+=>\\s+\\{\\}\\s+\\}\\s+\\}\\s+Ok\\(StageUnits\\s+\\{\\s+units,\\s+looked_up:\\s+None\\s+\\}\\)"
       }
     },
     {

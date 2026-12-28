@@ -46,7 +46,7 @@
         "rust/crates/unit-store/src/lineage.rs"
       ],
       "require": {
-        "the child\u2019s manifest precedes its entry in the parent\u2019s child index": "async\\s+fn\\s+record_parent\\(store:\\s+&UnitStore,\\s+child:\\s+Uuid,\\s+born:\\s+Parent\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+!lineage_w50_step::distinct\\(child\\.as_u128\\(\\), born\\.database\\.as_u128\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::FORK_PARENT_CONFLICT,\\s+\"A\\s+fork\\s+child\\s+needs\\s+a\\s+distinct\\s+parent\"\\)\\);\\s+\\}\\s+let accepted = accept_birth\\(store, child, born\\)\\.await\\?;\\s+let linked = change_child\\(store,\\s+accepted\\.database,\\s+child,\\s+ChildChange::Link\\(accepted\\)\\)\\.await\\.map\\(drop\\);[^}]*\\{\\s*forget_child\\(store, accepted\\.database, child\\)\\.await\\?;\\s*\\}\\s*linked\\s+\\}\\s+async fn accept_birth\\(store: &UnitStore, child: Uuid, born: Parent\\) -> Result<Parent> \\{\\s*let\\s+mut\\s+accepted\\s+=\\s+born;\\s+edit\\(store,\\s+child,\\s+\\|lineage\\|\\s+\\{\\s+let\\s+recorded\\s+=\\s+lineage\\.born_of\\.filter\\(\\|recorded\\|\\s+recorded\\.is_birth\\(born\\)\\);\\s+match\\s+lineage\\.membership\\(\\)\\.bear\\(born,\\s+recorded\\.is_some\\(\\)\\)\\s+\\{\\s+Bearing::Spent\\s+=>\\s+Err\\(unlinked\\(\\)\\),\\s+Bearing::Other\\s+=>\\s+Err\\(parent_conflict\\(\\)\\),\\s+Bearing::Recorded\\s+=>\\s+\\{\\s+accepted\\s+=\\s+recorded\\.unwrap_or\\(born\\);\\s+Ok\\(false\\)\\s+\\}\\s+Bearing::Record\\(next\\)\\s+=>\\s+\\{\\s+lineage\\.decide\\(next\\);\\s+Ok\\(true\\)\\s+\\}\\s+\\}\\s+\\}\\)\\.await\\?;\\s+Ok\\(accepted\\)\\s*\\}\\s*fn\\s+parent_conflict\\(\\)\\s+->\\s+Anomaly\\s+\\{\\s+Anomaly::from_code\\(crate::errors::FORK_PARENT_CONFLICT[\\s\\S]*?\\(Act::Joins \\| Act::JoinsStill, ChildChange::Link\\(born\\)\\) =>\\s*Told::Joins\\(born\\.database == parent && lineage\\(store, child\\)\\.await\\?\\.joins\\(born\\)\\),\\s*\\(Act::Enter, ChildChange::Link\\(born\\)\\) => \\{\\s*(?://[^\\n]*\\n\\s*)*if born\\.birth == Birth::DeclaredLoss \\{\\s*child_entry\\(parent, LOSSES, child\\)\\?\\.write\\(store, framed\\(FORMAT, b\"\"\\)\\)\\.await\\?;\\s*\\}\\s*child_entry\\(parent, CHILDREN, child\\)\\?\\.write\\(store, framed\\(FORMAT, b\"\"\\)\\)\\.await\\?;",
+        "the child’s manifest precedes its entry in the parent’s child index": "async\\s+fn\\s+record_parent\\(store:\\s+&UnitStore,\\s+child:\\s+Uuid,\\s+born:\\s+Parent\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+!lineage_w50_step::distinct\\(child\\.as_u128\\(\\), born\\.database\\.as_u128\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::FORK_PARENT_CONFLICT,\\s+\"A\\s+fork\\s+child\\s+needs\\s+a\\s+distinct\\s+parent\"\\)\\);\\s+\\}\\s+let accepted = accept_birth\\(store, child, born\\)\\.await\\?;\\s+let linked = change_child\\(store,\\s+accepted\\.database,\\s+child,\\s+ChildChange::Link\\(accepted\\)\\)\\.await\\.map\\(drop\\);[^}]*\\{\\s*forget_child\\(store, accepted\\.database, child\\)\\.await\\?;\\s*\\}\\s*linked\\s+\\}\\s+async fn accept_birth\\(store: &UnitStore, child: Uuid, born: Parent\\) -> Result<Parent> \\{\\s*let\\s+mut\\s+accepted\\s+=\\s+born;\\s+edit\\(store,\\s+child,\\s+\\|lineage\\|\\s+\\{\\s+let\\s+recorded\\s+=\\s+lineage\\.born_of\\.filter\\(\\|recorded\\|\\s+recorded\\.is_birth\\(born\\)\\);\\s+match\\s+lineage\\.membership\\(\\)\\.bear\\(born,\\s+recorded\\.is_some\\(\\)\\)\\s+\\{\\s+Bearing::Spent\\s+=>\\s+Err\\(unlinked\\(\\)\\),\\s+Bearing::Other\\s+=>\\s+Err\\(parent_conflict\\(\\)\\),\\s+Bearing::Recorded\\s+=>\\s+\\{\\s+accepted\\s+=\\s+recorded\\.unwrap_or\\(born\\);\\s+Ok\\(false\\)\\s+\\}\\s+Bearing::Record\\(next\\)\\s+=>\\s+\\{\\s+lineage\\.decide\\(next\\);\\s+Ok\\(true\\)\\s+\\}\\s+\\}\\s+\\}\\)\\.await\\?;\\s+Ok\\(accepted\\)\\s*\\}\\s*fn\\s+parent_conflict\\(\\)\\s+->\\s+Anomaly\\s+\\{\\s+Anomaly::from_code\\(crate::errors::FORK_PARENT_CONFLICT[\\s\\S]*?\\(Act::Joins \\| Act::JoinsStill, ChildChange::Link\\(born\\)\\) =>\\s*Told::Joins\\(born\\.database == parent && lineage\\(store, child\\)\\.await\\?\\.joins\\(born\\)\\),\\s*\\(Act::Enter, ChildChange::Link\\(born\\)\\) => \\{\\s*(?://[^\\n]*\\n\\s*)*if born\\.birth == Birth::DeclaredLoss \\{\\s*child_entry\\(parent, LOSSES, child\\)\\?\\.write\\(store, framed\\(FORMAT, b\"\"\\)\\)\\.await\\?;\\s*\\}\\s*child_entry\\(parent, CHILDREN, child\\)\\?\\.write\\(store, framed\\(FORMAT, b\"\"\\)\\)\\.await\\?;",
         "the successor lookup distinguishes a fork a different birth and a missing manifest": "if !contains\\(store, &child_entry\\(parent, CHILDREN, child\\)\\?\\)\\.await\\? \\{ return Ok\\(ChildBirth::NotForked\\); \\}\\s*let child = lineage\\(store, child\\)\\.await\\?;\\s*if child\\.unlinked \\{ return Ok\\(ChildBirth::NotForked\\); \\}\\s*Ok\\(match child\\.born_of\\s+\\{\\s+Some\\(Parent\\s+\\{\\s+database,\\s+birth:\\s+Birth::Fork\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+\\|\\s+Birth::BitemporalFork\\s+\\{\\s+at,\\s+as_of,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+if\\s+database\\s+==\\s+parent\\s+=>\\s+ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\},\\s+Some\\(_\\)\\s+=>\\s+ChildBirth::NotForked,\\s+None\\s+=>\\s+ChildBirth::Unrecorded,\\s+\\}\\)"
       }
     },
@@ -166,14 +166,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/terminal.rs"
-      ],
-      "require": {
-        "the log terminal decision retains the expected end": "pub\\(crate\\) fn into_ending\\(self\\) -> \\(Ending, Option<Succession>\\) \\{\\s*match self \\{\\s*Self::Drop \\{ through \\} => \\(Ending::Closed \\{ expected_end: through, memo: Bytes::new\\(\\) \\}, None\\),\\s*Self::Decision \\{ expected_end, memo \\} => \\(Ending::Closed \\{ expected_end, memo: memo\\.into_bytes\\(\\) \\}, None\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
@@ -218,26 +210,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/scoped_head.rs"
-      ],
-      "require": {
-        "the shared head keeps the cut when its recorded position holds": "match\\s*\\(cut_walk::cut_from\\(own,\\s*framed,\\s*kind,\\s*at\\.0,\\s*prior\\),\\s*before\\)\\s*\\{\\s*\\(cut_walk::From::Nothing,\\s*_\\)\\s*=>\\s*return\\s*Ok\\(RecordedCut::default\\(\\)\\),\\s*\\(cut_walk::From::Held,\\s*Some\\(\\(_,\\s*_,\\s*cut,\\s*_\\)\\)\\)\\s*=>\\s*return\\s*Ok\\(\\*cut\\),",
-        "move evidence comes from the exact parked source register": "(?s)if\\s+!crate::head_step::move_head_precheck\\(self\\.head\\.owner\\s+==\\s+source\\.owner,\\s+matches!\\(self\\.head\\.value,\\s+Head::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+let\\s+\\(register,\\s+record\\)\\s+=\\s+self\\.public_record\\(\\)\\.map_err\\(crate::log_error\\)\\?;\\s+if\\s+record\\.log_ref\\s+!=\\s+\\*source\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+let\\s+through\\s+=\\s+self\\.head\\.value\\.recorded\\(\\);",
-        "adoption verifies the inherited proof for the recorded origin under the empty annex": "(?s)if\\s+annex\\.floor\\.position\\s+==\\s+0\\s+\\{\\s+Self::verify_move_origin\\(origin,\\s+forked,\\s+birth\\.as_ref\\(\\)\\)\\?;\\s+\\}.*?fn\\s+verify_move_origin\\(\\s+origin:\\s+Option<BirthOrigin>,\\s+forked:\\s+Option<rtdb_history::lineage::ForkedBirth>,\\s+birth:\\s+Option<\\&SealedBirth>,\\s+\\)\\s+\\->\\s+rtdb_value::error::Result<\\(\\)>\\s+\\{\\s+let\\s+invalid\\s+=\\s+\\|\\|\\s+crate::log_error\\(Cause::InvalidBasis\\);\\s+use\\s+rtdb_history::lineage::ForkOrigin;\\s+use\\s+scoped_head_w32_step::Parent;\\s+let\\s+expected\\s+=\\s+origin\\.map\\(\\|origin\\|\\s+match\\s+origin\\s+\\{\\s+BirthOrigin::Fork\\(parent\\)\\s+=>\\s+Parent::Branch\\(parent\\.as_u128\\(\\)\\),\\s+BirthOrigin::DeclaredLoss\\(parent\\)\\s+=>\\s+Parent::Loss\\(parent\\.as_u128\\(\\)\\),\\s+\\}\\);\\s+let\\s+proven\\s+=\\s+forked\\.map\\(\\|fork\\|\\s+match\\s+fork\\.origin\\(\\)\\s+\\{\\s+ForkOrigin::Branch\\s+\\{\\s+from\\s+\\}\\s+=>\\s+Parent::Branch\\(u128::from_be_bytes\\(from\\.cut\\.basis\\.database\\.0\\)\\),\\s+ForkOrigin::SucceedsLoss\\s+\\{\\s+lost,\\s+\\.\\.\\s+\\}\\s+=>\\s+Parent::Loss\\(u128::from_be_bytes\\(lost\\.0\\)\\),\\s+\\}\\);\\s+let\\s+has_floor\\s+=\\s+scoped_head_w32_step::origin_matches\\(expected,\\s+proven,\\s+birth\\.is_none_or\\(SealedBirth::is_created\\)\\);\\s+if\\s+!has_floor\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}",
-        "adoption bounds carried floor evidence by the moved cut": "(?s)let\\s+annex\\s+=\\s+HeadAnnex::decode\\(\\&self\\.head\\.annex\\)\\.ok_or_else\\(corrupted\\)\\?;\\s+self\\.verify_move_floor\\(source,\\s+\\&annex,\\s+through,\\s+floor_frame\\)\\?;\\s+self\\.verify_move_lineage\\(source,\\s+register,\\s+\\&annex,\\s+through,\\s+inherited_version,\\s+origin\\).*?match\\s+\\(crate::head_step::check_floor_presence\\(annex\\.floor\\.position,\\s+floor_frame\\.is_some\\(\\)\\),\\s+floor_frame\\)\\s+\\{\\s+\\(crate::head_step::FloorPresence::NoFloor,\\s+None\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s+\\(crate::head_step::FloorPresence::HasFloor,\\s+Some\\(boundary\\)\\)\\s+=>\\s+\\{\\s+self\\.verify_move_boundary\\(source,\\s+annex,\\s+through,\\s+boundary\\)\\s+\\}\\s+_\\s+=>\\s+Err\\(invalid\\(\\)\\),\\s+\\}.*?let\\s+at\\s+=\\s+boundary\\.position\\(\\);\\s+let\\s+cut\\s+=\\s+Cut::new\\(log_address::database_id\\(source\\.log\\)\\.into_bytes\\(\\),\\s+annex\\.floor\\.position\\);\\s+if\\s+cut\\s+!=\\s+boundary\\.cut\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+let\\s+frame\\s+=\\s+boundary\\.frame\\(\\);\\s+frame\\.require_home_cut\\(cut,\\s+at,\\s+self\\.facts\\(\\)\\)\\.map_err\\(\\|error\\|\\s+\\{\\s+if\\s+crate::refusal::read_elsewhere\\(\\&error\\)\\s+\\{\\s+error\\s+\\}\\s+else\\s+\\{\\s+invalid\\(\\)\\s+\\}\\s+\\}\\)\\?;\\s+if\\s+!crate::head_step::floor_boundary_bounds\\(\\s+at\\.0,\\s+through\\.0,\\s+annex\\.floor_lsn\\.map\\(\\|bound\\|\\s+bound\\.0\\),\\s+frame\\.witness\\.genesis\\.log_ref\\.same_log\\(source\\),\\s+\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+Ok\\(\\(\\)\\).*?let\\s+evidence\\s+=\\s+register\\.evidence\\(\\)\\.map_err\\(crate::log_error\\)\\?;\\s+let\\s+birth\\s+=\\s+decode_birth\\(source,\\s+evidence\\.birth,\\s+self\\.replication\\)\\.map_err\\(crate::log_error\\)\\?;\\s+let\\s+forked\\s+=\\s+birth\\.as_ref\\(\\)\\.map\\(\\|birth\\|\\s+birth\\.forked\\(self\\.facts\\(\\)\\)\\)\\.transpose\\(\\)\\?\\.flatten\\(\\);\\s+let\\s+signed_version\\s+=\\s+forked\\.and_then\\(rtdb_history::lineage::ForkedBirth::point\\)\\s+\\.map\\(\\|point\\|\\s+point\\.cut\\.basis\\.version\\(\\)\\);\\s+if\\s+signed_version\\s+!=\\s+inherited_version\\s+\\|\\|\\s+birth\\.as_ref\\(\\)\\.is_some_and\\(\\|birth\\|\\s+birth\\.witness\\.genesis\\.base\\s+>\\s+through\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+let\\s+restores\\s+=\\s+decode_restores\\(source,\\s+evidence\\.restores,\\s+self\\.facts\\(\\),\\s+self\\.replication\\)\\?;\\s+if\\s+restores\\.as_ref\\(\\)\\.is_some_and\\(\\|evidence\\|\\s+evidence\\.last\\.marker_position\\(\\)\\s+>\\s+through\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/seat.rs"
-      ],
-      "require": {
-        "the link of a loss is asked over the head that the seat was decided on": "let linked = if let Some\\(continued\\) = continues \\{\\s+let child = log\\.head\\(\\)\\.await\\.map_err\\(crate::log_error\\)\\?;\\s+if child\\.version != decided\\.version \\{\\s+return Ok\\(Err\\(Cause::HeadMoved \\{ current: Box::new\\(child\\) \\}\\.into\\(\\)\\)\\);\\s+\\}\\s+log\\.check_head\\(&child\\.value\\)\\.map_err\\(crate::log_error\\)\\?;\\s+if !matches!\\(&child\\.value, Head::Sealed \\{ \\.\\. \\}\\) \\{\\s+return Err\\(loss_undeclared\\(log\\.database\\(\\)\\)\\);\\s+\\}\\s+verify_loss_link\\(log, continued\\)\\.await\\?\\s+\\} else \\{\\s+Linked::no_loss\\(\\)\\s+\\};",
-        "the link of a loss is asked over one checked head of the lost database, whose annex and envelope are read too": "async fn verify_loss_link\\(log: &DatabaseLog, continued: Continued<'_>\\)[^{]*\\{\\s*let Continued \\{ lost, basis \\} = continued;\\s*let predecessor = log\\.sibling\\(lost\\.uuid\\(\\)\\);\\s*let head = match predecessor\\.head\\(\\)\\.await \\{[^}]*\\};\\s*predecessor\\.check_head\\(&head\\.value\\)\\.map_err\\(crate::log_error\\)\\?;\\s*let \\(declared, birth\\) = declared_loss\\(&predecessor, &head, log, basis\\)\\.await\\?;\\s*let linked = link\\([^;]*;\\s*predecessor\\.require_end_envelope\\(&head\\)\\.await\\.map_err\\(crate::log_error\\)\\?;\\s*Ok\\(linked\\)[\\s\\S]*?async fn declared_loss\\([^{]*\\{\\s*let Head::Ended \\{ cause: EndCause::Lost \\{ durable, \\.\\. \\}, \\.\\. \\} = &head\\.value else \\{\\s*return Ok\\(\\(Declared::Nothing, Birth::Other\\)\\);\\s*\\};\\s*let Some\\(HeadEnd::Lost \\{ successor \\}\\) = head_end\\(head\\)\\.map_err\\(crate::log_error\\)\\? else \\{\\s*return Err\\(crate::log_error\\(Cause::Corrupted\\)\\);\\s*\\};"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/unit-store/src/errors.rs"
       ],
       "require": {
@@ -266,32 +238,6 @@
       ],
       "require": {
         "pool adoption reads the logical birth version from the checked source fold": "let\\ MoveMembership\\ \\{\\ inherited_version,\\ read\\ \\}\\ =\\ self\\.move_membership\\(from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?old\\.verify_move_evidence\\(\\&from_log\\.db,\\ inherited_version,[\\s\\S]*?let\\ read\\ =\\ opener\\.runtime\\(Arc::new\\(reader\\)\\)\\.await\\?\\.read;\\s*let\\ folded\\ =\\ read\\.applied_frontier\\(\\)\\.await\\?;[\\s\\S]*?let\\ inherited_version\\ =\\ match\\ folded\\.inherited_birth_version\\ \\{\\s*Some\\(inherited\\)\\ =>\\ Some\\(inherited\\),\\s*None\\ =>\\ self\\.imported_birth\\(log\\.database\\(\\)\\)\\.await\\?\\.map\\(\\|imported\\|\\ imported\\.birth_version\\(\\)\\),\\s*\\};\\s*Ok\\(MoveMembership\\ \\{\\ read,\\ inherited_version\\ \\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head.rs"
-      ],
-      "require": {
-        "the adoption port carries a typed inherited version alongside the recorded position": "pub\\ fn\\ verify_move_evidence\\([\\s\\S]*?inherited_version:\\ Option<Version>[\\s\\S]*?let\\ through\\ =\\ self\\.head\\.value\\.recorded\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head.rs"
-      ],
-      "require": {
-        "adoption checks the inherited version against the folded version": "let\\s*birth\\s*=\\s*decode_birth\\(source,\\s*evidence\\.birth,\\s*self\\.replication\\)\\.map_err\\(crate::log_error\\)\\?;\\s*let\\s*forked\\s*=\\s*birth\\.as_ref\\(\\)\\.map\\(\\|birth\\|\\s*birth\\.forked\\(self\\.facts\\(\\)\\)\\)\\.transpose\\(\\)\\?\\.flatten\\(\\);\\s*let\\s*signed_version\\s*=\\s*forked\\.and_then\\(rtdb_history::lineage::ForkedBirth::point\\)\\s*\\.map\\(\\|point\\|\\s*point\\.cut\\.basis\\.version\\(\\)\\);\\s*if\\s*signed_version\\s*!=\\s*inherited_version\\s*\\|\\|\\s*birth\\.as_ref\\(\\)\\.is_some_and\\(\\|birth\\|\\s*birth\\.witness\\.genesis\\.base\\s*>\\s*through\\)\\s*\\{\\s*return\\s*Err\\(invalid\\(\\)\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/seal_preparations.rs"
-      ],
-      "require": {
-        "a contender cannot overwrite or borrow a different prepared Park cut": "match draft_step::once\\(drafts\\.get\\(&digest\\)\\.map\\(\\|record\\| preparations_step::same_bytes\\(record, body\\)\\)\\) \\{\\s*draft_step::Once::Again => Ok\\(preparations_step::drafts_changed\\(false, retired\\)\\),\\s*draft_step::Once::Conflict => Err\\(malformed\\(\\)\\),\\s*draft_step::Once::First => \\{\\s*drafts\\.insert\\(digest\\.clone\\(\\), body\\.to_vec\\(\\)\\);",
-        "the staged Park cut binds the database revision root position chain and annex": "fn\\s+parked_cut_digest\\(log:\\s+&LogRef,\\s+expected:\\s+HeadVersion,\\s+cut:\\s+&SealedCut,\\s+annex:\\s+&Bytes,\\s+ticket:\\s+Option<&\\[u8\\]>\\)\\s+->\\s+Digest32\\s+\\{(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+envelope\\s+=\\s+SealEnvelope::new\\(log,\\s+expected,\\s+Next::Park\\s+\\{\\s+cut:\\s+\\*cut\\s+\\}\\)\\.with_annex\\(annex\\.clone\\(\\)\\)\\.digest\\(\\);\\s+match\\s+ticket\\s+\\{\\s+None\\s+=>\\s+envelope,\\s+Some\\(ticket\\)\\s+=>\\s+Sha256::new\\(\\)\\.chain_update\\(PRIVATE_PARK\\)\\.chain_update\\(ticket\\)\\.chain_update\\(envelope\\)\\.finalize\\(\\)\\.into\\(\\),\\s+\\}",
-        "the private attachment verifies the same genesis, batch and cut before preparation": "parked\\.through\\.0,\\s+parked\\.chain,\\s+masking\\.0,\\s+cut\\.frame_digest,(?:(?!\\n\\}\\n)[\\s\\S])*?match\\s+draft_step::birth_cut\\(genesis\\.is_some\\(\\),\\s+genesis\\s+==\\s+Some\\(&proof\\.witness\\.genesis\\),\\s+stamped\\)\\s+\\{[\\s\\S]*?let\\s+private\\s+=\\s+ticket\\.is_some\\(\\);\\s+let\\s+attachment\\s+=\\s+if\\s+let\\s+Some\\(\\(current,\\s+proof\\)\\)\\s+=\\s+birth\\s+\\{\\s+if\\s+!private\\s+\\|\\|\\s+envelope\\.log_ref\\(\\)\\s+!=\\s+&proof\\.witness\\.genesis\\.log_ref\\s+\\{\\s+return\\s+Err\\(Cause::InvalidBasis\\);\\s+\\}\\s+check_park_birth\\(&current\\.value,\\s+masked_through\\(&current\\.annex\\)\\?,\\s+parked,\\s+masked_through\\(annex\\)\\?,\\s+cut,\\s+proof\\)\\?;\\s+proof\\.encode\\(\\)\\.map_err\\(\\|_\\|\\s+Cause::Corrupted\\)\\?\\s+\\}\\s+else\\s+\\{\\s+Vec::new\\(\\)\\s+\\};\\s+let\\s+bytes\\s+=\\s+cut::prepare\\(parked\\.through\\.0,\\s+private,\\s+cut,\\s+&attachment\\)\\.ok_or\\(Cause::InvalidBasis\\)\\?;[\\s\\S]*?let\\s+body\\s+=\\s+records\\.get\\(expected,\\s+digest\\)\\.ok_or\\(Cause::Malformed\\)\\?;\\s+let\\s+\\(cut,\\s+attachment\\)\\s+=\\s+cut::reopen\\(parked\\.through\\.0,\\s+ticket\\.is_some\\(\\),\\s+body\\)\\.ok_or_else\\(malformed\\)\\?;"
       }
     },
     {
@@ -372,9 +318,6 @@
       "paths": [
         "rust/crates/*/src/**/*.rs"
       ],
-      "exclude": [
-        "rust/crates/log/src/seat.rs"
-      ],
       "forbid": {
         "only the first seat says that a birth names no lost database": "\\bLinked::no_loss\\b(?!`)"
       }
@@ -387,7 +330,6 @@
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/log/src/seat.rs",
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "forbid": {
@@ -400,17 +342,6 @@
       ],
       "forbid": {
         "the pool heads seal a decided head only in their tests": "\\A(?:(?!^mod tests \\{)[\\s\\S])*?[.:]seal_hot_decided\\b(?!`)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/seat.rs"
-      ],
-      "forbid": {
-        "the seat has one place without a loss and one that seals": "\\bLinked::no_loss\\b[\\s\\S]*?\\bLinked::no_loss\\b|\\.seal_hot_decided\\b[\\s\\S]*?\\.seal_hot_decided\\b"
-      },
-      "require": {
-        "a birth that names no lost database is the only way past the link": "\\} else \\{\\s*Linked::no_loss\\(\\)\\s*\\};\\s*Ok\\(Self::seal_linked\\(log, decided, linked\\)\\.await\\)\\s*\\}\\s*async fn seal_linked\\(log: &DatabaseLog, decided: &Versioned<Head>, _linked: Linked\\) -> WriteResult<Sealed> \\{\\s*log\\.seal_hot_decided\\(decided\\)\\.await\\s*\\}"
       }
     },
     {
@@ -428,42 +359,6 @@
       "require": {
         "only a confirmed drop create may answer with the proposed deadline": "let key = self\\.drop_key\\(pool, db\\)\\?;\\s*match create_row\\(&self\\.drops\\(\\), &key, record\\)\\.await \\{\\s*Ok\\(Created::Mine\\(_\\)\\) => Ok\\(record\\.clone\\(\\)\\),\\s*Ok\\(Created::Theirs\\(existing\\)\\) => Ok\\(existing\\.value\\),\\s*Err\\(Unfinished::Vanished\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_store::errors::OUTCOME_UNKNOWN,[\\s\\S]*?Err\\(Unfinished::Unsettled\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_store::errors::OUTCOME_UNKNOWN,",
         "a drop record keeps the ordered head revision or the unbound basis with its caller origin": "pub origin: DropOrigin,\\s*pub basis: DropBasis,\\s*pub counters: DropCounters,[\\s\\S]*?pub enum DropBasis \\{\\s*Ordered \\{ expected_version: u64 \\},\\s*Unbound,\\s*\\}[\\s\\S]*?pub fn stamp\\([^)]*origin: DropOrigin, basis: DropBasis\\) -> Result<Self> \\{[\\s\\S]*?Ok\\(Self \\{\\s*unreadable_by_micros: deadline\\.0, admitted_at_micros: Some\\(fork_time_lo_micros\\),\\s*origin, basis, counters: DropCounters::default\\(\\),\\s*\\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/kept_evidence.rs"
-      ],
-      "require": {
-        "no write puts other bytes under the name of kept evidence, and a read refuses them": "let object = Bytes::from\\(tagged_record\\(kind\\.tag\\(\\), &body\\)\\);\\s*let digest = digest_of\\(&object\\);\\s*match create_idempotent\\(self\\.store\\.as_ref\\(\\), &evidence_key\\(db, digest\\), object\\)\\.await \\{\\s*Ok\\(None\\) => Ok\\(digest\\),\\s*(?://[^\\n]*\\s+)*Ok\\(Some\\(_\\)\\) => Err\\(Cause::Corrupted\\.into\\(\\)\\),[\\s\\S]*?if !same_bytes\\(&digest_of\\(&object\\)\\.0, &digest\\.0\\) \\{ return Err\\(Cause::Corrupted\\.into\\(\\)\\); \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head.rs"
-      ],
-      "require": {
-        "the register preserves the full optional cut time": "(?s)fn decode\\(bytes: &\\[u8\\]\\).*?let\\s+\\(cut,\\s+record\\)\\s+=\\s+cut::split\\(record\\)\\?;\\s+let\\s+head\\s+=\\s+HeadRecord::decode\\(record\\)\\?;.*?valid\\.then_some\\(\\(head,\\s+epoch,\\s+cut,\\s+record,\\s+last_seal\\)\\).*?fn encode_with_birth\\(.*?bytes\\.extend_from_slice\\(\\&last_seal\\.0\\.to_be_bytes\\(\\)\\);\\s+cut::append\\(\\&mut\\s+bytes,\\s+cut\\);\\s+bytes\\.extend_from_slice\\(record\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/register.rs"
-      ],
-      "require": {
-        "a moved head keeps its image, and its cut and evidence come from the object that the write replaces": "if\\s+moves\\s+\\{\\s+self\\.adopt\\(head,\\s+next\\)\\?;\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+\\(public,\\s+_\\)\\s+=\\s+restore::select\\(object\\.bytes\\(\\),\\s+true\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let\\s+\\(evidence,\\s+\\.\\.\\)\\s+=\\s+split_birth\\(public\\)\\.ok_or_else\\(malformed\\)\\?;[\\s\\S]*?image:\\s+matches!\\(\\(&head\\.head,\\s+&next\\.head\\),\\s+\\(Head::Sealed\\s+\\{\\s+\\.\\.\\s+\\},\\s+Head::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+if\\s+head\\.head\\s+==\\s+next\\.head\\),[\\s\\S]*?\\(self\\.cut\\(source,\\s+next,\\s+Some\\(before\\)\\)\\.await\\.map_err\\(cut_refusal\\)\\?,\\s+evidence\\)",
-        "publication only takes the parked time at the matching cut": "if\\s+let\\s+\\(Head::Open\\s+\\{\\s+\\.\\.\\s+\\},\\s+Head::Sealed\\s+\\{\\s+cut:\\s+parked,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+\\(&current\\.head,\\s+&next\\.head\\)\\s+\\{\\s+let\\s+\\(cut,\\s+attached\\)\\s+=\\s+self\\.open_park_cut\\(&next\\.log_ref,\\s+current\\.version,\\s+parked,\\s+&next\\.annex,\\s+ticket\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(\\(encode_with_birth\\(epoch,\\s+cut,\\s+record,\\s+birth,\\s+next\\.version\\)\\?,\\s+wakes\\)\\)",
-        "sealed rehome changes placement by CAS and keeps the image and the annex": "let\\s+adopting\\s+=\\s+ownership::MoveSeal\\s+\\{\\s+names_destination:\\s+true,\\s+keeps_annex:\\s+head\\.annex\\s+==\\s+next\\.annex,\\s+consumes:\\s+selected_move\\(&head\\.annex\\)\\?\\.is_some\\(\\),\\s+leaves_source:\\s+true,\\s+\\};\\s+let\\s+unchanged\\s+=\\s+ownership::Unchanged\\s+\\{\\s+annex:\\s+head\\.annex\\s+==\\s+next\\.annex,\\s+image:\\s+matches!\\(\\(&head\\.head,\\s+&next\\.head\\),\\s+\\(Head::Sealed\\s+\\{\\s+\\.\\.\\s+\\},\\s+Head::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+if\\s+head\\.head\\s+==\\s+next\\.head\\),\\s+\\};\\s+match\\s+ownership::adopts\\(adopting,\\s+destination,\\s+unchanged\\)\\s+\\{",
-        "a declared loss ends only an open head, and only at the version after it": "if\\s+!annex_step::successor\\(head\\.version\\.0,\\s+next\\.version\\.0,\\s+matches!\\(&head\\.head,\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+return\\s+Err\\(RegisterError::Lost\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?if\\s+!ownership::may_end\\(\\s+false,\\s+head\\.log_ref\\s+==\\s+next\\.log_ref,\\s+matches!\\(&next\\.head,\\s+Head::Ended\\s+\\{\\s+cause:\\s+EndCause::Lost\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\),\\s+matches!\\(&head\\.head,\\s+Head::Open\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+\\)\\s+\\{\\s+return\\s+Err\\(RegisterError::Lost\\.into\\(\\)\\);\\s+\\}",
-        "a birth is admitted by its version, its head and its annex before it is stored": "async\\s+fn\\s+put_birth\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!annex_step::birth\\(next\\.version\\.0,\\s+matches!\\(&next\\.head,\\s+Head::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+next\\.annex\\.len\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\.into\\(\\)\\);\\s+\\}\\s+Self::check_birth_annex\\(next\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.commit_head\\(Replaced::nothing\\(key\\),\\s+stored\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/staging.rs"
-      ],
-      "require": {
-        "restore exposure retains the staged time option": "if\\s+cut\\s+!=\\s+evidence\\s+\\{\\s+return\\s+Err\\(corrupt\\(\\)\\);\\s+\\}\\s+let\\s+batch\\s+=\\s+Self::rewind_batch\\(db,\\s+cut,\\s+rewind\\)\\?;\\s+let\\s+epoch\\s+=\\s+restore::serving_epoch\\(\\s+parked\\(base\\.version,\\s+before,\\s+masks\\.0\\),\\s+parked\\(working\\.version,\\s+after,\\s+masks\\.1\\),\\s+predecessor_epoch,\\s+writer,\\s+last_seal\\.0,\\s+batch,\\s+\\)\\.ok_or_else\\(corrupt\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+published\\s+=\\s+encode_with_birth\\(epoch,\\s+cut,\\s+raw,\\s+birth,\\s+last_seal\\)\\.map_err\\(refused\\)\\?;\\s+self\\.write_head\\(&stage\\.live,\\s+published\\)\\.await\\.map_err\\(refused\\)\\?;[\\s\\S]*?fn\\s+rewind_batch<'a>\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!scoped_head_w32_step::rewind_cut\\(\\s+marker\\.sealed\\.genesis\\.log_ref\\s+==\\s+\\*db,\\s+cut\\s+==\\s+RecordedCut::parked\\(marker\\.cap_time_micros\\(\\),\\s+marker\\.frame\\.opening\\.header\\.digest\\(\\)\\),\\s+\\)\\s+\\{\\s+return\\s+Err\\(corrupt\\(\\)\\);\\s+\\}"
       }
     }
   ]

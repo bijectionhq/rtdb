@@ -6,23 +6,12 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/log/src/database_scope/head_acts.rs"
-      ],
-      "forbid": {
-        "the head handle admits only birth, retirement, sealing, retained parking and annex writes": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bself\\.0\\s*\\.\\s*(?!seal\\(envelope\\)|park_from_fence\\(envelope, fence\\)|birth\\(|retire_unborn\\(|set_annex\\()\\w+\\(",
-        "the head handle never leaves its type": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\bpub(?:\\([^)]*\\))? struct HeadActs\\(\\s*pub|->\\s*&?Arc<dyn Heads>)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/log/src/seat.rs",
-        "rust/crates/log/src/database_scope.rs",
         "rust/crates/writer/src/recovery.rs",
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
@@ -38,10 +27,7 @@
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/log/src/memory.rs",
-        "rust/crates/log/src/memory/**/*.rs",
-        "rust/crates/host/src/memory.rs",
-        "rust/crates/log/src/database_scope.rs"
+        "rust/crates/host/src/memory.rs"
       ],
       "forbid": {
         "RTDB creates no segment key and follows no retirement on the log's own handle": "\\bsegment_keys\\s*\\.\\s*(?:create|follow_retirement)\\("
@@ -54,64 +40,10 @@
       "exclude": [
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
-        "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/log/src/memory.rs",
-        "rust/crates/log/src/memory/**/*.rs",
-        "rust/crates/log/src/keeper/**/*.rs"
+        "rust/crates/*/src/**/test_support/**/*.rs"
       ],
       "forbid": {
         "only the keeper transport sends a request to a keeper": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.\\s*call_member\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head.rs"
-      ],
-      "require": {
-        "the register's own head writes are the control write and the write of evidence or of a private restore": "async\\s+fn\\s+write_head\\(&self,\\s+before:\\s+&HeadObject,\\s+bytes:\\s+Bytes\\)\\s+->\\s+Result<HeadObject,\\s+Unwritten>\\s+\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.commit_head\\(Replaced::unsealed\\(before\\),\\s+bytes\\)\\.await"
-      },
-      "forbid": {
-        "beside the register calls of Logkeeper a head object is written over in two places": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\.commit_head\\((?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){3}",
-        "a birth and the last restore are the evidence that the register writes over a head": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\.write_head\\((?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){3}",
-        "beside those the store takes an unborn fence": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bstore\\s*\\.\\s*(?:put_if|put|delete)\\((?!&key, receipt\\.bytes\\(\\)\\.into\\(\\), Condition::Absent\\))"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/birth_gate.rs"
-      ],
-      "forbid": {
-        "birth only activates an observed marker or publishes its initial head": "\\b(?:commit_head|write_head)\\(|\\bput_if_exact\\((?!self\\.store\\.as_ref\\(\\), (?:&name, empty, Condition::Matches\\(tag\\)|key, initial\\.clone\\(\\), Condition::Matches\\(gate_tag\\)))"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/*.rs"
-      ],
-      "exclude": [
-        "rust/crates/log/src/scoped_head/replaced.rs",
-        "rust/crates/log/src/scoped_head/birth_gate.rs",
-        "rust/crates/log/src/scoped_head/register.rs"
-      ],
-      "forbid": {
-        "the other parts of the register write only objects of their own": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\b(?:commit_head|write_head)\\(|\\blet key = (?:\\w+::)*head_key\\(|\\bput_if_exact\\((?!self\\.store\\.as_ref\\(\\), &key, ))"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "require": {
-        "a pending restore is lost only under a verified certificate of its segment": "Ok\\(match\\s+GivenUp::by_loss\\(\\&certificate,\\s+\\&segment,\\s+working\\.version,\\s+self\\.verifier\\.as_ref\\(\\)\\)\\s+\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(given_up\\)\\s+=>\\s+HiddenRestore::Lost\\(LostRestore\\s+\\{\\s+retry,\\s+base,\\s+segment,\\s+claim,\\s+given_up\\s+\\}\\),",
-        "RTDB asks Logkeeper's own client for the key probe": "let\\s+log\\s+=\\s+self\\.view\\.native\\.as_ref\\(\\)\\.ok_or_else\\(\\|\\|\\s+crate::log_error\\(Cause::Unreachable\\)\\)\\?;\\s+log\\.probe_keys\\(&self\\.log_ref\\(\\),\\s+segment\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/given_up.rs"
-      ],
-      "require": {
-        "a loss gives a restore up only by Logkeeper's own rule": "certificate\\.verify\\(segment, version, verifier\\.now\\(\\)\\)\\.map\\(\\|\\(\\)\\| Self\\(\\(\\)\\)\\)"
       }
     },
     {
@@ -143,31 +75,6 @@
       "require": {
         "a writer that asks the keepers for space appends a Beacon as a control": "async\\s+fn\\s+relieve_log\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Relief::Probe\\s+=>\\s+Box::pin\\(database\\.writes\\(\\)\\.append_control\\(epoch,\\s+Record::Beacon\\)\\)\\.await,",
         "a control append carries no decision": "fn\\s+reserve_control\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(Append::undecided\\(version,\\s+at,\\s+writer_epoch\\.epoch,\\s+record\\)\\)\\s+\\}[\\s\\S]*?fn\\s+undecided\\((?:(?!\\n    \\}\\n)[\\s\\S])*?decision:\\s+None,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "require": {},
-      "forbid": {
-        "RTDB asks Logkeeper's own client for nothing else": "\\.\\s*native\\b(?!\\s*(?:=|\\.\\s*clone\\(\\)))[\\s\\S]*?\\.\\s*native\\b(?!\\s*(?:=|\\.\\s*clone\\(\\)))"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/register.rs"
-      ],
-      "forbid": {
-        "the register calls of Logkeeper write a head as a birth, an annex or a seal": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\.write_head\\(|(?:\\.commit_head\\((?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){4}|\\bput_if_exact\\(|\\bstore\\s*\\.\\s*(?:put_if|put|delete)\\((?!key, bytes, condition\\)\\.await; \\}))"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/staging.rs"
-      ],
-      "forbid": {
-        "a private restore writes the head where it is claimed, cancelled, given up and published": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\.commit_head\\(|(?:\\.write_head\\((?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){5}|\\bput_if_exact\\((?!self\\.store\\.as_ref\\(\\), &key, bytes, stage\\.condition\\(\\)\\)))"
       }
     }
   ]

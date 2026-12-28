@@ -77,7 +77,9 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/seal_history.rs"],
+      "paths": [
+        "rust/crates/cell/src/seal_history.rs"
+      ],
       "require": {
         "restore pages authenticate this pool's live head or obtain departure evidence": "(?s)async fn restore_head\\(.*?let observed = log\\.observe_head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*log\\.check_head\\(&observed\\.head\\.value\\)\\.map_err\\(log_error\\)\\?;\\s*let ended = match &observed\\.head\\.value \\{\\s*Head::Ended \\{ cut, \\.\\. \\} => Some\\(cut\\.through\\.0\\),\\s*Head::Open \\{ \\.\\. \\} \\| Head::Sealed \\{ \\.\\. \\} => None,\\s*\\};\\s*match page_step::restore_source\\(log\\.holds_pool\\(&observed\\.head\\), ended\\) \\{\\s*RestoreSource::Local => return Ok\\(observed\\),\\s*RestoreSource::Retired\\(end\\) => return Err\\(HistoryError::Retired\\(end\\)\\),\\s*RestoreSource::Departure => \\{\\}\\s*\\}\\s*let \\(cell, pool\\) = here;\\s*let db = rtdb_store::register::Db\\(log\\.database\\(\\)\\);\\s*Err\\(match registers\\.control_records\\(\\)\\.departure\\(cell, pool, db, \\|\\| crate::head_evidence::route_holder\\(&observed\\.head\\)\\)\\.await\\.map_err\\(HistoryError::Read\\)\\? \\{\\s*rtdb_cell_registers::records::Departure::Moved\\(route\\) => \\{\\s*HistoryError::Moved \\{ pool: route\\.pool, route_generation: route\\.generation \\}\\s*\\}\\s*rtdb_cell_registers::records::Departure::Gone => HistoryError::Retired\\(observed\\.head\\.value\\.recorded\\(\\)\\.0\\),",
         "restore pages read and stop as the verified walk decides under the observed floor": "async fn walk_restores\\(\\s*&self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,\\s*last: Option<&SealedRestore>, mut walk: RestoreWalk,\\s*\\) -> Result<RestoreChainPage<SealedRestore, FloorEvidence>, HistoryError<RouteGeneration>> \\{\\s*let mut entries = Vec::new\\(\\);\\s*let end = loop \\{\\s*let marker = match walk\\.next\\(\\) \\{\\s*Next::Read\\(marker\\) => marker,\\s*Next::More\\(marker\\) => break ChainEnd::More\\(marker\\),\\s*Next::Birth => break ChainEnd::Birth,\\s*Next::Floor => \\{\\s*break ChainEnd::Floor\\(crate::floor_evidence::restorable_floor\\(log, observed, Some\\(self\\)\\)\\.await\\?\\);\\s*\\}\\s*\\};\\s*let held = last\\.map\\(\\|entry\\| \\(entry\\.marker_version\\(\\)\\.0, entry\\)\\);\\s*let entry = match page_step::head_restore\\(marker\\.0, held\\) \\{\\s*Some\\(entry\\) => entry\\.clone\\(\\),\\s*None => self\\.predecessor\\(log, marker\\)\\.await\\?,\\s*\\};\\s*walk = walk\\.take\\(&entry\\.opening\\.fields\\)\\.ok_or\\(HistoryError::Discontinuous\\)\\?;\\s*entries\\.push\\(entry\\);\\s*\\};\\s*Ok\\(RestoreChainPage \\{ entries, end \\}\\)\\s*\\}\\s*async fn read_page\\(\\s*archive: &Archive<'_>, log: &DatabaseLog, start: &HistoryStart<WriterSeal>, mut at: Lsn, through: Lsn, max: usize,\\s*\\) -> Result<Vec<SealedFrames>, HistoryError<RouteGeneration>> \\{[\\s\\S]*?async fn restore_chain\\(\\s*&self, log: &DatabaseLog, registers: &rtdb_cell_registers::registers::Registers, here: \\(&rtdb_store::register::Cell, &rtdb_store::register::Pool\\),\\s*from_marker: Option<u64>, max: usize,\\s*\\) -> Result<RestoreChainPage<SealedRestore, FloorEvidence>, HistoryError<RouteGeneration>> \\{\\s*let observed = Self::restore_head\\(log, registers, here\\)\\.await\\?;\\s*let floor = rtdb_log::restorable_floor::RestorableFloor::from_head\\(&observed\\.head\\)\\.map_err\\(log_error\\)\\?;\\s*let last = observed\\.last_restore\\(&log\\.db\\)\\?;\\s*let start = match begin\\(from_marker, floor\\.position, last\\.as_ref\\(\\)\\.map\\(\\|last\\| last\\.marker_version\\(\\)\\.0\\)\\) \\{\\s*Begin::At\\(marker\\) => Version\\(marker\\),\\s*Begin::NothingRestored => return Ok\\(RestoreChainPage \\{ entries: Vec::new\\(\\), end: ChainEnd::Birth \\}\\),\\s*Begin::NoMarker => return Err\\(HistoryError::Discontinuous\\),\\s*Begin::Unknown => return Err\\(HistoryError::Unsealable\\),\\s*\\};\\s*let walk = RestoreWalk::from\\(start, floor\\.position, max\\);\\s*self\\.walk_restores\\(log, &observed, last\\.as_ref\\(\\), walk\\)\\.await\\s*\\}"
@@ -101,15 +103,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/sealed_frame.rs"
-      ],
-      "require": {
-        "a restore marker verifies the seal then the commitment of its frame arm": "let frame = self\\.frame\\.verify\\(&self\\.sealed, marker\\)\\?;\\s+let commitment = facts\\.restore_commitment\\(&frame\\)\\?\\.ok_or_else\\(malformed\\)\\?;\\s+if !self\\.opening\\.verifies_commitment\\(&commitment\\)\\?",
-        "the scoped marker encoder binds the selected database and the decoder checks the issuer": "pub\\(crate\\)\\s+fn\\s+encode_for\\(\\&self,\\s+log:\\s+\\&LogRef,\\s+facts:\\s+\\&dyn\\s+FrameFacts\\)\\s+\\->\\s+Result<Vec<u8>>\\s+\\{\\s+if\\s+!self\\.sealed\\.genesis\\.log_ref\\.same_log\\(log\\)\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\);\\s+\\}\\s+self\\.encode\\(facts\\)\\s+\\}[\\s\\S]*?restore\\.verify_signed\\(facts\\)\\?;\\s+Ok\\(restore\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-services/src/protocol/seal_evidence.rs"
       ],
       "require": {
@@ -128,7 +121,9 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/restore.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/restore.rs"
+      ],
       "require": {
         "home checks the undo interval and predecessor before retaining the bounded restore chain": "pub\\(crate\\) fn restore\\(\\&mut self, restore: Restore\\) \\-> Result<\\(\\)> \\{\\s*let \\(position, cap, at\\) = \\(restore\\.position, restore\\.cap, restore\\.at\\);\\s*if let Some\\(undone\\) = self\\.undone_restore\\(position\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::RESTORE_CHAIN, \"A restore's cap lies inside what an earlier restore undid\"\\)\\s*\\.with_context\\(\"cap\\-position\", position\\.into\\(\\)\\)\\s*\\.with_context\\(\"restored\\-marker\", undone\\.at\\.into\\(\\)\\)\\);\\s*\\}\\s*if !restore\\.link\\(\\)\\.follows\\(self\\.restore_links\\(\\)\\.next\\(\\), restore\\.previous_marker\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::RESTORE_CHAIN, \"A restore must name its predecessor restore marker\"\\)\\);\\s*\\}\\s*self\\.record_restore\\(restore\\);\\s*self\\.caps\\.add_restore\\(ForkCap \\{ at, position, system_time: cap, valid_time: None \\}\\);\\s*Ok\\(\\(\\)\\)\\s*\\}[\\s\\S]*?pub\\(crate\\) fn record_restore\\(\\&mut self, restore: Restore\\) \\{\\s*chain::keep\\(\\&mut self\\.evicted_restore, \\&mut self\\.restores, restore, EvictedRestore::of\\);\\s*\\}",
         "an evicted restore keeps its link and names its predecessor": "fn of\\(whole: &Restore\\) -> Self \\{ Self \\{ link: whole\\.link\\(\\), previous_marker: whole\\.previous_marker \\} \\}",
@@ -164,17 +159,12 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/restore.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/restore.rs"
+      ],
       "require": {
         "a birth inherits the newest restore that its cut reaches, else the one its parent inherited": "self\\.newest\\(Asked::ReachedBy\\(cut\\)\\)\\.map\\(RestoreLink::span\\)\\.or\\(self\\.inherited_restore\\)",
         "the receipts of an inherited history are judged by its restores too": "(?s)fn heritable_undone\\(&self\\) -> Vec<UndoneSpan> \\{\\s*self\\.restore_links\\(\\)\\.map\\(RestoreLink::span\\)\\.chain\\(self\\.inherited_undone\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\).*?fn receipt_undone\\(&self, position: u64\\) -> bool \\{\\s*self\\.was_restored\\(Asked::Undone\\(position\\)\\)"
-      }
-    },
-    {
-      "paths": ["rust/crates/log/src/scoped_head.rs"],
-      "require": {
-        "the scoped restore lookup uses the authenticated marker and the requested version": "Ok\\(decode_restores\\(db,\\s+self\\.evidence\\(\\)\\.map_err\\(crate::log_error\\)\\?\\.restores,\\s+self\\.facts\\(\\),\\s+self\\.replication\\)\\?\\s+\\.and_then\\(\\|head\\|\\s+marks::undone\\(\\&head\\.prior,\\s+head\\.last\\.mark\\(\\),\\s+version\\.0\\)\\)\\)",
-        "both marker history directions use the signed predecessor and cap": "let\\s+\\(sealed_bytes,\\s+count,\\s+rest\\)\\s+=\\s+marks::unpack\\(bytes\\)\\.ok_or_else\\(corrupted\\)\\?;[\\s\\S]*?let\\s+previous\\s+=\\s+last\\.previous_marker\\(\\)\\.map_or\\(0,\\s+\\|marker\\|\\s+marker\\.0\\);\\s+let\\s+prior\\s+=\\s+marks::read\\(rest,\\s+count,\\s+previous,\\s+last\\.cap_position\\(\\)\\.0\\)\\.ok_or_else\\(corrupted\\)\\?;[\\s\\S]*?let\\s+named\\s+=\\s+next\\.previous_marker\\(\\)\\.map\\(\\|marker\\|\\s+marker\\.0\\);\\s+let\\s+link\\s+=\\s+next\\.opening\\.fields\\.link\\(\\);\\s+let\\s+held\\s+=\\s+existing\\.map\\(\\|head\\|\\s+\\(head\\.prior,\\s+head\\.last\\.opening\\.fields\\.link\\(\\),\\s+head\\.last\\.marker_position\\(\\)\\.0\\)\\);\\s+let\\s+prior\\s+=\\s+marks::advance\\(held,\\s+named,\\s+link,\\s+next\\.marker_position\\(\\)\\.0\\)\\s+\\.ok_or_else\\(\\|\\|\\s+crate::log_error\\(Cause::Corrupted\\)\\)\\?;\\s+let\\s+reopened\\s+=\\s+SealedRestore::decode_with_replication\\(\\&sealed_bytes,\\s+facts,\\s+replication\\)\\.map_err\\(restore_read_error\\)\\?;\\s+if\\s+\\&reopened\\s+!=\\s+next\\s+\\{\\s+return\\s+Err\\(crate::log_error\\(Cause::Corrupted\\)\\);\\s+\\}\\s+marks::pack\\(\\&sealed_bytes,\\s+\\&prior,\\s+named\\.unwrap_or\\(0\\),\\s+link\\.cap\\.0\\)\\s+\\.map\\(Some\\)\\.ok_or_else\\(\\|\\|\\s+crate::log_error\\(Cause::Corrupted\\)\\)"
       }
     },
     {
@@ -186,7 +176,9 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/snapshots.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/snapshots.rs"
+      ],
       "require": {
         "a decoded lineage cannot escape chain validation": "(?s)impl Schema for Lineage \\{.*?lineage\\.validate_restore_chain\\(\\)\\?;\\s*Ok\\(lineage\\)"
       }

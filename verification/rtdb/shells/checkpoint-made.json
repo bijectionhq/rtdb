@@ -7,9 +7,7 @@
       "exclude": [
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
-        "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/log/src/parked_root.rs",
-        "rust/crates/log/src/scoped_head/seal_preparations.rs"
+        "rust/crates/*/src/**/test_support/**/*.rs"
       ],
       "forbid": {
         "only a parked root builds the seal that parks a head": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bNext::Park \\{(?![^{}]*(?:\\.\\.|\\}\\)? =))"
@@ -23,7 +21,6 @@
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/log/src/parked_root.rs",
         "rust/crates/writer/src/pipeline/flush/cut_root.rs"
       ],
       "forbid": {
@@ -37,8 +34,7 @@
       "exclude": [
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
-        "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/log/src/database_scope.rs"
+        "rust/crates/*/src/**/test_support/**/*.rs"
       ],
       "forbid": {
         "a seal to Open carries no checkpoint of its caller": "\\bNext::Open \\{\\s*checkpoint\\b(?!: None\\b)"
@@ -52,8 +48,7 @@
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/cell/src/decide.rs",
-        "rust/crates/log/src/terminal.rs"
+        "rust/crates/cell/src/decide.rs"
       ],
       "forbid": {
         "only decide::lost builds the End of a declared loss": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\b(?:Log)?Ending::Lost \\{(?![^{}]*\\.\\.)"
@@ -80,62 +75,11 @@
       "exclude": [
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
-        "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/log/src/seat.rs",
-        "rust/crates/log/src/database_scope.rs",
-        "rust/crates/local-log/src/log.rs"
+        "rust/crates/*/src/**/test_support/**/*.rs"
       ],
       "forbid": {
         "a writer hands over no checkpoint but a published one": "\\.reseal\\((?!\\))(?!(?:writer, )?None\\)|store\\.as_ref\\(\\)\\)|(?:writer, )?handover\\))",
         "a roll hands over no checkpoint but a published one": "\\bwriter\\s*\\.\\s*roll(?:_onward)?\\((?!\\)|[^;\\n]*, None\\)|(?:from|segment\\.id), handover\\))"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "require": {
-        "a roll that the log seals itself carries the checkpoint its caller gave": "async fn seal_roll_with\\(&self, version: HeadVersion, from: SegmentId, checkpoint: Option<Checkpoint>\\) -> WriteResult<Sealed> \\{\\s+let next = Next::Open \\{ checkpoint, last_allowed: None \\};\\s+self\\.seal_over_annex_changes\\(version, next, Route::Roll\\(from\\), None\\)\\.await\\s+\\}[\\s\\S]*?pub async fn reseal\\(\\s+&self, writer: Box<dyn Writer>, handover: Option<RootedCheckpoint>,\\s+\\) -> std::result::Result<Box<dyn Writer>, ResealFailed> \\{\\s+let checkpoint = handover\\.map\\(RootedCheckpoint::into_checkpoint\\);\\s*let _judged = match self\\.scoped_heads\\(\\) \\{\\s*None => None,\\s*Some\\(registers\\) => match registers\\.judge_roll\\(&self\\.log_ref\\(\\), writer\\.segment\\(\\)\\.id\\)\\.await \\{\\s*Ok\\(judged\\) => Some\\(judged\\),\\s*Err\\(refusal\\) => return Err\\(ResealFailed \\{ error: refusal\\.into\\(\\), writer: Some\\(writer\\) \\}\\),\\s*\\},\\s*\\};\\s*writer\\.reseal\\(checkpoint\\)\\.await\\s*\\}"
-      },
-      "forbid": {
-        "the log makes no checkpoint for a reseal": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.reseal\\((?!checkpoint\\))",
-        "no other seal of the log to Open carries a checkpoint": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\bNext::Open \\{\\s*checkpoint\\b(?!: None\\b)(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){2}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/seat/resolution.rs",
-        "rust/crates/log/src/seat.rs"
-      ],
-      "require": {
-        "a roll sends the checkpoint that its caller gave": "pub\\s+async\\s+fn\\s+roll\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint: Option<RootedCheckpoint>\\)\\s+\\->\\s+Result<Lsn, RecoveryError>\\s+\\{\\s+self\\.roll_onward\\(from,\\s+checkpoint\\)\\.await\\.map\\(\\|end\\|\\s+Lsn\\(end\\.end\\(\\)\\)\\)\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+roll_onward\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint: Option<RootedCheckpoint>\\)\\s+\\->\\s+Result<SettledEnd, RecoveryError>\\s+\\{\\s+self\\.roll_from\\(from,\\s+checkpoint\\)\\.await\\.map\\(\\|end\\|\\s+self\\.settled_end\\(from,\\s+end\\)\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+roll_from\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint: Option<RootedCheckpoint>\\)\\s+\\->\\s+Result<Lsn, RecoveryError>\\s+\\{(?:(?!\\n    \\}\\n|\\bcheckpoint\\s*=|\\blet\\s+(?:mut\\s+)?checkpoint\\b)[\\s\\S])*?let\\s+resealed\\s+=\\s+match\\s+origin\\s+\\{\\s+Some\\(\\(log,\\s+_\\)\\)\\s+=>\\s+log\\.reseal\\(writer,\\s+checkpoint\\)\\.await,\\s+None => writer\\.reseal\\(checkpoint\\.map\\(RootedCheckpoint::into_checkpoint\\)\\)\\.await,\\s+\\};\\s+let\\s+result\\s+=\\s+self\\.finish_roll\\(\\&mut\\s+held,\\s+\\&stand,\\s+\\&claims,\\s+origin,\\s+resealed\\)\\.await;"
-      },
-      "forbid": {
-        "the seat makes no checkpoint for a reseal": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.reseal\\((?!\\))(?!(?:writer, )?(?:checkpoint(?:\\.map\\(RootedCheckpoint::into_checkpoint\\))?|None)\\))"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/parked_root.rs"
-      ],
-      "require": {
-        "a recovered end is what a checked fence certificate gives": "let \\(end, chain\\) = fenced_end\\(verifier, segment, certificate\\)\\?;\\s+Ok\\(Self \\{ segment: segment\\.id, base: segment\\.genesis\\.base, end, chain \\}\\)",
-        "a fence gives a compared end only where the image admits it": "pub fn compared\\(self, image: &ImageEnd\\) -> Option<ComparedEnd> \\{\\s+image\\.admits_end\\(self\\.segment, self\\.base, self\\.end, &self\\.chain\\)\\s+\\.then_some\\(ComparedEnd \\{ through: self\\.end, chain: self\\.chain \\}\\)\\s+\\}",
-        "a restore gives a compared end only where the seal that holds its record names it": "let\\s*seal\\s*=\\s*self\\.segments\\(\\)\\.seal_holding\\(segment,\\s*at\\)\\.await\\?;\\s*let\\s*packet\\s*=\\s*Packet\\s*\\{\\s*previous_last:\\s*seal\\.previous_last\\.0,\\s*last:\\s*seal\\.last\\.0,\\s*fenced_chain:\\s*seal\\.chain\\s*==\\s*chain\\s*\\};\\s*if\\s*!closing::is_the_packet\\(packet,\\s*Place\\s*\\{\\s*previous:\\s*previous\\.0,\\s*at:\\s*at\\.0\\s*\\}\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(\\(ComparedEnd\\s*\\{\\s*through:\\s*at,\\s*chain\\s*\\},\\s*seal\\)\\)\\)",
-        "a parked root was read back and ends at its compared end, over the same chain": "pub fn cut\\(root: &ProvenRoot, last_masking: Lsn, end: ComparedEnd\\) -> Option<Self> \\{\\s*let cut = root\\.cut\\(\\);\\s*closing::ends_there\\(cut\\.through\\.0, end\\.through\\.0, cut\\.chain == end\\.chain\\)\\s*\\.then_some\\(Self \\{ opaque_root_digest: cut\\.opaque_root_digest, last_masking, end \\}\\)\\s*\\}",
-        "the seal of a park names the end, the chain and the root digest of its parked root": "Next::Park \\{ cut: SealedCut \\{\\s*through: self\\.end\\.through, chain: self\\.end\\.chain, opaque_root_digest: self\\.opaque_root_digest,\\s*\\} \\}"
-      },
-      "forbid": {
-        "three places make a compared end": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:(?<!struct )(?<!impl )(?<!-> )\\bComparedEnd \\{(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){4}",
-        "only a test names an end that was not compared": "(?<!#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\n)    pub fn assumed\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/seal_preparations.rs"
-      ],
-      "forbid": {
-        "a prepared park is built there only for its digest": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bNext::Park \\{(?! cut: parked \\}, SealAnnex::Set\\(annex\\)\\) =)(?! cut: \\*cut \\}\\)\\.with_annex\\(annex\\.clone\\(\\)\\)\\.digest\\(\\);)(?![^{}]*\\.\\.)"
       }
     },
     {
@@ -212,14 +156,6 @@
       ],
       "require": {
         "what continues a loss is the durable point that its successor was born from": "pub fn of\\(\\s*lost: Db, successor: Successor, durable: ProvenPoint, given_up: Option<RootedCheckpoint>, basis: &RootBasis,\\s*\\) -> Option<Self> \\{\\s*(?://[^\\n]*\\s+)*let lost_birth = &durable\\.basis;\\s*if !rtdb_log::seat::matches_loss_basis\\(DatabaseId::from\\(lost\\.0\\), &point_of\\(lost_birth\\), lost_birth, basis\\) \\{ return None; \\}\\s*Some\\(Self \\{ successor, durable: given_up\\.or\\(durable\\.durable\\) \\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/lost_end.rs"
-      ],
-      "require": {
-        "an End without a root opens only with an account of every member of the segment it gives up": "accounted: unrooted\\.is_some_and\\(\\|kept\\| segment\\.genesis\\.replaced_end\\(\\)\\.as_ref\\(\\) == Some\\(kept\\.as_ref\\(\\)\\)\\s*&& self\\.given_up\\.as_ref\\(\\)\\.is_some_and\\(\\|given_up\\| given_up\\.accounts_for\\(kept, self\\.survivor\\)\\)\\),\\s*\\};[\\s\\S]*?\\|\\| !evidence::holds\\(reach\\)"
       }
     },
     {

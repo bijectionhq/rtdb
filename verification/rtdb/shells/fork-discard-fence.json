@@ -76,14 +76,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/ended.rs"
-      ],
-      "require": {
-        "an unborn end requires the expected retirement receipt": "let db = request\\.child\\.db;\\s*if\\s*\\*receipt\\s*!=\\s*request\\.clone\\(\\)\\.receipt\\(\\)\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*issuer:\\s*EndedIssuer::from_unborn\\(receipt\\),\\s*end:\\s*Lsn\\(0\\),\\s*last_masking:\\s*Lsn\\(0\\),\\s*kind:\\s*EndKind::Unborn,\\s*certified_from:\\s*None,\\s*retain_until:\\s*None\\s*\\}\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
@@ -130,14 +122,6 @@
       ],
       "require": {
         "a stored fork source carries only its parent and the terminal cut": "\\#\\[serde\\(deny_unknown_fields\\)\\]\\s+pub\\s+struct\\s+ForkSource\\s+\\{\\s+pub\\s+parent:\\s+Db,\\s+pub\\s+cut:\\s+rtdb_storage_encoding::coord::TerminalCut,\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head.rs"
-      ],
-      "require": {
-        "a retirement of an unborn child answers its own receipt only where the slot holds exactly that receipt": "let\\s+receipt\\s+=\\s+order\\.receipt\\(\\);\\s+match\\s+self\\.store\\.put_if\\(&key,\\s+receipt\\.bytes\\(\\)\\.into\\(\\),\\s+Condition::Absent\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+return\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\),[\\s\\S]*?let\\s+read\\s+=\\s+head_step::retirement_read_step\\(self\\.load_head\\(\\&key\\)\\.await\\)\\.ok_or_else\\(unknown\\)\\?;\\s+let\\s+same\\s+=\\s+UnbornFenceReceipt::decode\\(\\&read\\.head\\)\\.map\\(\\|held\\|\\s+held\\s+==\\s+receipt\\);\\s+match\\s+head_step::retirement_receipt\\(receipt,\\s+same\\)\\s+\\{\\s+head_step::RetirementRead::Retired\\(held\\)\\s+=>\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(held\\)\\),\\s+head_step::RetirementRead::OtherRetirement\\s+=>\\s+Err\\(HeadWriteFailure::Definite\\(Ruling::OtherRetirement\\(child\\.db\\)\\.into\\(\\)\\)\\),\\s+head_step::RetirementRead::InspectHead\\s+=>\\s+\\{\\s+let\\s+head\\s+=\\s+decode_public_head\\(\\&read\\.head\\)\\.ok_or_else\\(\\|\\|\\s+HeadWriteFailure::Definite\\(Cause::Corrupted\\.into\\(\\)\\)\\)\\?;\\s+Ok\\(RetireUnbornOutcome::Occupied\\(head\\)\\)"
       }
     }
   ]

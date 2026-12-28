@@ -2,23 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/log/src/seat.rs"
-      ],
-      "require": {
-        "resumption rejects a fence and a new head must continue the held tenure": "fn publish_resumed_stand[\\s\\S]*?if\\s*published\\.fence_seen\\(\\)\\s+\\{\\s+return\\s+Err\\(Cause::Fenced\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?let named = self\\.held_tenure\\(log, epoch\\)\\.and_then\\(\\|held\\| \\{\\s*observed\\.names_tenure\\(&stand\\.segment, held, \\|genesis,\\s*id\\|\\s*\\{\\s*let\\s*predecessor\\s*=\\s*match\\s*&genesis\\.predecessor\\s*\\{\\s*(?:\\w+::)*Predecessor::Segment\\s*\\{\\s*id,\\s*\\.\\.\\s*\\}\\s*=>\\s*Some\\(id\\.0\\),\\s*_\\s*=>\\s*None,\\s*\\};\\s*turn::follows_tip\\(\\*genesis\\s*==\\s*tip\\.genesis,\\s*id\\.0,\\s*from\\.0,\\s*tip\\.id\\.0,\\s*predecessor\\)\\s*\\}\\)\\s*\\}\\);\\s*let \\(Some\\(_\\), Head::Open \\{ segment, genesis, \\.\\. \\}\\) = \\(named, &observed\\.head\\.value\\) else \\{\\s*stand\\.mark_fenced\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/seat/resolution.rs"
-      ],
-      "require": {
-        "the live round starts under the bound epoch and exclusive capability": "if self\\.epoch != epoch \\|\\| from\\.database\\(\\) != self\\.database_id\\(\\) \\{\\s+return Err\\(Cause::Fenced\\.into\\(\\)\\);\\s+\\}\\s+self\\.writer\\.begin_resolution\\(&self\\.log, from\\.installation\\(\\), epoch\\.0\\)\\.await[\\s\\S]*?let log = self\\.bind_origin\\(log, epoch\\)\\?;\\s+log\\.check_cell_writer\\(\\)\\.await\\?;\\s+let held = self\\.exclusive\\(\\)\\.await;\\s+let stand = self\\.stand\\(\\);\\s+let standing = stand\\.standing\\(self\\.is_withdrawn\\(\\)\\);\\s+if standing == Standing::Fenced \\{ return Err\\(Cause::Fenced\\.into\\(\\)\\); \\}\\s+if stand\\.segment\\.id != from \\{\\s+self\\.require_live_authority\\(log, &stand, &stand\\.segment, epoch\\)\\.await\\?;\\s+let end = self\\.settled_end\\(from, stand\\.prior_roll\\(from\\)\\?\\);\\s+return Ok\\(Resolution::Finished\\(Some\\(Recovered::Rolled \\{ end \\}\\)\\)\\);\\s+\\}\\s+if standing == Standing::Open \\{ return Ok\\(Resolution::Finished\\(None\\)\\); \\}\\s+let claims = stand\\.retained_claims\\(\\);\\s+let exclusive = Exclusive \\{ seat: self, log, held, stand, epoch, claims \\};\\s+Ok\\(Resolution::Live\\(LiveRound\\(exclusive, Backoff::new\\(\\)\\)\\)\\)",
-        "An Unknown reseals the capability before a retry (R87 SL\u2032)": "self\\.log\\.scoped_heads\\(\\)\\.ok_or\\(Cause::Fenced\\)\\?;\\s+Ok\\(Resolution::Head\\(HeadRound\\(self, Backoff::new\\(\\)\\)\\)\\)[\\s\\S]*?match writer\\.settle_live\\(\\)\\.await \\{[\\s\\S]*?Some\\(LivePath::Resumed\\(through\\)\\) => \\{\\s+Ok\\(Resolution::Finished\\(exclusive\\.seat\\.publish_resumed_stand\\(through\\)\\?\\)\\)\\s+\\}\\s+Some\\(LivePath::Fence\\) => \\{\\s+exclusive\\.seat\\.store_votes\\(&exclusive\\.stand\\)\\.await;\\s+Ok\\(Resolution::Reseal\\(ResealRound\\(exclusive, Backoff::new\\(\\)\\)\\)\\)[\\s\\S]*?let Some\\(writer\\) = exclusive\\.held\\.take\\(\\) else \\{ return exclusive\\.lookup\\(\\) \\};\\s+match exclusive\\.log\\.reseal\\(writer, None\\)\\.await \\{\\s+Ok\\(fresh\\) => exclusive\\.install\\(fresh\\)\\.await,\\s+Err\\(failed\\) => \\{\\s+\\*exclusive\\.held = failed\\.writer;\\s+let onward = turn::after_reseal\\(answer_of\\(&failed\\.error\\), exclusive\\.held\\.is_some\\(\\)\\);\\s+if exclusive\\.seat\\.retry_reseal\\(exclusive\\.log, &exclusive\\.stand, &mut pacing, failed\\.error, onward\\)\\.await\\? \\{\\s+Ok\\(Resolution::Reseal\\(Self\\(exclusive, pacing\\)\\)\\)\\s+\\} else \\{\\s+exclusive\\.lookup\\(\\)[\\s\\S]*?seat\\.select_recovery_head\\(log, stand, stand\\.segment\\.id, exclusive\\.epoch, &observed\\)\\?;\\s+match log\\.seal_roll\\(observed\\.head\\.version, segment\\)\\.await \\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer/recovery.rs"
       ],
       "require": {

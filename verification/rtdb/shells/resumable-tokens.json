@@ -9,22 +9,36 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-services/src/protocol/watch.rs"],
+      "paths": [
+        "rust/crates/adapter-services/src/protocol/watch.rs"
+      ],
       "require": {
         "the database watch cursor ceiling includes the full frame and credentials (R83)": "(?s)from: Some\\(proto::Cut \\{ database_id: database_id\\.clone\\(\\), position: Some\\(u64::MAX\\), time_micros: Some\\(i64::MIN\\) \\}\\),\\s*database_id,\\s*resume_cursor: Bytes::new\\(\\),\\s*\\};.*?let delimiter = length_delimiter_len\\(WATCH_FRAME_BYTES\\);\\s*cursor_room\\(\\s*WATCH_FRAME_BYTES, uint64::encoded_len\\(1, &u64::MAX\\), key_len\\(2\\), subscribe\\.encoded_len\\(\\), key_len\\(3\\), delimiter,\\s*\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs"],
+      "paths": [
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs"
+      ],
       "require": {
         "a database watch emits only positions admitted by the same resume bound (R83)": "(?s)fn encode_for_session.*?if self\\.encoded_len\\(\\) > crate::protocol::watch::watch_resume_bytes\\(\\) \\{\\s*return Err.*?Ok\\(self\\.encode_to_vec\\(\\)\\.into\\(\\)\\).*?last\\.resume_cursor = self\\.resume\\.encode_for_session\\(\\)\\?;",
         "a database watch derives its cursor ceiling from the full frame and credentials (R83)": "fn encode_for_session\\(&self\\) -> Outcome<Bytes> \\{\\s*if self\\.encoded_len\\(\\) > crate::protocol::watch::watch_resume_bytes\\(\\) \\{\\s*return Err\\(watch_bytes_refusal\\(\\)\\);\\s*\\}\\s*Ok\\(self\\.encode_to_vec\\(\\)\\.into\\(\\)\\)[\\s\\S]*?fn stamp\\(&mut self, first: Option<proto::refusal::feed_item_position::Cell>\\) -> Outcome<\\(\\)> \\{\\s*if let Some\\(last\\) = self\\.pending\\.back_mut\\(\\) \\{\\s*let limit = crate::protocol::watch::watch_resume_bytes\\(\\);\\s*if let Some\\(item\\) = subscription_step::oversized_item\\(self\\.resume\\.encoded_len\\(\\), limit, first\\) \\{\\s*return Err\\(cell_item_bytes_refusal\\(item, limit\\)\\);\\s*\\}\\s*last\\.resume_cursor = self\\.resume\\.encode_for_session\\(\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/adapter-services/src/protocol/decode/data.rs"],
+      "paths": [
+        "rust/crates/adapter-services/src/protocol/decode/data.rs"
+      ],
       "require": {
         "section cursors fit alongside a full query budget and only their recognized bytes receive credit (R83)": "(?s)let limit = READ_ENVELOPE_BYTES \\+ resume_budget;.*?let resume_bytes = self\\.resume_bytes\\(\\);\\s*require_read_frame_budget\\(READ_ENVELOPE_BYTES \\+ resume_bytes, Self::resume_budget\\(\\)\\)\\?;\\s*require_read_request_budget\\(data_step::payload_bytes\\(bytes, resume_bytes\\)\\).*?fn section_resume_wire_bytes\\([^{]*\\{\\s*let field_bytes = prost::encoding::message::encoded_len\\(22, cursor\\);\\s*let query_bytes = query\\.encoded_len\\(\\);\\s*field_bytes \\+ prost::length_delimiter_len\\(query_bytes\\) - prost::length_delimiter_len\\(query_bytes - field_bytes\\)\\s*\\}.*?let token_bytes = SectionCursorToken::MAX_SEALED_BYTES;.*?let cursor = query\\.section_after\\.as_ref\\(\\)\\?;\\s*let valid_size = data_step::section_credit\\(\\s*cursor\\.token\\.len\\(\\), SectionCursorToken::MAX_SEALED_BYTES, cursor\\.cut\\.as_ref\\(\\)\\.map\\(\\|cut\\| cut\\.database_id\\.len\\(\\)\\),\\s*\\);\\s*valid_size\\.then\\(\\|\\| section_resume_wire_bytes\\(query, cursor\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-services/src/protocol/decode/cell.rs"
+      ],
+      "require": {
+        "route continuations include register key bytes and protobuf framing (R83)": "static\\s+ROUTE_SNAPSHOT_CURSOR_BYTES:\\s+LazyLock<usize>\\s+=\\s+LazyLock::new\\(\\|\\|\\s+\\{\\s+let\\s+name\\s+=\\s+\"x\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\);\\s+proto::RouteSnapshotCursor\\s+\\{\\s+cell:\\s+name\\.clone\\(\\),\\s+pool:\\s+name\\.clone\\(\\),\\s+after:\\s+name,\\s+position:\\s+u64::MAX\\s+\\}\\.encoded_len\\(\\)\\s+\\}\\);[\\s\\S]*?require_token\\(request\\.continuation\\.as_ref\\(\\),\\s+\\*ROUTE_SNAPSHOT_CURSOR_BYTES,"
       }
     }
   ]

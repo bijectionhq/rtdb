@@ -38,7 +38,8 @@
         "rust/crates/tx/src/adapter/fingerprint.rs"
       ],
       "require": {
-        "recovery checks the retained commitments before binding publication and submission premises": "let submit = &submission\\.submit;\\s*let base = committed\\(submit, &submission\\.commitments\\(\\)\\?\\);\\s*let base = bind_publication\\(base, submission\\.publication_manifest, submission\\.publication_intent\\);\\s*Ok\\(bind_submit_premises\\(base, submission\\.expected_incarnation\\)\\)"
+        "recovery checks the retained commitments before binding publication and submission premises": "let submit = &submission\\.submit;\\s*let base = committed\\(submit, &submission\\.commitments\\(\\)\\?\\);\\s*let base = bind_publication\\(base, submission\\.publication_manifest, submission\\.publication_intent\\);\\s*Ok\\(bind_submit_premises\\(base, submission\\.expected_incarnation\\)\\)",
+        "the committed fields retain the database, retry key, window and both parts": "let\\s+\\(database_id,\\s+retry_key\\)\\s+=\\s+step::identity_fields\\(\\&submit\\.database_id,\\s+submit\\.retry_key\\.as_bytes\\(\\)\\);\\s+let\\s+\\(premises,\\s+primary\\)\\s+=\\s+step::part_fields\\(parts\\.premises,\\s+parts\\.primary\\);\\s+let\\s+message\\s+=\\s+proto::SubmitCommitments\\s+\\{\\s+database_id,\\s+retry_key,\\s+within:\\s+submit\\.within\\.map\\(typed::history_window\\),\\s+premises,\\s+primary,\\s+\\};"
       }
     },
     {
@@ -85,7 +86,9 @@
       }
     },
     {
-      "paths": ["rust/crates/tx-contract/proto/outcome.proto"],
+      "paths": [
+        "rust/crates/tx-contract/proto/outcome.proto"
+      ],
       "require": {
         "a record retains only applied or capacity-denied mutations": "message RecordedSubmission \\{[^}]*reserved 12, 14, 16;[^}]*oneof kept \\{\\s+RequestArm applied_primary = 13;\\s+RequestArm full_primary = 15;\\s+\\}",
         "a transaction record carries no request": "reserved\\s+8;\\s+reserved\\s+\"request\";[\\s\\S]*?optional\\s+bytes\\s+recorded_request\\s+=\\s+17;"

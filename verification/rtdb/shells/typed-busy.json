@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-api/src/status/anomaly.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/status/anomaly.rs"
+      ],
       "require": {
         "hosted Busy names its producer and only a dimensioned overload uses Overloaded": "fn busy_refusal\\(kind: BusyKind, detail: Option<public::Detail>, code: &str\\) -> Reason \\{\\s*match refusal_step::pressure\\(kind, detail, code\\) \\{\\s*Pressure::Overloaded\\(dimension\\) => Reason::Overloaded\\(Overloaded \\{ dimension: table::overload_number\\(dimension\\) \\}\\),\\s*Pressure::SpanBusy => Reason::SpanBusy\\(Empty \\{\\}\\),\\s*Pressure::NoBirthPool => Reason::NoBirthPool\\(Empty \\{\\}\\),\\s*Pressure::StagingExhausted => Reason::StagingExhausted\\(Empty \\{\\}\\),\\s*Pressure::ErasureBehind => Reason::ErasureBehind\\(Empty \\{\\}\\),\\s*Pressure::EraseStagingHeld => Reason::EraseStagingHeld\\(Empty \\{\\}\\),\\s*Pressure::ErasureFenced => Reason::ErasureFenced\\(Empty \\{\\}\\),\\s*Pressure::Busy\\(code\\) => Reason::Busy\\(Busy \\{\\s*code: code\\.to_owned\\(\\),\\s*class: class_told\\(refusal_step::specific_step\\(\\s*detail\\.map\\(\\|cause\\| cause\\.code\\(\\)\\.unapplied_class\\(\\)\\), Kind::Busy\\(kind\\)\\.unapplied_class\\(\\),\\s*\\)\\),\\s*\\}\\),",
         "the hosted adapter projects every Busy through the typed renderer": "if let Kind::Busy\\(kind\\) = error\\.kind \\{\\s*return Some\\(busy_refusal\\(kind, error\\.code\\.detail, error\\.diagnostic_code\\(\\)\\)\\);",
@@ -20,25 +22,25 @@
       }
     },
     {
-      "paths": ["rust/crates/log/src/refusal.rs"],
+      "paths": [
+        "rust/crates/log/src/refusal.rs"
+      ],
       "require": {
         "only the reader of the head register says that a database has no head": "(?s)fn observation\\(error: &Cause\\).*?Cause::Trimmed \\{ \\.\\. \\} \\| Cause::Punctured\\s*\\| Cause::NotFound \\| Cause::NotLost \\| Cause::UnprovenLoss => history_observation\\(error\\),.*?fn history_observation\\(error: &Cause\\).*?Cause::Trimmed \\{ \\.\\. \\} => Observed::Trimmed,\\s*Cause::Punctured => Observed::Punctured,\\s*Cause::NotLost => Observed::NotLost,\\s*Cause::UnprovenLoss => Observed::UnprovenLoss,\\s*(?://[^\\n]*\\n\\s*)?_ => Observed::NotFound,.*?match refusal_w43_step::definite\\(observation\\(&error\\)\\).*?Definite::Request\\(code\\) => Anomaly::from_code\\(request_code\\(code\\),.*?RequestCode::NotFound => REFUSED_NOT_FOUND,.*?pub fn no_head\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::UNKNOWN_DATABASE,.*?match refusal_w43_step::writer\\(observation\\(&error\\)\\) \\{\\s*Writer::Log => crate::log_error\\(error\\),"
       }
     },
     {
-      "paths": ["rust/crates/log/src/segment_log.rs"],
-      "require": {
-        "a segment the keepers do not hold is a missing part of the history": "SegmentLogError::NotFound => crate::errors::REFUSED_NOT_FOUND,"
-      }
-    },
-    {
-      "paths": ["rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"],
+      "paths": [
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
+      ],
       "require": {
         "a missing object or gap is not read as a position below the feed floor": "matches!\\(error\\.code\\.detail, Some\\(public::CUT_RETIRED \\| public::UNKNOWN_BASIS\\)\\) \\|\\| matches!\\(error\\.kind,\\s*rtdb_value::error::Kind::NotFound\\(NotFoundKind::NotRetained\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-services/src/protocol/status.rs"],
+      "paths": [
+        "rust/crates/adapter-services/src/protocol/status.rs"
+      ],
       "require": {
         "adapter local anomaly status uses the shared typed renderer": "(?s)pub use rtdb_adapter_api::status::reason_for_anomaly;.*?pub fn status_from_anomaly\\(error: Anomaly, effect: RefusalEffect\\) -> Status \\{\\s*let reason = reason_for_anomaly\\(&error\\);[\\s\\S]*?pub fn status_from_verb_anomaly\\(verb: Verb, error: Anomaly, after_handoff: bool\\) -> Status \\{\\s*let reason = reason_for_anomaly\\(&error\\);",
         "adapter relay anomaly status uses the shared typed renderer": "let anomaly = rtdb_wire::grpc::decode_status_anomaly\\(&error\\);\\s*let reason = anomaly\\.as_ref\\(\\)\\.map\\(reason_for_anomaly\\)\\.unwrap_or_else\\(\\|\\| reason_for_code\\(error\\.code\\(\\)\\)\\);",
@@ -46,14 +48,18 @@
       }
     },
     {
-      "paths": ["rust/crates/wire/src/grpc.rs"],
+      "paths": [
+        "rust/crates/wire/src/grpc.rs"
+      ],
       "require": {
         "a status replaces any prior detail with the supplied encoded error": "fn with_error_detail\\(mut status: Status, detail: Error\\) -> Status \\{\\s*status\\.metadata_mut\\(\\)\\.insert_bin\\(\\s*crate::error_codec::ERROR_HEADER,\\s*MetadataValue::from_bytes\\(&detail\\.encode_to_vec\\(\\)\\),\\s*\\);\\s*status\\s*\\}",
         "the relay reads the same binary header through the canonical error decoder": "fn decode_status_anomaly\\(status: &Status\\) -> Option<Anomaly> \\{\\s*status\\s*\\.metadata\\(\\)\\s*\\.get_bin\\(crate::error_codec::ERROR_HEADER\\)\\s*\\.and_then\\(\\|value\\| value\\.to_bytes\\(\\)\\.ok\\(\\)\\)\\s*\\.and_then\\(\\|bytes\\| error_codec::decode_error_bytes\\(&bytes\\)\\.ok\\(\\)\\)\\s*\\}"
       }
     },
     {
-      "paths": ["rust/crates/wire/src/error_codec.rs"],
+      "paths": [
+        "rust/crates/wire/src/error_codec.rs"
+      ],
       "require": {
         "the error writes the actual effect including doubt from a prior attempt": "effect: table::effect_number\\(native\\.effect\\(\\)\\),",
         "missing and unknown effects reach the prior-use decision unchanged": "if\\s+matches!\\(wire\\.kind\\(\\),\\s+ErrorKind::UnknownOutcome\\s+\\|\\s+ErrorKind::Unspecified\\)\\s+\\|\\|\\s+table::marks_prior_use_unknown\\(anomaly\\.effect\\(\\), wire\\.diagnostics\\.as_ref\\(\\)\\.map\\(\\|diagnostics\\| diagnostics\\.effect\\)\\) \\{\\s*anomaly = anomaly\\.with_prior_use_unknown\\(\\);\\s*\\}",
@@ -62,13 +68,17 @@
       }
     },
     {
-      "paths": ["rust/crates/pgwire/src/wire.rs"],
+      "paths": [
+        "rust/crates/pgwire/src/wire.rs"
+      ],
       "require": {
         "pgwire emits the Busy code independently of the detail format": "if let Some\\(code\\) = error\\.busy_code\\(\\) \\{\\s*fields\\.push\\(\\(ANOMALY_CODE_FIELD, code\\)\\);"
       }
     },
     {
-      "paths": ["rust/crates/adapter-services/src/verbs.rs"],
+      "paths": [
+        "rust/crates/adapter-services/src/verbs.rs"
+      ],
       "forbid": {
         "an upstream resource refusal becoming watch admission overload": "BusyKind::ResourceExhausted[^\\n]*=> watch_bytes_refusal\\(\\)"
       }

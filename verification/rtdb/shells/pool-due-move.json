@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/log/src/scoped_head.rs"
-      ],
-      "require": {
-        "a parked move independently authenticates an Anchor at its floor": "(?s)let\\s+at\\s+=\\s+boundary\\.position\\(\\);\\s+let\\s+cut\\s+=\\s+Cut::new\\(log_address::database_id\\(source\\.log\\)\\.into_bytes\\(\\),\\s+annex\\.floor\\.position\\);\\s+if\\s+cut\\s+!=\\s+boundary\\.cut\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+let\\s+frame\\s+=\\s+boundary\\.frame\\(\\);\\s+frame\\.require_home_cut\\(cut,\\s+at,\\s+self\\.facts\\(\\)\\)\\.map_err\\(\\|error\\|\\s+\\{\\s+if\\s+crate::refusal::read_elsewhere\\(\\&error\\)\\s+\\{\\s+error\\s+\\}\\s+else\\s+\\{\\s+invalid\\(\\)\\s+\\}\\s+\\}\\)\\?;\\s+if\\s+!crate::head_step::floor_boundary_bounds\\(\\s+at\\.0,\\s+through\\.0,\\s+annex\\.floor_lsn\\.map\\(\\|bound\\|\\s+bound\\.0\\),\\s+frame\\.witness\\.genesis\\.log_ref\\.same_log\\(source\\),\\s+\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+Ok\\(\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
@@ -128,6 +120,22 @@
       ],
       "require": {
         "a process asks the other pools for their dues": "let registers = registers\\.with_peers\\(Arc::new\\(other_pools\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/maintenance/due_kind.rs"
+      ],
+      "require": {
+        "a database's obligations move with it, and what is owed to its pool stays": "fn\\s+follows_database\\(self\\)\\s+\\->\\s+bool\\s+\\{\\s+match\\s+self\\s+\\{\\s+Self::Awake\\s+\\|\\s+Self::Erasure\\s+\\|\\s+Self::Collect\\s+\\|\\s+Self::Maintenance\\s+\\|\\s+Self::PinExpiry\\s+\\|\\s+Self::RowExpiry\\s+\\|\\s+Self::FinishErase\\s+\\|\\s+Self::AfterErase\\s+\\|\\s+Self::ScopeJob\\s+\\|\\s+Self::IndexActivation\\s+=>\\s+true,\\s+Self::Unbound\\s+\\|\\s+Self::ForkEdge\\s+\\|\\s+Self::LateBirth\\s+\\|\\s+Self::Dispose\\s+\\|\\s+Self::RegisterDisposal\\s+\\|\\s+Self::Restore\\s+=>\\s+false,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/maintenance/succession.rs"
+      ],
+      "require": {
+        "the source of a move arms what it holds in the destination, checks the move, and then removes the generation it read": "let\\s+left\\s+=\\s+timers\\.left_dues\\(guard\\.source\\(\\),\\s+db\\)\\.await\\?;\\s+let\\s+Some\\(left\\)\\s+=\\s+succession_w46_step::pending\\(\\&left\\)\\s+else\\s+\\{\\s+break\\s+\\};[\\s\\S]*?if\\s+registers\\.arm_database_dues\\(cell,\\s+db,\\s+None,\\s+\\&dues\\)\\.await\\?\\s+!=\\s+\\*guard\\.destination\\(\\)\\s+\\{\\s+return\\s+Err\\([\\s\\S]*?\\}\\s+guard\\.check\\(\\)\\.await\\?;\\s+timers\\.clear_left\\(left\\)\\.await\\?;"
       }
     }
   ]

@@ -17,7 +17,8 @@
     },
     {
       "paths": [
-        "rust/crates/changes/src/interest.rs", "rust/crates/query/src/interest.rs"
+        "rust/crates/changes/src/interest.rs",
+        "rust/crates/query/src/interest.rs"
       ],
       "require": {
         "indexed Changes captures registry dependencies and the distinct row selection separately": "(?s)pub async fn capture_interest<S: SectionSource>.*?let IndexedSelection \\{ predicate, projection \\} = selection;.*?predicate\\.check_read\\(&defined\\.def\\).*?read::resolve_key_in\\(source, definitions, &predicate, cut, scope, budget, None\\)\\.await\\?;\\s*let footprint = dependencies\\.into_iter\\(\\)\\.fold\\(DerivedFootprint::place_selection\\(\\), DerivedFootprint::with_membership\\);.*?let rows = if positioned \\{ predicate\\.at\\(places\\)\\.map\\(\\|rows\\| Selection::of\\(rows, projection\\)\\) \\} else \\{ None \\};\\s*Ok\\(WitnessInterest \\{ evidence, rows \\}\\)"
@@ -41,7 +42,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/filter.rs", "rust/crates/query/src/sections/filter.rs"
+        "rust/crates/typed-model/src/filter.rs",
+        "rust/crates/query/src/sections/filter.rs"
       ],
       "require": {
         "a literal union narrows a predicate to its distinct exact destinations and keeps the residual": "pub fn literal_union\\(&self\\) -> Option<Predicate> \\{\\s*let Some\\(Filter::KeyIn \\{ union, residual \\}\\) = &self\\.filter else \\{ return None \\};\\s*if !self\\.partition_in\\.is_empty\\(\\) \\|\\| !self\\.partition_prefixes\\.is_empty\\(\\)\\s*\\|\\| residual\\.as_deref\\(\\)\\.is_some_and\\(Filter::contains_key_in\\)\\s*\\{ return None; \\}\\s*let places = union\\.selectors\\(\\)\\.map\\(\\|selector\\| match selector \\{\\s*KeySource::Literal\\(place\\) if place\\.len\\(\\) <= rtdb_schema::model::MAX_KEY_BYTES => Some\\(place\\.clone\\(\\)\\),\\s*KeySource::Literal\\(_\\) \\| KeySource::Indexed \\{ \\.\\. \\} \\| KeySource::IndexedIntervals \\{ \\.\\. \\} => None,\\s*\\}\\)\\.collect::<Option<_>>\\(\\)\\?;\\s*Some\\(Predicate \\{ table: self\\.table\\.clone\\(\\), partition_in: places, partition_prefixes: BTreeSet::new\\(\\), valid: self\\.valid, filter: residual\\.as_deref\\(\\)\\.cloned\\(\\) \\}\\)\\s*\\}"
@@ -57,7 +59,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/filter.rs", "rust/crates/query/src/sections/filter.rs"
+        "rust/crates/typed-model/src/filter.rs",
+        "rust/crates/query/src/sections/filter.rs"
       ],
       "require": {
         "predicate validation has no place or family count cap": "pub fn check\\(&self, def: &TableDef\\) -> Result<\\(\\), String> \\{\\s*self\\.check_filter\\(def, self\\.filter\\.as_ref\\(\\)\\)\\s*\\}"
@@ -68,7 +71,9 @@
         "rust/crates/adapter-api/src/typed/append.rs"
       ],
       "require": {
-        "predicate guards draw from the whole append and sealed guards retain the operation cap": "(?s)Some\\(Guard::Witnessed\\(_\\)\\) => return operation\\(guard\\),\\s*Some\\(Guard::Claim\\(_\\) \\| Guard::Version\\(_\\) \\| Guard::CountAtMost\\(_\\)\\) =>\\s*return Err\\(invalid_request_status\\(\"Unexpected statement guard\"\\)\\.into\\(\\)\\),\\s*None => None,\\s*\\};\\s*table\\(\\s*predicate\\s*\\.ok_or_else\\(.*?\\?\\s*\\.table\\s*\\.as_ref\\(\\),?\\s*\\)\\?;\\s*(?://[^\\n]*\\n\\s*)?Ok\\(\\(\\)\\)\\s*\\}"
+        "predicate guards draw from the whole append and sealed guards retain the operation cap": "(?s)Some\\(Guard::Witnessed\\(_\\)\\) => return operation\\(guard\\),\\s*Some\\(Guard::Claim\\(_\\) \\| Guard::Version\\(_\\) \\| Guard::CountAtMost\\(_\\)\\) =>\\s*return Err\\(invalid_request_status\\(\"Unexpected statement guard\"\\)\\.into\\(\\)\\),\\s*None => None,\\s*\\};\\s*table\\(\\s*predicate\\s*\\.ok_or_else\\(.*?\\?\\s*\\.table\\s*\\.as_ref\\(\\),?\\s*\\)\\?;\\s*(?://[^\\n]*\\n\\s*)?Ok\\(\\(\\)\\)\\s*\\}",
+        "Submit admits the answer recipes of its guards under the read envelope and charges the rest to append": "fn\\s+answer_recipe_bytes\\(guard:\\s+\\&proto::Guard\\)\\s+\\->\\s+usize\\s+\\{\\s+match\\s+\\&guard\\.guard\\s+\\{\\s+Some\\(proto::guard::Guard::Query\\(witness\\)\\)\\s+=>\\s+witness\\.recipe\\.len\\(\\),\\s+_\\s+=>\\s+0,\\s+\\}\\s+\\}[\\s\\S]*?let\\s+recipe_bytes\\s+=\\s+request\\s+\\.guards\\s+\\.iter\\(\\)\\s+\\.fold\\(0usize,\\s+\\|bytes,\\s+guard\\|\\s+\\{\\s+bytes\\.saturating_add\\(answer_recipe_bytes\\(guard\\)\\)\\s+\\}\\);\\s+if\\s+!append_step::operation_fits\\(recipe_bytes,\\s+READ_ENVELOPE_BYTES\\)\\s+\\{\\s+return\\s+Err\\(AppendEnvelopeError::EnvelopeExceeded\\);\\s+\\}\\s+Ok\\(append_step::submission_bytes\\(wire_bytes,\\s+request\\.encoded_len\\(\\),\\s+recipe_bytes\\)\\)",
+        "the shared row decoder charges each put against the admitted append and operation caps": "let\\s+charged\\s+=\\s+charge_named_rows_columnar\\(request,\\s+\\&rows,\\s+append_bytes,\\s+limits\\(request\\.expect_versions\\.is_some\\(\\)\\)\\)\\?;[\\s\\S]*?let\\s+arms\\s+=\\s+request\\.mutations\\.iter\\(\\);\\s+let\\s+mut\\s+charged\\s+=\\s+append_bytes;\\s+for\\s+mutation\\s+in\\s+arms\\s+\\{\\s+let\\s+put\\s+=\\s+match\\s+\\&mutation\\.op\\s+\\{\\s+Some\\(Op::Put\\(put\\)\\)\\s+=>\\s+Some\\(put\\),\\s+_\\s+=>\\s+None,\\s+\\};[\\s\\S]*?charged\\s+=\\s+append_step::charge_row\\(\\s+charged,\\s+mutation\\.encoded_len\\(\\),\\s+row_bytes,\\s+envelope\\.max_bytes_per_operation,\\s+envelope\\.max_bytes,\\s+\\)\\.ok_or\\(AppendEnvelopeError::EnvelopeExceeded\\)\\?;\\s+\\}\\s+Ok\\(charged\\)"
       }
     },
     {
@@ -216,7 +221,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs", "rust/crates/query/src/sections/read.rs"
+        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "query work counts distinct admitted place set roots before matching data": "(?s)async fn indexed_members.*?let mut places = BTreeSet::new\\(\\);.*?let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);.*?for place in dependency\\.members_at\\(&visible, cut\\.system_time\\).*?places\\.insert\\(place\\);.*?Ok\\(\\(places, dependency\\)\\).*?async fn resolve_key_in.*?let mut members = BTreeSet::new\\(\\);.*?members\\.insert\\(place\\.clone\\(\\)\\);.*?indexed_members\\(source, defined, membership, family, scope, cut, budget, observed\\.as_mut\\(\\)\\)\\.await\\?;.*?members\\.extend\\(places\\);\\s*dependencies\\.push\\(dependency\\);.*?let mut work = clock\\.map_or_else\\(Vec::new, \\|_\\| vec!\\[QueryWork::empty\\(\\); queries\\.len\\(\\)\\]\\);"
@@ -240,7 +246,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read/work.rs", "rust/crates/query/src/sections/read/work.rs"
+        "rust/crates/typed-model/src/read/work.rs",
+        "rust/crates/query/src/sections/read/work.rs"
       ],
       "require": {
         "a refused read carries no returned row count": "pub\\s*fn\\s*refused\\(&self\\)\\s*->\\s*Vec<QueryWork>\\s*\\{\\s*let\\s*Some\\(recorded\\)\\s*=\\s*&self\\.0\\.work\\s*else\\s*\\{\\s*return\\s*Vec::new\\(\\);\\s*\\};\\s*let\\s*mut\\s*work\\s*=\\s*std::mem::take\\(&mut\\s*\\*recorded\\.lock\\(\\)\\);\\s*for\\s*report\\s*in\\s*&mut\\s*work\\s*\\{\\s*report\\.choice\\s*=\\s*None;\\s*report\\.plan\\s*=\\s*None;\\s*report\\.join\\s*=\\s*None;\\s*report\\.exact_fallback\\s*=\\s*None;\\s*report\\.index\\s*=\\s*None;\\s*report\\.secondary_index\\s*=\\s*None;\\s*report\\.rows_returned\\s*=\\s*0;\\s*\\}\\s*work"

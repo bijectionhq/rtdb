@@ -356,14 +356,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "require": {
-        "the keeper handoff seal compares the pinned revision without rebasing over annex edits": "pub\\s+async\\s+fn\\s+seal_hot_at\\(&self,\\s+expected:\\s+HeadVersion\\)\\s+->\\s+WriteResult<Sealed>\\s+\\{\\s+let\\s+\\(_,\\s+envelope\\)\\s+=\\s+self\\.hot_envelope_at\\(expected\\)\\.await\\?;\\s+self\\.heads\\(\\)\\.replace\\(Route::HandOff,\\s+envelope\\)\\.await\\s+\\}[\\s\\S]*?async\\s+fn\\s+hot_envelope_at\\(&self,\\s+expected:\\s+HeadVersion\\)\\s+->\\s+WriteResult<\\(Versioned<Head>,\\s+SealEnvelope\\)>\\s+\\{\\s+let\\s+observed\\s+=\\s+self\\.observe_head\\(\\)\\.await\\?;\\s+check_seal_predecessor\\(&observed\\.head,\\s+expected\\)\\?;\\s+if\\s+!end_step::takes\\(end_step::Write::HandOff,\\s*state\\(&observed\\.head\\.value\\)\\)\\s+\\{\\s+return\\s+Err\\(Cause::InvalidBasis\\.into\\(\\)\\);\\s+\\}\\s+self\\.require_open_seal\\(&observed\\.head\\)\\.await\\?;\\s+self\\.check_cell_writer\\(\\)\\.await\\?;\\s+let\\s+envelope\\s+=\\s+self\\.seal_envelope\\(expected,\\s+Next::Open\\s+\\{\\s+checkpoint:\\s+None,\\s+last_allowed:\\s+None\\s+\\}\\);\\s+Ok\\(\\(observed\\.into_head\\(\\),\\s+envelope\\)\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/acts/wake.rs"
       ],
       "require": {

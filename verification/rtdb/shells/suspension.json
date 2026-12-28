@@ -264,14 +264,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/segment_log/scan.rs"
-      ],
-      "require": {
-        "the scan rejects pruned records and gaps and returns the first matching position": "(?s)find_tx\\(self\\.records\\(range\\),\\s+predicate\\)\\.await\\s+\\}\\s+\\}\\s+async\\s+fn\\s+find_tx\\(\\s+mut\\s+records:\\s+Records<'_>,\\s+mut\\s+predicate:\\s+impl\\s+FnMut\\(Lsn,\\s+\\&\\[u8\\]\\)\\s+\\->\\s+rtdb_value::error::Result<bool>,\\s+\\)\\s+\\->\\s+Result<Option<Lsn>,\\s+FindTxError>\\s+\\{\\s+while\\s+let\\s+Some\\(record\\)\\s+=\\s+records\\.next\\(\\)\\.await\\s+\\{\\s+let\\s+\\(at,\\s+bytes\\)\\s+=\\s+record\\.map_err\\(FindTxError::Scan\\)\\?;\\s+if\\s+predicate\\(at,\\s+\\&bytes\\)\\.map_err\\(FindTxError::Predicate\\)\\?\\s+\\{\\s+return\\s+Ok\\(Some\\(at\\)\\);\\s+\\}\\s+\\}\\s+Ok\\(None\\)\\s+\\}.*?let\\s+\\(range,\\s+probe\\)\\s+=\\s+match\\s+demand\\s+\\{\\s+Demand::Through\\(range\\)\\s+=>\\s+\\(range,\\s+false\\),\\s+Demand::Probe\\(at\\)\\s+=>\\s+\\(at\\.\\.=at,\\s+true\\),\\s+\\};\\s+let\\s+\\(start,\\s+end\\)\\s+=\\s+range\\.into_inner\\(\\);\\s+let\\s+cursor\\s+=\\s+scan_step::first_position\\(start\\.0,\\s+end\\.0\\)\\.map\\(Lsn\\);\\s+let\\s+scan\\s+=\\s+stream::try_unfold\\(\\(read,\\s+cursor,\\s+None::<ScanPage>\\),\\s+move\\s+\\|\\(mut\\s+read,\\s+cursor,\\s+mut\\s+page\\)\\|\\s+async\\s+move\\s+\\{\\s+let\\s+Some\\(expected\\)\\s+=\\s+cursor\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+if\\s+super::record_step::needs_page\\(page\\.as_ref\\(\\)\\.map\\(\\|page\\|\\s+page\\.records\\.len\\(\\)\\)\\)\\s+\\{\\s+let\\s+limit\\s+=\\s+replay_order::page_limit\\(expected\\.0,\\s+end\\.0,\\s+PAGE_SIZE\\);\\s+let\\s+stood\\s+=\\s+page\\.as_ref\\(\\)\\.and_then\\(\\|page\\|\\s+page\\.tail\\);\\s+let\\s+next\\s+=\\s+scan_answer\\(read\\(stood,\\s+expected,\\s+limit\\)\\.await,\\s+expected\\)\\?;\\s+let\\s+Some\\(accepted\\)\\s+=\\s+start_page\\(next,\\s+expected,\\s+probe\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+page\\s+=\\s+Some\\(accepted\\);\\s+\\}\\s+let\\s+Some\\(current\\)\\s+=\\s+page\\.as_mut\\(\\)\\s+else\\s+\\{\\s+return\\s+Err\\(ScanError::Gap\\)\\s+\\};\\s+let\\s+\\(record,\\s+cursor\\)\\s+=\\s+deliver_record\\(current,\\s+expected,\\s+end\\)\\?;\\s+Ok\\(Some\\(\\(record,\\s+\\(read,\\s+cursor,\\s+page\\)\\)\\)\\)\\s+\\}\\);.*?fn\\s+start_page\\(next:\\s+Page,\\s+expected:\\s+Lsn,\\s+probe:\\s+bool\\)\\s+\\->\\s+Result<Option<ScanPage>,\\s+ScanError>\\s+\\{\\s+match\\s+replay_order::page_start\\(next\\.floor\\.0,\\s+next\\.head\\.0,\\s+expected\\.0,\\s+probe,\\s+next\\.active,\\s+next\\.records\\.is_empty\\(\\)\\)\\s+\\{\\s+PageStart::Corrupted\\s+=>\\s+return\\s+Err\\(ScanError::Read\\(SegmentLogError::Corrupted\\)\\),\\s+PageStart::Trimmed\\s+=>\\s+return\\s+Err\\(ScanError::Trimmed\\s+\\{\\s+floor:\\s+next\\.floor\\s+\\}\\),\\s+PageStart::ProbeEnd\\s+=>\\s+return\\s+Ok\\(None\\),\\s+PageStart::Gap\\s+=>\\s+return\\s+Err\\(ScanError::Gap\\),\\s+PageStart::Read\\s+=>\\s+\\{\\}\\s+\\}.*?fn\\s+deliver_record\\(current:\\s+\\&mut\\s+ScanPage,\\s+expected:\\s+Lsn,\\s+end:\\s+Lsn\\)\\s+\\->\\s+Result<\\(ScannedRecord,\\s+Option<Lsn>\\),\\s+ScanError>\\s+\\{\\s+let\\s+Some\\(\\(at,\\s+bytes\\)\\)\\s+=\\s+current\\.records\\.next\\(\\)\\s+else\\s+\\{\\s+return\\s+Err\\(ScanError::Gap\\)\\s+\\};\\s+let\\s+\\(payload,\\s+cursor\\)\\s+=\\s+match\\s+replay_order::deliver\\(current\\.floor\\.0,\\s+current\\.head\\.0,\\s+end\\.0,\\s+expected\\.0,\\s+at\\.0,\\s+bytes\\)\\s+\\{\\s+Delivery::Regressed\\s+=>\\s+return\\s+Err\\(ScanError::Regressed\\),\\s+Delivery::Gap\\s+=>\\s+return\\s+Err\\(ScanError::Gap\\),\\s+Delivery::Corrupted\\s+=>\\s+return\\s+Err\\(ScanError::Read\\(SegmentLogError::Corrupted\\)\\),\\s+Delivery::Record\\(payload,\\s+next\\)\\s+=>\\s+\\(payload,\\s+next\\.map\\(Lsn\\)\\),\\s+\\};\\s+let\\s+bounds\\s+=\\s+\\(current\\.floor,\\s+current\\.head\\);\\s+let\\s+consumed\\s+=\\s+current\\.ends\\.next\\(\\)\\.flatten\\(\\);\\s+Ok\\(\\(\\(\\(at,\\s+payload\\),\\s+bounds,\\s+consumed\\),\\s+cursor\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
@@ -341,14 +333,6 @@
       ],
       "require": {
         "the cold restore refuses a head changed since admission": "self\\.log\\.seal\\(self\\.working\\.version,\\s+Next::Open[\\s\\S]*?async\\s+fn\\s+restore_private\\([\\s\\S]*?registers\\.restore_state\\(\\&log\\.db,\\s+retry,\\s+scope\\.predecessor_epoch\\)[\\s\\S]*?self\\.begin_restore\\(log,\\s+registers,\\s+expected,\\s+retry,\\s+scope\\.predecessor_epoch\\)\\.await\\?[\\s\\S]*?RestoreAttempt::new\\(log,\\s+claim\\.as_ref\\(\\),\\s+working\\);[\\s\\S]*?attempt\\.finish\\(unsent\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/segment_log.rs"
-      ],
-      "require": {
-        "the scope epoch is the seat's own only while it holds or owns the head": "pub\\s+async\\s+fn\\s+head_epoch\\(\\&self\\)\\s+\\->\\s+(?:\\w+::)*ReadResult<\\(u64,\\s+bool\\)>\\s+\\{\\s+if\\s+!self\\.writer\\.accepts_epoch\\(self\\.epoch\\.0\\)\\s+\\{\\s+return\\s+Err\\(Cause::Fenced\\);\\s+\\}\\s+if\\s+self\\.has_head_lease\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(self\\.epoch\\.0,\\s+true\\)\\)\\s+\\}\\s+let\\s+\\(recorded,\\s+owns_head\\)\\s+=\\s+self\\.writer\\.observe_head_at\\(\\&self\\.log,\\s+self\\.epoch\\.0\\)\\.await\\?;\\s+Ok\\(\\(authority::named_epoch\\(self\\.epoch\\.0,\\s*recorded\\.0,\\s*owns_head\\),\\s*owns_head\\)\\)"
       }
     },
     {

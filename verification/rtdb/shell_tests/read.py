@@ -365,7 +365,7 @@ class ReadShellTests(ShellCase):
         report = "only a replaced or unsettled file wraps the original diagnosis"
         for law, original, mutant in (
             (classify, "public::KEY_LOST) => Loss::Erased { key_lost: true }", "public::KEY_LOST) => Loss::Damaged"),
-            (classify, "EraseRetired) => Loss::Erased { key_lost: false }", "EraseRetired) => Loss::Erased { key_lost: true }"),
+            (classify, "EraseRetired)) => Loss::Erased { key_lost: false }", "EraseRetired)) => Loss::Erased { key_lost: true }"),
             (classify, "coded_loss(erased_since_basis(error),", "coded_loss(false,"),
             (delivery, "needs_transaction(self, stopped, loss(&error))", "needs_transaction(self, false, loss(&error))"),
             (lookup, "newest_answer(still_reads(lost).await)", "Newest::Reads"),
@@ -610,7 +610,7 @@ class ReadShellTests(ShellCase):
             ("the retained clocks come from the captured head and its clipped upper cut",
              "storage.recorded_time(head, upper).await?", "storage.recorded_time(head, after).await?"),
             ("the retained clocks come from the captured head and its clipped upper cut",
-             "batch_step::reads_batch_time(upper, current.basis.position())", "batch_step::reads_batch_time(upper, upper)"),
+             "batch_step::reads_batch_time(upper, head.cut().basis.position())", "batch_step::reads_batch_time(upper, upper)"),
             ("the retained cut pair uses both batch keys at one admitted database",
              "[position, batch_step::position_before(position)]", "[position, position]"),
             ("the retained cut pair uses both batch keys at one admitted database",
@@ -1124,8 +1124,8 @@ class ReadShellTests(ShellCase):
             ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
              "match binding::ranking(cursor.ranking, sealed(ranking),", ("match binding::ranking(sealed(ranking), sealed(ranking),",)),
             ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
-             'Ranking::Other => return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking")),',
-             ('Ranking::Other => return Err(stale("The ranked cursor no longer names this query, staged overlay and ranking")),',)),
+             'Ranking::Other => return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking")),',
+             ('Ranking::Other => return Err(stale( "The ranked cursor no longer names this query, staged overlay and ranking")),',)),
             ("a single owner's answer is the partial finished once (SHARD-v2 ix-stats, R35)",
              "finish(partial(read, ranges, window, now, sums), overflow)",
              ("finish(partial(read, ranges, window, now, sums), Overflow::Clamp)",)),
@@ -1268,7 +1268,6 @@ class ReadShellTests(ShellCase):
         for law, original, mutant in (
             ("one root cache cannot rebind its object store", "self.objects.set(store)", "self.objects.replace(store)"),
             ("a second store binding refuses the opener", "parent_roots.read_objects(Arc::clone(&store))?;", "let _ = parent_roots.read_objects(Arc::clone(&store));"),
-            ("replacement detaches the old poll and selects the seated verifier", "seat: Some(seat), tail: Arc::default(),", "seat: Some(seat),"),
             ("a cold follower opens under its own log verifier", "replication: own_log.verifier.now().replication(),", "replication: rtdb_log::physical::Replication::Standard,"),
             ("the installed writer takes its new log seat", "database.db_log = database.db_log.seated(seat);", "database.db_log = database.db_log.clone();"),
         ):

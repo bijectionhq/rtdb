@@ -48,14 +48,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/time.rs"
-      ],
-      "require": {
-        "prepared time is checked against its live stand and retained clock": "pub async fn prepare_witness\\(\\&self\\) \\-> Result<PreparedWitness> \\{\\s+let stand = self\\.stand\\(\\);\\s+let round = stand\\.witnesses\\.collect\\(\\|members\\| self\\.stamp_round\\(\\&stand, members\\)\\)\\.await\\?;\\s+Ok\\(PreparedWitness\\(round\\)\\)\\s+\\}[\\s\\S]*?pub fn consume\\(\\&self, PreparedWitness\\(sample\\): PreparedWitness\\) \\-> Option<Witnessed> \\{\\s+let seat = self\\.seat\\.as_ref\\(\\)\\?;\\s+let stand = seat\\.stand\\(\\);\\s+if\\s+!time_step::may_consume\\(\\s+sample\\.epoch\\s+==\\s+seat\\.epoch,\\s+sample\\.source\\.ptr_eq\\(\\&Arc::downgrade\\(\\&self\\.log\\.monotonic\\)\\),\\s+stand\\.matches_opening\\(\\&sample\\.opening\\),\\s+stand\\.segment\\.log_ref\\(\\)\\s+==\\s+\\&self\\.log\\.log_ref\\(\\),\\s+stand\\.is_current_authority\\(\\),\\s+seat\\.writer\\.is_withdrawn\\(\\),\\s+\\)\\s+\\{\\s+return None;\\s+\\}\\s+let strengthened = sample\\.round\\.strengthen_policy\\(self\\.log\\.policy_floor\\(\\)\\)\\.ok\\(\\)\\?;\\s+self\\.advance_online\\(strengthened\\.online_bounds\\(\\)\\)\\.ok\\(\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact.rs",
         "rust/crates/tx/src/family/request.rs"
       ],

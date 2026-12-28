@@ -7,16 +7,13 @@
       "exclude": [
         "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs",
         "rust/crates/blob/src/object.rs",
-        "rust/crates/cell/src/head_access/footprint.rs",
         "rust/crates/cell/src/lifecycle/pool_heads.rs",
         "rust/crates/columnar/src/values.rs",
         "rust/crates/adapter-feeds/src/ordered_reads.rs",
         "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs",
         "rust/crates/fold-persisted/src/persisted/read_set/feed.rs",
-        "rust/crates/log/src/scoped_head.rs",
         "rust/crates/query-scan/src/scan_tasks.rs",
         "rust/crates/read-tiers/src/disk_cache.rs",
-        "rust/crates/typed-model/src/erase/binding.rs", "rust/crates/query/src/erase/binding.rs",
         "rust/crates/unit-store/src/unit_store.rs",
         "rust/crates/storage-encoding/src/list_value.rs",
         "rust/crates/storage-encoding/src/numeric_list.rs",
@@ -51,7 +48,6 @@
         "rust/crates/cell-registers/src/records.rs",
         "rust/crates/cell/src/agent/residency.rs",
         "rust/crates/cell-ingress/src/ingress.rs",
-        "rust/crates/cell/src/head_access/footprint.rs",
         "rust/crates/cell/src/lifecycle/node_heads.rs",
         "rust/crates/cell/src/lifecycle/pool_heads.rs",
         "rust/crates/cell/src/lifecycle/seats/fork.rs",
@@ -68,8 +64,6 @@
         "rust/crates/grpc/src/admission.rs",
         "rust/crates/identity/src/network_caps/members.rs",
         "rust/crates/keys/src/keyrings/leases.rs",
-        "rust/crates/log/src/database_scope.rs",
-        "rust/crates/log/src/unread.rs",
         "rust/crates/pgwire/src/connection.rs",
         "rust/crates/read-tiers/src/disk_cache.rs",
         "rust/crates/unit-store/src/unit_store.rs",
@@ -103,7 +97,6 @@
         "rust/crates/reclaim/src/**/*.rs",
         "rust/crates/reclaim-ledger/src/**/*.rs",
         "rust/crates/store/src/**/*.rs",
-        "rust/crates/fork-staging/src/**/*.rs",
         "rust/crates/unit-store/src/**/*.rs",
         "rust/crates/record-payload/src/**/*.rs",
         "rust/crates/token-issuer/src/**/*.rs"
@@ -133,7 +126,9 @@
       }
     },
     {
-      "paths": ["rust/crates/s3/src/open.rs"],
+      "paths": [
+        "rust/crates/s3/src/open.rs"
+      ],
       "require": {
         "the S3 mount binds conditional writes and version selection to the shared provider": "let storage = Storage::Cloud\\(Source::S3 \\{ objects, precondition: conditional_etag, selector: exact_version \\}, history\\);\\s*Ok\\(Provider::remote\\(storage, prefix, io, entropy, namespace, \"s3\", holds, expiry\\)\\)"
       }

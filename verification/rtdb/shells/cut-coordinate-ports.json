@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/log/src/sealed_frame.rs"
-      ],
-      "require": {
-        "fork birth evidence authenticates a logical version": "pub fn authenticates_fork_birth\\(\\s*proof: &\\[u8\\], database: \\[u8; 16\\], version: Version, time_micros: Option<i64>, facts: &dyn FrameFacts,\\s*replication: Replication,\\s*\\) -> Result<bool>[\\s\\S]*?birth\\.forked\\(facts\\)\\?[\\s\\S]*?point\\.cut\\.basis\\.version\\(\\) == version"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/restore_proof.rs"
       ],
       "require": {

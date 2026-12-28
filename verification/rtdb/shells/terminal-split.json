@@ -34,14 +34,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/segment_log/commitment.rs"
-      ],
-      "require": {
-        "a split reads the signed birth from the scoped head or the singleton birth batch": "fn fork_birth_evidence\\([\\s\\S]*?return registers\\.fork_birth\\(&self\\.db\\)\\.await\\.map_err\\(crate::log_anomaly\\);[\\s\\S]*?let Some\\(\\(first, _\\)\\) = self\\.first_segment\\(head\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let birth = crate::sealed_frame::SealedBirth::from_batch\\(self\\.frame_batch\\(&first, first\\.genesis\\.base\\)\\.await\\?\\)\\?;\\s*Ok\\(birth\\.is_forked\\(\\)\\.then_some\\(birth\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {

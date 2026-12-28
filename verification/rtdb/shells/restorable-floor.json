@@ -2,48 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/log/src/restorable_floor.rs"
-      ],
-      "require": {
-        "a hot retention write compares the observed head and checks the committed floor": "pub\\s+async\\s+fn\\s+compare_hot_retention\\(\\s+\\&self,\\s+observed:\\s+HeadObservation,\\s+floor:\\s+RestorableFloor,\\s+at:\\s+Lsn,\\s+\\)\\s+\\->\\s+WriteResult<Versioned<Head>>\\s+\\{\\s+observed\\.require_source\\(\\&self\\.db,\\s+self\\.scoped_heads\\(\\)\\.map\\(std::sync::Arc::as_ref\\)\\)\\?;\\s+let\\s+head\\s+=\\s+observed\\.into_head\\(\\);\\s+self\\.check_head\\(\\&head\\.value\\)\\?;\\s+self\\.require_not_moving\\(\\&head\\)\\.await\\?;\\s+if\\s+!matches!\\(\\&head\\.value,\\s+Head::Open\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(Cause::NotWriter\\.into\\(\\)\\);\\s+\\}\\s+let\\s+mut\\s+open\\s+=\\s+self\\.open_annex\\(head\\)\\.await\\?;\\s+if\\s+raise::reached\\(open\\.value\\(\\)\\.floor\\.position,\\s+floor\\.position\\)\\s+\\{\\s+return\\s+Ok\\(open\\.into_parts\\(\\)\\.0\\);\\s+\\}\\s+let\\s+annex\\s+=\\s+open\\.value_mut\\(\\);\\s+annex\\.floor\\s+=\\s+floor;\\s+annex\\.floor_lsn\\s+=\\s+Some\\(at\\);\\s+let\\s+committed\\s+=\\s+self\\.update_annex\\(open\\)\\.await\\?;\\s+if\\s+!raise::reached\\(RestorableFloor::from_head\\(\\&committed\\)\\?\\.position,\\s+floor\\.position\\)\\s+\\{\\s+return\\s+Err\\(Cause::Corrupted\\.into\\(\\)\\);\\s+\\}\\s+Ok\\(committed\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {
         "the signed version of every history boundary is checked for undo": "if !page_step::archived_frame\\(frame\\.position\\(\\)\\?\\.0, boundary\\.0, names\\(&frame\\.witness\\.genesis\\.log_ref, &log\\.db\\)\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+if let Some\\(\\(segment, chain\\)\\) = page_step::opening_at\\(asked\\.first, boundary\\.0, genesis\\) \\{\\s+let opened = &frame\\.witness\\.genesis;\\s+if !page_step::opens_at\\(opened\\.base\\.0, boundary\\.0, opened\\.id\\(\\) == segment, chain_base\\(segment\\) == chain\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+\\}\\s+let version = frame\\.checked_home_version\\(log\\.database\\(\\)\\.into\\(\\), boundary, log\\.facts\\(\\)\\)\\?;\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, version\\)\\? \\{\\s*return Err\\(HistoryError::Undone\\(mark\\)\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/recovery_history.rs"
-      ],
-      "require": {
-        "only a never-versioned bucket passes the cached recovery probe": "self\\.unversioned\\.get_or_try_init\\(\\|\\| async \\{\\s*let posture = self\\.bucket\\.versioning\\(\\)\\.await\\.map_err\\(\\|error\\| register_error\\(key, error, false\\)\\)\\?;\\s*if posture != Versioning::Unversioned \\{\\s*return Err\\(Error::probe_refused\\(self\\.bucket\\.name\\(\\), [^;]*;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}\\)\\.await\\?;",
-        "only exact readback settles a lost or ambiguous recovery create": "if !ship_step::payload\\(sealed\\.len\\(\\)\\) \\{\\s*return Err\\(Error::Unsent\\([^;]*;\\s*\\}\\s*self\\.require_unversioned\\(key\\)\\.await\\?;\\s*match self\\.bucket\\.put_if\\(key\\.as_str\\(\\), sealed\\.clone\\(\\), Condition::Absent\\)\\.await \\{\\s*Ok\\(_\\) => Ok\\(\\(\\)\\),\\s*Err\\(error @ \\(RegisterError::Lost \\| RegisterError::Ambiguous\\)\\) => \\{\\s*let uncertain = error == RegisterError::Ambiguous;\\s*if self\\.already_shipped\\(key, &sealed, uncertain\\)\\.await\\? \\{\\s*Ok\\(\\(\\)\\)\\s*\\} else \\{\\s*Err\\(register_error\\(key, error, false\\)\\)",
-        "recovery readback compares all bytes and treats a tombstone as erased": "(?s)ship_step::stands\\(found\\.map\\(\\|\\(current, _\\)\\| \\(!ship_step::payload\\(current\\.len\\(\\)\\), copy == Some\\(current\\)\\)\\)\\).*?async fn already_shipped[^{}]+\\{\\s*let found = self\\.bucket\\.get\\(key\\.as_str\\(\\)\\)\\.await\\.map_err\\(\\|error\\| register_error\\(key, error, uncertain\\)\\)\\?;\\s*match stands\\(found\\.as_ref\\(\\), Some\\(bytes\\)\\) \\{\\s*Stands::Nothing => Ok\\(false\\),\\s*Stands::Shipped => Ok\\(true\\),\\s*Stands::Retired => Err\\(Error::ErasedUnderView\\),\\s*Stands::Other => Err\\(Error::ConflictingObject\\(key\\.to_string\\(\\)\\)\\),",
-        "recovery retirement retries the exact observed tag or creates an absent tombstone": "(?s)const RETIRED: Bytes = Bytes::new\\(\\);.*?pub\\s+async\\s+fn\\s+retire\\(\\&self,\\s+key:\\s+\\&ObjectKey\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.require_unversioned\\(key\\)\\.await\\?;\\s+let\\s+mut\\s+uncertain\\s+=\\s+false;\\s+for\\s+_\\s+in\\s+0\\.\\.CAS_ATTEMPTS\\s+\\{\\s+let\\s+reply\\s+=\\s+self\\.retire_once\\(key,\\s+uncertain\\)\\.await\\?;\\s+let\\s+Some\\(next\\)\\s+=\\s+ship_step::retirement_reply_step\\(uncertain,\\s+reply\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+uncertain\\s+=\\s+next;\\s+\\}\\s+Err\\(register_error\\(key,\\s+RegisterError::Busy,\\s+uncertain\\)\\)\\s+\\}\\s+async\\s+fn\\s+retire_once\\(\\&self,\\s+key:\\s+\\&ObjectKey,\\s+uncertain:\\s+bool\\)\\s+\\->\\s+Result<RetirementReply>\\s+\\{\\s+let\\s+found\\s+=\\s+self\\.bucket\\.get\\(key\\.as_str\\(\\)\\)\\.await\\.map_err\\(\\|error\\|\\s+register_error\\(key,\\s+error,\\s+uncertain\\)\\)\\?;\\s+let\\s+condition\\s+=\\s+match\\s+ship_step::retirement\\(found\\.map\\(\\|\\(current,\\s+tag\\)\\|\\s+\\(current\\.len\\(\\),\\s+tag\\)\\)\\)\\s+\\{\\s+Retirement::Already\\s+=>\\s+return\\s+Ok\\(RetirementReply::Retired\\),\\s+Retirement::Create\\s+=>\\s+Condition::Absent,\\s+Retirement::Replace\\(tag\\)\\s+=>\\s+Condition::Matches\\(tag\\),\\s+\\};\\s+match\\s+self\\.bucket\\.put_if\\(key\\.as_str\\(\\),\\s+RETIRED,\\s+condition\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+Ok\\(RetirementReply::Retired\\),\\s+Err\\(RegisterError::Lost\\)\\s+=>\\s+Ok\\(RetirementReply::Lost\\),\\s+Err\\(RegisterError::Ambiguous\\)\\s+=>\\s+Ok\\(RetirementReply::Ambiguous\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(register_error\\(key,\\s+error,\\s+uncertain\\)\\),\\s+\\}\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/recovery_history/segments.rs"
-      ],
-      "require": {
-        "raw segment slot retirement stays inside the log crate": "pub\\(crate\\) async fn retire\\(&self, log: &LogRef, id: SegmentId, base: Lsn, end: Lsn\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/restorable_floor.rs"
-      ],
-      "require": {
-        "the floor is decoded from the versioned head annex": "pub\\s+fn\\s+from_head\\(head:\\s+\\&Versioned<Head>\\)\\s+\\->\\s+Result<Self,\\s+Cause>\\s+\\{\\s+Self::decode\\(\\&head\\.annex\\)\\.ok_or\\(Cause::Corrupted\\)\\s+\\}",
-        "a raise retries only under the same authority or direct park": "(?s)let\\s+epoch\\s+=\\s+observed\\.writer_epoch;\\s+let\\s+original\\s+=\\s+observed\\.head\\.clone\\(\\);\\s+for\\s+_\\s+in\\s+0\\.\\.crate::database_scope::MAX_ANNEX_RETRY\\s+\\{\\s+observed\\.require_source\\(\\&self\\.db,\\s+self\\.scoped_heads\\(\\)\\.map\\(std::sync::Arc::as_ref\\)\\)\\?;\\s+let\\s+head\\s+=\\s+observed\\.head\\.clone\\(\\);\\s+self\\.require_not_moving\\(\\&head\\)\\.await\\?;\\s+let\\s+found\\s+=\\s+self\\.floor_evidence\\(\\&original,\\s+\\&observed,\\s+epoch\\.0\\)\\?;\\s+match\\s+self\\.attempt_floor\\(sends,\\s+head,\\s+found,\\s+floor,\\s+at,\\s+archive_boundary\\)\\.await\\?\\s+\\{\\s+Some\\(committed\\)\\s+if\\s+raise::reached\\(RestorableFloor::from_head\\(\\&committed\\)\\?\\.position,\\s+floor\\.position\\)\\s+=>\\s+return\\s+Ok\\(committed\\),\\s+Some\\(_\\)\\s+=>\\s+return\\s+Err\\(Cause::Corrupted\\.into\\(\\)\\),.*?None\\s+=>\\s+observed\\s+=\\s+self\\.observe_head\\(\\)\\.await\\?,\\s+\\}\\s+\\}\\s+Err\\(Cause::Busy\\.into\\(\\)\\).*?let\\s+authority\\s+=\\s+if\\s+self\\.scoped_heads\\(\\)\\.is_some\\(\\)\\s+\\{\\s+raise::Authority::Scoped\\s+\\{\\s+checked_epoch:\\s+epoch,\\s+writer_epoch:\\s+observed\\.writer_epoch\\.0\\s+\\}\\s+\\}\\s+else\\s+\\{\\s+raise::Authority::Unscoped\\s+\\{\\s+checked_version:\\s+original\\.version\\.0,\\s+version:\\s+head\\.version\\.0,\\s+annex_only:\\s+head\\.differs_only_by_annex\\(original\\),\\s+\\}\\s+\\};\\s+let\\s+image_through\\s+=\\s+match\\s+\\&head\\.value\\s+\\{\\s+Head::Sealed\\s+\\{\\s+cut,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(cut\\.through\\.0\\),\\s+Head::Open\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+None,\\s+\\};\\s+let\\s+found\\s+=\\s+raise::Found\\s+\\{\\s+floor:\\s+RestorableFloor::from_head\\(head\\)\\?\\.position,\\s+ended:\\s+matches!\\(head\\.value,\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+same_authority:\\s+raise::same_authority\\(authority\\),\\s+directly_parked:\\s+raise::direct_park\\(\\s+matches!\\(original\\.value,\\s+Head::Open\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+image_through,\\s+original\\.version\\.0,\\s+observed\\.last_seal\\.0,\\s+\\),\\s+image_through,\\s+\\};\\s+Ok\\(found\\)",
-        "the collection candidate and deadline cross one observed head comparison": "(?s)pub async fn record_collection\\(&self, head: &Versioned<Head>, candidate: u64\\).*?self\\.require_not_moving\\(head\\)\\.await\\?;\\s+if let Head::Ended { \\.\\. \\} = &head\\.value \\{\\s+return Err\\(Cause::Ended .*?\\s+\\}\\s+let mut annex = self\\.open_annex\\(head\\.clone\\(\\)\\)\\.await\\?;\\s+let now = crate::KeeperTime::new\\(self\\)\\.witness\\(\\)\\.await\\.map_err\\(\\|_\\| Cause::Unreachable\\)\\?;\\s+if record_release\\(annex\\.value_mut\\(\\), candidate, now\\)\\? \\{\\s+let committed = self\\.update_annex\\(annex\\)\\.await\\?;\\s+return Ok\\(RetainedHistory::from_head\\(&committed\\)\\?\\);\\s+\\}\\s+Ok\\(RetainedHistory::from_head\\(head\\)\\?\\)\\s+\\}.*?fn record_release\\([^{]+\\{\\s+release::advance\\(\\s+annex\\.floor\\.position,\\s+&mut annex\\.collected_before,\\s+&mut annex\\.collection_candidate,\\s+candidate,\\s+Cause::InvalidBasis,\\s+\\|until\\| until\\.judge\\(now\\) == crate::DeadlineVerdict::Past,\\s+\\|\\| crate::WitnessedDeadline::after_key_lease\\(now\\)\\.map_err\\(\\|_\\| Cause::Corrupted\\),\\s+\\)\\s+\\}",
-        "an open floor raise stages the floor and archive boundary on the same head": "raise::Raise::Open\\s+=>\\s+self\\.write_floor\\(sends,\\s+head,\\s+floor,\\s+archive_boundary\\)\\.await,\\s+\\}\\s+\\}\\s+async\\s+fn\\s+write_floor\\(\\s+\\&self,\\s+sends:\\s+\\&mut\\s+SealSends,\\s+head:\\s+Versioned<Head>,\\s+floor:\\s+RestorableFloor,\\s+archive_boundary:\\s+Option<Lsn>,\\s+\\)\\s+\\->\\s+WriteResult<Option<Versioned<Head>>>\\s+\\{\\s+let\\s+mut\\s+open\\s+=\\s+self\\.open_annex\\(head\\)\\.await\\?;\\s+let\\s+annex\\s+=\\s+open\\.value_mut\\(\\);\\s+annex\\.floor\\s+=\\s+floor;\\s+annex\\.floor_lsn\\s+=\\s+archive_boundary;\\s+self\\.resend_annex\\(sends,\\s+open\\)\\.await\\s+\\}"
       }
     },
     {
@@ -131,22 +93,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/scoped_head/register.rs"
-      ],
-      "require": {
-        "an annex only cas reuses the cut epoch and last seal without an event": "match\\s+current\\.0\\.prepare_nonce\\(next\\.nonce\\)\\s+\\{\\s+None\\s+=>\\s+self\\.put_annex\\(&object,\\s+&current,\\s+&next,\\s+&bytes\\)\\.await,[\\s\\S]*?if\\s+!annex_step::accepts\\(\\s+\\(head\\.version\\.0,\\s+head\\.nonce\\),\\s+\\(next\\.version\\.0,\\s+next\\.nonce\\),\\s+matches!\\(&head\\.head,\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+head\\.log_ref\\s+==\\s+next\\.log_ref,\\s+head\\.head\\s+==\\s+next\\.head,\\s+\\)\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\.into\\(\\)\\);\\s+\\}\\s+if\\s+restore::marked\\(object\\.bytes\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(RegisterError::Busy\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?Self::admit_annex\\(&head\\.annex,\\s+&next\\.annex\\)\\?;\\s+let\\s+\\(evidence,\\s+\\.\\.\\)\\s+=\\s+split_birth\\(object\\.bytes\\(\\)\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let\\s+stored\\s+=\\s+encode_with_birth\\(\\*epoch,\\s+\\*cut,\\s+record,\\s+evidence,\\s+\\*last_seal\\)\\?;\\s+Ok\\(self\\.commit_head\\(Replaced::unsealed\\(object\\),\\s+stored\\)\\.await\\?\\.into_tag\\(\\)\\)[\\s\\S]*?let\\s+old\\s+=\\s+Self::require_unfenced_annex\\(current\\)\\?;\\s+let\\s+proposed\\s+=\\s+HeadAnnex::decode\\(annex\\)\\.ok_or_else\\(malformed\\)\\?;\\s+if\\s+!control::admitted\\(proposed\\.control\\.as_ref\\(\\)\\.map\\(Control::kind\\),\\s+false,\\s+false,\\s+false\\)\\s+\\|\\|\\s+!annex_step::direct\\(Self::history\\(&old\\),\\s+Self::history\\(&proposed\\)\\)\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\.into\\(\\)\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/replaced.rs"
-      ],
-      "require": {
-        "writes without events go directly to the per-database register": "async\\s+fn\\s+commit_head\\(&self,\\s+replaced:\\s+Replaced<'_>,\\s+bytes:\\s+Bytes\\)\\s+\\->\\s+Result<HeadObject,\\s+Unwritten>\\s+\\{\\s+let\\s+key\\s+=\\s+replaced\\.key\\(\\);\\s+let\\s+held\\s+=\\s+replaced\\.object\\(\\);\\s+if\\s+let\\s+Over::Unjudged\\(object\\)\\s+=\\s+replaced\\.0\\s+&&\\s+!leaves_tenure\\(&object\\.stored,\\s+&bytes\\)\\?\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\.into\\(\\)\\);\\s+\\}\\s+let\\s+stored\\s+=\\s+stamped\\(held\\.map\\(\\|object\\|\\s+&object\\.stored\\),\\s+bytes\\)\\?;\\s+let\\s+tag\\s+=\\s+match\\s+held\\s+\\{\\s+None\\s+=>\\s+self\\.publish_birth_head\\(key,\\s+stored\\.clone\\(\\)\\)\\.await\\?,\\s+Some\\(object\\)\\s+=>\\s+\\{\\s+let\\s+condition\\s+=\\s+Condition::Matches\\(self\\.published\\(object\\.clone\\(\\)\\)\\.await\\?\\.tag\\);\\s+put_if_exact\\(self\\.store\\.as_ref\\(\\),\\s+key,\\s+stored\\.clone\\(\\),\\s+condition\\)\\.await\\?\\s+\\}\\s+\\};\\s+Ok\\(HeadObject\\s+\\{\\s+key:\\s+key\\.to_owned\\(\\),\\s+stored,\\s+tag,\\s+gate:\\s+None\\s+\\}\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/floor_evidence.rs"
       ],
       "require": {
@@ -203,18 +149,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/scoped_head.rs"
-      ],
-      "require": {
-        "the readback takes the head and annex from the requested database key": "async\\s+fn\\s+read_log\\(\\&self,\\s+db:\\s+\\&LogRef,\\s+turn:\\s+Option<\\&RestoreTurn>\\)\\s+\\->\\s+ReadResult<HeadObservation>\\s+\\{\\s+let\\s+object\\s+=\\s+self\\.head_to_read\\(db\\)\\.await\\?;\\s+let\\s+shown\\s+=\\s+match\\s+turn\\s+\\{\\s+Some\\(turn\\)\\s+if\\s+turn\\.db\\s+==\\s+\\*db\\s+=>\\s+self\\.shown_under\\(turn,\\s+\\&object\\)\\.await\\?,\\s+Some\\(_\\)\\s+=>\\s+return\\s+Err\\(Cause::InvalidBasis\\),\\s+None\\s+if\\s+restore::marked\\(object\\.bytes\\(\\)\\)\\s+=>\\s+return\\s+Err\\(Cause::Busy\\),\\s+None\\s+=>\\s+Shown::Public,\\s+\\};\\s+self\\.observe_under\\(db,\\s+object,\\s+shown,\\s+Some\\(self\\.replication\\)\\)[\\s\\S]*?async\\s+fn\\s+head_to_read\\(\\&self,\\s+db:\\s+\\&LogRef\\)\\s+\\->\\s+ReadResult<HeadObject>\\s+\\{\\s+if\\s+let\\s+Some\\(bound\\)\\s+=\\s+self\\.source\\.get\\(\\)\\s+\\&\\&\\s+!scoped_head_w32_step::serves_scope\\(bound\\.served\\.cluster\\s+==\\s+db\\.cluster,\\s+bound\\.served\\.owner\\.scope\\s+==\\s+db\\.owner\\.scope\\)\\s+\\{\\s+return\\s+Err\\(Cause::NotInScope\\);\\s+\\}\\s+self\\.head_object\\(\\&head_key\\(db\\)\\)\\.await\\.map_err\\(read_error\\)\\?\\.ok_or\\(Cause::NotFound\\)[\\s\\S]*?fn\\s+observe_under\\(\\s+\\&self,\\s+db:\\s+\\&LogRef,\\s+object:\\s+HeadObject,\\s+shown:\\s+Shown,\\s+here:\\s+Option<Replication>,\\s+\\)\\s+\\->\\s+ReadResult<HeadObservation>\\s+\\{\\s+if\\s+let\\s+Some\\(receipt\\)\\s+=\\s+UnbornFenceReceipt::decode\\(object\\.bytes\\(\\)\\)\\s+\\{\\s+let\\s+head\\s+=\\s+register::retired\\(object\\.key\\(\\),\\s+\\&receipt\\)\\.ok_or\\(Cause::Corrupted\\)\\?;\\s+return\\s+Err\\(Cause::Ended\\s+\\{\\s+current:\\s+Box::new\\(head\\.into\\(\\)\\)\\s+\\}\\);\\s+\\}\\s+let\\s+\\(record,\\s+writer_epoch,\\s+cut,\\s+_,\\s+last_seal\\)\\s+=\\s+shown\\.selected\\(\\&object\\)\\.and_then\\(decode\\)\\.ok_or\\(Cause::Corrupted\\)\\?;\\s+if\\s+!record\\.log_ref\\.same_log\\(db\\)\\s+\\{\\s+return\\s+Err\\(Cause::Corrupted\\);\\s+\\}\\s+if\\s+matches!\\(shown,\\s+Shown::Base\\)\\s+\\&\\&\\s+!restore::basis\\(\\s+record\\.log_ref\\s+==\\s+\\*db,\\s+matches!\\(record\\.head,\\s+Head::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+writer_epoch,\\s+record\\.version\\.0,\\s+\\)\\s+\\{\\s+return\\s+Err\\(Cause::Corrupted\\);\\s+\\}\\s+let\\s+replication\\s+=\\s+written_under\\(\\&record,\\s+here\\)\\?;\\s+if\\s+object\\.key\\(\\)\\s+!=\\s+head_key\\(db\\)\\s+\\{\\s+return\\s+Err\\(Cause::InvalidBasis\\);\\s+\\}\\s+let\\s+register\\s+=\\s+Some\\(ObservedRegister\\s+\\{\\s+owner:\\s+self\\.identity\\.clone\\(\\),\\s+db:\\s+record\\.log_ref\\.clone\\(\\),\\s+shown,\\s+object\\s+\\}\\);\\s+let\\s+projection\\s+=\\s+HeadProjection::from_parts\\(record\\.into\\(\\),\\s+WriterEpoch\\(writer_epoch\\),\\s+last_seal,\\s+cut\\);\\s+Ok\\(HeadObservation\\s+\\{\\s+projection,\\s+register,\\s+facts:\\s+self\\.facts,\\s+replication\\s+\\}\\)",
-        "a private restore exposes the original basis or a working head for its own turn": "Self::Base\\s+=>\\s+restore::select\\(object\\.bytes\\(\\),\\s+true\\)\\.map\\(\\|\\(base,\\s+_\\)\\|\\s+base\\),\\s+Self::Staged\\(working\\)\\s+=>\\s+Some\\(working\\),[\\s\\S]*?Some\\(turn\\)\\s+if\\s+turn\\.db\\s+==\\s+\\*db\\s+=>\\s+self\\.shown_under\\(turn,\\s+&object\\)\\.await\\?,\\s+Some\\(_\\)\\s+=>\\s+return\\s+Err\\(Cause::InvalidBasis\\),\\s+None\\s+if\\s+restore::marked\\(object\\.bytes\\(\\)\\)\\s+=>\\s+return\\s+Err\\(Cause::Busy\\),\\s+None\\s+=>\\s+Shown::Public,[\\s\\S]*?if\\s+matches!\\(shown,\\s+Shown::Base\\)\\s+&&\\s+!restore::basis\\(\\s+record\\.log_ref\\s+==\\s+\\*db,\\s+matches!\\(record\\.head,\\s+Head::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+writer_epoch,\\s+record\\.version\\.0,\\s+\\)\\s+\\{\\s+return\\s+Err\\(Cause::Corrupted\\);\\s+\\}",
-        "the public observation compares all fields against the full matched register": "let\\s+register\\s+=\\s+self\\.register\\.as_ref\\(\\)\\.ok_or\\(Cause::InvalidBasis\\)\\?;\\s+if\\s+self\\.is_hidden\\(\\)\\s+\\{\\s+return\\s+Err\\(Cause::Busy\\);\\s+\\}\\s+let\\s+\\(record,\\s+epoch,\\s+cut,\\s+_,\\s+last_seal\\)\\s+=\\s+decode\\(register\\.object\\.bytes\\(\\)\\)\\.ok_or\\(Cause::Corrupted\\)\\?;\\s+if\\s+!annex_step::observes\\(\\s+\\(record\\.version\\.0,\\s+epoch,\\s+last_seal\\.0\\),\\s+\\(self\\.head\\.version\\.0,\\s+self\\.writer_epoch\\.0,\\s+self\\.last_seal\\.0\\),\\s+record\\.log_ref\\.owner\\s+==\\s+self\\.head\\.owner,\\s+record\\.head\\s+==\\s+self\\.head\\.value,\\s+record\\.annex\\s+==\\s+self\\.head\\.annex,\\s+cut\\s+==\\s+self\\.cut,\\s+\\)\\s+\\{\\s+return\\s+Err\\(Cause::InvalidBasis\\);\\s+\\}\\s+Ok\\(\\(register,\\s+record\\)\\)",
-        "the private restore can expose only a strictly later version of the same open database": "if\\s+raw\\s+!=\\s+published\\s+\\{\\s+if\\s+!annex_step::exposes\\(\\s+head\\.version\\.0,\\s+next\\.version\\.0,\\s+matches!\\(&head\\.head,\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+next\\.log_ref\\s+==\\s+head\\.log_ref,\\s+\\)\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\.into\\(\\)\\);\\s+\\}\\s+Self::carried_annex\\(Some\\(&head\\.annex\\),\\s+&next\\.annex\\)\\?;\\s+\\}\\s+self\\.commit_head\\(Replaced::unsealed\\(before\\),\\s+bytes\\)\\.await",
-        "the ambiguous control readback is judged on the complete record": "let current = self\\.read_log\\(db, None\\)\\.await\\.map_err\\(\\|_\\| unknown\\(\\)\\)\\?;\\s+let \\(_, readback\\) = current\\.public_record\\(\\)\\.map_err\\(\\|_\\| unknown\\(\\)\\)\\?;\\s+settle_annex_outcome\\(&record, readback\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
@@ -267,30 +201,13 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/trim_basis.rs"
-      ],
-      "require": {
-        "a trim basis joins the ledger's cut to the checkpoint Logkeeper names": "pub fn covers\\(&self, log: &LogRef, through: Lsn\\) -> bool \\{ self\\.cut\\.covers\\(log, through\\) \\}[\\s\\S]*?pub\\(crate\\) fn release\\(&self, segment: &SegmentRef, at: Lsn\\) -> Option<ReleasedRecord> \\{\\s*ReleasedRecord::of\\(&self\\.cut, segment\\.consistent\\(\\), segment\\.log_ref\\(\\), at\\)\\s*\\}[\\s\\S]*?pub async fn confirm_trim\\([^{]*\\{\\s*let named = self\\.name_checkpoint\\(cut\\.checkpoint\\(\\), root\\)\\.await\\?;\\s*Ok\\(TrimBasis \\{ cut, named, root: root\\.clone\\(\\) \\}\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/log/src/database_scope/retirement.rs",
         "rust/crates/**/tests/**/*.rs"
       ],
       "forbid": {
         "no production caller asks Logkeeper to destroy a part of a log past the checked calls of the log crate": "\\bmaintenance\\s*\\.\\s*(?:trim_through|shred_through|shred_ended|dispose_log)\\s*\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/released_record.rs"
-      ],
-      "require": {
-        "a released record without a cut exists in tests alone": "#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\s*pub fn fixture\\(at: Lsn\\) -> Self"
       }
     },
     {
@@ -373,14 +290,6 @@
       ],
       "require": {
         "only an attempt that never bore its database is disposed of without the proof that its keys are gone": "pub async fn prepare_disposal_completion\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+log\\s+=\\s+self\\.log_retirement\\(database\\)\\.await\\?;\\s+let\\s+leases\\s+=\\s+self\\.retired_key_leases\\(database\\)\\.await\\?\\.last_micros\\(\\);\\s+let\\s+Some\\(made\\)\\s+=\\s+disposal_step::completion\\(tombstone\\.ending\\(\\),\\s+log\\s+==\\s+LogRetirement::default\\(\\),\\s+log\\.whole\\(\\),\\s+leases\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "require": {
-        "only the public head and a proven root name a checkpoint that permits a reclaim": "pub\\s+async\\s+fn\\s+name_checkpoint\\(&self,\\s+checkpoint:\\s+&Checkpoint,\\s+root:\\s+&ProvenRoot\\)\\s+\\->\\s+ReadResult<NamedCheckpoint>\\s+\\{\\s+self\\.require_public_head\\(\\)\\?;\\s+if\\s+!root\\.proves\\(checkpoint\\)\\s+\\{\\s+return\\s+Err\\(Cause::InvalidBasis\\);\\s+\\}\\s+NamedCheckpoint::confirm\\(\\s+checkpoint\\.clone\\(\\),\\s+self\\.head_reads\\(\\)\\.as_ref\\(\\),\\s+self\\.segments\\(\\)\\.as_ref\\(\\),\\s+self\\.verifier\\.as_ref\\(\\),\\s+\\)\\.await\\s+\\}"
       }
     }
   ]

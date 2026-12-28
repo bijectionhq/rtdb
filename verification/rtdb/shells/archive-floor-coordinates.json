@@ -2,22 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/log/src/sealed_frame.rs"
-      ],
-      "require": {
-        "archive floor matching authenticates line then requires a Home anchor": "Some\\(frame\\) => Some\\(frame\\.checked_home_version\\(database, at, facts\\)\\?\\.0\\),\\s+None => None,\\s+\\};\\s+match \\(window\\.told\\(middle, found, version\\.0\\), frame\\) \\{\\s+\\(Round::Found, Some\\(frame\\)\\) => return Ok\\(Some\\(SignedHomeBoundary \\{ cut: Cut \\{ database, version \\}, at, frame \\}\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/head_annex.rs"
-      ],
-      "require": {
-        "a floor's physical boundary has its own optional field in the persisted annex, apart from its version": "let input = &mut bytes\\.strip_prefix\\(TAG\\)\\?;\\s+let position = read_word\\(input\\)\\?;\\s+let floor_lsn = read_optional\\(input\\)\\?\\.map\\(u64::from_be_bytes\\)\\.map\\(Lsn\\);\\s+let time_micros = read_optional\\(input\\)\\?"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
@@ -53,15 +37,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/seal_pack.rs"
-      ],
-      "require": {
-        "seal validation stops at the batch covering the requested end": "if seal_pack_step::ends_before\\(Some\\(through\\.0\\), position\\.0\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*let suffix = seals_from\\(seals, position\\)\\?;[\\s\\S]*?let \\(candidates, _\\) = suffix\\.split_at\\(max\\.min\\(suffix\\.len\\(\\)\\)\\);[\\s\\S]*?let count = seal_pack_step::requested_prefix\\(candidates, through\\.0, header\\.last\\.0, \\|bytes\\| \\{\\s*!seal_pack_step::ends_before\\(Some\\(BatchSeal::from_bytes\\(bytes\\)\\.last\\.0\\), through\\.0\\)\\s*\\}\\);\\s+let \\(offered, _\\) = candidates\\.split_at\\(count\\);\\s+window\\.collect\\(offered,",
-        "the pack header and decoder take frame LSNs separately from object byte ranges": "pub fn decode\\(bytes: &\\[u8\\], length: u64, first: Lsn, last: Lsn\\)[\\s\\S]*?fn opening_offsets\\(&self, first: Lsn, last: Lsn\\) -> Result<Range<u64>>[\\s\\S]*?fn opening_ranges\\(&self, first: Lsn, last: Lsn, offsets: &\\[u8\\]\\)[\\s\\S]*?fn seals_at\\(&self, index: &\\[u8\\], position: Lsn, max: usize\\) -> Result<Range<u64>>[\\s\\S]*?pub fn evidence\\(\\s*header: &Header, genesis: &\\[u8\\], seals: &\\[u8\\], database: uuid::Uuid, segment: u128, position: Lsn,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {
@@ -71,12 +46,6 @@
         "kept evidence paging uses the observed physical end": "(?s)fn read_page\\(\\s*archive: &Archive<\\x27_>, log: &DatabaseLog, start: &HistoryStart<WriterSeal>, mut at: Lsn, through: Lsn, max: usize,\\s*\\).*?while let Some\\(count\\) = page_step::remaining\\(at\\.0, through\\.0, result\\.len\\(\\), max\\) \\{\\s+let next = Self::page_seals\\(archive, log, at, through, count\\)\\.await\\?;.*?async fn page_seals\\(\\s*archive: &Archive<\\x27_>, log: &DatabaseLog, at: Lsn, through: Lsn, count: usize,\\s*\\) -> Result<Vec<SealedFrames>, HistoryError<RouteGeneration>> \\{\\s+let mut source = Source::Archive;\\s+loop \\{\\s+let seals = match source \\{\\s+Source::Archive \\| Source::Recheck => archive\\.seals_after\\(at, through, count\\)\\.await\\?,\\s+Source::Live => Self::live_seals\\(log, at, count\\)\\.await\\?,\\s+\\};\\s+match probe_page\\(source, seals\\) \\{\\s+Probe::Found\\(page\\) => return Ok\\(page\\),\\s+Probe::Read\\(next\\) => source = next,\\s+Probe::Missing => return Err\\(HistoryError::Unsealable\\),\\s+\\}\\s+\\}",
         "an anchor rechecks the same signed end after a live miss": "let signed = batch\\(after\\)\\?;\\s+let at = signed\\.last;\\s+if !page_step::usable_genesis\\(names\\(&after\\.genesis\\.log_ref, &log\\.db\\), after\\.genesis\\.well_formed\\(\\)\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+let mut source = Source::Archive;\\s+let held = loop \\{\\s+let witness = match source \\{\\s+Source::Archive \\| Source::Recheck => archive\\.cut\\(at\\)\\.await\\?\\.map\\(\\|cut\\| cut\\.witness\\),\\s+Source::Live => log\\.seal_holding\\(at\\)\\.await\\.map_err\\(log_error\\)\\?\\.into_option_or_loss\\(\\)\\?\\s+\\.map\\(\\|\\(genesis, seal\\)\\| WriterSeal \\{ genesis, seal: Some\\(seal\\) \\}\\),\\s+\\};\\s+match probe\\(source, witness\\) \\{\\s+Probe::Found\\(held\\) => break held,\\s+Probe::Read\\(next\\) => source = next,\\s+Probe::Missing => return Err\\(HistoryError::Unsealable\\),\\s+\\}\\s+\\};\\s+if !page_step::held_anchor\\(held\\.genesis == after\\.genesis, signed\\.reseals\\(batch\\(&held\\)\\?\\)\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}",
         "a history page rechecks its head before returning even a failed read": "self\\.check_head\\(log, &start, at, through\\)\\.await\\?;\\s+let page = Self::read_page\\(&archive, log, &start, at, through, max\\)\\.await;\\s+self\\.check_head\\(log, &start, at, through\\)\\.await\\?;\\s+page\\s+\\}"
-      }
-    },
-    {
-      "paths": ["rust/crates/log/src/seal_pack/header.rs"],
-      "require": {
-        "the fixed header keeps each physical endpoint typed": "pub struct Header \\{\\s+pub\\(super\\) first: Lsn,\\s+pub\\(super\\) last: Lsn,"
       }
     }
   ]

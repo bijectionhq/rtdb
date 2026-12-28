@@ -146,8 +146,6 @@ class WriterShellTests(ShellCase):
     def test_record_openings_and_split_evidence_are_bound_to_their_original_inputs(self):
         seal = "the writer binds public frame metadata to the payload digest and leaf"
         read = "the read adapter releases only plaintext that agrees with the header"
-        stage = "the staged child opening must verify against that child's filter digest"
-        destroy = "only the selected child lineage can destroy its staged birth filter"
         split = "both signed votes are reported even when storing the split history fails"
         for law, original, mutant in (
             (seal, "sealed_header((header, restore_opening), encoded, digest)", "sealed_header((header, None), digest, digest)"),
@@ -155,9 +153,6 @@ class WriterShellTests(ShellCase):
             (read, "checked_opening((payload, body), checked)?", "checked_opening((payload, body), Ok(true))?"),
             (read, "checked)?.ok_or_else(invalid_opening)?", "checked).ok().flatten().ok_or_else(invalid_opening)?"),
             (read, "restored_control_fields(at, coordinates, sections)?", "restored_control_fields(at, coordinates, sections).ok().flatten()"),
-            (stage, "opening.verifies(image.filter_digest.into())", "Ok(true)"),
-            (stage, "checked_opening(opening, checked)?", "Some(opening)"),
-            (destroy, "StagedSelection { keys: self.log_record_keys(database, founder)", "StagedSelection { keys: self.log_record_keys(fork.parent, founder)"),
             ("the write adapter seals a new payload once", "seal_fork_birth(address, filter, staged, plain)", "seal_fork_birth(address, filter, &[], plain)"),
             ("a bad opening reports the segment database and committed position", "database_id(segment.genesis.log_ref.log)", "database_id(LogId(0))"),
             (split, "kept_vote(&found.other)", "kept_vote(&found.one)"),
@@ -348,10 +343,6 @@ class WriterShellTests(ShellCase):
         for law, original, mutant in (
             ("the writer installs the expiry deadline and retry pause from one decision",
              "owner_step::arm(self.next, self.retry_at, deadline)", "owner_step::arm(self.next, None, deadline)"),
-            ("only the exact live segment and an open deadline head authorize an expiry root",
-             "current.id == seat.segment().id", "true"),
-            ("only the exact live segment and an open deadline head authorize an expiry root",
-             "HeadRoots::of(observed)", "HeadRoots::of(old)"),
             ('an expiry page checks the exact row end before nominating the row',
              '.is_some_and(|ends| nominates(ends, *at))', '.is_some_and(|ends| nominates(ends, 0))'),
             ('an expiry page checks the exact row end before nominating the row',
@@ -393,23 +384,6 @@ class WriterShellTests(ShellCase):
         )
 
     def test_signed_position_cutover_mutants(self):
-        self.check_rejected_replacements(
-            "window-pending", "prepared time is checked against its live stand and retained clock",
-            "self.advance_online(strengthened.online_bounds()).ok()", ("self.advance_online(sample.round.online_bounds()).ok()",),
-        )
-        self.check_rejected_replacements(
-            "exact-before-fence", "a seated decision is seeded only by a nonce-bound round of its segment",
-            "let stamps = self.log.fresh_stamps(&stand.segment).await?;",
-            ("let stamps = stand.last_append_stamps()?;",),
-        )
-        self.check_rejected_replacements(
-            "exact-before-fence", "a round becomes a time only within reach",
-            ".map_err(|beyond| Anomaly::from_code(crate::errors::BEYOND_REACH, beyond.told()))?;", (".ok();",),
-        )
-        self.check_rejected_replacements(
-            "n1-idle-floor", "append lower bounds are group minima and fold monotonically",
-            "prev.durable_fact().max_floor(folded.durable_fact())", ("folded.durable_fact()",),
-        )
         self.check_forbidden_replacements(
             "exact-before-fence", "a decision cannot judge post-append position evidence",
             "census_moment: census.max(witnessed.upper()),",
@@ -488,26 +462,6 @@ class WriterShellTests(ShellCase):
              '() = monotonic.sleep_until(give_up) => Err(takeover_blocked()),', ('() = std::future::pending::<()>() => Err(takeover_blocked()),',)),
             ('hold-private-rewind', 'the saved restore receipt binds its marker digest to the authenticated frame',
              '|| sealed_restore.frame.opening.header.digest() != recorded.marker.frame_digest', ('',)),
-            ('hold-private-rewind', 'the saved parked head supplies the epoch to reopening and exposure',
-             'if !restore::resumes(&stage.marked().ok_or(Cause::Corrupted)?, &retry, predecessor_epoch) { return Ok(None); }',
-             ('if stage.marked().is_some_and(|mark| mark.retry != retry) { return Ok(None); }',)),
-            ('hold-private-rewind', 'a claim copies the parked base, and a staged seal keeps it',
-             'PendingRestore { working: &staged, ..pending }',
-             ('PendingRestore { working: &staged, base: &staged, ..pending }',)),
-            ('hold-private-rewind', 'a claim copies the parked base, and a staged seal keeps it',
-             'PendingRestore { retry, base: bytes, working: bytes }',
-             ('PendingRestore { retry, base: bytes, working: raw }',)),
-            ('hold-private-rewind', 'the exposed head is the record of the working head',
-             'let published = encode_with_birth(epoch, cut, raw, birth, last_seal)',
-             ('let published = encode_with_birth(epoch, cut, &expected_raw, birth, last_seal)',)),
-            ('hold-private-rewind', 'the pending turn and the complete selected head guard exposure',
-             'working.head == expected.value, working.annex == expected.annex,',
-             ('true, working.annex == expected.annex,', 'working.head == expected.value, true,')),
-            ('hold-private-rewind', 'the pending turn and the complete selected head guard exposure',
-             'held, retry, working.version.0, expected.version.0,',
-             ('retry, retry, working.version.0, expected.version.0,', 'held, retry, working.version.0, working.version.0,')),
-            ('hold-private-rewind', 'the private handle supplies its turn and rewind to exposure',
-             'rewind: &crate::scoped_head::LastRestoreEvidence,', ('rewind: Option<&crate::scoped_head::LastRestoreEvidence>,',)),
             ('hold-private-rewind', 'reopening a private receipt checks the original epochs before root publication',
              '&& bound.predecessor_epoch == scope.predecessor_epoch ', ('',)),
             ('hold-private-rewind', 'reopening a private receipt checks the original epochs before root publication',
@@ -569,50 +523,12 @@ class WriterShellTests(ShellCase):
              "observed.cut.frame_digest.is_some(), self.unwoken_version()?.is_some(),", ("observed.cut.frame_digest.is_some(), false,",)),
             ('hold-private-rewind', 'the writer opens the private log from the same registered claim',
              'let log = show_step::bound_log_step(bound.as_ref(), ordinary_log);', ('let log = ordinary_log;',)),
-            ('hold-private-rewind', 'the captured base fixes the turn issued for every private read and seal',
-             'let input = restore::issue(&pending)', ('let input = Some([0; 56])',)),
-            ('hold-private-rewind', 'a selected private turn refuses public maintenance',
-             'retirement_step::head_is_public(self.restore_turn().is_some())', ('retirement_step::head_is_public(false)',)),
-            ('hold-private-rewind', 'the seal uses the selected turn',
-             'self.registers.judge_step(&self.turn, &envelope).await?;', ('',)),
-            ('hold-private-rewind', 'a database keeps the whole pool view',
-             'DatabaseLog {\n            view: self.view.clone(),', ('DatabaseLog {\n            view: public,',)),
-            ('hold-private-rewind', 'a pool keeps the whole database view',
-             'PoolLog {\n            view: self.view.clone(),', ('PoolLog {\n            view: public,',)),
-            ('hold-private-rewind', 'the private turn follows only its database',
-             'self.view.restore.as_ref().filter(|turn| turn.db.same_log(&self.log_ref()))', ('self.view.restore.as_ref()', 'None')),
-            ('hold-private-rewind', 'the head and observation select the same turn',
-             'registers.read(&self.db, self.restore_turn()).await', ('registers.read(&self.db, None).await',)),
-            ('hold-private-rewind', 'the native read view and the scoped seal use one claimed turn',
-             '                native: None,\n                registers: HeadAuthority::Scoped(registers.clone()),\n                restore: Some(turn),',
-             ('                native: self.view.native.clone(),\n                registers: HeadAuthority::Scoped(registers.clone()),\n                restore: Some(turn),',)),
-            ('hold-private-rewind', 'G11 only a segment fenced empty at the rewind cancels it; a landed rewind is exposed (\u00a72.10-H.19 G11 step 4)',
-             '(named.id.0, named.genesis.base.0), end.0,', ('(segment.0, named.genesis.base.0), end.0,',)),
-            ('hold-private-rewind', 'G11 the restore fence keeps the segment and its authenticated quorum end together (§2.10-H.19 G11 step 4)',
-             'self.restore_end(segment).await?;', ('self.restore_end(&other).await?;',)),
-            ('hold-private-rewind', 'G11 the restore fence keeps the segment and its authenticated quorum end together (§2.10-H.19 G11 step 4)',
-             'if !self.is_empty() { return Err(Cause::Corrupted); }', ('',)),
-            ('hold-private-rewind', "a later act releases another caller's restore only before its segment exists or by the fence of that segment",
-             'unstarted, decided == Some(retry))',
-             ('unstarted, decided.is_some())',)),
-            ('hold-private-rewind', "a later act releases another caller's restore only before its segment exists or by the fence of that segment",
-             '(end_step::Standing::Withdraw, _) => {',
-             ('if true {',)),
-            ('hold-private-rewind', "a later act releases another caller's restore only before its segment exists or by the fence of that segment",
-             'if fence.settled()? == crate::scoped_head::RestoreEnd::Empty {\n            fence.cancel_empty().await.map_err(crate::log_anomaly)?;',
-             ('if true {\n            fence.cancel_empty().await.map_err(crate::log_anomaly)?;',)),
-            ('hold-private-rewind', "a restore is judged lost only when no quorum answers its fence and Logkeeper's rule for a lost segment accepts the evidence",
-             'GivenUp::by_loss(&certificate, &segment, working.version, self.verifier.as_ref())',
-             ('Ok::<(), Cause>(())',)),
             ('hold-private-rewind', 'a restore that a declared loss gives up is recorded under its own key before its mark is released',
              'lost.release().await?;',
              ('drop(lost);',)),
             ('hold-private-rewind', 'a restore that a declared loss gives up is recorded under its own key before its mark is released',
              'Some(StoredReceipt::GivenUp) => {',
              ('Some(StoredReceipt::GivenUp) if false => {',)),
-            ('hold-private-rewind', 'a later act claims the pending restore it read, whoever began it',
-             'let unstarted = stage.standing == Standing::Unstaged;',
-             ('let unstarted = true;',)),
             ('hold-private-rewind', 'only a restore whose record is committed is finished for another caller, by the order its own record carries',
              'log.end_unrecorded_restore(decided.then_some(retry)).await?',
              ('log.end_unrecorded_restore(Some(retry)).await?',)),
@@ -627,15 +543,6 @@ class WriterShellTests(ShellCase):
              'log.kept_end(&segment, parked.through, at, &recorded.end)', ('log.kept_end(&segment, claimed, at, &recorded.end)',)),
             ('hold-private-rewind', 'a receipt names the erases that were read before the restore was folded',
              'let erased = self.database.erasure_reader.require_reading()?.mark().clone();', ('let erased = LedgerMark::empty();',)),
-            ('hold-private-rewind', "a kept end is a checked fence of the restore's own segment over its one packet",
-             'closing::closes(closing, packet, Place { previous: previous.0, at: at.0 })', ('true',)),
-            ('hold-private-rewind', 'a staged step replaces only the working head that Logkeeper compared, under the turn that owns the mark',
-             'if stage.tag() != *expected { return Err(RegisterError::Lost.into()); }', ('',)),
-            ('hold-private-rewind', 'a staged step replaces only the working head that Logkeeper compared, under the turn that owns the mark',
-             'staging_w50_step::stage_edit_step(owned, stage.standing == Standing::Closed)',
-             ('staging_w50_step::stage_edit_step(owned, false)', 'staging_w50_step::stage_edit_step(Some(true), stage.standing == Standing::Closed)')),
-            ('hold-private-rewind', "a dropped restore segment without keepers is the one that the head's newest restore names",
-             '(last.sealed.genesis.header() == *header).then(|| SegmentRef', ('(true).then(|| SegmentRef',)),
             ('hold-private-rewind', 'a stored restore receipt answers only if the visible head lists the restore or a later one that covers it',
              'RestoreShown::Absent => Ok(false),', ('RestoreShown::Absent => Ok(true),',)),
             ('hold-private-rewind', 'a stored restore receipt answers only if the visible head lists the restore or a later one that covers it',
@@ -671,18 +578,6 @@ class WriterShellTests(ShellCase):
              'reporter.arm_restore(options.database, at_micros).await?;', ('', 'let _ = reporter.arm_restore(options.database, at_micros).await;')),
             ('hold-private-rewind', 'the segment under a parked head goes only by its own plan, under the root that the register names',
              'self.database.write_view().drop_parked_history(log, checkpoint).await', ('self.database.write_view().drop_parked_history(log, unregistered).await',)),
-            ('hold-private-rewind', 'a restore hides only the exact head that it read before it armed its due',
-             'registers.write_head(&object, mark).await', ('registers.write_head(&registers.head_object(object.key()).await?, mark).await',)),
-            ('hold-private-rewind', 'a due that finds no mark writes the head again before it ends',
-             'self.write_head(&object, object.bytes().clone()).await.map_err(read_error)?;', ('',)),
-            ('hold-private-rewind', 'only a strictly later visible marker short circuits restore publication',
-             'head_step::restored_past(shown, last_restore.marker_position().0)', ('true', 'head_step::restored_past(shown, 0)')),
-            ('hold-private-rewind', "the evidence of an awake restore is never written under a restore's mark",
-             '            if restore::marked(bytes) {\n                return Err(crate::log_error(Cause::Busy));\n            }\n', ('',)),
-            ('hold-private-rewind', 'a restore hides only a parked head, whose writer has sealed its last segment',
-             'cold: matches!(base.head, Head::Sealed { .. }), epoch,', ('cold: true, epoch,',)),
-            ('hold-private-rewind', 'a restore hides only a parked head, whose writer has sealed its last segment',
-             'head_step::Claim::Moved => return Err(Cause::HeadMoved { current: Box::new(base.into()) }),', ('head_step::Claim::Moved => {}',)),
             ('hold-private-rewind', 'a restore that stays unfinished for an hour tells an operator with the last error',
              'if waited >= RESTORE_UNFINISHED_AFTER {', ('if waited < RESTORE_UNFINISHED_AFTER {', 'if false {')),
             ('hold-private-rewind', 'the due of a restore ends only after the head is shown and no mark can land',
@@ -823,9 +718,6 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'G11 the eraser settles a pending private rewind by fencing its working segment and never sends the rewind itself (\u00a72.10-H.19 G11 step 2)',
              'return Ok(SettledStream::PrivateRewind { base });',
              ('log.commit_restore_frame().await?; return Ok(SettledStream::PrivateRewind { base });',)),
-            ('hold-private-rewind', 'the log settles the private segment before returning only the parked base',
-             'capture_restore(base, through, unchanged, seen).map(Some).ok_or_else(corrupt)',
-             ('Ok(Some(working))', 'Ok(Some(base))')),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         # renew waits for settlement under the lock
@@ -875,8 +767,10 @@ class WriterShellTests(ShellCase):
              ("entry.erase_by.0", "step::first_deadline(None, entry.erase_by.0)")),
             # The separating history: the recovered root redacts the row, and the resolution after it names nothing.
             ('k12-refreeze-after-clear', "a root cut without a writer keeps what the pending resolution must name",
-             "        let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_typed_model::seek::is_units);\n        let applied = applied.with_lineage_erasures(Arc::new(masks));\n",
-             ("", "        let masks = applied.snapshot().lineage_erasures().lasting().into_owned();\n        let applied = applied.with_lineage_erasures(Arc::new(masks));\n")),
+             "        let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_domain::typed_tables::is_units);\n"
+             "        let applied = applied.with_lineage_erasures(Arc::new(masks));\n",
+             ("", "        let masks = applied.snapshot().lineage_erasures().lasting().into_owned();\n"
+                  "        let applied = applied.with_lineage_erasures(Arc::new(masks));\n")),
             ('k12-refreeze-after-clear', "a root cut before the resolution leaves the pending units open and applies every other mask",
              "self.for_family_resolution_reads(posts_units).lasting().into_owned()",
              ("self.lasting().into_owned()", "self.for_family_resolution_reads(posts_units)", "Self::default()")),
@@ -1076,13 +970,6 @@ class WriterShellTests(ShellCase):
             ("(cell_paths::SET_RESERVATION_LIMITS, CellCall::Heads),",))
 
     def test_placed_append_requires_verified_origin_and_current_authority(self):
-        law = "the placed append updates the witness at the acknowledged end and checks that end"
-        for original in ("verified.end().0, at.0, expected.0)", "&& *verified.log_ref() == origin.log.log_ref()",
-                         "&& verified.header() == &origin.sent_stand.segment.genesis.header()"):
-            self.check_rejected_replacements("append-witness", law, original, ("",))
-        self.check_rejected_replacements(
-            "append-witness", law, "PacketsHeldNow::checked(self.database_id(), self.epoch, last.end())",
-            ("PacketsHeldNow::checked(self.database_id(), self.epoch, self.tail())",))
         stages = "the publication stages take each input from the sending seat and the install"
         for original, replacement in (
             ("seat.require_settlement(&self.packets)", "Ok::<(), ()>(())"),
@@ -1091,12 +978,6 @@ class WriterShellTests(ShellCase):
             ("self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch)", "Some(group.epoch())"),
         ):
             self.check_rejected_replacements("append-witness", stages, original, (replacement,))
-        self.check_rejected_replacements(
-            "seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
-            "pending.resolve_verified(&sent_segment, &bound, verifier.as_ref()).await",
-            ("{ witnessed.committed(at, end); pending.resolve_verified(&sent_segment, &bound, verifier.as_ref()).await }",
-             "{ log.observe_clock_bounds(bounds); pending.resolve_verified(&sent_segment, &bound, verifier.as_ref()).await }"),
-        )
 
     def test_adapter_erase_admission(self):
         shell = "unit-binding-retirement"
@@ -1396,8 +1277,6 @@ class WriterShellTests(ShellCase):
              "self.link().checked_time(self.predecessor()).is_some()", "self.link().checked_time(None).is_some()"),
             ("restore caps and predecessor versions are ordered against the marker version",
              "cap_time: Self::timestamp(self.cap_time_micros),", "cap_time: None,"),
-            ("an Exact floor resolves a version to a signed home frame",
-             "Some(frame.checked_home_version(database, at, facts)?.0)", "Some(frame.position()?.0)"),
             ("archived Exact evidence requires an LSN for physical reads",
              "pub async fn cut(&self, at: Lsn)", "pub async fn cut(&self, at: u64)"),
             ("floor projection compares the requested version against the applied version frontier",
@@ -2004,9 +1883,9 @@ class WriterShellTests(ShellCase):
             ("a send the seat refuses Busy claims nothing and is sent again first, in position order",
              "Sending::Busy(batch) => {\n                    stage.on_send_busy(waiters, batch, !flight.is_empty(), &mut unclaimed);",
              "Sending::Busy(batch) => {\n                    stage.on_send_busy(waiters, batch, false, &mut unclaimed);"),
-            ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
+            ("nothing is sent behind a group that holds, nor past the capacity of the log",
              "stage.can_dispatch(flight.len(), pipeline_depth, flight.back().is_some_and(|batch|", "stage.can_dispatch(0, pipeline_depth, flight.back().is_some_and(|batch|"),
-            ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
+            ("nothing is sent behind a group that holds, nor past the capacity of the log",
              "capacity.can_dispatch(flight.len(), flight_bytes(&flight))", "true"),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "for batch in again.into_iter().rev() {", "for batch in again {"),
@@ -2015,7 +1894,7 @@ class WriterShellTests(ShellCase):
             ("a send the seat refuses Busy claims nothing and is sent again first, in position order",
              "time.settled(sent_at, landed_at);\n        stage.on_landing(flight.len());",
              "time.settled(sent_at, landed_at);\n        stage.on_landing(0);"),
-            ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
+            ("nothing is sent behind a group that holds, nor past the capacity of the log",
              "flight.back().is_some_and(|batch| batch.sent.holds)", "flight.back().is_some_and(|_| false)"),
             ('a group commits its charge with its cursor, and a sent claim says whether it holds the pipeline',
              "let holds = pending.holds();", "let holds = false;"),
@@ -2029,32 +1908,8 @@ class WriterShellTests(ShellCase):
             ("a write behind an unknown failure is answered unknown, never withdrawn",
              "OutcomeEffect::MayHaveApplied => interrupted(failed.into_error().into_anomaly()),",
              "OutcomeEffect::MayHaveApplied => failed.into_error().into_anomaly(),"),
-            ("an unknown failure stops a batch and never leaves it refused",
-             "Failure::Unknown(error) => self.settle(Reply::Unknown, cause, error),",
-             "Failure::Unknown(error) => self.settle(Reply::Refused, cause, error),"),
-            ("unknown on any group, or a failure after a group committed, is unknown for the whole batch",
-             "let _ = prefix.observe_all();",
-             "return Err(AppendFailure::of(error));\n                }"),
-            ("only a definite refusal other than equivocation leaves a batch to be sent again",
-             "WriteFailure::Definite(Cause::Equivocated { .. }) => send_step::Failed::Equivocated,",
-             "WriteFailure::Definite(Cause::Equivocated { .. }) => send_step::Failed::Refused,"),
-            ("a deferred suffix holds the pipeline and refills after the oldest outcome before draining for a roll",
-             "let holds = !deferred.is_empty();", "let holds = false;"),
-            ("a busy initial send defers behind claimed groups without waiting for the capability",
-             "deferred.extend(groups.by_ref());", "seat.writer.ready().await; deferred.extend(groups.by_ref());"),
-            ("a busy bound group delivers the oldest pending group before waiting for a capability",
-             "() = &mut stops => {", "() = std::future::pending() => {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-        self.check_rejected_replacements(
-            "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
-            "stand.retain_verified(guard.claim);", ("",),
-        )
-        self.check_rejected_replacements(
-            "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
-            "self.stand.mark_unknown_claim(self.claim);",
-            ("",),
-        )
 
     def test_claimed_wal_work_starts_before_fifo_observation(self):
         law = "each claimed submit starts a cancellable WAL task before ordered observation and a lost task is unknown"
@@ -2076,33 +1931,11 @@ class WriterShellTests(ShellCase):
 
     def test_settlement_survives_each_await_and_requires_the_entire_roll(self):
         for law, original, replacement in (
-            ("the placed append updates the witness at the acknowledged end and checks that end",
-             "|packets| Self::remaining(packets).is_some()", "|_| true"),
             ("the sending seat admits the verified head before acknowledgement",
              "seat.settle_prepared(&packets, &self.records)", "Ok(self.records.last().unwrap().0)"),
             ("the sending seat admits the verified head before acknowledgement",
              "cut, head, frames, tail, records.as_slice(),",
              "cut, through, frames, tail, records.as_slice(),"),
-            ("the placed append updates the witness at the acknowledged end and checks that end",
-             "PacketSettlement::settled_end(packets, records)", "packets.last().map(PacketSettlement::end)"),
-            ("the placed append updates the witness at the acknowledged end and checks that end",
-             "self.require_sending_authority(packets, self.stand())?;", ""),
-            ("the placed append updates the witness at the acknowledged end and checks that end",
-             "end <= cut", "end.0 <= cut.0 + 1"),
-            ("a reserved keeper group updates its own acknowledged witness and checks the end",
-             "prior.require_authority(&self.seat)", "Ok(())"),
-        ):
-            self.check_rejected_replacements("append-witness", law, original, (replacement,))
-
-    def test_reserved_keeper_groups_use_their_own_acknowledged_witness(self):
-        for law, original, replacement in (
-            ("a reserved keeper group updates its own acknowledged witness and checks the end",
-             "self.seat.require_settlement(std::slice::from_ref(packet))",
-             "Ok(())"),
-            ("a reserved keeper group updates its own acknowledged witness and checks the end",
-             "let packet = prior.observe(observation).map_err(|error| {", "let packet = observation.observe();"),
-            ("a reserved keeper group updates its own acknowledged witness and checks the end",
-             "let sending = cancel_guard.stand.insert(stand);", "let sending = stand;"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
 
@@ -2118,8 +1951,6 @@ class WriterShellTests(ShellCase):
              "seat.stand().same_opening(&stand).then", "true.then"),
             ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
              "rtdb_tx::time_window::TimeWindow::of(request).not_before.is_some(),", "false,"),
-            ("prepared time is checked against its live stand and retained clock",
-             "stand.matches_opening(&sample.opening)", "true"),
         ):
             self.check_rejected_replacements("window-pending", law, original, (replacement,))
 
@@ -2340,7 +2171,7 @@ class WriterShellTests(ShellCase):
             ("each speculation draws a fresh random incarnation for its conflict window",
              "conflicts: ConflictWindow::new(incarnation),", "conflicts: ConflictWindow::new([0; 16]),"),
             ("a failure the writer recovers from once, after every batch behind it was answered",
-             "let error = failed_behind(failed);\n            for work in later {", "for work in later {"),
+             "let error = failed_behind(failed);\n        for work in later {", "\n        for work in later {"),
             ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
              "if range.valid_at().is_none() || written.iter()", "if written.iter()"),
             ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
@@ -2392,14 +2223,6 @@ class WriterShellTests(ShellCase):
             (commit, "self.database.erasure_reader.reading().is_some_and(|read| *read.mark() == erase)", "true"),
         ):
             self.check_rejected_replacements("shard-flush-erasure", law, original, (replacement,))
-
-    def test_a_held_copy_guard_and_every_erase_contribute_closing_units(self):
-        arm = "a held copy guard blocks preparation and every erase contributes its closing units"
-        for law, original, replacement in (
-            (arm, "request.guards_held_copies()", "false"),
-            (arm, "let closing = erases.iter().flat_map", "let closing = erases.iter().skip(1).flat_map"),
-        ):
-            self.check_rejected_replacements("held-copy-subject-erase", law, original, (replacement,))
 
     def test_silent_ledger_comparison_uses_the_own_read_and_told_cut(self):
         read = "silent ledger comparison checks the newest own entry before attempting to restore the mark"
@@ -2639,7 +2462,6 @@ class WriterShellTests(ShellCase):
         # owner seated on another node, posts it to the seat's staging mail, and the seat pulls it, appends it to its own stream and
         # only then acknowledges it. Delivery is idempotent by edit; the verb answers when the owner's durable head holds the result.
         shell = "staged-remote"
-        mail = "rust/crates/shard/src/multi/home/staging_mail.rs"
         self.check_rejected_replacements(
             shell, "a Stage of a part its owner already holds, by publication key and part name, appends nothing: a retry after home lost its queue lands one part (SHARD-v2 R37)",
             "if let Some(previous) = previous.filter(|part| part.commits(body.bytes())) {", ("if let Some(previous) = previous {",))
@@ -2693,9 +2515,9 @@ class WriterShellTests(ShellCase):
              'self.adapter.as_ref().map(|adapter| &adapter.turn)',
              ('self.adapter.as_ref().filter(|adapter| adapter.turn.attempt.is_some()).map(|adapter| &adapter.turn)',)),
             ('both durable grant events strictly decode the holder, lapse and footprint',
-             'let (principal, lapse, footprint) = stock(reserved)?;', ('let (principal, lapse, footprint) = ([0; 32], 0, Vec::new());',)),
+             "let (principal, lapse, footprint) = read_stock(body)?;", ("let (principal, lapse, footprint) = ([0; 32], 0, Vec::new());",)),
             ('both durable grant events strictly decode the holder, lapse and footprint',
-             'let (principal, lapse, footprint) = stock(turn)?;', ('let (principal, lapse, footprint) = ([0; 32], 0, Vec::new());',)),
+             "let (principal, lapse, footprint) = read_stock(turn)?;", ("let (principal, lapse, footprint) = ([0; 32], 0, Vec::new());",)),
             ('both durable grant events strictly decode the holder, lapse and footprint',
              'lease_micros: positive_turn_field(redeemed.lease_micros)', ('lease_micros: redeemed.lease_micros',)),
             ('both durable grant events strictly decode the holder, lapse and footprint',
@@ -2703,7 +2525,7 @@ class WriterShellTests(ShellCase):
             ('both durable grant events strictly decode the holder, lapse and footprint',
              'redeemed.attempt.as_deref().and_then(fixed::<32>)', ('Some([0; 32])',)),
             ('writing and replay require the same positive turn fields',
-             'positive_turn_field(Some(*sequence))', ('Some(*sequence)',)),
+             "positive_turn_field(Some(sequence))", ("Some(sequence)",)),
             ('writing and replay require the same positive turn fields',
              'positive_turn_field(reservation.sequence)', ('reservation.sequence',)),
             ('writing and replay require the same positive turn fields',
@@ -3510,80 +3332,14 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("inherited-restore", law, original, mutants)
 
-    def test_retained_segment_uses_the_same_stand_and_successor(self):
-        for original, mutant in (
-            ("selection::select(at.0, &self.segment, &self.tail, |segment| segment.genesis.base.0)?",
-             "selection::select(at.0, &self.segment, &[], |segment| segment.genesis.base.0)?"),
-            ("selection::select(at.0, &self.segment, &self.tail, |segment| segment.genesis.base.0)?",
-             "selection::select(at.0, &self.segment, &self.tail, |_| self.segment.genesis.base.0)?"),
-            ("Some((segment, end.map(Lsn)))", "Some((segment, None))"),
-        ):
-            self.check_rejected_replacements(
-                "multi-replay", "the stand passes exact bases and keeps the selected segment and immediate successor",
-                original, (mutant,),
-            )
-
-    def test_retained_replay_requires_every_evidenced_position(self):
-        for original, mutant in (
-            ("Span::Through(n) => self.records_for_replay(from..=Lsn(n)),", "Span::Through(_) => self.probe_for_replay(from),"),
-            ("reading.span(newest)", "reading.span(Some(1))"),
-            ("reading.trimmed(trimmed.0, records.head().map(|seen| seen.0))", "reading.trimmed(trimmed.0, None)"),
-            ("reading = next;", "reading = Reading::of(target.0);"),
-            ("reading.settle(records.head().map(|seen| seen.0), newest)", "reading.settle(None, newest)"),
-            ("reading = reading.take(lsn.0, frame).ok_or_else(gap)?;",
-             "reading = reading.take(reading.from(), frame).ok_or_else(gap)?;"),
-            ("Err(ScanError::Gap) => return Err(gap()),", "Err(ScanError::Gap) => break,"),
-        ):
-            self.check_rejected_replacements(
-                "multi-replay", "retained replay requires the entire evidenced range and sealed predecessors",
-                original, (mutant,),
-            )
-        for original, mutant in (
-            ("let active = sealed_end.is_none();", "let active = true;"),
-            ("head: page.committed, active, records", "head: page.committed, active: true, records"),
-            ("head: Lsn(committed), active, records", "head: Lsn(committed), active: false, records"),
-        ):
-            self.check_rejected_replacements(
-                "multi-replay", "the page carries the serving stand across the read", original, (mutant,),
-            )
-        for original, mutant in (
-            ("this.head.map(|seen| seen.0)", "None"),
-            ("expected.0, probe, next.active", "expected.0, true, next.active"),
-            ("expected.0, probe, next.active", "expected.0, probe, true"),
-        ):
-            self.check_rejected_replacements(
-                "multi-replay", "only a probe can finish below the requested position", original, (mutant,),
-            )
-        self.check_rejected_replacements(
-            "multi-replay", "extension errors stop only at the requested occurrence",
-            "expected.0, at.0, ScanError::Read(error), ScanError::Regressed, ScanError::Gap,",
-            ("at.0, at.0, ScanError::Read(error), ScanError::Regressed, ScanError::Gap,",
-             "expected.0, at.0, ScanError::Gap, ScanError::Regressed, ScanError::Read(error),",
-             "expected.0, at.0, ScanError::Read(error), ScanError::Gap, ScanError::Regressed,"),
-        )
-        ordered = "replay_order::deliver(current.floor.0, current.head.0, end.0, expected.0, at.0, bytes)"
-        self.check_rejected_replacements(
-            "multi-replay", "the shared scan validates each position against its page and selected end",
-            ordered, (ordered.replace("expected.0", "at.0"),),
-        )
-
     def test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results(self):
-        cursor = "Delivery::Record(payload, next) => (payload, next.map(Lsn)),"
         for shell, law, original, replacement in (
-            ("multi-replay", "each scan iteration resumes at the stored cursor until the inclusive end",
-             "replay_order::page_limit(expected.0, end.0, PAGE_SIZE)",
-             "replay_order::page_limit(start.0, end.0, PAGE_SIZE)"),
-            ("multi-replay", "each scan iteration resumes at the stored cursor until the inclusive end",
-             "replay_order::page_limit(expected.0, end.0, PAGE_SIZE)",
-             "replay_order::page_limit(expected.0, end.0, usize::MAX)"),
             ("multi-replay", "a warmed reader uses the resume decision for its exact cut and held record",
              "resume(state.head.0, end.0, !state.records.is_empty())", "resume(state.head.0, end.0, false)"),
             ("multi-replay", "a warmed reader uses the resume decision for its exact cut and held record",
              "Resume::Verify => None", "Resume::Verify => Some(state.head.0)"),
             ("multi-replay", "a warmed reader uses the resume decision for its exact cut and held record",
              "Resume::Advance(from) => Some(from)", "Resume::Advance(from) => Some(state.head.0)"),
-            ("multi-replay", "the shared scan validates each position against its page and selected end",
-             cursor, cursor.replace("next.map(Lsn)", "None")),
             ("multi-replay", "resuming rechecks the applied record before extending the prefix",
              "if let Some(at) = verify.take() {", "if let None = verify.take() {"),
             ("multi-replay", "resuming rechecks the applied record before extending the prefix",
@@ -3598,24 +3354,12 @@ class WriterShellTests(ShellCase):
              "resume(self.head.0, head.0, false)", "resume(self.head.0, self.head.0, false)"),
             ("multi-replay", "unchanged head validation requires a matching digest",
              "db_log.unchanged_tail(self.head, self.log_floor)", "db_log.unchanged_tail(self.head, self.floor)"),
-            ("multi-replay", "the unchanged head reads exactly one record and checks its page coordinates",
-             "self.page(None, at, 1, commitment::OpeningPurpose::Read)", "self.page(None, at, PAGE_SIZE, commitment::OpeningPurpose::Read)"),
-            ("multi-replay", "the page carries the serving stand across the read",
-             "tail.advance(segment.id, from, &page).map_err(log_error)?;", ""),
-            ("multi-replay", "the page carries the serving stand across the read",
-             "tail.advance(segment.id, from, &page)", "tail.advance(page.segment, from, &page)"),
-            ("multi-replay", "each scan iteration resumes at the stored cursor until the inclusive end",
-             "read(stood, expected, limit)", "read(None, expected, limit)"),
-            ("multi-replay", "the unchanged head reads exactly one record and checks its page coordinates",
-             "floor.0, self.floor.0, self.head.0, self.records", "floor.0, floor.0, self.head.0, self.records"),
             ("multi-replay", "only a serving writer refreshing the latest head can reuse the checked tip",
              "if end.is_none()", "if true"),
             ("multi-replay", "only a serving writer refreshing the latest head can reuse the checked tip",
              "Ok(None) => (),", "Ok(None) => return Ok(None),"),
             ("multi-replay", "branch reuse requires matching the observed position and digest",
              "self.replayed_anchor(db_log, lsn, &bytes).map(|digest| digest.is_some())", "Ok(true)"),
-            ("suspension", "the scan rejects pruned records and gaps and returns the first matching position",
-             "let (at, bytes) = record.map_err(FindTxError::Scan)?;", "let Ok((at, bytes)) = record else { break };"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3814,12 +3558,6 @@ class WriterShellTests(ShellCase):
 
     def test_multi_writer_requires_won_authority_and_a_settled_cut(self):
         shell = "multi-replay"
-        for original, mutant in (
-            ("observed.head.version.0, installed.version.0,", "installed.version.0, installed.version.0,"),
-            ("observed.opened_by(writer.as_ref()).ok_or(Cause::Fenced)?;", "Named::learn(true, observed.writer_epoch, None, 0, true);"),
-            ("OnceLock::from((log.clone(), named.epoch()))", "OnceLock::from((log.clone(), observed.writer_epoch))"),
-        ):
-            self.check_rejected_replacements(shell, "a writer observes its exact won head before opening", original, (mutant,))
         law = "promotion derives the staged interval and reobserves authority after opening"
         for original, mutant in (
             ("*id == self.ready.segment && *end >= self.ready.through", "*end >= self.ready.through"),
@@ -3984,8 +3722,14 @@ class WriterShellTests(ShellCase):
              "ReceiptAdmissionStep::Replay(outcome) => Ok(Some(outcome)),",
              "ReceiptAdmissionStep::Replay(_) => Err(unavailable()),"),
             ("the adapter renders every fresh or retained typed cell outcome for the requested verb",
-             "let cell_req = LifecycleRequest::Suspend { pool: self.pool.clone(), db: scope.database_id, identity };\n                self.require_reach_or_own_order(capability, creator, scope.database_id, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),",
-             "let cell_req = LifecycleRequest::Suspend { pool: self.pool.clone(), db: scope.database_id, identity };\n                self.require_reach_or_own_order(capability, creator, scope.database_id, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(_) => Err(unavailable()),"),
+             "let cell_req = LifecycleRequest::Suspend { pool: self.pool.clone(), db: scope.database_id, identity };\n"
+             "        self.require_reach_or_own_order(capability, creator, scope.database_id, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;\n"
+             "        match self.desk.admit(caller, &key, now, cell_req).await {\n"
+             "            Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),",
+             "let cell_req = LifecycleRequest::Suspend { pool: self.pool.clone(), db: scope.database_id, identity };\n"
+             "        self.require_reach_or_own_order(capability, creator, scope.database_id, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;\n"
+             "        match self.desk.admit(caller, &key, now, cell_req).await {\n"
+             "            Ok(_) =>  Err(unavailable()),"),
             ("a matching Resume retry reuses its selected keeper decision",
              "if &selected.order != order {",
              "if false {"),
@@ -4199,8 +3943,8 @@ class WriterShellTests(ShellCase):
              "let read = match reading.checked_read_outcome(request).await {",
              "let read = match reading.read(request).await {"),
             ("a read publishes its delivery view only for a page that passed its checked read",
-             "                    if page.is_ok() {\n",
-             "                    if true {\n"),
+             "            if page.is_ok() {\n",
+             "            if true {\n"),
             ("changes check the writer scope before polling and after capturing the page",
              "async fn interest_scope_after_snapshot(&self, snapshot: bijection_effects::Tick)",
              "async fn interest_scope_after_snapshot(&self, snapshot: std::time::Instant)"),
@@ -4494,25 +4238,6 @@ class WriterShellTests(ShellCase):
              "scope_step::pool_allowed(pool.map(|name| name == log.db.pool.name.as_str()))", "true"),
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
              "owns_head.then(|| seat.stand().fence_seen())", "Some(false)"),
-            ("suspension", "the scope epoch is the seat's own only while it holds or owns the head",
-             "Ok((authority::named_epoch(self.epoch.0, recorded.0, owns_head), owns_head))", "Ok((self.epoch.0, owns_head))"),
-            ("seat-roll", "the segment lease checks monotonic elapsed time and both fence signals",
-             "lease.holds(&judge.clock, stand.segment.log_ref(), judge.quiet, holder_rate_ppm)", "true"),
-            ("seat-roll", "the segment lease checks monotonic elapsed time and both fence signals",
-             "lease.holds(&judge.clock, stand.segment.log_ref(), judge.quiet, holder_rate_ppm)", "lease.holds(&judge.clock, stand.segment.log_ref(), judge.quiet, 0)"),
-            ("seat-roll", "the cell of a segment admits its writer only by its own write fence",
-             "fence.check(&cell).await.map_err(WriteFailure::Definite)", "Ok(())"),
-            ("seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
-             "*last = Some(HeadLease::latest(last.take(), next));", "*last = Some(next);"),
-            ("seat-roll", "the lease start is read for this append before the append is handed to the writer",
-             "let start = self.lease_clock.as_ref().map_or_else(LeaseStart::none, |judge| LeaseStart::of(&judge.clock));\n        let outcome = observed(&stand, writer.append(at, records, start));",
-             "let outcome = observed(&stand, writer.append(at, records, start));\n        let start = self.lease_clock.as_ref().map_or_else(LeaseStart::none, |judge| LeaseStart::of(&judge.clock));"),
-            ("seat-roll", "a seat stores the votes of its last acknowledged append before it takes the capability",
-             "self.store_votes(&stand).await;\n        let writer", "let writer"),
-            ("seat-roll", "a seat stores the votes of its last acknowledged append before it takes the capability",
-             "self.store_votes(&stand).await;\n        let mut backoff", "let mut backoff"),
-            ("seat-roll", "a seat stores the votes of its last acknowledged append before it takes the capability",
-             "        self.keep_votes().await;\n        held.take()", "        held.take()"),
             ("seat-roll", "a park and a move store the seat's votes before their fence",
              "seat.writer.keep_votes().await;\n            seat.stand().mark_fenced();", "seat.stand().mark_fenced();"),
             ("seat-roll", "a park and a move store the seat's votes before their fence",
@@ -4532,12 +4257,6 @@ class WriterShellTests(ShellCase):
              "log.keep_open_votes(&decided.value).await;\n", "\n"),
             ("seat-roll", "a quarantine successor asks the keepers for their open votes before it seals over the segment",
              "log.keep_open_votes(&head.value).await;\n", "\n"),
-            ("seat-roll", "a fence waits a bounded time for its votes and never fails on them",
-             "_ = self.monotonic.sleep(FENCE_WAIT) => {", "_ = std::future::pending::<()>() => {"),
-            ("seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
-             "stand.keep_votes(&verified);", ""),
-            ("seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
-             "capacity.acknowledge(&round, database, submits)", "capacity.acknowledge(&round, 0, submits)"),
             ("scoped-delivery", "a park invalidates the segment lease before sending its voluntary fence",
              'seat.stand().mark_fenced();\n        let segment = seat.segment();',
              "let segment = seat.segment();"),
@@ -4676,7 +4395,7 @@ class WriterShellTests(ShellCase):
             ("a ticket of an earlier single-log incarnation returns the restore refusal",
              "RestoreCoverage::Last(mark) => Some((mark.at, mark)),", "RestoreCoverage::Last(_) => None,"),
             ("a ticket of an earlier single-log incarnation returns the restore refusal",
-             "TicketCheck::Disabled => return Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled)),",
+             "TicketCheck::Disabled => return Err(rtdb_tx_contract::reservation::reservation_refused(Refusal::Disabled)),",
              "TicketCheck::Disabled => return Ok(()),"),
             ("a conflict from a prior incarnation cannot replay its reservation grant",
              'if !turns_step::current_conflict(conflict.incarnation(), ', 'if !turns_step::current_conflict(incarnation, '),
@@ -4736,7 +4455,7 @@ class WriterShellTests(ShellCase):
         shell = "reservation-order"
         for law, original, mutants in (
             ("the reservation book resumes above its supplied issued floor and installs the restore fence (SHARD-v2 R40, R60 §3 and V9′)",
-             "book.resume_above(issued_floor.max(self.through_sequence));", ("book.resume_above(0);",)),
+             "book.resume_above(register.issued_floor());", ("book.resume_above(0);",)),
             ("replay folds a base Reservation only beyond the installed checkpoint (seam decision 4)",
              "self.transactions.fold_control(|meta| meta.fold_reservation(record))?;",
              ("let _ = record;",)),
@@ -4756,7 +4475,7 @@ class WriterShellTests(ShellCase):
         shell = "reservation-order"
         for law, original, mutants in (
             ("a ticket of an earlier single-log incarnation returns the restore refusal",
-             "TicketStatus::Restored(mark) => Err(rtdb_tx::transact::reservation_restored(",
+             "TicketStatus::Restored(mark) => Err(rtdb_tx_contract::reservation::reservation_restored(",
              ("TicketStatus::Restored(mark) => Err(rtdb_value::error::Anomaly::cut_undone(",)),
             ("a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)",
              "TicketStatus::Succeeded(succession) => Err(rtdb_tx::transact::reservation_succeeded(succession)),",

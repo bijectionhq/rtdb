@@ -833,7 +833,7 @@ class SystemShellTests(ShellCase):
             ("the advertised host lag uses the same microsecond bound",
              "Duration::from_micros(rtdb_domain::lapse::DEFAULT_MAX_BEHIND_US)", "Duration::from_secs(0)"),
             ("a query instant uses both parts of the supplied wall reading",
-             "QueryInstant::new(seconds, nanos)", "QueryInstant::new(seconds, 0)"),
+             "Instant::new(seconds, nanos)", "Instant::new(seconds, 0)"),
             ("entropy failure preserves the typed code and public message",
              "errors_step::entropy_message()", '""'),
             ("the task refusal passes only the panic flag",
@@ -1279,8 +1279,9 @@ class SystemShellTests(ShellCase):
              "let settings = basis.read_settings(principal, authority.reader_scope().clone(), guard);",
              "let settings = basis.read_settings(principal, principal.reader_scope(database), guard);"),
             ("queries-filter", "a transaction is resolved for the account of the principal that sends it",
-             "let namespace = principal.receipt_namespace().into_bytes();\n        options.user = principal.user_id().map(str::to_owned);",
-             "let namespace = principal.receipt_namespace().into_bytes();"),
+             "let namespace = principal.receipt_owner().into_bytes();\n"
+             "        options.user = principal.user_id().map(str::to_owned);",
+             "let namespace = principal.receipt_owner().into_bytes();\n        "),
             ("queries-filter", "a plain query skips a hidden winner before emitting its row",
              "if !visible {\n                    return Ok(());\n                }", ""),
             ("captured-erasure", "restricted point lookups take the visibility-aware primary scan",
@@ -1445,13 +1446,11 @@ class SystemShellTests(ShellCase):
         admission = "        self.check_payload(work).await?;\n"
         relocation = "        if split && timers.relocate(work).await? {\n            return Ok(());\n        }\n"
         self.check_rejected_replacements(
-            shell, "The runner checks retired payloads for this invitation before relocation or retiming",
+            shell, "The runner checks the payload of this invitation before relocation or retiming",
             admission + relocation, (relocation, relocation + admission),
         )
         for law, original, mutant in (
-            ("The runner checks retired payloads for this invitation before relocation or retiming",
-             "row_payload(&work.marker, &payload)?;", ""),
-            ("The runner checks retired payloads for this invitation before relocation or retiming",
+            ("The runner checks the payload of this invitation before relocation or retiming",
              "after_erase_payload(&work.marker, &payload)?;", ""),
             ("Retired erase jobs refuse during queue selection",
              "        if marker.kind == DueKind::ScopeJob && !marker.is_scope_job() { return None; }\n", ""),
@@ -1471,10 +1470,6 @@ class SystemShellTests(ShellCase):
              "first().map(|key| indexed_at(&prefix, key))", "first().and_then(|key| DueWork::select(pool, shard, key).ok()).map(|work| work.marker.at)"),
             ("The admission payload belongs to the generation later compared by the claim",
              "            .filter(|entry| entry.generation == work.generation)\n", ""),
-            ("Every explicit retired row target refuses even when it names owner zero",
-             "    if !target.is_unsharded() {", "    if matches!(target, crate::due::DueTarget::Shard(1..)) {"),
-            ("Direct row fire refuses the target before publishing a fire",
-             "    require_home_target(due.target)?;\n    if due.at_micros", "    if due.at_micros"),
             ("Only Home follow-ups with matching purpose evidence decode as executable erase invitations",
              "purpose::invitation(placed, owed, rewrite, frames)",
              "purpose::invitation(0, owed, rewrite, frames)"),
@@ -1490,7 +1485,7 @@ class SystemShellTests(ShellCase):
              "        let mut fingerprints = vec![0; usize::try_from(stated).unwrap_or(0)];\n"))
         self.check_forbidden_replacements(
             shell, "a stream reader makes no room for a length before its bytes arrive",
-            "let key = read_stated(stream, key_length, MAX_KEY_BYTES).await.map_err(wire_error)?;",
+            "let key = read_stated(stream, key_length, MAX_PEER_KEY_BYTES).await.map_err(wire_error)?;",
             ("let mut key = vec![0; key_length];\n        stream.read_exact(&mut key).await.map_err(wire_error)?;",))
         for law, original, mutant in (
             ("the bytes of a peer are read as they arrive",

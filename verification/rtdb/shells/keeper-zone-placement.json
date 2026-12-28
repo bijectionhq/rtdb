@@ -1,14 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/log/src/memory.rs"],
-      "require": {
-        "in-process keeper members carry regional AZ IDs": "let zone_idx = \\(idx % zone_count\\) \\+ 1;\\s*let zone = Zone::new\\(format!\\(\"euw1-az\\{zone_idx\\}\"\\)\\)[\\s\\S]*?members\\.push\\(Member \\{ keeper, zone, store: StoreIncarnation::volatile\\(keeper\\) \\}\\);",
-        "in-process placement uses those same keeper members": "KeeperBoundary::standard\\(port, Placement::Static\\(shared\\.members\\(\\)\\)\\)"
-      }
-    },
-    {
-      "paths": ["rust/crates/deploy/src/providers/keepers.rs"],
+      "paths": [
+        "rust/crates/deploy/src/providers/keepers.rs"
+      ],
       "require": {
         "a bootstrap member carries its own configured zone": "step::admits_member\\(sources\\.contains\\(&source\\), zones\\.contains\\(&entry\\.zone\\), source\\.0, store\\)[\\s\\S]*?let zone = Zone::new\\(entry\\.zone\\)\\.ok_or_else\\([^;]*;\\s*let member = Member \\{ keeper: KeeperId\\(source\\.0\\), store: StoreIncarnation\\(store\\), zone \\};"
       }

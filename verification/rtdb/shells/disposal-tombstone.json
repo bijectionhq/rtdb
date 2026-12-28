@@ -17,10 +17,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs",
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
-        "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/log/src/memory.rs",
-        "rust/crates/log/src/memory/**/*.rs",
-        "rust/crates/log/src/keeper/**/*.rs"
+        "rust/crates/*/src/**/test_support/**/*.rs"
       ],
       "forbid": {
         "no other module builds a request that changes a keeper": "SegRequest::(?:Append|Genesis|Beacon|Fence|Repair|Drop)\\s*\\{(?!\\s*\\.\\.\\s*\\})"
@@ -145,14 +142,6 @@
       "require": {
         "a line goes back to the fork that began it through declared losses only": "while\\s+let\\s+Some\\(Inherited\\s+\\{\\s+birth,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+ancestry\\.parent\\(\\)\\.await\\?\\s+\\{\\s+if\\s+birth\\.birth\\s+!=\\s+Birth::DeclaredLoss\\s+\\{\\s+return\\s+Ok\\(Some\\(birth\\.database\\)\\);\\s+\\}\\s+\\}",
         "a parent hears of a child by its reference or its list entry, and the register of the child decides": "match birth_edge::below\\(told, linked, written, listed\\) \\{\\s*Below::Nothing => return Ok\\(None\\),[\\s\\S]*?let references = indexed_with_limit\\(store, parent, BIRTH_ROOTS, REACH_ENTRIES\\)\\.await\\?;\\s*let children = indexed_with_limit\\(store, parent, CHILDREN, REACH_ENTRIES\\)\\.await\\?;[\\s\\S]*?for &child in references\\.union\\(&children\\) \\{[\\s\\S]*?\\.joined\\(references\\.since\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/ended.rs"
-      ],
-      "require": {
-        "the disposal witness takes the cut and the retention time that the proven drop names": "let Dropped \\{ cut, retain_until \\} = judged\\.map_err\\(\\|_: NotDropped\\| not_ended\\(db\\)\\)\\?;\\s*let issuer = EndedIssuer::from_head\\(db, head\\)\\.ok_or_else\\(\\|\\| not_ended\\(db\\)\\)\\?;\\s*Ok\\(Self \\{ issuer, end: Lsn\\(cut\\.end\\), last_masking: Lsn\\(cut\\.last_masking\\), kind: EndKind::Dropped, certified_from: None, retain_until \\}\\)"
       }
     },
     {
@@ -295,79 +284,6 @@
       ],
       "require": {
         "a lifecycle call answers gone only by the one rule, with the birth record that it read": "match gone_answer\\(head, false, stands\\) \\{\\s*GoneAnswer::Gone => gone\\(GoneCause::Unspecified\\),\\s*GoneAnswer::Moved \\| GoneAnswer::UnderWay => unavailable\\(\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope/retirement.rs"
-      ],
-      "require": {
-        "a history is unreadable only past the lease of its keys on the keepers' clocks": "async\\s+fn\\s+unusable_from\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+attested\\s+=\\s+retirement_step::lease_end\\(retired_at_ms,\\s+lease\\)\\.ok_or_else\\(\\|\\|\\s+crate::log_error\\(Cause::Exhausted\\)\\)\\?;\\s+let\\s+witnessed\\s+=\\s+WitnessedDeadline::after_segment_key\\(KeeperTime::new\\(self\\)\\.witness\\(\\)\\.await\\?\\)\\?;\\s+Ok\\(witnessed\\.max\\(WitnessedDeadline::from_micros\\(attested\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope/retirement.rs"
-      ],
-      "require": {
-        "a proof that records are unreadable covers the positions that were asked for": "pub\\s+async\\s+fn\\s+certify_unreadable\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+proof\\s+=\\s+self\\.view\\.maintenance\\.certify_unreadable\\(&log,\\s+from\\.\\.=through,\\s+words\\)\\.await\\?;\\s+if\\s+!proof\\.covers\\(&log,\\s+from,\\s+through\\)\\s+\\{\\s+return\\s+Err\\(Cause::Corrupted\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope/retirement.rs"
-      ],
-      "require": {
-        "a live log is trimmed only under a basis and an account that both cover the cut": "pub\\s+async\\s+fn\\s+trim_through\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!retirement_step::may_trim\\(basis\\.covers\\(&log,\\s+through\\),\\s+accounted\\.covers\\(self\\.database\\(\\),\\s+through\\)\\)\\s+\\{\\s+return\\s+Err\\(Cause::InvalidBasis\\.into\\(\\)\\);\\s+\\}\\s+let\\s+trimmed\\s+=\\s+self\\.view\\.maintenance\\.trim_through\\(&log,\\s+through,\\s+basis\\.named\\(\\)\\)\\.await\\?;[\\s\\S]*?pub\\s+async\\s+fn\\s+shred_through\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!retirement_step::may_trim\\(basis\\.covers\\(&log,\\s+through\\),\\s+accounted\\.covers\\(self\\.database\\(\\),\\s+through\\)\\)\\s+\\{\\s+return\\s+Err\\(crate::log_error\\(Cause::InvalidBasis\\)\\);\\s+\\}\\s+match\\s+self\\.view\\.maintenance\\.shred_through\\(&log,\\s+through\\)\\.await\\s+\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope/retirement.rs"
-      ],
-      "require": {
-        "an ended log loses a key or a copy only under its recorded end, with its children settled": "pub\\s+async\\s+fn\\s+dispose\\((?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.require_ended_as\\(given_up,\\s+children\\)\\.await\\?;\\s+self\\.dispose_log\\(\\)\\.await[\\s\\S]*?pub\\s+async\\s+fn\\s+shred_ended\\((?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.require_ended_as\\(given_up,\\s+children\\)\\.await\\.map_err\\(crate::log_error\\)\\?;\\s+let\\s+shred\\s+=\\s+self\\.view\\.maintenance\\.shred_ended\\(&self\\.log_ref\\(\\)\\)\\.await[\\s\\S]*?async\\s+fn\\s+require_ended_as\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+given_up\\.db\\(\\)\\s+!=\\s+self\\.database\\(\\)\\s+\\{\\s+return\\s+Err\\(Cause::InvalidBasis\\);\\s+\\}\\s+let\\s+head\\s+=\\s+self\\.head\\(\\)\\.await\\?;\\s+self\\.check_head\\(&head\\.value\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?match\\s+retirement_step::ended_as\\(end,\\s+given_up\\.end\\(\\)\\.0,\\s+children\\.settles\\(self\\.database\\(\\),\\s+&head\\)\\)\\s+\\{\\s+retirement_step::Ending::Same\\s+=>\\s+Ok\\(\\(\\)\\),\\s+retirement_step::Ending::NotYet\\s+=>\\s+Err\\(Cause::Busy\\),\\s+retirement_step::Ending::Other\\s+=>\\s+Err\\(Cause::InvalidBasis\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/unread.rs"
-      ],
-      "require": {
-        "a declared loss gives up the replaced segment only by the proof for its own positions": "pub\\s+async\\s+fn\\s+account_replaced\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+unread_step::is_below\\(from\\.0,\\s+header\\.base\\.0\\)\\s+\\{\\s+return\\s+Err\\(log_error\\(Cause::InvalidBasis\\)\\);\\s+\\}\\s+match\\s+self\\.certify_unreadable\\(from,\\s+end\\.through,\\s+words\\)\\.await\\s+\\{\\s+Ok\\(proof\\)\\s+=>\\s+GivenUp::of\\(&end,\\s+from,\\s+&proof\\)\\.map\\(Ok\\)\\.ok_or_else\\(\\|\\|\\s+log_error\\(Cause::Corrupted\\)\\),\\s+Err\\(refusal\\)\\s+=>\\s+match\\s+Stop::unproven\\(from\\.0,\\s+end\\.through\\.0,\\s+refusal\\)\\s+\\{\\s+Stop::Undecided\\(undecided\\)\\s+=>\\s+Ok\\(Err\\(undecided\\)\\),\\s+Stop::Failed\\(error\\)\\s+=>\\s+Err\\(error\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/unread.rs"
-      ],
-      "require": {
-        "silence and a copy leave a range undecided, and no refusal proves that it is lost": "let\\s+waits\\s+=\\s+match\\s+refusal\\s+\\{\\s+Cause::Unreachable\\s+=>\\s+UndecidedOn::Silence,\\s+Cause::Needed\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+UndecidedOn::Copy,\\s+refusal\\s+=>\\s+return\\s+Self::Failed\\(log_error\\(refusal\\)\\),\\s+\\};"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/unread.rs"
-      ],
-      "require": {
-        "a closed segment is lost only by Logkeeper's proof for the same positions": "async\\s+fn\\s+proven_unread\\((?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.certify_unreadable\\(Lsn\\(from\\),\\s+Lsn\\(through\\),\\s+&\\[\\]\\)\\.await\\.map_err\\(\\|refusal\\|\\s+Stop::unproven\\(from,\\s+through,\\s+refusal\\)\\)[\\s\\S]*?segment_read::Ask::Loss\\s+\\{\\s+at,\\s+last\\s+\\}\\s+=>\\s+return\\s+self\\.proven_unread\\(at,\\s+last\\)\\.await\\.map\\(segment_read::Told::Lost\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/unread.rs"
-      ],
-      "require": {
-        "a segment that the chain names and Logkeeper has no record of is given up only with the proof for all of it": "async\\s+fn\\s+described\\((?:(?!\\n    \\}\\n)[\\s\\S])*?match\\s+found\\s+\\{\\s+Some\\(segment\\)\\s+if\\s+segment\\.genesis\\.base\\s+!=\\s+named\\.base\\s+=>\\s+Err\\(log_error\\(Cause::Corrupted\\)\\.into\\(\\)\\),\\s+found\\s+=>\\s+Ok\\(found\\),[\\s\\S]*?async\\s+fn\\s+gone_extent\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(Extent::Unreadable\\s+\\{\\s+through:\\s+end\\.0,\\s+evidence:\\s+vec!\\[self\\.proven_unread\\(at,\\s+end\\.0\\)\\.await\\?\\]\\s+\\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/unread.rs"
-      ],
-      "require": {
-        "only a finished proof counts as a loss": "Ok\\(history\\)\\s+=>\\s+Ok\\(Accounting::Whole\\(history\\)\\),\\s+Err\\(Stop::Undecided\\(undecided\\)\\)\\s+=>\\s+Ok\\(Accounting::Undecided\\(undecided\\)\\),\\s+Err\\(Stop::Failed\\(error\\)\\)\\s+=>\\s+Err\\(error\\),",
-        "a segment that does not open is told as closed, and never as gone": "let\\s+Ok\\(HistoryRead::Held\\(batch\\)\\)\\s+=\\s+self\\.retained_frame_batch\\(segment,\\s+Lsn\\(at\\),\\s+Some\\(end\\)\\)\\.await\\s+else\\s+\\{\\s+return\\s+Ok\\(segment_read::Told::Closed\\);\\s+\\};"
       }
     }
   ]

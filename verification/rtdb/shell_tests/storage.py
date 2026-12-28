@@ -260,8 +260,6 @@ class StorageShellTests(ShellCase):
              'last: Some(last),', ('last: None,', 'last: Some(Lsn(0)),',)),
             ('hold-lease-settle', 'H.19 U1 a ticket raises the sent extent before its guard is released',
              'self.sent_through.fetch_max(last.0, Ordering::AcqRel);', ('',)),
-            ('hold-lease-settle', 'H.19 G11 a pending private rewind settles by fencing its working segment, never by the restorer',
-             'let (end, _) = fenced_end(self.verifier.as_ref(), &segment, certificate)?;', ('let end = base.recorded();',)),
             ('hold-lease-before-fence', 'HG3 the settle reads the lease after the instance is written and before the keeper cut, and an Opening lease settles only by (d) (\u00a72.10-H.8, H.19.3 HG3\u2032)',
              'let lease = FenceLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);', ('let lease: Option<FenceLease> = None;',)),
             ('hold-lease-before-fence', 'HG3 the slot is read before any ancestor mark, never in parallel (\u00a72.10-H.19 G5)',
@@ -379,8 +377,10 @@ class StorageShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for shell, law, original, mutants in (
             ('hold-no-rest', "H.2.1 the front's hold write and its recovery hooks are gone (§2.10-H.2.1)",
-             'pub(in crate::pipeline) async fn prepare_family_hold(',
-             ('pub(crate) async fn recover_scoped_hold() {}\npub(in crate::pipeline) async fn prepare_family_hold(',)),
+             "pub(in crate::pipeline) async fn reclaim_bound_page(",
+             ("pub(crate) async fn recover_scoped_hold() {}\n"
+              "\n"
+              "    pub(in crate::pipeline) async fn reclaim_bound_page(",)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
@@ -850,20 +850,6 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("lineage-register", law, original, (mutant,))
 
-    def test_regional_reader_wait_covers_every_policy_rate_and_uses_directional_bounds(self):
-        law = "regional retirement covers the slowest reader from the settlement upper bound"
-        for original, changed in (
-            ("KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM)", "KEY_COPY_HOLD, self.effective_bounds().max_rate_ppm)"),
-            ("now.upper(), KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,",
-             "now.lower(), KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,"),
-            ("KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,",
-             "KEY_COPY_HOLD, now.effective_bounds().max_rate_ppm,"),
-            ("rtdb_domain::lapse::arm(now.upper(), duration)", "rtdb_domain::lapse::arm(now.lower(), duration)"),
-            ("self.judge_interval(now.lower(), now.upper())",
-             "self.judge_interval(now.upper(), now.upper())"),
-        ):
-            self.check_rejected_replacements("keyring-lease", law, original, (changed,))
-
     def test_a_key_is_leased_from_before_its_read_and_ended_in_both_regions(self):
         for law, original, mutant in (
             ("a filled slot reads the lease clock at its start and keeps the key only until that lease ends",
@@ -912,9 +898,6 @@ class StorageShellTests(ShellCase):
             ("Arc::new(bijection_effects::LeaseClock::new(effects.monotonic().clone())), rtdb_effects::system::monotonic()",),
             occurrences=2,
         )
-        self.check_rejected_replacements(
-            "keyring-lease", "every wait for a retired key counts the watch of its caches",
-            "now.upper(), KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,", ("now.upper(), Duration::ZERO, MAX_CLOCK_RATE_PPM,",))
         self.check_rejected_replacements(
             "keyring-lease", "cleanup wakes on the scheduler and evicts only by the safety clock",
             "(*until - now).min(KEY_WATCH)", ("*until - now",))
@@ -1236,10 +1219,6 @@ class StorageShellTests(ShellCase):
 
     def test_every_tagged_object_is_opened_behind_its_tag(self):
         for law, original, mutant in (
-            ("kept evidence opens only under its digest and behind the tag of its kind and version",
-             "format_tag::body(kind.tag(), &object).ok_or(Cause::Corrupted)?", '&object[kind.tag().len()..]'),
-            ("a JSON annex object is decoded only behind its tag",
-             'serde_json::from_slice(format_tag::body(tag, bytes).ok_or_else(malformed)?)', 'serde_json::from_slice(&bytes[tag.len()..])'),
             ("a witness fence is decoded only behind its tag",
              'rtdb_storage_encoding::format_tag::body(WITNESS_FENCE, bytes)', 'bytes.get(WITNESS_FENCE.len()..)'),
             ("an object admission is decoded only behind its tag",

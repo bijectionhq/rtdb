@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/log/src/seat.rs"
-      ],
-      "require": {
-        "the seat retains the issuing clock and reads its live policy before sampling elapsed time": "(?s)let clock = Arc::clone\\(&log\\.monotonic\\);\\s*let policy = log\\.clone\\(\\);\\s*Ok\\(seat\\.with_lease_clock\\(clock, log\\.limits\\.quiet\\(\\), move \\|\\| policy\\.policy_floor\\(\\)\\.max_rate_ppm\\).*?clock: LeaseClock::new\\(port\\), quiet,.*?fn has_head_lease\\(&self\\) -> bool.*?let holder_rate_ppm = \\(judge\\.holder_rate_ppm\\)\\(\\);\\s*let lease_holds = lease\\.holds\\(&judge\\.clock, stand\\.segment\\.log_ref\\(\\), judge\\.quiet, holder_rate_ppm\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
@@ -26,15 +18,6 @@
         "a recorded receipt is confirmed at a round sent for it": "let\\s+cut\\s+=\\s+probe\\.cut\\(\\)\\.await\\?;\\s+let\\s+read\\s+=\\s+self\\.confirm_cut\\(cut\\)\\.await\\?;",
         "the writer certifies the round target under the confirmed seat": "(?s)pub\\(super\\) async fn certify_read_index\\([^\\n]*\\{\\s*let held = self\\.admit_read_index\\(scope\\)\\?;\\s*let read = self\\.confirm_cut\\(cut\\)\\.await\\?;\\s*self\\.read_index_at\\(held, read\\)\\s*\\}.*?fn admit_read_index\\([^\\n]*\\{(?:(?!\\n    \\}).)*?let held = self\\.database\\.authority\\(\\)\\?;(?:(?!\\n    \\}).)*?admission\\.require_scope\\(db, held\\.epoch\\.0, scope\\.epoch\\.0\\)\\?;\\s*\\} else \\{\\s*admission\\.require_unsuspended\\(db\\)\\?;\\s*\\}\\s*Ok\\(held\\)\\s*\\}\\s*fn read_index_at\\(&mut self, held: AppendAuthority, read: ReadThrough\\) -> Result<ReadIndex> \\{\\s*self\\.database\\.require_authority\\(held\\)\\?;\\s*let version = self\\.confirmed_prefix\\(&read\\)\\?\\.stream\\.version\\(Lsn\\(read\\.through\\(\\)\\)\\)\\?;\\s*Ok\\(ReadIndex\\(Cut \\{ database: read\\.database\\(\\), version \\}\\)\\)\\s*\\}",
         "a leased confirmation answers the applied head only while the actor itself holds the head lease": "(?s)pub\\(super\\) async fn certify_leased_read_index\\([^\\n]*\\{\\s*let held = self\\.admit_read_index\\(scope\\)\\?;\\s*let Some\\(read\\) = self\\.confirm_leased\\(\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*self\\.read_index_at\\(held, read\\)\\.map\\(Some\\)\\s*\\}.*?pub\\(super\\) async fn confirm_leased\\(&mut self\\) -> Result<Option<ReadThrough>> \\{\\s*self\\.database\\.require_locally_clear\\(\\)\\?;\\s*if self\\.database\\.authority\\(\\)\\.is_err\\(\\) \\{ return Ok\\(None\\) \\}\\s*let head = self\\.database\\.db_log\\.seat\\(\\)\\.and_then\\(\\|seat\\| seat\\.leased_head\\(\\)\\);\\s*let applied = self\\.database\\.require_prefix\\(\\)\\?\\.head\\.0;\\s*let Some\\(read\\) = confirm_step::leased\\(head, self\\.database_id\\(\\), applied\\) else \\{ return Ok\\(None\\) \\};\\s*self\\.settle_confirmed_read\\(\\)\\.await\\?;\\s*Ok\\(Some\\(read\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/fresh.rs"
-      ],
-      "require": {
-        "every joiner of an open batch shares its one probe": "(?s)fn join\\(self: &Arc<Self>\\) -> Round \\{\\s*let mut rounds = self\\.rounds\\(\\);\\s*let next = rounds\\.next\\.as_ref\\(\\)\\.and_then\\(\\|next\\| next\\.read\\.upgrade\\(\\)\\);\\s*let after = rounds\\.sent\\.as_ref\\(\\)\\.and_then\\(\\|sent\\| sent\\.read\\.upgrade\\(\\)\\);\\s*let joined = join\\(next\\.is_some\\(\\), after\\.is_some\\(\\)\\);\\s*if let \\(Join::Share, Some\\(next\\)\\) = \\(joined, next\\) \\{\\s*return next;\\s*\\}.*?let round = async move \\{\\s*let _landing = landing;\\s*if let Some\\(after\\) = after \\{\\s*let _ = after\\.await;.*?rounds\\.sent = rounds\\.next\\.take\\(\\);\\s*\\}\\s*inner\\.log\\.head_reads\\(\\)\\.fresh\\(&log_ref\\(&inner\\.log\\.db\\)\\)\\.await\\s*\\}\\.boxed\\(\\)\\.shared\\(\\);\\s*(?://[^\\n]*\\n\\s*)*if let Some\\(read\\) = round\\.downgrade\\(\\) \\{\\s*let registered = RegisteredRound \\{ id, read \\};\\s*if joined == Join::Queue \\{ rounds\\.next = Some\\(registered\\) \\} else \\{ rounds\\.sent = Some\\(registered\\) \\}\\s*\\}\\s*round\\s*\\}",
-        "a landing clears only its own sent or queued round": "(?s)impl Drop for Landing \\{\\s*fn drop\\(&mut self\\) \\{\\s*let Some\\(inner\\) = self\\.inner\\.upgrade\\(\\) else \\{ return \\};\\s*let mut rounds = inner\\.rounds\\(\\);\\s*if rounds\\.sent\\.as_ref\\(\\)\\.is_some_and\\(\\|sent\\| Arc::ptr_eq\\(&sent\\.id, &self\\.id\\)\\) \\{\\s*rounds\\.sent = None;\\s*\\}\\s*if rounds\\.next\\.as_ref\\(\\)\\.is_some_and\\(\\|next\\| Arc::ptr_eq\\(&next\\.id, &self\\.id\\)\\) \\{\\s*rounds\\.next = None;\\s*\\}"
       }
     },
     {

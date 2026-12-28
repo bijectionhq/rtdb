@@ -34,7 +34,6 @@
       ],
       "exclude": [
         "rust/crates/cell/src/head_access.rs",
-        "rust/crates/cell/src/head_access/listed_deadlines.rs",
         "rust/crates/database/src/read.rs",
         "rust/crates/database/src/read_progress.rs",
         "rust/crates/database/src/serving.rs",

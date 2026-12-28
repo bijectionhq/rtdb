@@ -386,7 +386,9 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/placed_caller.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/placed_caller.rs"
+      ],
       "require": {
         "a grant over one database binds only names that begin with its id": "PlacedOrder::Create \\{ database, feed_key, name \\} => \\(\\s*AccessVerb::Create,\\s*capability\\.covers_database\\(database\\.0\\.into_bytes\\(\\), &rtdb_domain::feed_key::at_birth\\(feed_key, database\\.0\\)\\),\\s*Some\\(name\\),\\s*\\),[\\s\\S]*?name: step::name_bound\\(name\\.map\\(\\|name\\| capability\\.binds_name\\(name\\.as_str\\(\\)\\)\\)\\),[\\s\\S]*?match step \\{\\s*PlacedStep::Admitted => \\{\\}\\s*PlacedStep::AnotherCaller \\| PlacedStep::NotGranted => return Err\\(not_admitted\\(\\)\\),",
         "a grant over one database creates only the database that it names": "PlacedOrder::Create \\{ database, feed_key, name \\} => \\(\\s*AccessVerb::Create,\\s*capability\\.covers_database\\(database\\.0\\.into_bytes\\(\\), &rtdb_domain::feed_key::at_birth\\(feed_key, database\\.0\\)\\),\\s*Some\\(name\\),\\s*\\),[\\s\\S]*?let step = placed_step\\(Shown \\{[\\s\\S]*?^            database,$[\\s\\S]*?match step \\{\\s*PlacedStep::Admitted => \\{\\}\\s*PlacedStep::AnotherCaller \\| PlacedStep::NotGranted => return Err\\(not_admitted\\(\\)\\),"

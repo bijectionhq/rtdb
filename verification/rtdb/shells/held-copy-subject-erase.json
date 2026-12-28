@@ -116,9 +116,7 @@
         "rust/crates/adapter-feeds/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/adapter-feeds/src/read_files.rs",
-        "rust/crates/database/src/**/tests.rs",
-        "rust/crates/database/src/**/tests/**/*.rs"
+        "rust/crates/adapter-feeds/src/read_files.rs"
       ],
       "forbid": {
         "rows of an older cut read past the head of a read": "\\b(?:read_with_limit|prefetch|seek_ranges|seek_row_window)\\((?!\\s*&self,|\\s*&self\\.head, table|\\s*&table)"

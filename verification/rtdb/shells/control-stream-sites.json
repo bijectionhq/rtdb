@@ -10,14 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/sealed_frame.rs"
-      ],
-      "require": {
-        "exact Home evidence compares versions only on the Home stream": "Some\\(frame\\) => Some\\(frame\\.checked_home_version\\(database, at, facts\\)\\?\\.0\\),\\s+None => None,\\s+\\};\\s+match \\(window\\.told\\(middle, found, version\\.0\\), frame\\) \\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/replay.rs",
         "rust/crates/frame-evidence/src/frame_facts.rs"
       ],

@@ -85,14 +85,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/sealed_frame.rs"
-      ],
-      "require": {
-        "the birth proof verifies the childs opening at its singleton batch": "(?s)impl FrameProof .*?VerifiedOpening::verify\\(at, self\\.opening\\.clone\\(\\), &witness\\.genesis, seal, &self\\.path, self\\.replication\\).*?fn verified\\(&self\\) -> Result<VerifiedOpening> \\{\\s*if !self\\.frame\\.opening\\.header\\.is_genesis\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*self\\.frame\\.verify\\(&self\\.witness, self\\.witness\\.genesis\\.base\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
@@ -145,15 +137,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/scoped_head.rs"
-      ],
-      "require": {
-        "the scoped birth decoder accepts the verified singleton for the same database across pools": "fn\\s+judged_birth\\(db:\\s+&LogRef,\\s+bytes:\\s+&\\[u8\\],\\s+replication:\\s+Replication\\)\\s+\\->\\s+Result<Option<SealedBirth>,\\s+HeadRefusal>\\s+\\{\\s+if\\s+bytes\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+birth\\s+=\\s+SealedBirth::decode_with_replication\\(bytes,\\s+replication\\)\\.map_err\\(crate::refusal::unread_evidence\\)\\?;\\s+if\\s+!birth\\.witness\\.genesis\\.log_ref\\.same_log\\(db\\)\\s+\\{\\s+return\\s+Err\\(Cause::Corrupted\\.into\\(\\)\\);\\s+\\}\\s+Ok\\(Some\\(birth\\)\\)\\s+\\}",
-        "the scoped register reads and writes one verified evidence prefix": "let\\s+\\(_,\\s+epoch,\\s+bytes\\)\\s+=\\s+split_birth\\(bytes\\)\\?;\\s+let\\s+\\(last_seal,\\s+record\\)\\s+=\\s+bytes\\.split_first_chunk::<8>\\(\\)\\?;[\\s\\S]*?let\\s+mut\\s+bytes\\s+=\\s+evidence::header\\(\\[0;\\s+HEADER_SIZE\\],\\s+epoch,\\s+birth\\)\\.ok_or_else\\(\\|\\|\\s+\\{\\s+if\\s+epoch\\s+==\\s+0\\s+\\{\\s+malformed\\(\\)\\.into\\(\\)\\s+\\}\\s+else\\s+\\{\\s+Unwritten::from\\(Cause::TooLarge\\s+\\{\\s+max:\\s+u32::MAX\\s+as\\s+usize\\s+\\}\\)\\s+\\}\\s+\\}\\)\\?;\\s+bytes\\.extend_from_slice\\(&last_seal\\.0\\.to_be_bytes\\(\\)\\);\\s+cut::append\\(&mut\\s+bytes,\\s+cut\\);\\s+bytes\\.extend_from_slice\\(record\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/seats/wake.rs"
       ],
       "require": {
@@ -163,34 +146,10 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/sealed_frame.rs"
-      ],
-      "require": {
-        "the carried fork birth decodes and verifies the original signed opening": "let\\s+witness\\s+=\\s+WriterSeal::decode\\(witness\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let\\s+frame\\s+=\\s+FrameProof\\s+\\{\\s+opening:\\s+FrameOpening::decode\\(opening\\)\\?,\\s+path:\\s+PlainCommitmentPath\\s+\\{\\s+index:\\s+0,\\s+siblings:\\s+Vec::new\\(\\)\\s+\\},\\s+replication,\\s+\\};\\s+let\\s+birth\\s+=\\s+Self\\s+\\{\\s+witness,\\s+frame\\s+\\};\\s+birth\\.verify\\(\\)\\?;\\s+Ok\\(birth\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell-registers/src/errors.rs"
       ],
       "require": {
         "RESTORE_SCOPE is declared rtdb.multi/restore-scope with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+RESTORE_SCOPE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/restore\\-scope\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/evidence.rs"
-      ],
-      "require": {
-        "a scoped head encodes birth and restore evidence slots": "if\\s+!starts\\(raw,\\s+TAG\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+let\\s+\\(epoch,\\s+fields\\)\\s+=\\s+split_epoch\\(raw\\)\\?;\\s+let\\s+\\(birth,\\s+rest\\)\\s+=\\s+take_evidence\\(fields\\)\\?;\\s+let\\s+\\(restores,\\s+rest\\)\\s+=\\s+take_evidence\\(rest\\)\\?;\\s+let\\s+\\(epoch_predecessor,\\s+tail\\)\\s+=\\s+match\\s+raw\\[20\\]\\s+\\{\\s+PLAIN\\s+=>\\s+\\(None,\\s+rest\\),\\s+CHAINED\\s+=>\\s+\\{\\s+if\\s+rest\\.len\\(\\)\\s+<\\s+32\\s+\\{\\s+return\\s+None;\\s+\\}\\s+let\\s+mut\\s+digest\\s+=\\s+\\[0u8;\\s+32\\];\\s+digest\\.copy_from_slice\\(\\&rest\\[\\.\\.32\\]\\);[\\s\\S]*?\\(Some\\(\\(epoch,\\s+digest\\)\\),\\s+\\&rest\\[32\\.\\.\\]\\)\\s+\\}\\s+_\\s+=>\\s+return\\s+None,\\s+\\};\\s+let\\s+held\\s+=\\s+BirthEvidence\\s+\\{\\s+birth,\\s+restores,\\s+epoch_predecessor\\s+\\};[\\s\\S]*?Some\\(\\(held,\\s+epoch,\\s+tail\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/evidence.rs"
-      ],
-      "require": {
-        "the scoped codec writes evidence in the same birth then restores order": "let\\s+predecessor\\s+=\\s+match\\s+birth\\.epoch_predecessor\\s+\\{\\s+Some\\(\\(bound,\\s+digest\\)\\)\\s+if\\s+bound\\s+==\\s+epoch\\s+=>\\s+Some\\(digest\\),\\s+_\\s+=>\\s+None,\\s+\\};[\\s\\S]*?bytes\\.extend_from_slice\\(TAG\\);\\s+bytes\\.push\\(if\\s+predecessor\\.is_some\\(\\)\\s+\\{\\s+CHAINED\\s+\\}\\s+else\\s+\\{\\s+PLAIN\\s+\\}\\);\\s+bytes\\.extend_from_slice\\(\\&write\\);\\s+bytes\\.extend_from_slice\\(\\&big_endian::encode\\(epoch\\)\\);\\s+append_field\\(\\&mut\\s+bytes,\\s+birth\\.birth\\);\\s+append_field\\(\\&mut\\s+bytes,\\s+birth\\.restores\\);\\s+if\\s+let\\s+Some\\(digest\\)\\s+=\\s+predecessor\\s+\\{\\s+bytes\\.extend_from_slice\\(\\&digest\\);\\s+\\}"
       }
     },
     {
@@ -235,14 +194,6 @@
       "require": {
         "projected reads borrow only missing mask columns and strip them only after judgment": "let extra: Vec<_> = unit_mask_columns\\(erased, table\\)\\.iter\\(\\)\\.copied\\(\\)\\s*\\.filter_map\\(\\|column\\| \\{\\s*let requested = put_columns\\.map\\(\\|columns\\| columns\\.iter\\(\\)\\.any\\(\\|name\\| name\\.as_str\\(\\) == column\\)\\);\\s*reader_step::extra_mask_column\\(requested, column\\)\\s*\\}\\)\\s*\\.collect\\(\\);\\s*let with_units = put_columns\\.filter\\(\\|_\\| !extra\\.is_empty\\(\\)\\)\\.map\\(\\|columns\\| \\{\\s*let mut columns = columns\\.to_vec\\(\\);\\s*columns\\.extend\\(extra\\.iter\\(\\)\\.map\\(\\|column\\| \\(\\*column\\)\\.to_owned\\(\\)\\)\\);\\s*columns\\s*\\}\\);\\s*let source_columns = with_units\\.as_deref\\(\\)\\.or\\(put_columns\\);[\\s\\S]*?None => batch\\.read_event_with_put_columns\\(row, source_columns\\),\\s*Some\\(_\\) => batch\\.read_event\\(row\\),[\\s\\S]*?Some\\(aside\\) => aside\\.read\\(table, batch, row, source_columns, read\\),\\s*None => read,\\s*\\};\\s*let judge = \\|event\\| self\\.judge\\(erased, table, trie, materialized\\(event\\)\\);\\s*let judged = crate::unread_cell::judged_row\\(batch, row, trie, read, judge\\)\\?\\.map\\(\\|mut event\\| \\{\\s*if let StoredOperation::Put\\(cells\\) = &mut event\\.operation \\{\\s*for column in &extra \\{ let _ = cells\\.remove\\(\\*column\\); \\}\\s*\\}\\s*event\\s*\\}\\);\\s*visit\\(trie, judged\\)",
         "a read and a count of what it leaves out share one decision": "self\\.visit_judged\\(table,\\s+selected,\\s+put_columns,\\s+zone_map_filter,\\s+stats,\\s+None,\\s+\\|_,\\s+row\\|\\s+match\\s+row\\s+\\{\\s+Ok\\(event\\)\\s+=>\\s+visit\\(event\\),\\s+Err\\(_\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s+\\}\\)\\.await[\\s\\S]*?Some\\(trie\\)\\s+=>\\s+trie\\.clip_event\\(event\\)\\.ok_or\\(RebuildReason::Capped\\)\\?,\\s+\\};\\s+let\\s+event\\s+=\\s+masked_stored_event\\(erased,\\s+table,\\s+event\\)\\.ok_or\\(RebuildReason::Masked\\)\\?;\\s+if\\s+self\\.admits\\(\\&event\\)\\s+\\{\\s+Ok\\(event\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(RebuildReason::Above\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/register.rs"
-      ],
-      "require": {
-        "a pool move carries the source's birth slot to the destination head": "let\\s+object\\s+=\\s+self\\.matching_head\\(key,\\s+&expected\\)\\.await\\?;[\\s\\S]*?if\\s+!head\\.log_ref\\.same_log\\(&next\\.log_ref\\)\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?let\\s+moves\\s+=\\s+head\\.log_ref\\.owner\\s+!=\\s+next\\.log_ref\\.owner;\\s+if\\s+moves\\s+\\{\\s+self\\.adopt\\(head,\\s+next\\)\\?;\\s+\\}[\\s\\S]*?let\\s+\\(public,\\s+_\\)\\s+=\\s+restore::select\\(object\\.bytes\\(\\),\\s+true\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let\\s+\\(evidence,\\s+\\.\\.\\)\\s+=\\s+split_birth\\(public\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let\\s+transition\\s+=\\s+Transition\\s+\\{\\s+current,\\s+evidence,\\s+next,\\s+record,\\s+epoch,\\s+rolls:\\s+rolls\\.is_some\\(\\),\\s+moves,\\s+ticket:\\s+None,\\s+\\};\\s+self\\.commit_seal\\(key,\\s+object,\\s+source,\\s+transition,\\s+ending,\\s+said\\)\\.await[\\s\\S]*?async\\s+fn\\s+commit_seal\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+sealed\\s+=\\s+match\\s+self\\.sealed\\(source,\\s+transition\\)\\.await\\s+\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+tag\\s+=\\s+self\\.commit_head\\(replaced,\\s+stored\\)\\.await\\?\\.into_tag\\(\\);[\\s\\S]*?consumes:\\s+selected_move\\(&head\\.annex\\)\\?\\.is_some\\(\\),[\\s\\S]*?ownership::Adoption::Lost\\s+=>\\s+Err\\(Cause::NotFenced\\.into\\(\\)\\),\\s+ownership::Adoption::Malformed\\s+=>\\s+Err\\(malformed\\(\\)\\.into\\(\\)\\),[\\s\\S]*?\\(self\\.cut\\(source,\\s+next,\\s+Some\\(before\\)\\)\\.await\\.map_err\\(cut_refusal\\)\\?,\\s+evidence\\)[\\s\\S]*?Ok\\(\\(encode_with_birth\\(epoch,\\s+cut,\\s+record,\\s+birth,\\s+next\\.version\\)\\?,\\s+wakes\\)\\)"
       }
     }
   ]

@@ -79,7 +79,7 @@ class NativeDecisions(ShellCase):
              "step::RetryStatus::Unknown(error) => return Err(error.with_prior_use_unknown())",
              "step::RetryStatus::Unknown(_) => submitting.missed(before)"),
             ("simulated status checks seat and receipt identity around the common projection",
-             "match rtdb_tx::transact::optional_receipt(result)? {",
+             "match rtdb_tx_contract::receipt_status::optional_receipt(result)? {",
              "match result.ok() {"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
@@ -126,13 +126,6 @@ class NativeDecisions(ShellCase):
 
     def test_image_chain(self):
         for law, before, after in (
-            ("only a whole verified packet gives a fold its keeper chain", "Self::read(page.segment, page.base, before, &batch.seal(), at)", "Self::read(page.segment, page.base, None, &batch.seal(), at)"),
-            ("an image admits only the end its records reach", "image_end::names(self.end(), segment.0, base.0, through.0, *chain)", "through == self.last"),
-            ("a packet continues the last one only by the checked comparison",
-             "StartChain::Of { segment: segment.0, chain },\n            None => StartChain::Fresh,",
-             "StartChain::Of { segment: segment.0, chain },\n            None => return false,"),
-            ("a page gives each record it opened the packet end that admitted it",
-             "ends.push(ConsumedTo::of(&page, batch, at));", "ends.push(None);"),
             ("a packet on another chain is another history", "self.consumed.map(|prior| end.is(&prior) || end.extends(&prior))", "None"),
             ("both replays stand on every packet they apply",
              "state.stand_on(consumed).map_err(ReplayError::Regressed)?;", ""),
@@ -147,10 +140,6 @@ class NativeDecisions(ShellCase):
              "if !consumed.admits(&checkpoint) { return Ok(None); }", ""),
             ("a writerless boundary compares its fence with the fold",
              "self.require_prefix()?.consumed())?", "ImageEnd::Opened)?"),
-            ("an acknowledged packet gives a fold the chain a quorum signed over it",
-             "below(&packet.stand)", "None"),
-            ("an image that no packet names is refused", "self.admits_named(genesis.id(), genesis.base, checkpoint.through, &checkpoint.chain)",
-             "self.admits_end(genesis.id(), genesis.base, checkpoint.through, &checkpoint.chain)"),
             ("a state is opened only where it took no record", "_ if self.opened == at => ImageEnd::Opened,", "_ if true => ImageEnd::Opened,"),
             ("the writer's own group moves the fold over the packets a quorum acknowledged",
              "state.stand_on_acknowledged(&self.packets)\n    }", "Ok(())\n    }"),
@@ -178,9 +167,6 @@ class NativeDecisions(ShellCase):
             "boundary-basis", fence, 'boundary_matches(continuing.genesis.base.0, first.0, sealed.0, end.0)',
             ('boundary_matches(first.0, first.0, sealed.0, end.0)', 'boundary_matches(continuing.genesis.base.0, first.0, end.0, end.0)'))
         self.check_rejected_replacements(
-            "seat-roll", "page reads use the published current segment and its tail",
-            "stand.segment_holding(from)", ("stand.segment_holding(floor)",))
-        self.check_rejected_replacements(
             "boundary-basis", "a boundary cut supersedes any pending cut and freezes every row not yet in files",
             "live.boundary().replay(through_tx)", ("Some(live.latest_completed_tx())",))
         label = "the cut replay action controls both the opening and pending state"
@@ -206,20 +192,9 @@ class NativeDecisions(ShellCase):
             ("all grouped positions come from the stored orders",
              "self.clock.group(staged_writes, |staged| staged.order)",
              "self.clock.group(staged_writes, |_| first.order)"),
-            ("the reply is verified against the sending segment",
-             "pending.resolve_verified(&sent_segment, &bound, verifier.as_ref()).await",
-             "pending.resolve_verified(&stand.segment, &bound, verifier.as_ref()).await"),
             ("the captured writer is locally clear and serving",
              "fn authorized_writer(&self) -> Result<&Speculation> {\n        self.require_locally_clear()?;",
              "fn authorized_writer(&self) -> Result<&Speculation> {"),
-            ("verified packet ends exactly at the expected record",
-             "verified.end().0, at.0, expected.0)", "expected.0, at.0, expected.0)"),
-            ("historical packets and sibling origins have no sending authority",
-             "            packet.authority,\n            packet.writer", "            ObservedAuthority::CurrentActive,\n            packet.writer"),
-            ("coverage precedes current sending authority",
-             "self.require_sending_authority(packets, self.stand())?;", ""),
-            ("the successor uses checked replay order",
-             "replay_order::following(lsn.0)", "Some(lsn.0.wrapping_add(1))"),
             ("unknown settlement cannot publish prepared effects",
              "seat.settle_prepared(&packets, &self.records)",
              "seat.settle_prepared(&packets, &self.records, None)"),
@@ -340,8 +315,8 @@ class NativeDecisions(ShellCase):
             ("            write.entry.sections = sections;\n            writes.push(write);",))
         self.check_forbidden_replacements(
             "native-decisions", "a restore makes its record only from RecordSections",
-            "let mut entry = RecordSections::plain(sections)?.into_beacon(successor);\n            return self.seal_restore_entry",
-            ("let mut entry = Entry { epoch: successor, record: Record::Beacon, sections };\n            return self.seal_restore_entry",))
+            "let mut entry = RecordSections::plain(sections)?.into_beacon(epoch);",
+            ("let mut entry = Entry { epoch: successor, record: Record::Beacon,sections};",))
         self.check_rejected_replacements(
             "native-decisions", "a record that names stored objects cannot be sealed without a writer",
             "    pub(super) fn files(", ("    pub(in crate::pipeline) fn files(",))

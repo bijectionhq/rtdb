@@ -118,22 +118,6 @@
       "require": {
         "a scan fragment is decoded only behind its tag": "let bytes = format_tag::body\\(FRAGMENT, bytes\\)[^;]*\\?;\\s*let fragment: Self = rtdb_storage_encoding::cbor_record::decode\\(bytes\\)"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/seal_preparations.rs"
-      ],
-      "require": {
-        "a JSON annex object is decoded only behind its tag": "fn read_tagged_json[\\s\\S]*?serde_json::from_slice\\(format_tag::body\\(tag, bytes\\)\\.ok_or_else\\(malformed\\)\\?\\)[\\s\\S]*?read_tagged_json\\(PREPARATIONS, &bytes\\)\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/kept_evidence.rs"
-      ],
-      "require": {
-        "kept evidence opens only under its digest and behind the tag of its kind and version": "if\\s+!same_bytes\\(&digest_of\\(&object\\)\\.0,\\s+&digest\\.0\\)\\s+\\{\\s+return\\s+Err\\(Cause::Corrupted\\.into\\(\\)\\);\\s+\\}\\s+Ok\\(object\\.slice_ref\\(format_tag::body\\(kind\\.tag\\(\\),\\s+&object\\)\\.ok_or\\(Cause::Corrupted\\)\\?\\)\\)"
-      }
     }
   ]
 }

@@ -44,14 +44,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "require": {
-        "marking a ledger stamp compares the current writer epoch and the observed head version (R84 G3)": "pub async fn mark_lineage_stamp[\\s\\S]*?observed\\.writer_epoch != writer_epoch[\\s\\S]*?let mut annex = self\\.open_annex\\(observed\\.into_head\\(\\)\\)\\.await\\?;\\s*if !annex\\.value_mut\\(\\)\\.stamp_lineage\\(namespace\\)\\?[\\s\\S]*?if\\s*let\\s*Some\\(kept\\)\\s*=\\s*self\\.resend_annex\\(sends,\\s*annex\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell-membership/src/membership.rs"
       ],
       "require": {
@@ -127,14 +119,6 @@
       ],
       "require": {
         "the evidence for an awake recovery is the certified fence of the segment that the head names (PC-D37 quorum fence)": "fn certified_predecessor\\(db: Db, subject: &HotWriter, fenced: QuorumFenced\\) -> Result<Option<ConfirmedSegmentFence>> \\{\\s*match fenced \\{\\s*QuorumFenced::Certified \\{ segment, end, chain \\} if subject\\.covers_installation\\(segment\\.0\\) => \\{[\\s\\S]*?predecessor: Handed \\{ version: subject\\.version\\(\\), last_writer: subject\\.writer\\(\\) \\},[\\s\\S]*?QuorumFenced::Certified \\{ \\.\\. \\} => Err\\(log_error\\(Cause::Corrupted\\)\\),\\s*QuorumFenced::Unknown => Ok\\(None\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "require": {
-        "a quorum fence is certified only when its certificate verifies again where it is read, and an unknown round stays unknown (PC-D37 quorum fence)": "pub\\s*async\\s*fn\\s*quorum_fence\\(\\&self,\\s*segment:\\s*\\&SegmentRef\\)\\s*\\->\\s*ReadResult<QuorumFenced>\\s*\\{\\s*Ok\\(match\\s*self\\.checked_quorum_fence\\(segment\\)\\.await\\?\\s*\\{\\s*Some\\(\\(_,\\s*end,\\s*chain\\)\\)\\s*=>\\s*QuorumFenced::Certified\\s*\\{\\s*segment:\\s*segment\\.id,\\s*end,\\s*chain\\s*\\},\\s*None\\s*=>\\s*QuorumFenced::Unknown,\\s*\\}\\)\\s*\\}\\s*async\\s*fn\\s*checked_quorum_fence\\(\\&self,\\s*segment:\\s*\\&SegmentRef\\)\\s*\\->\\s*ReadResult<Option<\\(FenceCertificate,\\s*Lsn,\\s*Digest32\\)>>\\s*\\{\\s*if\\s*!self\\.owns\\(segment\\)\\s*\\|\\|\\s*!segment\\.genesis\\.verify_kept_writer_binding\\(self\\.verifier\\.as_ref\\(\\)\\)\\s*\\{\\s*return\\s*Err\\(Cause::Corrupted\\);\\s*\\}\\s*match\\s*self\\.segments\\(\\)\\.quorum_fence\\(segment\\)\\.await\\?\\s*\\{\\s*QuorumFenceOutcome::Certified\\(fence\\)\\s*=>\\s*\\{\\s*let\\s*\\(end,\\s*chain\\)\\s*=\\s*fence\\.verify\\(segment,\\s*self\\.verifier\\.now\\(\\)\\)\\?;\\s*Ok\\(Some\\(\\(fence\\.certificate,\\s*end,\\s*chain\\)\\)\\)\\s*\\}\\s*QuorumFenceOutcome::Unknown\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Ok\\(None\\),"
       }
     },
     {

@@ -62,7 +62,9 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs"
+      ],
       "require": {
         "a single trailing byte already counts as a page tail": "fn has_tail\\(remaining: usize\\) -> bool \\{\\s*remaining != 0\\s*\\}"
       }
@@ -97,6 +99,14 @@
       ],
       "require": {
         "Only Home follow-ups with matching purpose evidence decode as executable erase invitations": "fn\\s*decode_invitation\\(payload:\\s*&str\\)\\s*->\\s*serde_json::Result<Option<Self>>\\s*\\{\\s*let\\s*wire:\\s*AfterEraseWire\\s*=\\s*serde_json::from_str\\(payload\\)\\?;\\s*Ok\\(wire\\.try_into\\(\\)\\.ok\\(\\)\\)[\\s\\S]*?let\\s*AfterEraseWire\\s*\\{\\s*position,\\s*owed,\\s*placed,\\s*database,\\s*rewrite,\\s*frames\\s*\\}\\s*=\\s*wire;\\s*let\\s*rewrite\\s*=\\s*rewrite\\.map\\(\\|payload\\|\\s*\\{\\s*let\\s*distinct\\s*=\\s*payload\\.issuer\\s*!=\\s*database;\\s*let\\s*named\\s*=\\s*!payload\\.cell\\.is_empty\\(\\);\\s*\\(payload,\\s*distinct,\\s*named\\)\\s*\\}\\);\\s*let\\s*evidence\\s*=\\s*purpose::invitation\\(placed,\\s*owed,\\s*rewrite,\\s*frames\\)\\.map_err\\(\\|why\\|\\s*match\\s*why\\s*\\{\\s*InvalidInvitation::NotHome\\s*=>\\s*\"An\\s*erase\\s*follow\\-up\\s*requires\\s*the\\s*Home\\s*log\",\\s*InvalidInvitation::EvidenceMismatch\\s*=>\\s*\"An\\s*erase\\s*follow\\-up\\s*lacks\\s*its\\s*purpose's\\s*evidence\",\\s*\\}\\)\\?;\\s*Ok\\(match\\s*evidence\\s*\\{\\s*Evidence::Review\\(turn\\)\\s*=>\\s*Self\\s*\\{\\s*database,\\s*position,\\s*purpose:\\s*AfterErasePurpose::ReviewArchive\\s*\\{\\s*turn\\s*\\}\\s*\\},\\s*Evidence::Retire\\s*=>\\s*Self::router_retirement\\(database,\\s*position\\),\\s*Evidence::Rewrite\\(rewrite\\)\\s*=>\\s*Self::rewrite_condemned\\(rewrite\\.issuer,\\s*position,\\s*database,\\s*rewrite\\.cell,\\s*Timestamp\\(rewrite\\.due_micros\\)\\),\\s*Evidence::Destroy\\(frames\\)\\s*=>\\s*Self::destroy_frames\\(database,\\s*position,\\s*frames\\.member,\\s*Timestamp\\(frames\\.due_micros\\)\\),\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/maintenance/due_runner/firing.rs"
+      ],
+      "require": {
+        "The runner checks the payload of this invitation before relocation or retiming": "self\\.check_payload\\(work\\)\\.await\\?;\\s+if\\s+split\\s+\\&\\&\\s+timers\\.relocate\\(work\\)\\.await\\?\\s+\\{[\\s\\S]*?async\\s+fn\\s+check_payload\\(\\&self,\\s+work:\\s+\\&DueWork\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+timers\\s+=\\s+self\\.registers\\.timers\\(\\);\\s+match\\s+work\\.marker\\.kind\\s+\\{\\s+DueKind::AfterErase\\s+=>\\s+\\{\\s+if\\s+let\\s+Some\\(payload\\)\\s+=\\s+timers\\.current_marker_name\\(work\\)\\.await\\?\\s+\\{\\s+after_erase_payload\\(\\&work\\.marker,\\s+\\&payload\\)\\?;\\s+\\}\\s+\\}"
       }
     }
   ]

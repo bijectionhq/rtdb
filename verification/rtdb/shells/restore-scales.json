@@ -197,14 +197,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/sealed_frame.rs"
-      ],
-      "require": {
-        "an Exact floor resolves a version to a signed home frame": "Some\\(frame\\) => Some\\(frame\\.checked_home_version\\(database, at, facts\\)\\?\\.0\\),\\s+None => None,\\s+\\};\\s+match \\(window\\.told\\(middle, found, version\\.0\\), frame\\) \\{\\s+\\(Round::Found, Some\\(frame\\)\\) => return Ok\\(Some\\(SignedHomeBoundary \\{ cut: Cut \\{ database, version \\}, at, frame \\}\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {

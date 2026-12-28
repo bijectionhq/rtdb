@@ -2,17 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/log/src/scoped_head/replaced.rs"
-      ],
-      "require": {
-        "the compared bytes and tag belong to the requested head key": "let read = replaced_step::bind\\(key, self\\.load_head\\(key\\)\\.await\\?\\.map\\(\\|read\\| \\(\\(read\\.head, read\\.gate\\), read\\.tag\\)\\)\\);\\s*Ok\\(read\\.map\\(\\|\\(key, \\(stored, gate\\), tag\\)\\| HeadObject \\{ key: key\\.to_owned\\(\\), stored, tag, gate \\}\\)\\)",
-        "the compared object and its key both come from the same replacement": "fn object\\(&self\\) -> Option<&'a HeadObject> \\{\\s*replaced_step::object\\(self\\.0\\)\\s*\\}\\s*fn key\\(&self\\) -> &'a str \\{\\s*match self\\.0 \\{\\s*Over::Nothing\\(key\\) => key,\\s*Over::Unjudged\\(object\\) \\| Over::Judged\\(object\\) => &object\\.key,\\s*\\}\\s*\\}",
-        "unsealed replacement compares both public heads at their writer epoch and last seal": "let \\(selected, private\\) = replaced_step::public_view\\(restore::select\\(bytes, true\\)\\)\\.ok_or_else\\(malformed\\)\\?;\\s*let \\(head, epoch, last_seal\\) = replaced_step::header\\(decode\\(selected\\)\\)\\.ok_or_else\\(malformed\\)\\?;\\s*Ok\\(\\(head, replaced_step::tenure\\(epoch, last_seal\\.0\\), private\\)\\)\\s*\\}\\s*let \\(held, at, was_private\\) = public\\(before\\)\\?;\\s*let \\(head, then, private\\) = public\\(next\\)\\?;\\s*let same = replaced_step::same_head\\(held\\.log_ref\\s*== head\\.log_ref, held\\.head == head\\.head\\);\\s*Ok\\(ownership::unsealed\\(at, then, same, was_private, private\\)\\)",
-        "the write is conditioned on the tag of the object that was judged": "let\\s+object\\s+=\\s+self\\.head_object\\(key\\)\\.await\\?\\.ok_or\\(RegisterError::Lost\\)\\?;\\s+if\\s+object\\.tag\\s+!=\\s+\\*expected\\s+\\{\\s+return\\s+Err\\(RegisterError::Lost\\);\\s+\\}\\s+self\\.published\\(object\\)\\.await[\\s\\S]*?let\\s+Some\\(generation\\)\\s+=\\s+object\\.gate\\s+else\\s+\\{\\s+return\\s+Ok\\(object\\)\\s+\\};\\s+let\\s+tag\\s+=\\s+self\\.publish_read_birth\\(&object\\.key,\\s+generation,\\s+&object\\.stored,\\s+&object\\.tag\\)\\.await\\?;\\s+Ok\\(HeadObject\\s+\\{\\s+tag,\\s+gate:\\s+None,\\s+\\.\\.object\\s+\\}\\)[\\s\\S]*?let\\s+held\\s+=\\s+replaced\\.object\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+condition\\s+=\\s+Condition::Matches\\(self\\.published\\(object\\.clone\\(\\)\\)\\.await\\?\\.tag\\);\\s+put_if_exact\\(self\\.store\\.as_ref\\(\\),\\s+key,\\s+stored\\.clone\\(\\),\\s+condition\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx-contract/src/receipt_status.rs"
       ],
       "require": {
@@ -40,23 +29,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/end_order.rs"
-      ],
-      "require": {
-        "the selected record supplies the exact inputs of the terminal order": "pub fn stated_order\\(record: &\\[u8\\]\\) -> Result<Option<EndOrder>, Cause> \\{\\s*let selected: Selected = serde_json::from_slice\\(record\\)\\.map_err\\(\\|_\\| Cause::Corrupted\\)\\?;\\s*let Some\\(kept\\) = selected\\.evidence\\.and_then\\(\\|evidence\\| evidence\\.named\\) else \\{ return Ok\\(None\\) \\};\\s*let Named \\{ record, scope \\} = serde_json::from_str\\(kept\\.get\\(\\)\\)\\.map_err\\(\\|_\\| Cause::Corrupted\\)\\?;\\s*Ok\\(match choice::source\\(record\\.basis, scope\\) \\{\\s*Source::Unordered => None,\\s*Source::Recorded => Some\\(EndOrder::recorded\\(kept\\.get\\(\\)\\.as_bytes\\(\\)\\)\\),\\s*Source::Statement \\{ statement, restore, quarantine \\} =>\\s*Some\\(EndOrder::on_statement\\(&statement, restore\\.as_ref\\(\\), quarantine\\.as_ref\\(\\)\\)\\),\\s*\\}\\)\\s*\\}",
-        "order readback compares both optional digests and returns the selected order": "pub fn shown_order\\(annex: &\\[u8\\], record: &\\[u8\\]\\) -> Result<Option<EndOrder>, Cause> \\{\\s*let shown = HeadAnnex::decode\\(annex\\)\\.ok_or\\(Cause::Corrupted\\)\\?\\.end_order;\\s*let stated = stated_order\\(record\\)\\?;\\s*if !crate::scoped_head::order_matches\\(stated\\.map\\(\\|order\\| \\*order\\.bytes\\(\\)\\), shown\\.map\\(\\|order\\| \\*order\\.bytes\\(\\)\\)\\) \\{\\s*return Err\\(Cause::Corrupted\\);\\s*\\}\\s*Ok\\(stated\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/segment_continuity.rs"
-      ],
-      "require": {
-        "the Cold install checks the planned base, limit and predecessor": "pub\\(crate\\)\\s*fn\\s*matches_cold_install\\(\\s*genesis:\\s*&SegmentGenesis,\\s*base:\\s*Lsn,\\s*last_allowed:\\s*Lsn,\\s*predecessor:\\s*&Predecessor,\\s*\\)\\s*->\\s*bool\\s*\\{\\s*cold_install::same_plan\\(\\s*cold_install::Bounds\\s*\\{\\s*base:\\s*genesis\\.base\\.0,\\s*last_allowed:\\s*genesis\\.last_allowed\\.0\\s*\\},\\s*cold_install::Bounds\\s*\\{\\s*base:\\s*base\\.0,\\s*last_allowed:\\s*last_allowed\\.0\\s*\\},\\s*&genesis\\.predecessor\\s*==\\s*predecessor,\\s*\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
@@ -70,48 +42,13 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "require": {
-        "hot and terminal database heads require authenticated retained geneses": "(?s)pub fn check_head\\(.*?Head::Open\\s*\\{ genesis, \\.\\. \\} => Some\\(genesis\\),\\s+Head::Ended\\s*\\{ cause: EndCause::Closed\\s*\\{ last: Some\\(last\\), \\.\\. \\}, \\.\\. \\} => Some\\(last\\.as_ref\\(\\)\\),.*?genesis\\.verify_kept\\(verifier\\)\\.map_err\\(\\|_\\| Cause::Corrupted\\)\\?;",
-        "a successor or split End never rebases the exact evidence predecessor": "if\\s+end_step::needs_its_control\\(self\\.scoped_heads\\(\\)\\.is_some\\(\\),\\s+head_acts::after\\(&next\\)\\)\\s+\\{\\s+return\\s+Err\\(Cause::InvalidBasis\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+seal_terminal_at\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+envelope\\s+=\\s+self\\.prepare_terminal_at\\(version,\\s+ending,\\s+last_masking,\\s+evidence\\)\\.await\\?;\\s+let\\s+asks\\s+=\\s+registers\\.asks_last\\(self\\.clone\\(\\)\\);\\s+asks\\.settle\\(self\\.heads\\(\\)\\.replace\\(Route::End,\\s+envelope\\)\\.await\\)\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+seal_held_terminal_at\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+envelope\\s+=\\s+self\\.prepare_terminal_at\\(version,\\s+LogEnding::Drop\\s+\\{\\s+through:\\s+held\\.last\\s+\\},\\s+last_masking,\\s+evidence\\)\\.await\\?;\\s+self\\.heads\\(\\)\\.replace\\(Route::EndHeld\\(held\\),\\s+envelope\\)\\.await\\s+\\}[\\s\\S]*?async\\s+fn\\s+prepare_terminal_at\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+ending_turn\\s+=\\s+self\\.restore_turn\\(\\)\\.filter\\(\\|turn\\|\\s+turn\\.ends\\(\\)\\);\\s+let\\s+observed\\s+=\\s+registers\\.read\\(&self\\.db,\\s+ending_turn\\)\\.await\\?;\\s+check_seal_predecessor\\(&observed\\.head,\\s+version\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?annex\\.end_order\\s+=\\s+crate::end_order::stated_order\\(&evidence\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?annex\\.control\\s+=\\s+Some\\(Control::Terminal\\s+\\{\\s+digest:\\s+registers\\.keep_evidence\\(&self\\.db,\\s+EvidenceKind::Terminal,\\s+evidence\\)\\.await\\?\\s+\\}\\);\\s+Ok\\(self\\.seal_envelope\\(version,\\s+Next::End\\(ending\\)\\)\\.with_annex\\(annex\\.encode\\(\\)\\?\\)\\)",
-        "a Resume replay binds the installed epoch to the landed seal and exact prepared digest": "(?s)let\\s+installed\\s+=\\s+HeadVersion\\(next_u64\\(predecessor\\.version\\.0,\\s+\\|\\|\\s+Cause::Exhausted\\)\\?\\);\\s+match\\s+self\\.heads\\(\\)\\.replace\\(Route::Resume,\\s+envelope\\.clone\\(\\)\\)\\.await\\s+\\{\\s+Ok\\(Sealed::Hot\\s+\\{\\s+head,\\s+writer\\s+\\}\\)\\s+=>\\s+Ok\\(ResumeSeat::Installed\\s+\\{\\s+head,\\s+writer\\s+\\}\\),\\s+Ok\\(Sealed::Settled\\(_\\)\\)\\s+=>\\s+Err\\(Cause::Corrupted\\.into\\(\\)\\),.*?Err\\(error\\s+@\\s+\\(WriteFailure::Definite\\(Cause::HeadMoved\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\|\\s+WriteFailure::Unknown\\(_\\)\\)\\)\\s+=>\\s+\\{\\s+self\\.replayed_resume\\(predecessor,\\s+installed,\\s+next,\\s+\\&envelope,\\s+registers,\\s+\\&control\\)\\.await\\.ok_or\\(error\\)\\s+\\}\\s+Err\\(error\\)\\s+=>\\s+Err\\(error\\),\\s+\\}.*?if\\s+let\\s+Ok\\(current\\)\\s+=\\s+self\\.observe_head\\(\\)\\.await\\s+\\&\\&\\s+end_step::is_this_wake\\(\\s+current\\.writer_epoch\\.0,\\s+installed\\.0,\\s+self\\.holds_pool\\(\\&current\\.head\\),\\s+next\\.settle_unknown\\(predecessor\\.version,\\s+\\&current\\.head,\\s+current\\.last_seal\\)\\s+==\\s+SealSettlement::Landed,\\s+\\)\\s+\\&\\&\\s+registers\\.prepared_resume\\(envelope,\\s+control\\)\\.await\\.unwrap_or\\(false\\)\\s+\\{\\s+let\\s+mut\\s+replayed\\s+=\\s+current\\.into_head\\(\\);\\s+replayed\\.version\\s+=\\s+installed;\\s+replayed\\.annex\\s+=\\s+predecessor\\.annex\\.clone\\(\\);\\s+return\\s+Some\\(ResumeSeat::Replayed\\(replayed\\)\\);\\s+\\}\\s+None",
-        "Resume explicitly seals the exact selected Sealed predecessor and annex": "(?s)let\\s+control\\s+=\\s+self\\.resume_control\\(predecessor\\)\\?;\\s+let\\s+next\\s+=\\s+Next::Open\\s+\\{\\s+checkpoint:\\s+None,\\s+last_allowed:\\s+None\\s+\\};\\s+let\\s+envelope\\s+=\\s+self\\.seal_envelope\\(predecessor\\.version,\\s+next\\.clone\\(\\)\\)\\.with_annex\\(predecessor\\.annex\\.clone\\(\\)\\);\\s+let\\s+installed\\s+=\\s+HeadVersion\\(next_u64\\(predecessor\\.version\\.0,\\s+\\|\\|\\s+Cause::Exhausted\\)\\?\\);\\s+match\\s+self\\.heads\\(\\)\\.replace\\(Route::Resume,\\s+envelope\\.clone\\(\\)\\)\\.await\\s+\\{\\s+Ok\\(Sealed::Hot\\s+\\{\\s+head,\\s+writer\\s+\\}\\)\\s+=>\\s+Ok\\(ResumeSeat::Installed\\s+\\{\\s+head,\\s+writer\\s+\\}\\),\\s+Ok\\(Sealed::Settled\\(_\\)\\)\\s+=>\\s+Err\\(Cause::Corrupted\\.into\\(\\)\\),.*?let\\s+annex\\s+=\\s+HeadAnnex::decode\\(\\&predecessor\\.annex\\)\\.ok_or\\(Cause::Corrupted\\)\\?;\\s+let\\s+control\\s+=\\s+annex\\.selected_control\\(ControlKind::Resume\\)\\.ok_or\\(Cause::InvalidBasis\\)\\?;\\s+if\\s+!crate::scoped_head::resume_basis\\(matches!\\(\\&predecessor\\.value,\\s+Head::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+self\\.holds_pool\\(predecessor\\)\\)\\s+\\{\\s+return\\s+Err\\(Cause::InvalidBasis\\.into\\(\\)\\);\\s+\\}\\s+Ok\\(control\\.clone\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope/head_acts.rs"
-      ],
-      "require": {
-        "one call replaces a head, and only the routes with a held batch or a roll source name one": "pub\\(super\\) fn after\\(next: &Next\\) -> After \\{\\s*match next \\{\\s*Next::Open\\s*\\{ \\.\\. \\} => After::Hot,\\s*Next::Move \\{ \\.\\. \\} => After::Moved,\\s*Next::Park \\{ \\.\\. \\} => After::Parked,\\s*Next::End\\(_\\) => After::Ended,\\s*\\}\\s*\\}[\\s\\S]*?pub struct HeadActs\\(Arc<dyn Heads>\\);[\\s\\S]*?pub\\(super\\) async fn replace\\(&self, route: Route, envelope: SealEnvelope\\) -> WriteResult<Sealed> \\{\\s*let envelope = match dispatch\\(route, after\\(envelope\\.next\\(\\)\\)\\) \\{\\s*None => return Err\\(Cause::InvalidBasis\\.into\\(\\)\\),\\s*Some\\(Delivery::Plain\\) => envelope,\\s*Some\\(Delivery::Recover\\(held\\)\\) => envelope\\.recovering\\(held\\),\\s*Some\\(Delivery::Roll\\(from\\)\\) => envelope\\.rolling_from\\(from\\),\\s*\\};\\s*self\\.0\\.seal\\(envelope\\)\\.await\\s*\\}[\\s\\S]*?#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\s*pub async fn seal\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/log/src/database_scope.rs",
-        "rust/crates/log/src/database_scope/head_acts.rs",
-        "rust/crates/log/src/scoped_head/judge.rs",
-        "rust/crates/log/src/scoped_head/judge.rs",
-        "rust/crates/log/src/served.rs",
-        "rust/crates/log/src/node_heads.rs",
         "rust/crates/engine-memory/src/storage.rs"
       ],
       "forbid": {
         "no other module holds the handle that seals a head": "Arc<dyn (?:\\w+::)*Heads>"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/node_heads.rs"
-      ],
-      "require": {
-        "a running node's log is only rolled": "let\\s*act\\s*=\\s*reach::seal_act\\(matches!\\(envelope\\.next\\(\\),\\s*Next::Open\\s*\\{\\s*\\.\\.\\s*\\}\\)\\);\\s*self\\.require\\(envelope\\.log_ref\\(\\),\\s*act\\)\\?;\\s*self\\.heads\\.seal\\(envelope\\)",
-        "no log is born before the row of its node": "if let Err\\(error\\) = (?:self\\.)?row\\.write\\(\\)\\.await \\{[\\s\\S]*?return Err\\(WriteFailure::Definite\\(Cause::Unreachable\\)\\);\\s*\\}\\s*self\\.heads\\.birth\\(log,\\s+birth\\)",
-        "a node's handle reaches only the own log of that node": "match\\s+reach::reach\\(\\*log\\s+==\\s+log_ref\\(&self\\.served\\),\\s+matches!\\(self\\.life,\\s+Life::Ended\\),\\s+act\\)\\s+\\{\\s+Reach::Allowed\\s+=>\\s+Ok\\(\\(\\)\\),\\s+Reach::OtherLog\\s+=>\\s+Err\\(Cause::NotInScope\\),\\s+Reach::WrongLife\\s+=>\\s+Err\\(Cause::InvalidBasis\\),\\s+\\}[\\s\\S]*?self\\.require\\(log,\\s+Act::Birth\\)\\?;[\\s\\S]*?let\\s+act\\s+=\\s+reach::seal_act\\(matches!\\(envelope\\.next\\(\\),\\s+Next::Open\\s+\\{\\s+\\.\\.\\s+\\}\\)\\);\\s+self\\.require\\(envelope\\.log_ref\\(\\),\\s+act\\)\\?;\\s+self\\.heads\\.seal\\(envelope\\)\\.await"
       }
     },
     {
@@ -149,14 +86,6 @@
       "require": {
         "activation refuses legacy evidence keys and unexpired receipts missing an End version": "(?s)fn require_versioned_terminal_evidence\\(.*?if let Some\\(key\\) = page\\.iter\\(\\)\\.find\\(\\|key\\| \\{\\s*legacy_evidence\\(key\\.as_str\\(\\)\\.strip_prefix\\(prefix\\.as_str\\(\\)\\)\\.map\\(\\|rest\\| rest\\.contains\\('/'\\)\\)\\)\\s*\\}\\) \\{\\s*return Err\\(Anomaly::from_code\\(FORMAT_UNSUPPORTED,.*?fn require_versioned_terminal_receipts\\(.*?let\\s+watermark\\s+=\\s+self\\.receipt_watermarks\\(\\)\\.read\\(\\&self\\.receipt_watermark_key\\(pool\\)\\?\\)\\.await\\?;\\s+let\\s+expired_through\\s+=\\s+terminal_evidence_cutover_w50_step::expiry_floor\\(watermark\\.map\\(\\|row\\|\\s+row\\.value\\)\\);.*?for\\s+key\\s+in\\s+page\\s+\\{\\s+if\\s+let\\s+Some\\(row\\)\\s+=\\s+inspect_receipt\\(\\&receipts,\\s+\\&key,\\s+prefix\\.as_str\\(\\),\\s+expired_through,\\s+pool\\)\\.await\\?\\s+\\{\\s+damaged\\.push\\(row\\);\\s+\\}\\s+\\}.*?async\\s+fn\\s+inspect_receipt\\(\\s+receipts:\\s+\\&Register<serde_json::Value>,\\s+key:\\s+\\&RegisterKey,\\s+prefix:\\s+\\&str,\\s+expired_through:\\s+i64,\\s+pool:\\s+\\&Pool,\\s+\\)\\s+\\->\\s+Result<Option<DamagedReceipt>>\\s+\\{\\s*let\\s+stamp\\s+=\\s+receipt_stamp\\(key\\.as_str\\(\\),\\s+prefix\\);\\s+let\\s+issued\\s+=\\s+match\\s+inspect_key\\(stamp,\\s+expired_through\\)\\s+\\{\\s+Probe::Tell\\s+=>\\s+\\{\\s+let\\s+error\\s+=\\s+Anomaly::from_code\\(FORMAT_UNSUPPORTED,\\s+\"The\\s+key\\s+of\\s+a\\s+receipt\\s+names\\s+no\\s+time\"\\);\\s+return\\s+Ok\\(Some\\(DamagedReceipt\\s+\\{\\s+key:\\s+key\\.as_str\\(\\)\\.to_owned\\(\\),\\s+error\\s+\\}\\)\\);\\s+\\}\\s+Probe::Skip\\s+=>\\s+return\\s+Ok\\(None\\),\\s+Probe::Read\\(issued\\)\\s+=>\\s+issued,\\s+\\};\\s+let\\s+legacy\\s+=\\s+receipts\\.read\\(key\\)\\.await\\.map\\(\\|receipt\\|\\s+receipt\\.map\\(\\|receipt\\|\\s+\\{\\s+receipt\\.value\\.get\\(\"outcome\"\\)\\.and_then\\(\\|outcome\\|\\s+outcome\\.get\\(\"TerminalSealed\"\\)\\)\\.is_some_and\\(\\|terminal\\|\\s+\\{\\s+legacy_terminal\\(terminal\\.get\\(\"end_version\"\\)\\.and_then\\(serde_json::Value::as_u64\\)\\)\\s+\\}\\)\\s+\\}\\)\\);\\s+match\\s+start_over\\(told_apart\\(legacy\\)\\?\\)\\s+\\{\\s+StartRuling::GoOn\\s+=>\\s+Ok\\(None\\),\\s+StartRuling::Tell\\(\\(_,\\s+error\\)\\)\\s+=>\\s+Ok\\(Some\\(DamagedReceipt\\s+\\{\\s+key:\\s+key\\.as_str\\(\\)\\.to_owned\\(\\),\\s+error\\s+\\}\\)\\),\\s+StartRuling::Refuse\\s+=>\\s+Err\\(Anomaly::from_code\\(FORMAT_UNSUPPORTED,.*?fn\\s+receipt_stamp\\(key:\\s+\\&str,\\s+prefix:\\s+\\&str\\)\\s+\\->\\s+Option<i64>\\s+\\{\\s+let\\s+\\(issued,\\s+_\\)\\s+=\\s+key\\.strip_prefix\\(prefix\\)\\?\\.split_once\\('/'\\)\\?;\\s+issued\\.parse\\(\\)\\.ok\\(\\)\\s+\\}",
         "the writer checks both inventories before activating lifecycle": "(?s)async fn start_node\\(.*?records\\.require_versioned_terminal_evidence\\(&cell\\)\\.await\\?;\\s*let damaged_receipts = records\\.require_versioned_terminal_receipts\\(&pool\\)\\.await\\?;.*?let lifecycle_logs = logs\\.lifecycle_logs\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/sealed_frame.rs"
-      ],
-      "require": {
-        "a restore marker verifies the seal then the commitment of its frame arm": "let frame = self\\.frame\\.verify\\(&self\\.sealed, marker\\)\\?;\\s+let commitment = facts\\.restore_commitment\\(&frame\\)\\?\\.ok_or_else\\(malformed\\)\\?;\\s+if !self\\.opening\\.verifies_commitment\\(&commitment\\)\\?"
       }
     },
     {
@@ -204,22 +133,6 @@
       ],
       "require": {
         "an Exact certificate derives its physical position and authenticates before projecting a version": "pub fn authenticate\\(&self\\) -> Result<Lsn, Invalid> \\{\\s*let at = self\\.position\\(\\)\\?;\\s*let replication = crate::writer_evidence::segment_replication\\(&self\\.genesis\\)\\?;\\s*authenticate_frame\\(&self\\.genesis, &self\\.seal, &self\\.opening, &self\\.path, at, replication\\)\\?;\\s*Ok\\(at\\)\\s*\\}[\\s\\S]*?fn position\\(&self\\) -> Result<Lsn, Invalid> \\{\\s*self\\.opening\\.batch_position\\(&self\\.genesis, &self\\.seal, self\\.path\\.index\\)\\.ok_or\\(Invalid::Seal\\)[\\s\\S]*?pub fn open\\(&self\\) -> Result<OpenedFrame, Invalid> \\{\\s*let at = self\\.authenticate\\(\\)\\?;[\\s\\S]*?OpenedFrame::from_authenticated\\(at, header, self\\.genesis\\.log_ref\\.log\\.0\\.to_be_bytes\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/segment_continuity.rs"
-      ],
-      "require": {
-        "a roll must use the named predecessor and its roster": "Predecessor::Segment\\s+\\{\\s+id,\\s+base,\\s+end,\\s+members,\\s+chain,\\s+seal,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\(\\s+Carried::Segment\\s+\\{\\s+names_prior:\\s+prior_step::names_prior\\(id\\.0,\\s+prior_id\\.0,\\s+base\\.0,\\s+prior\\.base\\.0\\),\\s+same_members:\\s+members\\s+==\\s+\\&prior\\.members,\\s+end:\\s+end\\.0,\\s+chain:\\s+\\*chain,\\s+\\},\\s+seal\\.as_ref\\(\\),\\s+\\),",
-        "a roll must start immediately after the certified end": "_\\s+=>\\s+\\(Carried::Other,\\s+None\\),\\s+\\};\\s+let\\s+\\(last,\\s+chain\\)\\s+=\\s+carried_end\\(carried,\\s+successor\\.base\\.0\\)\\?;\\s+let\\s+end\\s+=\\s+BatchEnd\\s+\\{\\s+segment:\\s+prior_id,\\s+last:\\s+Lsn\\(last\\),\\s+chain\\s+\\};\\s+Ok\\(\\(end,\\s+final_seal\\)\\)",
-        "the prior writer authenticates under the retained trust policy": "if !prior\\.well_formed_with_replication\\(replication\\) \\|\\| !prior\\.verify_kept_writer_binding\\(verifier\\) \\{\\s+return Err\\(MalformedGenesis\\);\\s+\\}",
-        "a roll delegates its retained evidence to Logkeeper and propagates refusal": "let\\s+\\(end,\\s+final_seal\\)\\s+=\\s+predecessor_end\\(self,\\s+prior\\)\\?;\\s+let\\s+verifier\\s+=\\s+verifier\\.ok_or\\(Unfenced\\)\\?;\\s+authenticate_roll\\(self,\\s+prior,\\s+verifier\\)\\?;[\\s\\S]*?successor\\.verify_kept\\(verifier\\)\\?;[\\s\\S]*?impl\\s+From<KeptGenesisError>\\s+for\\s+ContinuityRefusal\\s+\\{\\s+fn\\s+from\\(why:\\s+KeptGenesisError\\)\\s+\\->\\s+Self\\s+\\{\\s+use\\s+ContinuityRefusal::\\*;\\s+match\\s+why\\s+\\{\\s+KeptGenesisError::Malformed\\s+=>\\s+MalformedGenesis,\\s+KeptGenesisError::BadSpan\\s+=>\\s+BadSpan,\\s+KeptGenesisError::BadSignature\\s+=>\\s+BadSignature,\\s+KeptGenesisError::WrongEnd\\s+=>\\s+WrongEnd,\\s+KeptGenesisError::Unfenced\\s+=>\\s+Unfenced,\\s+KeptGenesisError::BadCheckpoint\\s+=>\\s+BadCheckpoint,",
-        "both continuity cases require the same log before reading the predecessor": "carried::same_stream\\(self\\.log_ref\\.same_log\\(&prior\\.log_ref\\)\\)\\?;\\s+let \\(end, final_seal\\) = predecessor_end\\(self, prior\\)\\?;",
-        "checkpoint continuation names the held predecessor header": "Predecessor::Checkpoint\\(checkpoint\\)\\s+if\\s+prior_step::checkpoint_of\\(\\s+checkpoint\\.genesis\\(\\)\\s+==\\s+\\&prior_header,\\s+checkpoint\\.log_ref\\.same_log\\(\\&prior\\.log_ref\\),\\s+\\)\\s+=>\\s+\\{\\s+\\(Carried::Checkpoint\\s+\\{\\s+through:\\s+checkpoint\\.through\\.0,\\s+chain:\\s+checkpoint\\.chain\\s+\\},\\s+None\\)\\s+\\}",
-        "a parked continuation requires verified sealed evidence and its masking mark": "successor\\.verify_kept\\(verifier\\)\\?;\\s+let\\s+checkpoint\\s+=\\s+match\\s+\\&successor\\.predecessor\\s+\\{\\s+Predecessor::Checkpoint\\(cp\\)\\s+=>\\s+Some\\(matches!\\(\\&cp\\.evidence,\\s+CheckpointEvidence::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\)\\),\\s+Predecessor::Segment\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Predecessor::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+None,\\s+\\};\\s+if\\s+!prior_step::fenced\\(checkpoint\\)\\s+\\{\\s+return\\s+Err\\(Unfenced\\);\\s+\\}",
-        "the held seal verifies before a certified end can wait or match": "if\\s+let\\s+Some\\(held\\)\\s+=\\s+held\\s+\\{\\s+let\\s+held_end\\s+=\\s+VerifiedSeal::verify\\(prior,\\s+held\\)\\?\\.end\\(\\);\\s+let\\s+reseals\\s+=\\s+final_seal\\.is_none_or\\(\\|seal\\|\\s+seal\\.reseals\\(held\\)\\);\\s+held_agrees\\(held_end\\.last\\.0,\\s+end\\.last\\.0,\\s+held_end\\s+==\\s+end,\\s+reseals\\)\\?;",
-        "continuity succeeds only after matching the held evidence": "let\\s+reseals\\s+=\\s+final_seal\\.is_none_or\\(\\|seal\\|\\s+seal\\.reseals\\(held\\)\\);\\s+held_agrees\\(held_end\\.last\\.0,\\s+end\\.last\\.0,\\s+held_end\\s+==\\s+end,\\s+reseals\\)\\?;\\s+\\}\\s+Ok\\(end\\)"
       }
     },
     {
@@ -423,37 +336,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/sealed_frame.rs"
-      ],
-      "require": {
-        "whole packets compare every opening with the shared commitment tree": "(?s)fn from_validated\\(.*?if\\s+!sealed_frame_step::batch_admitted\\(\\s+witness\\.seal\\s+==\\s+Some\\(seal\\),\\s+genesis\\.well_formed_with_replication\\(replication\\),\\s+openings\\.len\\(\\),\\s+batch\\.commits\\(\\)\\.len\\(\\),\\s+\\)\\s+\\|\\|\\s+VerifiedSeal::verify\\(genesis,\\s+\\&seal\\)\\.is_err\\(\\).*?openings\\.into_iter\\(\\)\\.zip\\(batch\\.paths\\(\\)\\)\\.zip\\(batch\\.commits\\(\\)\\)\\.enumerate\\(\\).*?if\\s+!sealed_frame_step::path_admitted\\(\\s+path\\.index,\\s+index\\s+as\\s+u64,\\s+opening\\.header\\.segment\\(\\)\\s+==\\s+segment,\\s+opening\\.batch_position\\(genesis,\\s+\\&seal,\\s+path\\.index\\)\\.is_some\\(\\),\\s+\\)\\s+\\|\\|\\s+opening\\.commitment\\(\\)\\?\\s+!=\\s+\\*commit\\s*\\{\\s*return Err\\(malformed\\(\\)\\);.*?if frames\\.len\\(\\) != batch\\.commits\\(\\)\\.len\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}",
-        "the archived point verifies its own indexed opening": "(?s)pub fn from_pack\\(.*?let batch = pack_batch\\(&witness, &openings\\)\\?;\\s+let path = batch\\.path\\(at\\)\\.ok_or_else\\(malformed\\)\\?;.*?FrameProof::new\\(openings\\.swap_remove\\(index\\), path, replication\\);\\s+frame\\.verify\\(&witness, at\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/segment_log/commitment.rs"
-      ],
-      "require": {
-        "the live point binds the selected packet and original record under the authorized genesis": "(?s)async fn open_frame_point\\(.*?if !segment\\.consistent\\(\\) \\|\\| !log_address::names\\(&segment\\.genesis\\.log_ref,\\s*&self\\.db\\)\\s+\\|\\| !segment\\.genesis\\.verify_kept_writer_binding\\(self\\.verifier\\.as_ref\\(\\)\\).*?let page = self\\.committed_page\\(segment, at\\)\\.await\\?;\\s+let \\(record, batch\\) = accepted_row\\(&page, segment, at\\)\\.ok_or_else\\(invalid\\)\\?;\\s+let seal = batch\\.seal\\(\\);\\s+if !packet::within_fence\\(seal\\.last\\.0, end\\.map\\(\\|end\\| end\\.0\\)\\) \\{ return Err\\(invalid\\(\\)\\.into\\(\\)\\); \\}\\s+packet::page\\(packet::Request \\{ from: at\\.0, limit: 1 \\}, seal\\.last\\.0, page\\.committed\\.0, page\\.from\\.0, page\\.records\\.len\\(\\)\\)\\?;.*?let replication = self\\.verifier\\.now\\(\\)\\.replication\\(\\);\\s+let \\(_, verified, path\\) = verify_stored_frame\\(segment, at, record, batch, replication\\)\\?;.*?FrameProof::new\\(verified\\.into_opening\\(\\), path, replication\\)",
-        "only a retryable keeper answer on an active segment waits for a commit beacon": "(?s)frame_step::asks_again\\(segment_end\\.is_some\\(\\),\\s+match\\s+refusal\\s+\\{\\s+Cause::NotFound\\s+\\|\\s+Cause::Uncommitted\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+frame_step::Withheld::Missing,\\s+Cause::Trimmed\\s+\\{\\s+base\\s+\\}\\s+=>\\s+frame_step::Withheld::Trimmed\\(base\\.0\\),\\s+_\\s+=>\\s+frame_step::Withheld::Other,\\s+\\},\\s+at\\.0\\).*?let\\s+mut\\s+backoff\\s+=\\s+crate::retry::Backoff::new\\(\\);\\s+loop\\s+\\{\\s+match\\s+self\\.open_frame_point\\(segment,\\s+at,\\s+segment_end\\)\\.await\\s+\\{\\s+Ok\\(batch\\)\\s+=>\\s+return\\s+Ok\\(crate::HistoryRead::Held\\(batch\\)\\),\\s+Err\\(FrameBatchError::Keeper\\(refusal\\)\\)\\s+=>\\s+\\{\\s+if\\s+frame_retry\\(segment_end,\\s+\\&refusal,\\s+at\\)\\s+\\&\\&\\s+backoff\\.pause\\(self\\.monotonic\\.as_ref\\(\\)\\)\\.await\\s+\\{\\s+continue;\\s+\\}\\s+return\\s+self\\.classify_unpinned_frame_batch_refusal\\(segment,\\s+at,\\s+segment_end,\\s+refusal\\)\\s+\\.await\\s+\\.map_err\\(crate::log_anomaly\\);\\s+\\}\\s+Err\\(FrameBatchError::Opening\\(error\\)\\)\\s+=>\\s+return\\s+Err\\(error\\),\\s+\\}\\s+\\}",
-        "unpinned reads refresh only a punctured active nomination": "(?s)pub async fn acknowledged_frame\\(.*?return self\\.classify_unpinned_frame_batch_refusal\\(segment, at, segment_end, refusal\\).*?pub async fn retained_frame_batch\\(.*?self\\.classify_unpinned_frame_batch_refusal\\(segment, at, segment_end, refusal\\).*?pub async fn retained_frame\\(.*?self\\.classify_unpinned_frame_batch_refusal\\(segment, at, segment_end, refusal\\).*?async fn classify_unpinned_frame_batch_refusal<T>.*?if segment_end\\.is_none\\(\\) && matches!\\(refusal, (?:\\w+::)*Cause::Punctured\\s*\\|\\s*(?:\\w+::)*Cause::Lapsed\\) \\{\\s+return self\\.classify_active_puncture\\(segment, at,\\s*refusal\\)\\.await;\\s+\\}\\s+self\\.classify_segment_read_refusal\\(segment, at, segment_end, refusal\\)\\.await",
-        "the fresh head authenticates each link or a sealed local checkpoint": "(?s)async fn classify_active_puncture<T>.*?(?:\\w+::)*Cause::refuse_other\\(self\\.verifier\\.now\\(\\)\\.replication\\(\\),\\s+segment\\.members\\(\\)\\)\\?;\\s+if\\s+at\\s+<\\s+segment\\.genesis\\.base\\s+\\|\\|\\s+!segment\\.genesis\\.well_formed_with_replication\\(self\\.verifier\\.now\\(\\)\\.replication\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Cause::Corrupted\\);\\s+\\}\\s+let\\s+head\\s+=\\s+self\\.head\\(\\)\\.await\\?;\\s+self\\.check_head\\(\\&head\\.value\\)\\?;\\s+match\\s+head\\.value\\s+\\{\\s+Head::Sealed\\s+\\{\\s+cut,\\s+proof\\s+\\}\\s+=>\\s+\\{\\s+let\\s+checkpoint\\s+=\\s+proof\\.checkpoint\\(\\)\\.map\\(\\|cp\\|\\s+\\(\\s+matches!\\(\\&cp\\.evidence,\\s+CheckpointEvidence::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+cp\\.genesis\\(\\)\\s+==\\s+\\&segment\\.genesis\\.header\\(\\),\\s+cp\\.through\\.0,\\s+\\)\\);\\s+let\\s+end\\s+=\\s+frame_step::sealed_puncture_step\\(checkpoint,\\s+cut\\.through\\.0\\)\\.ok_or_else\\(\\|\\|\\s+tombstoned\\.clone\\(\\)\\)\\?;\\s+self\\.closed_puncture\\(segment,\\s+at,\\s+Lsn\\(end\\),\\s+tombstoned\\)\\.await\\s+\\}\\s+Head::Open\\s+\\{\\s+segment:\\s+id,\\s+writer,\\s+genesis\\s+\\}\\s+=>\\s+\\{\\s+if\\s+!frame_step::hot_source\\(id\\.0,\\s+genesis\\.id\\(\\)\\.0,\\s+writer\\s+==\\s+genesis\\.writer,\\s+log_address::names\\(\\&genesis\\.log_ref,\\s+\\&self\\.db\\)\\)\\s+\\{\\s+return\\s+Err\\(Cause::Corrupted\\);\\s+\\}\\s+self\\.walk_puncture\\(SegmentRef::new\\(genesis\\),\\s+segment,\\s+at,\\s+tombstoned\\)\\.await\\s+\\}\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Err\\(tombstoned\\),\\s+\\}.*?let\\s+mut\\s+visited\\s+=\\s+std::collections::BTreeSet::new\\(\\);\\s+loop\\s+\\{\\s+let\\s+link\\s+=\\s+match\\s+\\&current\\.genesis\\.predecessor\\s+\\{\\s+Predecessor::Segment\\s+\\{\\s+id,\\s+base,\\s+\\.\\.\\s+\\}\\s+=>\\s+Link::Segment\\(id\\.0,\\s+base\\.0\\),\\s+Predecessor::Checkpoint\\(_\\)\\s+=>\\s+Link::Checkpoint,\\s+Predecessor::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Link::Empty,\\s+\\};\\s+match\\s+frame_step::puncture_step\\(\\s+current\\.id\\.0,\\s+segment\\.id\\.0,\\s+current\\.genesis\\.base\\.0,\\s+at\\.0,\\s+visited\\.insert\\(current\\.id\\),\\s+link,\\s+\\)\\s+\\{\\s+Walk::Refused\\s+=>\\s+return\\s+Err\\(tombstoned\\),\\s+Walk::Cycle\\s+=>\\s+return\\s+Err\\((?:\\w+::)*Cause::Corrupted\\),\\s+Walk::Fence\\s+=>\\s+\\{\\s+let\\s+fenced\\s+=\\s+current\\.genesis\\.continuation_of\\(\\&segment\\.genesis,\\s+None,\\s+Some\\(self\\.verifier\\.as_ref\\(\\)\\)\\)\\s+\\.map_err\\(\\|_\\|\\s+tombstoned\\.clone\\(\\)\\)\\?;\\s+return\\s+self\\.closed_puncture\\(segment,\\s+at,\\s+fenced\\.last,\\s+tombstoned\\)\\.await;\\s+\\}\\s+Walk::Read\\(base\\)\\s+=>\\s+match\\s+self\\.puncture_predecessor\\(\\&current,\\s+at,\\s+base,\\s+\\&tombstoned\\)\\.await\\?\\s+\\{\\s+ControlFlow::Continue\\(prior\\)\\s+=>\\s+current\\s+=\\s+prior,\\s+ControlFlow::Break\\(answer\\)\\s+=>\\s+return\\s+Ok\\(answer\\),\\s+\\},\\s+\\}\\s+\\}.*?let\\s+dropped\\s+=\\s+matches!\\(tombstoned,\\s+Cause::Punctured\\);\\s+match\\s+self\\.predecessor_evidence\\(current\\)\\.await\\?\\s+\\{\\s+crate::HistoryHolding::Segment\\s+\\{\\s+segment:\\s+prior,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+if\\s+!prior\\.consistent\\(\\)\\s+\\{\\s+return\\s+Err\\(Cause::Corrupted\\);\\s+\\}\\s+current\\.genesis\\.continuation_of\\(\\&prior\\.genesis,\\s+None,\\s+Some\\(self\\.verifier\\.as_ref\\(\\)\\)\\)\\s+\\.map_err\\(\\|_\\|\\s+Cause::Corrupted\\)\\?;\\s+Ok\\(ControlFlow::Continue\\(prior\\)\\)\\s+\\}\\s+crate::HistoryHolding::Lost\\(loss\\)\\s+=>\\s+match\\s+told\\(at\\.0,\\s+dropped,\\s+Gap::Lost\\(base\\)\\)\\s+\\{\\s+Told::Lost\\s+=>\\s+Ok\\(ControlFlow::Break\\(crate::HistoryRead::Lost\\(loss\\)\\)\\),\\s+Told::Released\\s+\\|\\s+Told::Refused\\s+=>\\s+Err\\(tombstoned\\.clone\\(\\)\\),\\s+\\},\\s+crate::HistoryHolding::Released\\(release\\)\\s+=>\\s+\\{\\s+let\\s+\\(crate::HistoryRelease::BeforeChain\\s+\\{\\s+through\\s+\\}\\s+\\|\\s+crate::HistoryRelease::Trimmed\\s+\\{\\s+through\\s+\\}\\s+\\|\\s+crate::HistoryRelease::Dropped\\s+\\{\\s+through,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+release;\\s+match\\s+told\\(at\\.0,\\s+dropped,\\s+Gap::Released\\(through\\.0\\)\\)\\s+\\{\\s+Told::Released\\s+=>\\s+Ok\\(ControlFlow::Break\\(crate::HistoryRead::Released\\(release\\)\\)\\),\\s+Told::Lost\\s+\\|\\s+Told::Refused\\s+=>\\s+Err\\(tombstoned\\.clone\\(\\)\\),\\s+\\}\\s+\\}\\s+\\}.*?if\\s+!frame_step::closed_over\\(at\\.0,\\s+end\\.0,\\s+segment\\.genesis\\.last_allowed\\.0\\)\\s+\\{\\s+return\\s+Err\\(tombstoned\\);\\s+\\}\\s+self\\.classify_segment_read_refusal\\(segment,\\s+at,\\s+Some\\(end\\),\\s+tombstoned\\)\\.await",
-        "only keeper refusals enter the release classifier": "match self\\.open_frame_point\\(segment, at, segment_end\\)\\.await \\{\\s+Ok\\(batch\\) => Ok\\(crate::HistoryRead::Held\\(batch\\)\\),\\s+Err\\(FrameBatchError::Keeper\\(refusal\\)\\) => \\{\\s+self\\.classify_segment_read_refusal\\(segment, at, segment_end, refusal\\)\\s+\\.await\\s+\\.map_err\\(crate::log_anomaly\\)\\s+\\}\\s+Err\\(FrameBatchError::Opening\\(error\\)\\) => Err\\(error\\),",
-        "the checked observation carries the sealed end and separates release from loss": "observed\\.require_source\\(&self\\.db,\\s+self\\.scoped_heads\\(\\)\\.map\\(std::sync::Arc::as_ref\\)\\)\\.map_err\\(crate::log_error\\)\\?;\\s+match\\s+self\\.segment_holding_from\\(&observed\\.head\\.value,\\s+at\\)\\.await\\.map_err\\(crate::log_error\\)\\?\\s+\\{\\s+crate::HistoryHolding::Segment\\s+\\{\\s+segment,\\s+end\\s+\\}\\s+=>\\s+self\\.retained_frame_pinned\\(&segment,\\s+at,\\s+end\\)\\.await,\\s+crate::HistoryHolding::Released\\(release\\)\\s+=>\\s+Ok\\(crate::HistoryRead::Released\\(release\\)\\),\\s+crate::HistoryHolding::Lost\\(loss\\)\\s+=>\\s+Ok\\(crate::HistoryRead::Lost\\(loss\\)\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/fence_backed.rs"
-      ],
-      "require": {
-        "fence-backed evidence verifies the bound checkpoint under trusted keeper identities": "pub fn verify\\([^\\n]*\\{\\s*let\\s+checkpoint\\s+=\\s+self\\.checkpoint_for\\(database,\\s+writer_epoch,\\s+through,\\s+chain\\)\\?;\\s+checkpoint\\.verify_evidence\\(verifier\\)\\.ok\\(\\)\\?;\\s*Some\\(checkpoint\\)\\s*\\}",
-        "native fence-backed evidence passes all coordinates to the shared checkpoint binder": "pub fn checkpoint_for\\([^\\n]*\\{\\s*let claim = FenceClaim \\{ database: \\*\\s*database\\.as_bytes\\(\\), writer_epoch, through: through\\.0, chain \\};\\s*Some\\(FencedCheckpoint::bind\\(claim, self\\.writer_epoch, &self\\.checkpoint\\)\\.ok\\(\\)\\?\\.into_checkpoint\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/frame-evidence/src/fence_evidence.rs"
       ],
       "require": {
@@ -490,14 +372,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/terminal_register.rs"
-      ],
-      "require": {
-        "the terminal register replays either Sealed or Dropped": "fn replay\\(&self\\) -> Option<&TerminalDecision> \\{\\s*match self \\{\\s*TerminalRecord::Sealed\\(sealed\\) \\| TerminalRecord::Dropped\\(sealed\\) => Some\\(sealed\\),\\s*TerminalRecord::Deciding\\(_\\) \\| TerminalRecord::Refused \\{ \\.\\. \\} => None,"
-      }
-    },
-    {
-      "paths": [
         "rust/proto/v1/submit.proto"
       ],
       "require": {
@@ -510,15 +384,6 @@
       ],
       "require": {
         "read cut evidence carries the writer seal type": "^message ReadCutEvidence \\{[\\s\\S]*?^  SealEvidence sealed = 3;\\s*(?:^  //[^\\n]*\\s*)*^  CutCertificate certificate = 4;[\\s\\S]*?^  FrameEvidence frame = 5;\\s*^  reserved 6;\\s*^  reserved \"frame_sealed\";\\s*^\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/seal_pack.rs"
-      ],
-      "require": {
-        "archived Exact evidence requires the frame signed batch": "(?s)pub fn evidence\\(.*?if\\s+!genesis\\.well_formed_with_replication\\(replication\\)\\s+\\|\\|\\s+!seal_pack_step::pack_source_step\\(\\s+genesis\\.id\\(\\)\\.0,\\s+segment,\\s+crate::log_address::database_id\\(genesis\\.log_ref\\.log\\)\\s+==\\s+database,\\s+header\\.birth,\\s+genesis\\.base\\.0,\\s+header\\.first\\.0,\\s+\\)\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\);\\s+\\}\\s+if\\s+seal_pack_step::ends_before\\(Some\\(through\\.0\\),\\s+position\\.0\\)\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\);\\s+\\}\\s+let\\s+suffix\\s+=\\s+seals_from\\(seals,\\s+position\\)\\?;\\s+let window = Window \\{ before: Lsn\\(header\\.first\\.0 - 1\\), at: position, through: header\\.last \\};\\s+let \\(candidates, _\\) = suffix\\.split_at\\(max\\.min\\(suffix\\.len\\(\\)\\)\\);.*?let count = seal_pack_step::requested_prefix\\(candidates, through\\.0, header\\.last\\.0, \\|bytes\\| \\{\\s*!seal_pack_step::ends_before\\(Some\\(BatchSeal::from_bytes\\(bytes\\)\\.last\\.0\\), through\\.0\\)\\s*\\}\\);\\s*let \\(offered, _\\) = candidates\\.split_at\\(count\\);\\s+window\\.collect\\(offered, \\|bytes\\| \\{\\s+VerifiedSeal::verify\\(&genesis, &BatchSeal::decode\\(bytes\\)\\?\\)\\.ok\\(\\)\\s+\\}, \\|verified\\| \\{\\s+Ok\\(WriterSeal \\{ genesis: genesis\\.clone\\(\\), seal: Some\\(\\*verified\\.seal\\(\\)\\) \\}\\)\\s+\\}, malformed\\)",
-        "archive encoding checks every opening against its own signed span": "(?s)pub fn encode\\(genesis: &SegmentGenesis,.*?let segment = genesis\\.id\\(\\);\\s+let start = first_batch\\.previous_last;\\s+let window = Window \\{ before: start, at: first, through: last \\};\\s+window\\.collect\\(seals, \\|batch\\| VerifiedSeal::verify\\(genesis, batch\\)\\.ok\\(\\), \\|verified\\| \\{\\s+let batch = verified\\.seal\\(\\);.*?openings\\.get\\(from\\.\\.end\\)\\.ok_or_else\\(malformed\\)\\?\\.iter\\(\\)\\.enumerate\\(\\)\\.map\\(\\|\\(index, opening\\)\\| \\{\\s*if opening\\.header\\.segment\\(\\) != segment \\|\\| opening\\.batch_position\\(genesis, batch, index as u64\\)\\.is_none\\(\\) \\{\\s*return Err\\(malformed\\(\\)\\);\\s*\\}\\s*opening\\.commitment\\(\\).*?if !batch\\.matches_plain_commits\\(commits\\.into_iter\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s+Ok\\(\\(\\)\\)\\s+\\}, malformed\\)\\?;"
       }
     },
     {
@@ -563,48 +428,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "require": {
-        "a lost seal CAS only reprepares over a checked annex move on the same logical seal": "async\\s*fn\\s*refresh_seal_predecessor\\(\\s*&self,\\s*previous:\\s*HeadObservation,\\s*current:\\s*Box<Versioned<Head>>,\\s*\\)\\s*->\\s*ReadResult<HeadObservation>\\s*\\{\\s*let\\s*found\\s*=\\s*\\|head:\\s*&Versioned<Head>\\|\\s*change_step::Found\\s*\\{\\s*version:\\s*head\\.version\\.0,\\s*same_pool:\\s*head\\.owner\\s*==\\s*previous\\.head\\.owner,\\s*annex_only:\\s*head\\.differs_only_by_annex\\(&previous\\.head\\),\\s*\\};\\s*if\\s*!change_step::annex_moved\\(previous\\.head\\.version\\.0,\\s*found\\(&\\*current\\)\\)\\s*\\{\\s*return\\s*Err\\(Cause::HeadMoved\\s*\\{\\s*current\\s*\\}\\);\\s*\\}\\s*let\\s*observed\\s*=\\s*self\\.observe_head\\(\\)\\.await\\?;\\s*if\\s*!change_step::prepares_again\\(\\s*current\\.version\\.0,\\s*previous\\.last_seal\\.0,\\s*observed\\.last_seal\\.0,\\s*found\\(&observed\\.head\\),\\s*\\)\\s*\\{\\s*return\\s*Err\\(Cause::HeadMoved\\s*\\{\\s*current:\\s*Box::new\\(observed\\.into_head\\(\\)\\)\\s*\\}\\);\\s*\\}\\s*Ok\\(observed\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/seal_preparations.rs"
-      ],
-      "require": {
-        "only the exact Resume envelope opens its prepared control digest": "async\\s+fn\\s+prepare_resume_seal\\((?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.prepare_seal_record\\(envelope\\.log_ref\\(\\),\\s+envelope\\.expected\\(\\),\\s+envelope\\.digest\\(\\),\\s+&control\\.digest\\(\\)\\)\\.await[\\s\\S]*?async\\s+fn\\s+require_prepared_resume\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+self\\.prepared_resume\\(envelope,\\s+control\\)\\.await\\?\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(Ruling::Resuming\\.into\\(\\)\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+prepared_resume\\((?:(?!\\n    \\}\\n)[\\s\\S])*?records\\.get\\(envelope\\.expected\\(\\),\\s+envelope\\.digest\\(\\)\\);\\s+match\\s+draft_step::once\\(prepared\\.map\\(\\|bytes\\|\\s+bytes\\s+==\\s+control\\.digest\\(\\)\\.as_slice\\(\\)\\)\\)\\s+\\{\\s+draft_step::Once::First\\s+=>\\s+Ok\\(false\\),\\s+draft_step::Once::Again\\s+=>\\s+Ok\\(true\\),\\s+draft_step::Once::Conflict\\s+=>\\s+Err\\(malformed\\(\\)\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/kept_evidence.rs"
-      ],
-      "require": {
-        "kept evidence that is gone is told as missing, and other bytes under its digest as damaged": "let\\s+read\\s+=\\s+self\\.store\\.get\\(&key\\)\\.await\\.map_err\\(read_error\\)\\?;\\s+let\\s+\\(object,\\s+_\\)\\s+=\\s+read\\.ok_or\\(Ruling::EvidenceMissing\\(key\\)\\)\\?;\\s+if\\s+!same_bytes\\(&digest_of\\(&object\\)\\.0,\\s+&digest\\.0\\)\\s+\\{\\s+return\\s+Err\\(Cause::Corrupted\\.into\\(\\)\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "require": {
-        "a recovered fence uses the consistent segment and its own append limit": "(?s)pub fn fenced_end\\([^{]*\\) -> Result<\\(Lsn, Digest32\\)> \\{\\s+certified_end\\(verifier, segment, \\|segment\\| segment\\.fence_end\\(&certificate, verifier\\.now\\(\\)\\)\\)\\s+\\}.*?pub\\(crate\\) fn kept_fenced_end\\([^{]*\\) -> Result<\\(Lsn, Digest32\\)> \\{\\s+certified_end\\(verifier, segment, \\|segment\\| segment\\.fence_end_kept\\(carried, verifier\\)\\)\\s+\\}.*?fn certified_end\\([^{]*\\) -> Result<\\(Lsn, Digest32\\)> \\{\\s+let refused = [^;]*;\\s+crate::same_policy\\(verifier, segment\\.members\\(\\)\\)\\?;\\s+if !segment\\.genesis\\.well_formed_with_replication\\(verifier\\.now\\(\\)\\.replication\\(\\)\\)\\s+\\|\\| !segment\\.genesis\\.verify_kept_writer_binding\\(verifier\\)\\s+\\{\\s+return Err\\(refused\\(\\)\\);\\s+\\}\\s+match checked\\(segment\\) \\{\\s+Ok\\(\\(end, chain, true\\)\\) => Ok\\(\\(end, chain\\)\\),\\s+Ok\\(\\(_, _, false\\)\\) \\| Err\\(_\\) => Err\\(refused\\(\\)\\),\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/writer_seal.rs"
-      ],
-      "require": {
-        "a kept checkpoint seal binds the same header and signed cut": "pub fn opens_checkpoint\\([^\\n]*\\{\\s*let Some\\(seal\\) = &self\\.seal else \\{ return false \\};\\s*if &self\\.genesis\\.header\\(\\) != checkpoint\\.genesis\\(\\) \\{ return false; \\}\\s+VerifiedSeal::for_checkpoint\\(seal, checkpoint, at\\)\\s*\\}",
-        "only a present seal is appended to the complete genesis": "pub fn bytes\\(&self\\) -> Option<Vec<u8>> \\{\\s*let seal = self\\.seal\\.as_ref\\(\\)\\?;\\s*codec::finish\\(self\\.genesis\\.bytes\\(\\), seal\\)\\s*\\}",
-        "writer seal readback retains both decoded parts": "pub fn decode\\(bytes: &\\[u8\\]\\) -> Option<Self> \\{\\s*let \\(genesis, seal\\) = codec::decode\\(bytes, SegmentGenesis::decode\\)\\?;\\s*Some\\(Self \\{ genesis, seal: Some\\(seal\\) \\}\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
@@ -617,14 +440,6 @@
       ],
       "require": {
         "a sealed cut opens through the retained view and the database's own log": "pub async fn cut_opening\\(&self, position: u64\\)[^\\n]*\\n\\s*self\\.view\\.handle\\(\\)\\.read_parked_cut_opening\\(position, &self\\.log\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/sealed_frame.rs"
-      ],
-      "require": {
-        "an opened cut is a frame of its database at exactly its version": "pub fn require_home_cut\\([^\\n]*\\n\\s*let opening = self\\.checked_opening\\(cut\\.database, at\\)\\?;\\s*if facts\\.home_version\\(&opening\\)\\? != cut\\.version\\(\\) \\{\\s*return Err\\(malformed\\(\\)\\);"
       }
     },
     {
@@ -653,14 +468,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/segment_log.rs"
-      ],
-      "require": {
-        "a time round binds each distinct accepted end to its signed packet": "(?s)let seal = seat\\.writer\\.committed_seal\\(stamp\\.accepted\\).*?if seal\\.last != stamp\\.accepted \\|\\| VerifiedSeal::verify\\(&segment\\.genesis, &seal\\)\\.is_err\\(\\) \\{\\s+return Err\\(invalid_entry\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
@@ -669,35 +476,10 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/seal_pack.rs"
-      ],
-      "require": {
-        "the archive seek binds the selected block boundaries to its exact byte range": "(?s)pub fn seals_at\\(&self, index: &\\[u8\\], position: Lsn, max: usize\\) -> Result<Range<u64>> \\{\\s+let \\(words, rest\\) = index\\.as_chunks::<4>\\(\\);\\s+if !rest\\.is_empty\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s+self\\.seek\\(words, position, max\\)\\.ok_or_else\\(malformed\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/seal_pack.rs"
-      ],
-      "require": {
-        "the opening reader interprets only the exact requested interior cuts": "(?s)fn opening_slice\\(&self, first: Lsn, last: Lsn\\) -> Result<\\(u32, u32, u32, u32\\)> \\{\\s+self\\.opening_cuts\\(first, last\\)\\.ok_or_else\\(malformed\\)\\s+\\}.*?fn opening_offsets\\(.*?let \\(_, _, a, b\\) = self\\.opening_slice\\(first, last\\)\\?;\\s+let start = self\\.index\\(\\)\\.end;\\s+Ok\\(start \\+ u64::from\\(a\\) \\* 4\\.\\.start \\+ u64::from\\(b\\) \\* 4\\).*?fn opening_ranges\\(.*?let \\(from, to, a, b\\) = self\\.opening_slice\\(first, last\\)\\?;\\s+let \\(words, rem\\) = offsets\\.as_chunks::<4>\\(\\);\\s+if !rem\\.is_empty\\(\\) \\|\\| words\\.len\\(\\) != \\(b - a\\) as usize \\{ return Err\\(malformed\\(\\)\\); \\}\\s+let base = self\\.offsets_end\\(\\);\\s+\\(from\\.\\.=to\\)\\.map\\(\\|piece\\| \\{\\s+let \\(start, end\\) = self\\.openings\\(\\)\\.interval\\(words, a, piece\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let len = end - start;\\s+let range = base \\+ u64::from\\(start\\)\\.\\.base \\+ u64::from\\(end\\);\\s+if self\\.birth && piece == 0",
-        "the pack writes relative interior cuts and checks the physical length": "(?s)for \\(i, block\\) in seals\\.chunks\\(INDEX_STRIDE as usize\\)\\.enumerate\\(\\) \\{\\s+let end = u32::try_from\\(block\\.last\\(\\)\\.ok_or_else\\(malformed\\)\\?\\.last\\.0 - start\\.0\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?;\\s+if !header\\.indexed\\(\\)\\.append\\(&mut bytes, i as u32 \\+ 1, end\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s+\\}\\s+for \\(i, end\\) in offsets\\.into_iter\\(\\)\\.enumerate\\(\\) \\{\\s+if !header\\.openings\\(\\)\\.append\\(&mut bytes, i as u32 \\+ 1, end\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s+\\}\\s+bytes\\.extend\\(payload\\);\\s+for seal in seals \\{ seal\\.put\\(&mut bytes\\); \\}\\s+if bytes\\.len\\(\\) != length \\{ return Err\\(malformed\\(\\)\\); \\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
         "the archive requests offsets for the exact sealed interval": "let offsets = reader\\.read\\(header\\.opening_offsets\\(first, last\\)\\?\\)\\.await\\?;\\s+let ranges = header\\.opening_ranges\\(first, last, &offsets\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/seal_pack.rs"
-      ],
-      "require": {
-        "the canonical header supplies the complete pack extent": "(?s)Self::matched\\(bytes, length, first, last, GENESIS_MIN, CONTINUING_MIN\\)\\.ok_or_else\\(malformed\\).*?let expected = header\\.measured\\(GENESIS_MIN, CONTINUING_MIN\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let length = usize::try_from\\(expected\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?;\\s+let mut bytes = Vec::with_capacity\\(length\\);\\s+header\\.write\\(&mut bytes\\);\\s+bytes\\.extend_from_slice\\(&genesis_bytes\\);"
       }
     },
     {
@@ -790,50 +572,6 @@
       ],
       "require": {
         "a page with evidence never crosses the cut its database was born at": "let inherited = HostedDatabase::inherited_page_end\\(&head, request\\.after, request\\.after_event\\.is_some\\(\\)\\);\\s+cap = cap\\.into_iter\\(\\)\\.chain\\(inherited\\)\\.min\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head.rs"
-      ],
-      "require": {
-        "an ordinary write goes only over a head that selects no Move and no Resume": "fn\\s+require_unfenced_annex\\(annex:\\s+&Bytes\\)\\s+->\\s+Result<HeadAnnex,\\s+Unwritten>\\s+\\{\\s+let\\s+annex\\s+=\\s+HeadAnnex::decode\\(annex\\)\\.ok_or_else\\(malformed\\)\\?;\\s+match\\s+control::write_fence\\(annex\\.control\\.as_ref\\(\\)\\.map\\(\\|control\\|\\s+\\(control\\.kind\\(\\),\\s+control\\)\\)\\)\\s+\\{\\s+control::WriteFence::Resume\\s+=>\\s+Err\\(Ruling::Resuming\\.into\\(\\)\\),\\s+control::WriteFence::Move\\(selected\\)\\s+=>\\s+\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?Err\\(Ruling::Moving\\(id\\)\\.into\\(\\)\\)\\s+\\}\\s+control::WriteFence::Open\\s+=>\\s+Ok\\(annex\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/judge.rs"
-      ],
-      "require": {
-        "the seal checks its predecessor and reads the selected control from the public annex": "let\\s+judgement\\s+=\\s+self\\.hold\\(head_key\\(db\\),\\s+Some\\(envelope\\.expected\\(\\)\\),\\s+said\\)\\?;\\s+let\\s+observed\\s+=\\s+self\\.read_log\\(db,\\s+turn\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?check_seal_predecessor\\(head,\\s+envelope\\.expected\\(\\)\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.judge_over\\(head,\\s+envelope\\)\\.await\\.map_err\\(Unwritten::refusal\\)\\?;[\\s\\S]*?let\\s+annex\\s+=\\s+HeadAnnex::decode\\(&head\\.annex\\)\\.ok_or\\(Cause::Corrupted\\)\\?;\\s+if\\s+let\\s+Some\\(resume\\)\\s+=\\s+annex\\.selected_control\\(ControlKind::Resume\\)\\s+\\{",
-        "only a terminal seal or the recovery of a held batch passes a quarantined head": "let\\s+asks\\s+=\\s+match\\s+ownership::leave\\(consumes,\\s+control::selects_transfer\\(fence\\),\\s+ending,\\s+recovers\\)\\s+\\{\\s+ownership::Leave::Refused\\s+=>\\s+return\\s+Err\\(malformed\\(\\)\\.into\\(\\)\\),\\s+ownership::Leave::Consumes\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s+ownership::Leave::Resolves\\s+=>\\s+false,\\s+ownership::Leave::Asks\\s+=>\\s+true,\\s+\\};(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+carried\\s+=\\s+Self::require_unfenced_annex\\(annex\\)\\?;\\s+asks\\s+&&\\s+Self::marked\\(&carried\\)\\?(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+ownership::held_back\\(marked,\\s+ending,\\s+recovers\\)\\s+\\{\\s+return\\s+Err\\(Ruling::Quarantined\\.into\\(\\)\\);\\s+\\}",
-        "every seal is judged before Logkeeper fences, and one over another version is left to Logkeeper to settle": "envelope\\.check\\(\\)\\?;\\s+let\\s+_judged\\s+=\\s+self\\.registers\\.judge_seal\\(None,\\s+&envelope\\)\\.await\\?;\\s+self\\.inner\\.seal\\(envelope\\)\\.await[\\s\\S]*?let\\s+judgement\\s+=\\s+self\\.hold\\(head_key\\(db\\),\\s+Some\\(envelope\\.expected\\(\\)\\),\\s+said\\)\\?;\\s+let\\s+observed\\s+=\\s+self\\.read_log\\(db,\\s+turn\\)\\.await\\?;\\s+let\\s+head\\s+=\\s+\\&observed\\.head;\\s+if\\s+matches!\\(envelope\\.next\\(\\),\\s+Next::Open\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+if\\s+!scoped_head_w30_step::serves_pool\\(self\\.source\\.get\\(\\)\\.map\\(\\|bound\\|\\s+head\\.owner\\s+==\\s+bound\\.served\\.owner\\)\\)\\s+\\{\\s+return\\s+Err\\(Cause::NotInScope\\.into\\(\\)\\);\\s+\\}\\s+check_seal_predecessor\\(head,\\s+envelope\\.expected\\(\\)\\)\\?;\\s+\\}\\s+match\\s+judge_w50_step::review\\(\\s+head\\.version\\s+==\\s+envelope\\.expected\\(\\),\\s+matches!\\(\\&head\\.value,\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+turn\\.is_some\\(\\),\\s+observed\\.is_hidden\\(\\),\\s+\\)\\s+\\{\\s+Review::Defer\\s+=>\\s+return\\s+Ok\\(judgement\\),\\s+Review::Busy\\s+=>\\s+return\\s+Err\\(Cause::Busy\\.into\\(\\)\\),\\s+Review::Judge\\s+=>\\s+\\{\\}\\s+\\}\\s+self\\.judge_over\\(head,\\s+envelope\\)\\.await\\.map_err\\(Unwritten::refusal\\)\\?;\\s+Ok\\(judgement\\)",
-        "an ordinary wake cannot consume the prepared Resume": "let\\s+consumes\\s+=\\s+match\\s+envelope\\.next\\(\\)\\s+\\{\\s+Next::Open\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+self\\.judge_open\\(head,\\s+envelope\\)\\.await\\?,(?:(?!\\n    \\}\\n)[\\s\\S])*?Self::passes\\(\\&head\\.annex,\\s+consumes,[\\s\\S]*?async\\s+fn\\s+judge_open\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!ownership::prepares_resume\\(\\s+matches!\\(&head\\.value,\\s+Head::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+head\\.owner\\s+==\\s+envelope\\.log_ref\\(\\)\\.owner,\\s+matches!\\(envelope\\.next\\(\\),\\s+Next::Open\\s+\\{\\s+checkpoint:\\s+None,\\s+last_allowed:\\s+None\\s+\\}\\),\\s+matches!\\(envelope\\.annex\\(\\),\\s+SealAnnex::Set\\(prepared\\)\\s+if\\s+\\*prepared\\s+==\\s+head\\.annex\\),\\s+\\)\\s+\\{\\s+return\\s+Err\\(Ruling::Resuming\\.into\\(\\)\\);\\s+\\}\\s+self\\.prepare_resume_seal\\(envelope,\\s+resume\\)\\.await\\?;\\s+return\\s+Ok\\(true\\);\\s+\\}\\s+Ok\\(false\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/scoped_head/register.rs"
-      ],
-      "require": {
-        "a seal is written over exactly the object its quarantine check judged": "async\\s+fn\\s+put_seal\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Self::check_replacement\\(object,\\s+head,\\s+next,\\s+\\&said,\\s+ending\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.commit_seal\\(key,\\s+object,\\s+source,\\s+transition,\\s+ending,\\s+said\\)\\.await\\s+\\}\\s+async\\s+fn\\s+commit_seal\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+sealed\\s+=\\s+match\\s+self\\.sealed\\(source,\\s+transition\\)\\.await\\s+\\{\\s+Ok\\(\\(stored,\\s+wakes\\)\\)\\s+=>\\s+self\\.release\\(object,\\s+moves\\s+\\|\\|\\s+wakes,\\s+ending,\\s+said\\.recovers\\)\\.map\\(\\|replaced\\|\\s+\\(stored,\\s+replaced\\)\\),\\s+Err\\(refused\\)\\s+=>\\s+Err\\(refused\\),\\s+\\};(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+tag\\s+=\\s+self\\.commit_head\\(replaced,\\s+stored\\)\\.await\\?\\.into_tag\\(\\);",
-        "the exact annex and held seal reach the End CAS": "let\\s+held\\s+=\\s+held_batch\\(&next\\.head\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!register_w50_step::held_end\\(genesis\\s+==\\s+last\\.as_ref\\(\\),\\s+next\\.head\\.matches_held_terminal\\(\\&head\\.log_ref,\\s+held\\)\\)\\s+\\{\\s+return\\s+Err\\(RegisterError::Lost\\.into\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.check_order\\(&next\\.log_ref,\\s+head\\.version,\\s+matches!\\(&head\\.head,\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+&next\\.annex,\\s+held\\)\\.await",
-        "the terminal End is refused over any other version than the one that its order names": "let\\s+evidence\\s+=\\s+self\\.evidence\\(&db,\\s+EvidenceKind::Terminal,\\s+digest\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+selected\\.predecessor\\s+!=\\s+version\\.0\\s+\\{\\s+return\\s+Err\\(RegisterError::Lost\\.into\\(\\)\\);\\s+\\}",
-        "only a write that the rule of a node's own logs admitted goes without the checks of a control": "if\\s+let\\s+CutSource::Own\\s+\\{\\s+gone\\s+\\}\\s+=\\s+source\\s+\\{\\s+Self::admit_own\\(gone,\\s+next,\\s+Some\\(current\\),\\s+said\\.recovers\\)\\?;\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+ending\\s+&&\\s+!own\\s+\\{\\s+self\\.admit_end\\(head,\\s+next\\)\\.await\\?;\\s+\\}[\\s\\S]*?if\\s+own_log::admits\\(gone,\\s+bare,\\s+held,\\s+opens\\)\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(malformed\\(\\)\\.into\\(\\)\\)\\s+\\}[\\s\\S]*?if\\s+!own\\s+&&\\s+!control::admitted\\(",
-        "only a write with a new seal nonce counts as a seal, and any other one may change the annex alone": "match\\s+current\\.0\\.prepare_nonce\\(next\\.nonce\\)\\s+\\{\\s+None\\s+=>\\s+self\\.put_annex\\(&object,\\s+&current,\\s+&next,\\s+&bytes\\)\\.await,\\s+Some\\(_\\)\\s+=>\\s+self\\.put_seal\\(key,\\s+&object,\\s+&current,\\s+&next,\\s+&bytes\\)\\.await,\\s+\\}",
-        "a successor or split End without prepared evidence is refused": "let\\s+Some\\(Control::Terminal\\s+\\{\\s+digest\\s+\\}\\)\\s+=\\s+annex\\.control\\s+else\\s+\\{\\s+return\\s+Err\\(Cause::Malformed\\.into\\(\\)\\)\\s+\\};",
-        "a public seal checks the restore over its object and the segment that it rolls from independently": "let\\s+hidden\\s+=\\s+restore::marked\\(object\\.bytes\\(\\)\\);\\s+let\\s+named\\s+=\\s+said\\.ends_over\\.as_ref\\(\\)\\.filter\\(\\|_\\|\\s+ending\\)\\.map\\(\\|mark\\|\\s+restore::ends\\(object\\.bytes\\(\\),\\s+mark\\)\\);\\s+match\\s+register_w50_step::replacement\\(hidden,\\s+named\\)\\s+\\{\\s+Replacement::Lost\\s+=>\\s+return\\s+Err\\(RegisterError::Lost\\.into\\(\\)\\),\\s+Replacement::Busy\\s+=>\\s+return\\s+Err\\(RegisterError::Busy\\.into\\(\\)\\),\\s+Replacement::Proceed\\s+=>\\s+\\{\\}\\s+\\}[\\s\\S]*?async\\s+fn\\s+put_seal\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Self::check_replacement\\(object,\\s+head,\\s+next,\\s+\\&said,\\s+ending\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+rolls\\s+=\\s+said\\.roll\\.map\\(\\|segment\\|\\s+ownership::goes_on\\(segment\\.0,\\s+rolled\\(head,\\s+next\\)\\)\\);\\s+let\\s+epoch\\s+=\\s+ownership::sealed_epoch\\(rolls,\\s+\\*held,\\s+next\\.version\\.0\\)\\.ok_or\\(RegisterError::Lost\\)\\?;",
-        "the Resume CAS opens the exact prepared seal and checks its installed successor": "async\\s+fn\\s+check_wake\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+plain\\s+=\\s+crate::segment_continuity::matches_cold_install\\(genesis,\\s+base,\\s+last_allowed,\\s+&predecessor\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!ownership::wakes\\(current\\.log_ref\\s+==\\s+next\\.log_ref,\\s+same_annex,\\s+plain,\\s+same_annex\\)\\s+\\{\\s+return\\s+Err\\(Ruling::Resuming\\.into\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+envelope\\s+=\\s+SealEnvelope::new\\(&current\\.log_ref,\\s+current\\.version,\\s+wake\\)\\.with_annex\\(current\\.annex\\.clone\\(\\)\\);\\s+self\\.require_prepared_resume\\(&envelope,\\s+resume\\)\\.await",
-        "a roll names the segment that its new genesis follows": "\\(Head::Open\\s+\\{\\s+segment,\\s+writer,\\s+genesis\\s+\\},\\s+Head::Open\\s+\\{\\s+writer:\\s+following,\\s+genesis:\\s+opened,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+\\(&before\\.head,\\s+&next\\.head\\)(?:(?!\\n\\}\\n)[\\s\\S])*?same_writer:\\s+writer\\s+==\\s+following,(?:(?!\\n\\}\\n)[\\s\\S])*?left:\\s+segment\\.0,\\s+follows:\\s+match\\s+&opened\\.predecessor\\s+\\{\\s+Predecessor::Segment\\s+\\{\\s+id,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(id\\.0\\),\\s+_\\s+=>\\s+None,\\s+\\},"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/staging.rs"
-      ],
-      "require": {
-        "a staged step is judged and written only under the turn of the restore that stands": "async\\s+fn\\s+judge_step\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+\\*envelope\\.log_ref\\(\\)\\s+!=\\s+turn\\.db\\s+\\{\\s+return\\s+Err\\(Cause::InvalidBasis\\.into\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+stage\\s+=\\s+self\\.stage_for\\(turn\\)\\.await\\.map_err\\(Unwritten::refusal\\)\\?;[\\s\\S]*?async\\s+fn\\s+put_step\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+stage\\s+=\\s+self\\.stage_for\\(turn\\)\\.await\\?;\\s+if\\s+stage\\.tag\\(\\)\\s+!=\\s+\\*expected\\s+\\{\\s+return\\s+Err\\(RegisterError::Lost\\.into\\(\\)\\);\\s+\\}",
-        "a private writer can replace only an empty segment and park only its singleton": "let\\s+writer\\s+=\\s+restore::staging_epoch\\(&pending,\\s+original,\\s+current\\.version\\.0,\\s+epoch,\\s+hot,\\s+park\\)\\.ok_or\\(RegisterError::Busy\\)\\?;(?:(?!\\n\\}\\n)[\\s\\S])*?if\\s+!restore::seal_room\\(stage\\.live\\.bytes\\(\\),\\s+park\\)\\s+\\{\\s+return\\s+Err\\(Cause::Exhausted\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?genesis\\.log_ref\\s+==\\s+next\\.log_ref\\s+&&\\s+restore::installed\\(self\\.original,\\s+self\\.park,\\s+true,\\s+genesis\\.base\\.0,\\s+masking\\),[\\s\\S]*?restore::installed\\(self\\.original,\\s+self\\.park,\\s+false,\\s+cut\\.through\\.0,\\s+masking\\),[\\s\\S]*?if\\s+!restore::claim_room\\(bytes,\\s+base\\.version\\.0,\\s+base\\.head\\.recorded\\(\\)\\.0\\)\\s+\\{\\s+return\\s+Err\\(Cause::Exhausted\\);\\s+\\}[\\s\\S]*?let\\s+taken\\s+=\\s+step\\(&stage,\\s+&working,\\s+epoch,\\s+parks\\(next\\)\\?\\)\\?;\\s+if\\s+!taken\\.installs\\(next\\)\\?\\s+\\{\\s+return\\s+Err\\(RegisterError::Busy\\.into\\(\\)\\);\\s+\\}"
       }
     }
   ]

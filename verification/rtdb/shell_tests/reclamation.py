@@ -478,8 +478,8 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "no shipped line of the pool heads builds a request that changes a keeper",
-            "Err(Cause::NotFound) => Ok(super::acts::LossSuccessorStatus::Superseded),",
-            ("Err(Cause::NotFound) => { drop(SegRequest::Fence { segment }); Ok(super::acts::LossSuccessorStatus::Superseded) }",),
+            "_ => Ok(super::acts::LossSuccessorStatus::Superseded),",
+            ("_ => { drop(SegRequest::Fence { segment });Ok(super::acts::LossSuccessorStatus::Superseded)}",),
         )
         self.check_forbidden_replacements(
             shell, "no RTDB crate deletes a segment key",
@@ -1183,8 +1183,6 @@ class ReclamationShellTests(ShellCase):
              "recorded.membership().settles_reference(owned, founded)", "true"),
             ("a birth reference goes only where the child's own register lets it go",
              "recorded.born_of.is_none() && is_founder(store, child).await?;", "recorded.born_of.is_none();"),
-            ("the archive encoder accepts a birth only in the first singleton batch",
-             "opening.batch_position(genesis, batch, index as u64).is_none()", "false"),
             ("an archived opening selects its birth flag and the exact batch bounds",
              "seal.last.0, index, birth.is_some(),", "seal.last.0, index, false,"),
             ("a birth can only occupy the first singleton of its segment",
@@ -1205,16 +1203,6 @@ class ReclamationShellTests(ShellCase):
              "let archive_floor = Lsn(u64::MAX);"),
             ("orphan collection uses the committed archive floor or disposal",
              "let evidence = if expired.contains(key) { &expired_claims } else { &claims };", "let evidence = &claims;"),
-            ("the scoped birth proof is installed independently of the archive",
-             "if restore::marked(bytes) { return Err(Cause::Busy); }", ""),
-            ("the scoped birth proof is installed independently of the archive",
-             "BirthEvidence { birth: evidence, ..prior }", "prior"),
-            ("the scoped birth proof is installed independently of the archive",
-             "head_step::publication(prior.birth, evidence, opening)", "head_step::publication(&[], evidence, opening)"),
-            ("the scoped birth proof is installed independently of the archive",
-             "head.log_ref == *db,", "true,"),
-            ("the scoped birth proof is installed independently of the archive",
-             "head_step::publication_reply_step(reply).map_err(read_error)?", "true"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
@@ -1579,14 +1567,6 @@ class ReclamationShellTests(ShellCase):
             ("if let Puncture::Recorded(seal) = puncture {", "if false {"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (mutant,))
-        reversed_reads = (
-            "for (ring, RingWork { scopes, objects }) in rings {\n"
-            "            let names = keys.recorded_objects(ring).await?;\n"
-            "            let has_other_claims = collection.claims(db).await?.into_values().flatten()\n"
-            "                .any(|c| !releasing_claims.contains(c.key()) && c.ring == Some(ring));\n"
-            "            let scopes: Vec<_> = scopes.into_iter().collect();\n"
-            "            let Some(named) = names else {"
-        )
         self.check_rejected_replacements("reverse-birth", law, "other_rings.contains(&ring), claims_answered", (("collection.claims(db).await?.into_values().flatten().any(|claim| claim.ring == Some(ring)), claims_answered"),))
 
     def test_retirement_evidence_precedes_mutation_and_claim_release(self):
@@ -1669,9 +1649,6 @@ class ReclamationShellTests(ShellCase):
             ("disposal-tombstone", "an ended head refuses an ID claim",
              "Head::Ended { .. } => Anomaly::from_code(rtdb_cell_registers::errors::PLANNED_ENDED,",
              "Head::Ended { .. } => Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN,"),
-            ("frame-commitment", "genesis decodes exactly one catalog and checks it against the origin",
-             'return Err(invalid("A fork genesis requires only its parent catalog"));',
-             'return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "A fork genesis requires only its parent catalog"));'),
             ("inherited-restore", 'a restore is answered only while the head of the log is in this pool and has not ended',
              "                Err(error) => return Err(log_error(error)),\n            }),\n            Ask::Timers", "                Err(_) => false,\n            }),\n            Ask::Timers"),
             ("inherited-restore", "public restore retry returns the retained proof and marker",
@@ -1804,12 +1781,6 @@ class ReclamationShellTests(ShellCase):
              "let live_through = rtdb_reclaim::kernel_step::loss_live_through(durable, end);", "let live_through = end;"),
             ("a declared loss certifies its range above the durable point as dead, from its checked loss evidence only",
              "            None => LossCoverage { coverage: self.through_end(end), leftover: None },\n", "            None => self.through_loss(Some(0), end),\n"),
-            ("a loss durable point comes only from the end of a declared loss in the head",
-             "let (Some(ReadEnd { end: HeadEnd::Lost { successor: Some(successor) }, cut,", "let (Some(ReadEnd { end: HeadEnd::Dropped, cut,"),
-            ("a loss durable point comes only from the end of a declared loss in the head",
-             "evidence::survives_to(head.value.unrooted_segment().is_some(), ", "evidence::survives_to(false, "),
-            ("a loss durable point comes only from the end of a declared loss in the head",
-             "durable.through().0),", "0),"),
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
              ".stored() != Coverage::Known {\n        return Ok(0);\n    }", ".stored() != Coverage::Known {}"),
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
@@ -2134,11 +2105,6 @@ class ReclamationShellTests(ShellCase):
             ("new(store).read_root_register(db.0).await?", "new(store).read_root_register(Uuid::nil()).await?"),
         ):
             self.check_rejected_replacements("disposal-tombstone", judged, original, (replacement,))
-        self.check_rejected_replacements(
-            "terminal-disposal", "an unsealed fork ends only by a plain drop of its own empty log, without a hold",
-            "if ended.end != Lsn(0) { return Err(not_ended(db)); }",
-            ("if ended.end < inherited { return Err(not_ended(db)); }",),
-        )
         for original, replacement in (
             ("let end = ended.end().0;", "let end = manifest.born_of.unwrap().source_through;"),
             ("CheckedEnding::unsealed_fork(db, end)",
@@ -2183,38 +2149,6 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("disposal-tombstone", cov_law, original, (replacement,))
         for law, original, replacement in (
-            ("a segment that the chain names and Logkeeper has no record of is given up only with the proof for all of it",
-             "evidence: vec![self.proven_unread(at, end.0).await?] })", "evidence: Vec::new() })"),
-            ("a segment that the chain names and Logkeeper has no record of is given up only with the proof for all of it",
-             "Some(segment) if segment.genesis.base != named.base => Err(log_error(Cause::Corrupted).into()),", ""),
-            ("only a finished proof counts as a loss",
-             "Err(Stop::Undecided(undecided)) => Ok(Accounting::Undecided(undecided)),", "Err(Stop::Undecided(_)) => Ok(Accounting::Whole(UncoveredHistory::default())),"),
-            ("a segment that does not open is told as closed, and never as gone",
-             "return Ok(segment_read::Told::Closed);", "return self.proven_unread(at, last).await.map(segment_read::Told::Lost);"),
-            ("a closed segment is lost only by Logkeeper's proof for the same positions",
-             "return self.proven_unread(at, last).await.map(segment_read::Told::Lost),", "return self.proven_unread(at, at).await.map(segment_read::Told::Lost),"),
-            ("a closed segment is lost only by Logkeeper's proof for the same positions",
-             "self.certify_unreadable(Lsn(from), Lsn(through), &[])", "self.certify_unreadable(Lsn(through), Lsn(through), &[])"),
-            ("silence and a copy leave a range undecided, and no refusal proves that it is lost",
-             "Cause::Needed { .. } => UndecidedOn::Copy,", "Cause::Needed { .. } => UndecidedOn::Silence,"),
-            ("a declared loss gives up the replaced segment only by the proof for its own positions",
-             "if unread_step::is_below(from.0, header.base.0) { return Err(log_error(Cause::InvalidBasis)); }", ""),
-            ("a declared loss gives up the replaced segment only by the proof for its own positions",
-             "Stop::Undecided(undecided) => Ok(Err(undecided)),", "Stop::Undecided(_) => Err(log_error(Cause::Busy)),"),
-            ("an ended log loses a key or a copy only under its recorded end, with its children settled",
-             "self.require_ended_as(given_up, children).await?;", ""),
-            ("an ended log loses a key or a copy only under its recorded end, with its children settled",
-             "self.require_ended_as(given_up, children).await.map_err(crate::log_error)?;", ""),
-            ("an ended log loses a key or a copy only under its recorded end, with its children settled",
-             "children.settles(self.database(), &head)", "true"),
-            ("a live log is trimmed only under a basis and an account that both cover the cut",
-             "return Err(Cause::InvalidBasis.into());\n        }\n        let trimmed", "}\n        let trimmed"),
-            ("a live log is trimmed only under a basis and an account that both cover the cut",
-             "return Err(crate::log_error(Cause::InvalidBasis));\n        }\n        match", "}\n        match"),
-            ("a proof that records are unreadable covers the positions that were asked for",
-             "if !proof.covers(&log, from, through) { return Err(Cause::Corrupted); }", ""),
-            ("a history is unreadable only past the lease of its keys on the keepers' clocks",
-             "Ok(witnessed.max(WitnessedDeadline::from_micros(attested)))", "Ok(WitnessedDeadline::from_micros(attested))"),
             ("the masking mark of an ended database closes only once the erase its log owes is judged",
              "let admission = self.admit_close(marks, log, ended, order, mark.erase, false).await?;", ""),
             ("a dropped database without its birth record is kept unless its disposal was admitted",

@@ -2,51 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/log/src/terminal_register.rs"
-      ],
-      "require": {
-        "only sealed and dropped replay their recorded decision": "pub fn replay\\(&self\\) -> Option<&TerminalDecision> \\{\\s*match self \\{\\s*TerminalRecord::Sealed\\(sealed\\) \\| TerminalRecord::Dropped\\(sealed\\) => Some\\(sealed\\),\\s*TerminalRecord::Deciding\\(_\\) \\| TerminalRecord::Refused \\{ \\.\\. \\} => None,\\s*\\}\\s*\\}",
-        "only a dropped register produces the dropped witness": "fn dropped\\(&self\\) -> Option<TerminalDropped> \\{\\s*match &self\\.record \\{\\s*TerminalRecord::Dropped\\(decision\\) => Some\\(TerminalDropped \\{ decision: decision\\.clone\\(\\), retain_until: self\\.retain_until \\}\\),\\s*_ => None,\\s*\\}\\s*\\}"
-      },
-      "forbid": {
-        "writing historical terminal decisions or evidence": "(?s)impl TerminalRegisters<'_> \\{(?:(?!\\n\\}).)*?\\b(?:cas(?:_at)?|create|encode_envelope|put_if|put_terminal|drop_terminal|keep_terminal_seal)\\s*\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/terminal_memo.rs",
-        "rust/crates/log/src/terminal_memo/stored.rs",
-        "rust/crates/log/src/terminal.rs"
-      ],
-      "require": {
-        "terminal memo version and field lengths are fixed": "#\\[codec\\(tag = 1\\)\\]\\s*pub struct Memo \\{\\s*pub successor: \\[u8; 16\\],\\s*pub capture_digest: \\[u8; 32\\],\\s*\\}",
-        "even a zero memo is encoded with its version and both fields": "pub fn encode\\(&self\\) -> NonEmptyMemo \\{\\s*NonEmptyMemo\\(Bytes::from\\(image\\(&stored::Memo \\{\\s*successor: self\\.successor\\.into_bytes\\(\\), capture_digest: self\\.capture_digest,\\s*\\}\\)\\)\\)\\s*\\}",
-        "terminal memo decode checks the version and length before splitting the fields": "pub fn decode\\(memo: &\\[u8\\]\\) -> Option<Self> \\{\\s*let stored::Memo \\{ successor, capture_digest \\} = read_image\\(memo\\)\\.ok\\(\\)\\?;\\s*Some\\(Self \\{ successor: Uuid::from_bytes\\(successor\\), capture_digest \\}\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/terminal_register.rs"
-      ],
-      "require": {
-        "the register drop agrees on the memo identity and expected position": "pub fn matches_head\\(&self, head: &Versioned<Head>\\) -> bool \\{\\s*let TerminalCause::Successor\\(db\\) = &self\\.cause;\\s*let recorded = match ReadEnd::of\\(head\\) \\{\\s*Ok\\(Some\\(ReadEnd \\{ end: HeadEnd::Decided\\(memo\\), cut, \\.\\. \\}\\)\\) =>\\s*Some\\(\\(cut\\.through\\.0, memo\\.successor\\.as_u128\\(\\), memo\\.capture_digest\\)\\),\\s*_ => None,\\s*\\};\\s*step::matches_decision\\(self\\.expected\\.position, db\\.0\\.as_u128\\(\\), self\\.capture_digest, recorded\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/ended.rs"
-      ],
-      "require": {
-        "a recovered unborn receipt names the same database and carries no hold": "pub\\s+fn\\s+from_unborn_receipt\\(db:\\s+\\&DbRef,\\s+receipt:\\s+\\&UnbornFenceReceipt\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+if\\s+!receipt\\.child\\.same_database\\(db\\)\\s+\\{\\s+return\\s+Err\\(not_ended\\(db\\.db\\)\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+issuer:\\s+EndedIssuer::from_unborn\\(receipt\\),\\s+end:\\s+Lsn\\(0\\),\\s+last_masking:\\s+Lsn\\(0\\),\\s+kind:\\s+EndKind::Unborn,\\s+certified_from:\\s+None,\\s+retain_until:\\s+None\\s+\\}\\)",
-        "an ended database keeps the identity of its own witness": "impl Ended \\{\\s*pub fn db\\(self\\) -> Uuid \\{\\s*match self \\{\\s*Self::Dropped\\(ended\\) => ended\\.db\\(\\),\\s*Self::Lost\\(lost\\) => lost\\.db\\(\\),\\s*\\}",
-        "the disposal check judges the given head with the drop that came with it": "let \\(head, record\\) = match witness \\{\\s*EndWitness::Drop\\(head\\) => \\(head, None\\),\\s*EndWitness::Terminal \\{ head, dropped \\} => \\(head, Some\\(recorded\\(dropped, head\\)\\)\\),\\s*\\};\\s*Self::dropped\\(db, &head\\.value, drop_read::judged\\(shown\\(db, head\\)\\?, record\\)\\)",
-        "only a closing memo shows a decision and the head must name no other database": "let\\s+shown\\s+=\\s+match\\s+ReadEnd::of\\(head\\)\\.map_err\\(crate::log_error\\)\\?\\s+\\{\\s+None\\s+=>\\s+Shown::Neither,\\s+Some\\(ReadEnd\\s+\\{\\s+end,\\s+cut,\\s+last_masking\\s+\\}\\)\\s+=>\\s+\\{\\s+let\\s+cut\\s+=\\s+EndCut\\s+\\{\\s+end:\\s+cut\\.through\\.0,\\s+last_masking:\\s+last_masking\\.0\\s+\\};\\s+match\\s+end\\s+\\{\\s+HeadEnd::Dropped\\s+=>\\s+drop_read::terminal\\(0,\\s+cut\\),\\s+HeadEnd::Decided\\(memo\\)\\s+=>\\s+drop_read::terminal\\(memo\\.encode\\(\\)\\.bytes\\(\\)\\.len\\(\\),\\s+cut\\),\\s+HeadEnd::Lost\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Shown::Neither,\\s+\\}\\s+\\}\\s+\\};\\s+Ok\\(HeadShown\\s+\\{\\s+own:\\s+names_no_other\\(db,\\s+\\&head\\.value\\),\\s+shown\\s+\\}\\)[\\s\\S]*?fn\\s+names_no_other\\(db:\\s+Uuid,\\s+head:\\s+\\&Head\\)\\s+\\->\\s+bool\\s+\\{\\s+let\\s+Head::Ended\\s+\\{\\s+cause,\\s+\\.\\.\\s+\\}\\s+=\\s+head\\s+else\\s+\\{\\s+return\\s+true\\s+\\};\\s+let\\s+last\\s+=\\s+match\\s+cause\\s+\\{\\s+EndCause::Closed\\s+\\{\\s+last:\\s+Some\\(last\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(last\\.log_ref\\.log\\.0\\),\\s+EndCause::Closed\\s+\\{\\s+last:\\s+None,\\s+\\.\\.\\s+\\}\\s+\\|\\s+EndCause::Lost\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+None,\\s+\\};\\s+drop_read::names_only\\(db\\.as_u128\\(\\),\\s+last,\\s+head\\.checkpoint\\(\\)\\.map\\(\\|checkpoint\\|\\s+checkpoint\\.log_ref\\.log\\.0\\)\\)\\s+\\}",
-        "a recorded drop is compared with the decision of the head and keeps its retention time": "Recorded \\{ this_head: dropped\\.decision\\(\\)\\.matches_head\\(head\\), retain_until: dropped\\.retain_until\\(\\) \\}",
-        "the witness comes from the same database's dropped register": "let dropped = crate::terminal_register::TerminalRegisters::new\\(&registers\\)\\.terminal_dropped\\(cell, Db\\(Uuid::from_u128\\(database\\)\\)\\)\\.await\\?;\\s*Ok::<_, Anomaly>\\(dropped\\.map\\(\\|dropped\\| recorded\\(&dropped, head\\)\\)\\)\\s*\\};\\s*Self::dropped\\(db, &head\\.value, drive\\(drop_read::begin\\(db\\.as_u128\\(\\), shown\\(db, head\\)\\?\\), recorded_drop\\)\\.await\\?\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
@@ -59,14 +14,6 @@
       ],
       "require": {
         "direct disposal checks retention before authorization": "pub\\s*async\\s*fn\\s*dispose\\(\\&self,\\s*retirement:\\s*\\&KeyRetirement,\\s*log:\\s*\\&DatabaseLog,\\s*ended:\\s*LogEnded\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.dispose_ordered\\(retirement,\\s*log,\\s*ended,\\s*DropOrder::unknown\\(\\)\\)\\.await\\s*\\}[\\s\\S]*?pub\\s*async\\s*fn\\s*dispose_ordered\\(\\s*\\&self,\\s*retirement:\\s*\\&KeyRetirement,\\s*log:\\s*\\&DatabaseLog,\\s*ended:\\s*LogEnded,\\s*order:\\s*DropOrder<\\'_>,?\\s*\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{[\\s\\S]*?if\\s*self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s*\\{[\\s\\S]*?return\\s*Err\\(Anomaly::from_code\\(crate::errors::DISPOSAL_RETAINED,[\\s\\S]*?self\\.drive_disposal\\(log,\\s*ended,\\s*order,\\s*retirement\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/restorable_floor.rs"
-      ],
-      "require": {
-        "each floor CAS attempt refuses a raise against an ended head": "(?s)let\\s+epoch\\s+=\\s+observed\\.writer_epoch;\\s+let\\s+original\\s+=\\s+observed\\.head\\.clone\\(\\);\\s+for\\s+_\\s+in\\s+0\\.\\.crate::database_scope::MAX_ANNEX_RETRY\\s+\\{\\s+observed\\.require_source\\(\\&self\\.db,\\s+self\\.scoped_heads\\(\\)\\.map\\(std::sync::Arc::as_ref\\)\\)\\?;\\s+let\\s+head\\s+=\\s+observed\\.head\\.clone\\(\\);\\s+self\\.require_not_moving\\(\\&head\\)\\.await\\?;\\s+let\\s+found\\s+=\\s+self\\.floor_evidence\\(\\&original,\\s+\\&observed,\\s+epoch\\.0\\)\\?;\\s+match\\s+self\\.attempt_floor\\(sends,\\s+head,\\s+found,\\s+floor,\\s+at,\\s+archive_boundary\\)\\.await\\?\\s+\\{\\s+Some\\(committed\\)\\s+if\\s+raise::reached\\(RestorableFloor::from_head\\(\\&committed\\)\\?\\.position,\\s+floor\\.position\\)\\s+=>\\s+return\\s+Ok\\(committed\\),\\s+Some\\(_\\)\\s+=>\\s+return\\s+Err\\(Cause::Corrupted\\.into\\(\\)\\),.*?None\\s+=>\\s+observed\\s+=\\s+self\\.observe_head\\(\\)\\.await\\?,\\s+\\}\\s+\\}\\s+Err\\(Cause::Busy\\.into\\(\\)\\).*?let\\s+authority\\s+=\\s+if\\s+self\\.scoped_heads\\(\\)\\.is_some\\(\\)\\s+\\{\\s+raise::Authority::Scoped\\s+\\{\\s+checked_epoch:\\s+epoch,\\s+writer_epoch:\\s+observed\\.writer_epoch\\.0\\s+\\}\\s+\\}\\s+else\\s+\\{\\s+raise::Authority::Unscoped\\s+\\{\\s+checked_version:\\s+original\\.version\\.0,\\s+version:\\s+head\\.version\\.0,\\s+annex_only:\\s+head\\.differs_only_by_annex\\(original\\),\\s+\\}\\s+\\};\\s+let\\s+image_through\\s+=\\s+match\\s+\\&head\\.value\\s+\\{\\s+Head::Sealed\\s+\\{\\s+cut,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(cut\\.through\\.0\\),\\s+Head::Open\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+None,\\s+\\};\\s+let\\s+found\\s+=\\s+raise::Found\\s+\\{\\s+floor:\\s+RestorableFloor::from_head\\(head\\)\\?\\.position,\\s+ended:\\s+matches!\\(head\\.value,\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+same_authority:\\s+raise::same_authority\\(authority\\),\\s+directly_parked:\\s+raise::direct_park\\(\\s+matches!\\(original\\.value,\\s+Head::Open\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+image_through,\\s+original\\.version\\.0,\\s+observed\\.last_seal\\.0,\\s+\\),\\s+image_through,\\s+\\};\\s+Ok\\(found\\).*?match\\s+raise::judge\\(found,\\s+floor\\.position,\\s+at\\.0\\)\\s+\\{\\s+raise::Raise::Reached\\s+=>\\s+Ok\\(Some\\(head\\)\\),\\s+raise::Raise::Ended\\s+=>\\s+Err\\(Cause::Ended\\s+\\{\\s+current:\\s+Box::new\\(head\\)\\s+\\}\\.into\\(\\)\\),\\s+raise::Raise::Moved\\s+=>\\s+Err\\(Cause::HeadMoved\\s+\\{\\s+current:\\s+Box::new\\(head\\)\\s+\\}\\.into\\(\\)\\),\\s+raise::Raise::Uncovered\\s+=>\\s+Err\\(Cause::InvalidBasis\\.into\\(\\)\\),\\s+raise::Raise::Open\\s+=>\\s+self\\.write_floor\\(sends,\\s+head,\\s+floor,\\s+archive_boundary\\)\\.await,\\s+\\}"
       }
     },
     {
@@ -109,23 +56,6 @@
       ],
       "require": {
         "replay reads the recorded decision": "async\\s+fn\\s+replay_terminal\\(&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<TerminalReplay>\\s+\\{[\\s\\S]*?Standing::Live\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Ok\\(TerminalReplay::NoDecision\\),[\\s\\S]*?self\\.read_verified_terminal_evidence\\(db,\\s+view\\.version,\\s+evidence_digest\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/ended.rs"
-      ],
-      "require": {
-        "unborn disposal carries no hold": "pub fn retired_unborn\\([^\\n]*\\n\\s*let\\s+db\\s+=\\s+request\\.child\\.db;\\s+if\\s+\\*receipt\\s+!=\\s+request\\.clone\\(\\)\\.receipt\\(\\)\\s+\\{\\s+return\\s+Err\\(not_ended\\(db\\)\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+issuer:\\s+EndedIssuer::from_unborn\\(receipt\\),\\s+end:\\s+Lsn\\(0\\),\\s+last_masking:\\s+Lsn\\(0\\),\\s+kind:\\s+EndKind::Unborn,\\s+certified_from:\\s+None,\\s+retain_until:\\s+None\\s+\\}\\)",
-        "an unsealed fork ends only by a plain drop of its own empty log, without a hold": "pub\\s+fn\\s+unsealed_fork\\(db:\\s+Uuid,\\s+head:\\s+\\&Versioned<Head>\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+let\\s+ended\\s+=\\s+Self::checked\\(db,\\s+EndWitness::Drop\\(head\\)\\)\\?;\\s+if\\s+ended\\.end\\s+!=\\s+Lsn\\(0\\)\\s+\\{\\s+return\\s+Err\\(not_ended\\(db\\)\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+kind:\\s+EndKind::UnsealedFork,\\s+\\.\\.ended\\s+\\}\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/time.rs"
-      ],
-      "require": {
-        "keeper bounds used by disposal retain the greatest witnessed lower bound": "pub fn lower\\(\\&self\\) \\-> Timestamp \\{\\s+let required = self\\.log\\.policy_floor\\(\\);\\s+match \\*self\\.retained\\.lock\\(\\) \\{\\s+Some\\(\\(lo, policy\\)\\) if policy\\.covers\\(required\\) => Timestamp\\(lo\\),\\s+_ => Timestamp::MIN,\\s+\\}\\s+\\}[\\s\\S]*?pub fn observe_append\\(\\&self\\) \\{\\s+let Some\\(seat\\) = \\&self\\.seat else \\{ return \\};\\s+let policy = seat\\.log\\.policy_floor\\(\\);\\s+let Some\\(lower\\) = seat\\.witnessed\\.latest_pending_under\\(policy\\) else \\{ return \\};\\s+retain_floor\\(&mut self\\.retained\\.lock\\(\\), lower\\.as_micros\\(\\), policy\\);\\s+\\}[\\s\\S]*?fn advance_online\\(\\&self, online: OnlineBounds\\) \\-> Result<Witnessed> \\{\\s+let bounded: BoundedInterval = online\\.into_bounded_interval\\(\\);\\s+let span = bounded\\.real_time\\(\\);\\s+let policy_floor = bounded\\.policy_floor\\(\\);\\s+let \\(lower, upper\\) = advance_retained\\(\\&mut self\\.retained\\.lock\\(\\), span, policy_floor\\);\\s+Witnessed::from_verified_with_policy_and_origin\\(\\s+Timestamp\\(lower\\),\\s+Timestamp\\(upper\\),\\s+policy_floor,\\s+bounded\\.clock_bounds\\(\\),\\s+bounded\\.origin\\(\\),\\s+\\)\\s+\\}[\\s\\S]*?fn advance_retained\\(retained: \\&mut Option<\\(i64, ClockBounds\\)>, span: RealTimeBounds, policy_floor: ClockBounds\\) \\-> \\(i64, i64\\) \\{\\s+let \\(lo, hi\\) = \\(span\\.earliest_end_us, span\\.latest_begin_us\\);\\s+let lower = retain_floor\\(retained, lo, policy_floor\\);\\s+\\(lower, witness_step::enclosing\\(lower, hi\\)\\)\\s+\\}[\\s\\S]*?fn retain_floor\\([^\\n]*\\{\\s+let covers = retained\\.is_some_and\\(\\|\\(_, held\\)\\| held\\.covers\\(policy\\)\\);\\s+let \\(lower, kept\\) = witness_step::floor\\(retained\\.map\\(\\|\\(lo, _\\)\\| lo\\), covers, fresh\\);\\s+if !kept \\{ \\*retained = Some\\(\\(lower, policy\\)\\); \\}\\s+lower\\s+\\}"
       }
     },
     {

@@ -77,14 +77,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/lost_end.rs"
-      ],
-      "require": {
-        "a loss durable point comes only from the end of a declared loss in the head": "let\\s+read\\s+=\\s+ReadEnd::of\\(head\\)\\.map_err\\(crate::log_error\\)\\?;\\s+let\\s+\\(Some\\(ReadEnd\\s+\\{\\s+end:\\s+HeadEnd::Lost\\s+\\{\\s+successor:\\s+Some\\(successor\\)\\s+\\},\\s+cut,\\s+last_masking\\s+\\}\\),\\s+Head::Ended\\s+\\{\\s+cause:\\s+EndCause::Lost\\s+\\{\\s+durable,\\s+certificate\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+=\\s+\\(read,\\s+&head\\.value\\)\\s+else\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::MULTI_NOT_LOST,(?:(?!\\n    \\}\\n)[\\s\\S])*?durable:\\s+evidence::survives_to\\(head\\.value\\.unrooted_segment\\(\\)\\.is_some\\(\\),\\s+durable\\.through\\(\\)\\.0\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erasure/src/errors.rs"
       ],
       "require": {

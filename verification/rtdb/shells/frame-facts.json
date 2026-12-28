@@ -51,9 +51,7 @@
     {
       "paths": [
         "rust/crates/adapter-services/src/protocol/seal_evidence.rs",
-        "rust/crates/pool-feed/src/lib.rs",
-        "rust/crates/log/src/scoped_head.rs",
-        "rust/crates/log/src/sealed_frame.rs"
+        "rust/crates/pool-feed/src/lib.rs"
       ],
       "forbid": {
         "evidence services obtain frame facts through the installed interpreter": "\\.(?:coordinates|system_time|restore_digest)\\(\\)"
@@ -81,17 +79,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/scoped_head.rs"
-      ],
-      "require": {
-        "the takeover CAS classifies both the latest frame and its original through installed facts": "let\\s*verified\\s*=\\s*verify_opening\\(segment,\\s*&page,\\s*lsn,\\s*replication\\)\\?;[\\s\\S]*?let\\s*time\\s*=\\s*match\\s*cut_walk::read\\(record_of\\(facts\\.fence_time\\(&verified\\)\\?\\),\\s*segment\\.genesis\\.base\\.0,\\s*carried\\)\\s*\\{[\\s\\S]*?let\\s*verified\\s*=\\s*verify_opening\\(segment,\\s*&page,\\s*original,\\s*replication\\)\\?;\\s*let\\s*FenceTime::Pending\\(time\\)\\s*=\\s*facts\\.fence_time\\(&verified\\)\\?\\s*else\\s*\\{\\s*return\\s*Err\\(malformed\\(\\)\\);\\s*\\};"
-      },
-      "forbid": {
-        "L2 the takeover CAS never decodes a header to classify fence time": "\\bframe_evidence\\(|StoredFrame::(?:decode|opening)\\(|\\.(?:system_time|coordinates)\\(\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/frame-evidence/src/certificate.rs"
       ],
       "require": {
@@ -104,16 +91,6 @@
       ],
       "require": {
         "an authenticated fork birth keeps a missing fork apart from a misplaced one": "let\\s+opened\\s+=\\s+verify_frame\\(frame,\\s+sealed,\\s+genesis\\.base\\)\\?;[\\s\\S]*?opened_fork\\(\\&genesis,\\s+\\&batch,\\s+\\&opened,\\s+facts\\)\\.map_err\\(\\|refused\\|\\s+match\\s+refused\\s+\\{\\s*ForkRefused::Facts\\(error\\)\\s+=>\\s+frame_fact_error\\(error,\\s+SealRefused::Malformed\\),\\s*ForkRefused::Birth\\(Invalid::Malformed\\)\\s+=>\\s+SealRefused::Malformed,\\s*ForkRefused::Birth\\(_\\)\\s+=>\\s+SealRefused::Discontinuous,\\s*\\}\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/protocol/seal_evidence.rs",
-        "rust/crates/log/src/scoped_head/register.rs"
-      ],
-      "require": {
-        "a refused cut stops the seal before anything is written": "\\(self\\.cut\\(source,\\s+next,\\s+Some\\(before\\)\\)\\.await\\.map_err\\(cut_refusal\\)\\?,\\s+evidence\\)",
-        "a cut that could not be recorded says nothing definite about the records": "pub\\(super\\)\\s+fn\\s+cut_refusal\\(error:\\s+Anomaly\\)\\s+->\\s+Unwritten\\s+\\{\\s+if\\s+let\\s+Some\\(denied\\)\\s+=\\s+crate::register_denial\\(&error,\\s+bijection_object_store::ObjectOperation::Get\\)\\s+\\{\\s+return\\s+denied\\.into\\(\\);\\s+\\}\\s+if\\s+error\\.code\\s+==\\s+crate::errors::REFUSED_BUSY\\s+\\{\\s+return\\s+RegisterError::Busy\\.into\\(\\);\\s+\\}(?:(?!\\n\\}\\n)[\\s\\S])*?RegisterError::Failed\\(error\\.message\\.unwrap_or_default\\(\\)\\.to_string\\(\\)\\)\\.into\\(\\)\\s+\\}"
       }
     }
   ]

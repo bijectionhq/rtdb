@@ -40,8 +40,6 @@
         "rust/crates/adapter-services/src/admin/root_admin.rs",
         "rust/crates/cell/src/peer/idle_owner.rs",
         "rust/crates/read-tiers/src/peer_server.rs",
-        "rust/crates/log/src/memory/fixture.rs",
-        "rust/crates/log/src/memory/simulated.rs",
         "rust/crates/unit-store/src/plaintext_cache.rs"
       ],
       "forbid": {
@@ -80,7 +78,9 @@
         "rust/crates/restore-plan/src/**/*.rs",
         "rust/crates/fold-persisted/src/obligations/**/*.rs"
       ],
-      "exclude": ["rust/crates/writer/src/pipeline/tests/**/*.rs"],
+      "exclude": [
+        "rust/crates/writer/src/pipeline/tests/**/*.rs"
+      ],
       "forbid": {
         "a stopped task is told by its kind, never by the text of its panic": "(?:JoinError>\\)[^;]{0,200}?\\|(\\w+)\\|[^;]{0,200}?(?:\\b\\1\\.to_string\\(\\)|\\{\\1[:}]|\\{(?::[^}]*)?\\}[^;]{0,60},\\s*\\1\\b)|(?:\\b\\w*(?:task|driver|handle)\\w*|\\btask\\.0|self\\.0|spawn(?:_blocking)?\\((?:(?!\\n    \\}\\n)[\\s\\S])*?\\})\\)*\\s*\\.await\\s*\\.(?:map_err|unwrap_or_else)\\(\\|(\\w+)\\|[^;]{0,200}?(?:\\b\\2\\.to_string\\(\\)|\\{\\2[:}]|\\{(?::[^}]*)?\\}[^;]{0,60},\\s*\\2\\b)|(?:join_next\\(\\)|\\bErr\\((?:panicked|stopped|joined)\\))[^;]{0,200}?\\b(?:error|panicked|stopped|joined)\\.to_string\\(\\))"
       }

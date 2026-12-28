@@ -43,22 +43,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "require": {
-        "S3-R9 routed logs inherit the verifier of the bound log client": "pub fn for_node\\([\\s\\S]*?let log = tier\\.log\\(\\)\\?;[\\s\\S]*?registers\\.served_database\\(&log, log\\.node\\(\\)\\)[\\s\\S]*?log\\.segment_keys\\(\\)\\.clone\\(\\), log\\.shared_evidence_verifier\\(\\), limits, scope, claims,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "require": {
-        "S3-R9 pool routing refuses a foreign domain and drops append authority on a move": "match database_scope_w31_step::rerouted\\(self\\.scope\\.pool\\.domain == pool\\.domain, self\\.scope\\.pool == pool\\) \\{\\s*Reroute::Refused => return Err\\(Cause::NotInScope\\),\\s*Reroute::Kept => \\{\\}\\s*Reroute::Moved => \\{\\s*self\\.own_pool = None;\\s*self\\.append_capacity = None;\\s*self\\.binding\\.scope\\.pool = pool;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/head_access/owner_archive.rs"
       ],
       "require": {

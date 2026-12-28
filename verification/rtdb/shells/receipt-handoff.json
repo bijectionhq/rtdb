@@ -56,6 +56,14 @@
       "require": {
         "staging appends the mandatory receipt before finalizing the buffer": "(?s)fn stage\\(.*?record: RecordBody<'_>, receipt: ReceiptRow,.*?fn stage_unsettled\\(.*?record: RecordBody<'_>, receipt: ReceiptRow,.*?fn stage_over\\(.*?record: RecordBody<'_>, receipt: ReceiptRow,.*?let rows = RowStep::at\\(buffer\\.staged_events\\(\\)\\);\\s*receipt\\.clone\\(\\)\\.append\\(cut, &mut buffer\\)\\?;\\s*rows\\.after\\([^;]*;\\s*let renewed = renewed_tables\\(before, metadata\\);(?:(?!\\n\\}\\n).)*?\\{ ended = ended\\.iter\\(\\)\\.map\\(named\\)\\.collect\\(\\); \\}(?:(?!\\n\\}\\n).)*?;\\s*let write = buffer\\.stage\\(\\)\\?"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/submit/src/submit.rs"
+      ],
+      "require": {
+        "a kept erase receipt belongs to a request of erases by unit alone": "pub\\s+fn\\s+acknowledges_only\\(\\&self,\\s+submit:\\s+\\&Submit\\)\\s+\\->\\s+bool\\s+\\{\\s+match\\s+self\\s+\\{\\s+Self::Applied\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+page::tells_only_its_cut\\(\\s+submit\\.guards\\.len\\(\\),\\s+submit\\.ops\\.iter\\(\\)\\.all\\(\\|op\\|\\s+op\\.answers\\(Ask::Erase\\)\\),\\s+\\),"
+      }
     }
   ]
 }

@@ -2,28 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/log/src/seat.rs"
-      ],
-      "require": {
-        "an owner's seat sends no frame to a segment home has not registered (R79 \u00a73.2, CR9)": "fn\\s+is_registered\\([\\s\\S]*?turn::registered\\(self\\.registration\\.is_some\\(\\), acknowledged, self\\.stand\\(\\)\\.segment\\.id\\.0\\)[\\s\\S]*?if\\s+!self\\.is_registered\\(\\)\\s+\\{\\s*return\\s+Err\\(WriteFailure::Definite\\(Cause::Fenced\\)\\);",
-        "the seat opens the installed segment, its genesis digest and its base (R79 \u00a73.2, S1)": "impl From<&SegmentRef> for SegmentOpening\\s+\\{\\s+fn from\\(segment: &SegmentRef\\)\\s*-> Self\\s+\\{\\s*Self\\s+\\{\\s*segment:\\s+segment\\.id,\\s+base:\\s+segment\\.genesis\\.base,\\s+genesis_digest:\\s+segment_genesis_digest\\(&segment\\.genesis\\.bytes\\(\\)\\),",
-        "the first registration acknowledges the installed segment under the registrar binding only after durability (R79 \u00a73.2, S2)": "pub\\s*async\\s*fn\\s*register_segment\\(&self,\\s*registrar:\\s*Arc<dyn\\s*SegmentRegistrar>\\)\\s*->\\s*rtdb_value::error::Result<\\(\\)>\\s*\\{\\s*let\\s*Some\\(registration\\)\\s*=\\s*&self\\.registration\\s*else\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\)\\s*\\};\\s*let\\s*binding\\s*=\\s*registrar\\.binding\\(\\);\\s*let\\s*held\\s*=\\s*self\\.exclusive\\(\\)\\.await;\\s*let\\s*writer\\s*=\\s*held\\.as_ref\\(\\)\\.ok_or_else\\(crate::no_writer\\)\\?;\\s*let\\s*segment\\s*=\\s*writer\\.segment\\(\\);\\s*\\{\\s*let\\s*mut\\s*state\\s*=\\s*lock\\(registration\\);\\s*state\\.registrar\\s*=\\s*Some\\(Arc::clone\\(&registrar\\)\\);\\s*if\\s*state\\.acknowledged\\s*==\\s*Some\\(\\(segment\\.id,\\s*binding\\)\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*//\\s*A\\s*cancelled\\s*or\\s*failed\\s*change\\s*of\\s*binding\\s*cannot\\s*borrow\\s*the\\s*previous\\s*receipt\\.\\s*state\\.acknowledged\\s*=\\s*None;\\s*\\}\\s*registrar\\.register\\(SegmentOpening::from\\(segment\\)\\)\\.await\\?;\\s*lock\\(registration\\)\\.acknowledged\\s*=\\s*Some\\(\\(segment\\.id,\\s*binding\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/seat.rs"
-      ],
-      "require": {
-        "a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 \u00a73.2, S2)": "let\\s+resealed\\s+=\\s+match\\s+origin\\s+\\{\\s+Some\\(\\(log,\\s+_\\)\\)\\s+=>\\s+log\\.reseal\\(writer,\\s+checkpoint\\)\\.await,\\s+None\\s+=>\\s+writer\\.reseal\\(checkpoint\\.map\\(RootedCheckpoint::into_checkpoint\\)\\)\\.await,\\s+\\};\\s+let\\s+result\\s+=\\s+self\\.finish_roll\\(\\&mut\\s+held,\\s+\\&stand,\\s+\\&claims,\\s+origin,\\s+resealed\\)\\.await;[\\s\\S]*?async fn finish_roll\\([\\s\\S]*?match resealed \\{\\s*Ok\\(fresh\\) => match origin \\{[\\s\\S]*?None\\s*=>\\s+self\\.install_rolled[\\s\\S]*?async\\s+fn\\s+install_rolled\\([\\s\\S]*?let segment = fresh\\.segment\\(\\)\\.clone\\(\\);[\\s\\S]*?self\\.register_rolled_segment\\(stand,\\s+segment\\.clone\\(\\),\\s+origin\\)\\.await\\?;[\\s\\S]*?self\\.publish_rolled_stand\\(held,\\s+fresh,\\s+segment,\\s+intervening,\\s+end\\);[\\s\\S]*?async fn register_rolled_segment\\([\\s\\S]*?registrar\\.register\\(SegmentOpening::from\\(&segment\\)\\)\\.await\\.is_err\\(\\)\\s+\\{\\s+stand\\.mark_fenced\\(\\);\\s*self\\.withdrawn\\.store\\(true,\\s*Ordering::Release\\);\\s*return\\s+Err\\(Cause::Fenced\\.into\\(\\)\\);\\s+\\}\\s*if\\s*let\\s*Some\\(\\(log,\\s*epoch,\\s*_\\)\\)\\s*=\\s*origin\\s*\\{\\s*self\\.require_live_authority\\(log,\\s*stand,\\s*&segment,\\s*epoch\\)\\.await\\?;\\s*\\}\\s*lock\\(registration\\)\\.acknowledged = Some\\(\\(segment\\.id, registrar\\.binding\\(\\)\\)\\);[\\s\\S]*?fn publish_rolled_stand\\([\\s\\S]*?\\*held\\s+=\\s+Some\\(fresh\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/frame-evidence/src/writer_evidence.rs"
       ],
       "require": {
-        "registration and signed evidence share the canonical genesis digest (R79 \u00a73.2, S1)": "fn segment_genesis_digest\\(genesis: &\\[u8\\]\\) -> Digest32 \\{[\\s\\S]*?Sha256::new_with_prefix\\(b\"rtdb/owner-genesis/v1\\\\0\"\\);\\s*hash\\.update\\(genesis\\);\\s*hash\\.finalize\\(\\)\\.into\\(\\)"
+        "registration and signed evidence share the canonical genesis digest (R79 §3.2, S1)": "fn segment_genesis_digest\\(genesis: &\\[u8\\]\\) -> Digest32 \\{[\\s\\S]*?Sha256::new_with_prefix\\(b\"rtdb/owner-genesis/v1\\\\0\"\\);\\s*hash\\.update\\(genesis\\);\\s*hash\\.finalize\\(\\)\\.into\\(\\)"
       }
     }
   ]

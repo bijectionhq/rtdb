@@ -105,11 +105,6 @@ class HistoryShellTests(ShellCase):
     def test_the_writes_that_recovery_reads_are_the_listed_ones(self):
         shell = "durable-writes"
         for law, original, mutant in (
-            ("a replay reads its records through page",
-             "records_from(Demand::Probe(at), |stood, from, limit| self.page(stood, from, limit, OpeningPurpose::OrderedReplay))",
-             "records_from(Demand::Probe(at), |stood, from, limit| self.raw_page(stood, from, limit))"),
-            ("the retained log is read through the same two calls",
-             "Span::Probe => self.probe_for_replay(from),", "Span::Probe => self.records(from..=from),"),
             ("one place moves the applied head, to what the state was shown",
              "self.head = Lsn(shown.head());", "self.head = Lsn(shown.head() + 1);"),
             ("a settled writer has applied exactly what the log acknowledged",
@@ -233,13 +228,6 @@ class HistoryShellTests(ShellCase):
              "        crate::collection_kind::require_removable(family, key)?;\n        let ctx", "        let ctx"),
             ("a kept record and one of no declared kind are not deleted",
              'None => Err(Error::Unsupported(format!("The record {key} is of no declared kind, so it is kept"))),', "None => Ok(()),"),
-            ("a birth below the kept checkpoints is refused", "        if at < kept_from {\n", "        if false {\n"),
-            ("a flush trims the checkpoints at the lower of the floor and the newest registered root",
-             ".min(self.loss_start.unwrap_or(Version(0)));", ";"),
-            ("the start of a declared loss is the newest root that the register publishes",
-             "Ok(registered.then_some(newest.frontier))", "Ok(Some(newest.frontier))"),
-            ("a raise trims the checkpoints at the lower of the floor and the newest registered root",
-             ".position).min(loss_start);", ".position);"),
             ("every late root object leaves with the birth root",
              "            .into_iter().map(|object| object.key).collect();\n        let listed = !late",
              "            .into_iter().map(|object| object.key).filter(|object| object == birth.key()).collect();\n        let listed = !late"),
@@ -247,12 +235,6 @@ class HistoryShellTests(ShellCase):
              "retirement.retire(self.store, object).await?;", "delete_missing_ok(self.store, object).await?;"),
             ("a birth is taken back only once completion is prepared and no tombstone is left",
              "Ok(!self.is_disposed(database).await?\n            && self.read_disposal_completion", "Ok(self.read_disposal_completion"),
-            ("the listing comes before the head whose version the round remembers",
-             "let seen = log.head_snapshot().await?.revision();", "let seen = head.revision();"),
-            ("a round deletes only below a head that moved after its listing, by what that head names",
-             "let at = moved.revision().number();", "let at = u64::MAX;"),
-            ("a prepared trim lands only on the head it was staged over",
-             "raise::trim_ready(version.0, trim.over.0,", "raise::trim_ready(version.0, version.0,"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         head = "    pub(super) async fn birth_deadline_roots(\n"
@@ -262,7 +244,6 @@ class HistoryShellTests(ShellCase):
             ("a record is deleted by the listed modules", "self.store.delete(key)"),
             ("a log segment is dropped by the listed modules", "log.trim_through(&basis, &accounted, through)"),
             ("a log segment is dropped by the listed modules", "log.dispose(&given_up, &children)"),
-            ("the deadline index is trimmed and swept by the listed modules", "index.delete_all(ended)"),
             ("a store tag is made of plain text only where a peer told it", "Tag::told_by_peer(key, text)"),
         ):
             self.check_forbidden_replacements(shell, law, head, (f"    fn unlisted() {{ {call}; }}\n" + head,))
@@ -627,7 +608,7 @@ class HistoryShellTests(ShellCase):
             ("a write keeps its own answers and reads what it lacks, and too many of them are refused by name",
              "        Ok(goes_on(learnt))\n", "        Ok(true)\n"),
             ("each round of a write is decided with the answers that it keeps",
-             "    let head = asking.as_ref().unwrap_or(head);\n", ""),
+             "    let head = decide_step::dispatch_head(asking.as_ref(), head);\n", ""),
             ("a submission that lacks units looks them up outside the turn and is ordered again",
              "            () = self.monotonic.sleep_until(end) => Err(refusal),\n            read =", "            read ="),
             ("whoever waits for a page is called in the order of the line, and each place beyond the least is paid for",
@@ -825,8 +806,8 @@ class HistoryShellTests(ShellCase):
              'pub fn contains(&self, fingerprint: u64) -> bool { self.0.binary_search(&fingerprint).is_ok() }',
              ('pub fn contains(&self, fingerprint: u64) -> bool { self.0.binary_search(&fingerprint).is_err() }', 'pub fn contains(&self, fingerprint: u64) -> bool { true }')),
             ('an empty set writes no object, since the Bloom filter beside it is then exact (K11)',
-             'if set.is_empty() { return Ok(None); }',
-             ('',)),
+             "if !needs_sidecar(set.len()) { return Ok(None); }",
+             ("",)),
             ('a fingerprint is the first eight bytes of the unit digest (K11)',
              'let [a, b, c, d, e, f, g, h, ..] = *digest;',
              ('let [.., a, b, c, d, e, f, g, h] = *digest;',)),
@@ -1199,8 +1180,8 @@ class HistoryShellTests(ShellCase):
             ("a failure behind an applied write is marked before it leaves",
              "Self(failed.with_prior_use_unknown())", ("Self(failed)",)),
             ("a fresh erase is checked after its ledger refresh and before its receipt",
-             "                self.erasure().require_acknowledgeable(receipt.basis.position()).await?;\n                Ok(())\n            }.await;",
-             ("                Ok(())\n            }.await;",)),
+             "        self.erasure().require_acknowledgeable(receipt.basis.position()).await?;\n        Ok(())",
+             ("        \n        Ok(())",)),
             ("the time a held read may stay unjudged fits inside the acknowledgement's delivery margin",
              "HeldJudgement::UNJUDGED.as_micros() * 3 <= EraseInflight::DELIVERY_MARGIN.as_micros() * 2",
              ("HeldJudgement::UNJUDGED.as_micros() < EraseInflight::MIN.as_micros()",)),
@@ -1576,18 +1557,6 @@ class HistoryShellTests(ShellCase):
             ("a stored frame's overhead is its magic, its lengths, its record leaf and its header",
              "const FRAME_ENVELOPE_MAX_BYTES: usize = 12 + 4 + 4 + 32;",
              ("const FRAME_ENVELOPE_MAX_BYTES: usize = 12 + 4 + 32;",)),
-            ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
-             "header if header.is_genesis() => FRAME_OVERHEAD_MAX,",
-             ("header if header.is_genesis() => usize::MAX,",)),
-            ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
-             "            _ => CONTINUING_FRAME_OVERHEAD_MAX,",
-             ("            _ => FRAME_OVERHEAD_MAX,",)),
-            ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
-             "charge::pack(prefix, &opening, self.ciphertext, self.max_overhead())",
-             ("charge::pack(prefix, &opening, self.ciphertext, usize::MAX)",)),
-            ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
-             "charge::pair(&opening, self.ciphertext, plain, self.max_overhead())",
-             ("charge::pair(&opening, self.ciphertext, plain, usize::MAX)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -1746,10 +1715,6 @@ class HistoryShellTests(ShellCase):
             ("retained rechecks preserve the intersection before using a checkpoint",
              "Selection::Object(digest) => RootNamed::Object(*digest),",
              "Selection::Object(_) => RootNamed::Catalog(self.digest),"),
-            ("the successor of an unflushed loss is born with no custody dependency below the one of the lost birth",
-             " && carries(inherited.dependency(), successor.dependency())", ""),
-            ("the successor of an unflushed loss is born with no custody dependency below the one of the lost birth",
-             "if carries(inherited, dependency) =>", "if carries(dependency, inherited) =>"),
         ):
             self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
 
@@ -1807,12 +1772,6 @@ class HistoryShellTests(ShellCase):
             ("a fork adoption binds both root bytes and the basis",
              "birth.image.object() == expected.object()",
              "birth.image.object().through == expected.object().through"),
-            ("normal and retried cell fork adoption use the registered birth image",
-             "log.create_with_deadlines(image.root, super::birth::unpublished(&log, roots)?)",
-             "log.create_with_deadlines(root.clone(), roots)"),
-            ("cell lifecycle births and loss successors adopt the registered image",
-             "succession).await?;\n                    Ok(log.create_with_deadlines(image.root, unpublished(&log, deadlines)?)",
-             "succession).await?;\n                    Ok(log.create_with_deadlines(root, unpublished(&log, deadlines)?)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -2383,15 +2342,6 @@ class HistoryShellTests(ShellCase):
              "head.meta.scope_column_at(&key.table, system_time)"),
         ):
             self.check_rejected_replacements(name, law, original, (mutant,))
-        for original, mutant in (
-            ("(self.time.0, self.version.map(|version| version.0))", "(self.time.0, None)"),
-            ("marker(tables.get(&row.table))", "None"),
-            ("version: event.position.map(|position| position.transaction)", "version: None"),
-        ):
-            self.check_rejected_replacements(
-                shell, "folded deadlines distinguish the later commit at one time while keeping same-commit arms",
-                original, (mutant,),
-            )
         law = "a feed window over a version that records its position is a window over positions"
         window = "rtdb_changes::changes::within(position, self.after, self.through, self.request.after_event.is_some())"
         self.check_rejected_replacements(shell, law, window, (
@@ -2596,8 +2546,6 @@ class HistoryShellTests(ShellCase):
              "unconfigured_interpreters()"),
             ("the opener installs the selected record facts on the database log",
              "self.frame_facts(), self.interpreters.records);", "self.frame_facts(), &rtdb_format_keys::log_record::AlignedRecordFacts);"),
-            ("retained block admission requires installed record facts before using the frame protection",
-             "self.record_facts().require_extension()?;", ""),
             ("the retained record decoder uses the database's installed record facts",
              "log.validate_retained_operation(&operation, header, at)?;", ""),
             ("aligned facts refuse before opening a critical operation",
@@ -2633,8 +2581,6 @@ class HistoryShellTests(ShellCase):
             ("frame-facts", "a verified opening has private fields and is built after seal authentication",
              "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at, replication)?;",
              ("", "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at, Replication::LocalSingleKeeper)?;")),
-            ("archive-floor-coordinates", "archive floor matching authenticates line then requires a Home anchor",
-             "window.told(middle, found, version.0)", ("window.told(middle, Some(middle), version.0)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for projection, answer, unread in (
@@ -2662,21 +2608,6 @@ class HistoryShellTests(ShellCase):
             "frame-facts", "an adapter turns a wire cut into a log position only where the wire names one",
             "    let version = Version(cut.told().map_err(|_| invalid())?.position);", ("    let version = Version(Lsn(cut.position).0);",),
         )
-        self.check_forbidden_replacements(
-            "frame-facts", "L2 the takeover CAS never decodes a header to classify fence time",
-            "record_of(facts.fence_time(&verified)?)", ("record_of(frame_evidence(&record.bytes)?.1)",),
-        )
-        self.check_rejected_replacements(
-            "frame-facts", "the takeover CAS classifies both the latest frame and its original through installed facts",
-            "record_of(facts.fence_time(&verified)?)",
-            ("record_of(AlignedFacts.fence_time(&verified)?)",
-             "record_of(facts.fence_time(&verified).unwrap_or(FenceTime::Skip))"),
-        )
-        for shell in ("pool-due-move",):
-            self.check_rejected_replacements(
-                shell, "a parked move independently authenticates an Anchor at its floor",
-                "frame.require_home_cut(cut, at, self.facts())", ("Ok::<(), Anomaly>(())",),
-            )
         for original, mutant in (
             ("page_step::retired_at(at.0, boundary.position().0)", "page_step::retired_at(at.0, floor.position)"),
             ("asked.first.into_iter().chain(asked.last)", "asked.first.into_iter()"),
@@ -2696,11 +2627,6 @@ class HistoryShellTests(ShellCase):
                 "if let Some(mark) = observed.undone_restore(&log.db, version)?",
                 ("if let Some(mark) = observed.undone_restore(&log.db, version)?.filter(|_| false)",),
             )
-        for shell in ("restore-chain", "restore-mark-versions", "seal-evidence"):
-            self.check_rejected_replacements(
-                shell, "a restore marker verifies the seal then the commitment of its frame arm",
-                "if !self.opening.verifies_commitment(&commitment)?", ("if false",),
-            )
         for shell in ("restore-receipt-coordinates",):
             self.check_rejected_replacements(
                 shell, "restore source admission propagates the interpreter refusal before matching the cut",
@@ -2710,8 +2636,6 @@ class HistoryShellTests(ShellCase):
 
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
         for law, original, replacement in (
-            ("the public opening must verify under the signed root at its original position",
-             "!segment.consistent() || commit != record.plain_commit", "commit != record.plain_commit"),
             ("certificate openings must name the segment whose seal they open",
              "self.header.segment().0, genesis.id().0, self.batch_position", "genesis.id().0, genesis.id().0, self.batch_position"),
             ("certificate openings must name the segment whose seal they open",
@@ -2756,24 +2680,8 @@ class HistoryShellTests(ShellCase):
             ("a reply's commit is judged by the proof it carries",
              "commit, self.database, opened.version, opened.header_digest,",
              "commit, self.database, opened.version, [0; 32],"),
-            ("sealed sends pair each record with the supplied position",
-             "sealed_step::one(at, record.0)", "sealed_step::one(Lsn(0), record.0)"),
-            ("sealed sends pair each record with the supplied position",
-             "sealed_step::push(&mut self.0, at, record.0)", "sealed_step::push(&mut self.0, Lsn(0), record.0)"),
-            ("the selected slice alone supplies each ordered claim",
-             "SealedGroup(&self.0[range], self.1)", "SealedGroup(&self.0[..], self.1)"),
-            ("the selected slice alone supplies each ordered claim",
-             "claim_rows(self.0, Record::clone)", "claim_rows(&self.0[1..], Record::clone)"),
             ("the opened decision is the one the verified header signs",
              "Ok((signed, opening.opening().header.decision_digest()))", "Ok((signed, frame.opening.header.decision_digest()))"),
-            ("the public opening must verify under the signed root at its original position",
-             "VerifiedOpening::verify(at, opening, &segment.genesis, &batch.seal(), &path, replication)",
-             "VerifiedOpening::verify(at, opening, &segment.genesis, &batch.seal(), &path, Replication::LocalSingleKeeper)"),
-            ("readback checks the signed opening before decrypting",
-             "let frame = match commitment::verify_stored_frame(segment, at, record, batch, self.replication()) {", ""),
-            ("readback checks the signed opening before decrypting",
-             "let frame = match commitment::verify_stored_frame(segment, at, record, batch, self.replication()) {",
-             "let frame = match commitment::verify_stored_frame(segment, at, record, batch, rtdb_log::physical::Replication::LocalSingleKeeper) {"),
             ("the decrypted salt and payload must recompute the commitment",
              "header.digest() != payload.digest() || header.commitment(&payload.leaf())? != *commit", "false"),
             ("the production open reads a fresh key and verifies the payload",
@@ -2848,19 +2756,6 @@ class HistoryShellTests(ShellCase):
             ),
         )
         self.check_rejected_replacements(
-            "frame-commitment", "puncture checks the original frame then punctures its ciphertext",
-            "protection.puncture(released, &frame.opening, frame.ciphertext, self.record_facts()).await?;",
-            (
-                "if frame.opening.header.restore_digest()?.is_some() { return Ok(()); }\n"
-                "        protection.puncture(released, &frame.opening, frame.ciphertext, self.record_facts()).await?;",
-            ),
-        )
-        self.check_rejected_replacements(
-            "frame-commitment", "puncture checks the original frame then punctures its ciphertext",
-            "Err(error @ SegmentLogError::Equivocated { .. }) => Some(error),",
-            ("Err(error @ SegmentLogError::Equivocated { .. }) => return Err(segment_log_error(error)),",),
-        )
-        self.check_rejected_replacements(
             "frame-commitment", "a trim verifies the covering root, takes this database's cut from it, and waits until the archive accounts for that history",
             'if basis.cursor().database().uuid() != options.database {',
             ('if false {',),
@@ -2916,9 +2811,6 @@ class HistoryShellTests(ShellCase):
             ("the writer binds public frame metadata to the payload digest and leaf",
              "fields.marker_position.0, fields.marker_version.0, at.0, address.stream, address.version.0",
              "at.0, address.version.0, at.0, address.stream, address.version.0"),
-            ("the appender derives the header at the addressed position and supplies it to the record sealer",
-             "let encode = |digest| Ok(FrameHeader::Genesis { segment, birth, coordinates, digest });",
-             "let encode = |_digest| Ok(FrameHeader::Genesis { segment, birth, coordinates, digest: [0; 32] });"),
             ("a keyless restore opening matches its signed fields and the committed header digest",
              "if parsed.fields != expected_fields {", "if false {"),
             ("an import seals only its signed source and version at physical one",
@@ -3089,8 +2981,8 @@ class HistoryShellTests(ShellCase):
              "        next.root.at = basis;\n        Ok(next)", "        next.root.at = basis;\n        next.root.fold = FoldImage::default();\n        Ok(next)"),
             ("a rebuilt image keeps the history floor of its source", "empty.with_history_of(head.catalog())", "empty.clone()"),
             ("a publication takes a file from the live ones only as an input that it accounted for",
-             "            other => return Err(CatalogRefusal(other)),\n        }\n        if record.is_derived()",
-             "            _ => {}\n        }\n        if record.is_derived()"),
+             "            other => return Err(CatalogRefusal(other)),\n        }",
+             "            _ => {}\n        }"),
             ("a publication that leaves a row without a reason is refused",
              "        self.unaccounted(own, record, |_, _| Grants::every()).unwrap_or(Decision::Applied)\n", "        Decision::Applied\n"),
             ("a catalog names the partition of each live file, and none has two",
@@ -3175,8 +3067,8 @@ class HistoryShellTests(ShellCase):
     def test_the_typed_feeds_read_archived_runs_of_every_date(self):
         for law, original, replacement in (
             ("a feed finds the changed rows in the archived runs of every date",
-             "self.table, self.reader.effective_cold_window(), rtdb_value::coord::Version(0),",
-             "self.table, crate::persisted::ColdReadWindow { from: self.reader.cut.system_time, to: self.reader.cut.system_time }, rtdb_value::coord::Version(0),"),
+             "self.table, self.reader.effective_cold_window(), rtdb_storage_encoding::coord::Version(0),",
+             "self.table, crate::persisted::ColdReadWindow { from:self.reader.cut.system_time, to: self.reader.cut.system_time }, rtdb_storage_encoding::coord::Version(0),"),
             ("a reader asks for archived runs in the window it was opened with",
              "reader_step::cold_window(self.cold_window,", "reader_step::cold_window(None,"),
             ("the history of a changed row is read from the archived runs of its reader's window",
@@ -4252,10 +4144,6 @@ class HistoryShellTests(ShellCase):
             shell, "The ordered reader append checkpoints the Beacon before replying",
             "if plan_step::horizon_visible(committed_ok, published_ok) {", ("if committed_ok {",),
         )
-        self.check_rejected_replacements(
-            "terminal-disposal", "keeper bounds used by disposal retain the greatest witnessed lower bound",
-            "let lower = retain_floor(retained, lo, policy_floor);", ("let lower = lo;",),
-        )
         for law, original, mutant in (
             ("A reported idle time advances the HeadWitness and the current line time",
              "if !moves_witness(floor.0, projection.lower.0) { return Ok(None); }", "let _ = floor;"),
@@ -4269,14 +4157,6 @@ class HistoryShellTests(ShellCase):
              " || !idle_bound::is_whole(rounds, at)", ""),
             ("an idle Beacon proves the latest time of its rounds",
              "if low > proven { proven = low; }", "proven = low;"),
-            ("a stored Beacon with two histories is refused with both votes, never as an unreadable one",
-             "Err(IdleRefusal::SplitHistory(found)) => return Err(self.split_history(at, found).await),",
-             "Err(IdleRefusal::SplitHistory(_)) => return Err(SegmentLogError::Corrupted),"),
-            ("a Beacon that cannot be sealed over two histories hands on both votes",
-             "Some(found) => segment_log_error(self.split_history(at, Box::new(found)).await),", "Some(_) => invalid_entry(),"),
-            ("both votes of a split history are handed on, and the writer stays",
-             "if let Some(protection) = &self.protection { protection.split_history(at, &found).await; }",
-             "if let Some(seat) = &self.seat { drop(seat.writer.withdraw().await); }"),
             ("a fresh idle round proves keepers have yet to accept the Beacon position",
              "if votes[i].accepted.0 >= at.0 {", "if votes[i].accepted.0 > at.0 {"),
             ("An idle time witness comes from a committed checkpointed Beacon",

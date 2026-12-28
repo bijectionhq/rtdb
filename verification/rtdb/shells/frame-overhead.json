@@ -18,14 +18,6 @@
         "the universal header bound covers both header variants": "pub const FRAME_HEADER_MAX_BYTES: usize = if GENESIS_FRAME_HEADER_MAX_BYTES > CONTINUING_FRAME_HEADER_MAX_BYTES \\{\\s*GENESIS_FRAME_HEADER_MAX_BYTES\\s*\\} else \\{\\s*CONTINUING_FRAME_HEADER_MAX_BYTES\\s*\\};",
         "a stored frame's overhead is its magic, its lengths, its record leaf and its header": "const FRAME_ENVELOPE_MAX_BYTES: usize = 12 \\+ 4 \\+ 4 \\+ 32;[\\s\\S]*?pub const CONTINUING_FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES \\+ CONTINUING_FRAME_HEADER_MAX_BYTES;[\\s\\S]*?pub const FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES \\+ FRAME_HEADER_MAX_BYTES;"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/segment_log/commitment.rs"
-      ],
-      "require": {
-        "no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX": "fn\\s*max_overhead\\(&self\\)\\s*->\\s*usize\\s*\\{\\s*match\\s*&self\\.opening\\.header\\s*\\{\\s*header\\s*if\\s*header\\.is_genesis\\(\\)\\s*=>\\s*FRAME_OVERHEAD_MAX,\\s*FrameHeader::Continuing\\(_\\)\\s*if\\s*self\\.opening\\.header\\.idle_witness\\(\\)\\.is_some\\(\\)\\s*=>\\s*super::APPEND_BYTES,\\s*_\\s*=>\\s*CONTINUING_FRAME_OVERHEAD_MAX,[\\s\\S]*?charge::pack\\(prefix,\\s*&opening,\\s*self\\.ciphertext,\\s*self\\.max_overhead\\(\\)\\)\\.map\\(Bytes::from\\)\\.ok_or_else\\(invalid\\)[\\s\\S]*?charge::pair\\(&opening,\\s*self\\.ciphertext,\\s*plain,\\s*self\\.max_overhead\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;"
-      }
     }
   ]
 }

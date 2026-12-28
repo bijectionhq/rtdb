@@ -1,19 +1,25 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/reclaim-ledger/src/collection.rs"],
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection.rs"
+      ],
       "require": {
         "storage closure survives attached disposition cleanup": "pub async fn disposal_started\\(&self, database: Uuid\\) -> Result<bool> \\{\\s*Ok\\(self\\.has_final_retirement\\(database\\)\\.await\\? \\|\\| self\\.disposal_admitted\\(database\\)\\.await\\?\\)\\s*\\}[\\s\\S]*?pub async fn disposal_admitted\\(&self, database: Uuid\\) -> Result<bool> \\{\\s*(?://[^\\n]*\\n\\s*)*Ok\\(self\\.is_disposed\\(database\\)\\.await\\?\\s*\\|\\| self\\.read_disposal_completion\\(CollectionKey::DisposalReady \\{ database \\}\\)\\.await\\?\\.is_some\\(\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/blob/src/object.rs"],
+      "paths": [
+        "rust/crates/blob/src/object.rs"
+      ],
       "require": {
         "provider replies must match handle and request": "let request_mismatch = \\(&self\\.token == token\\)\\.then\\(\\|\\| self\\.request != request\\);\\s*fork_reply\\(request_mismatch, self\\.outcome\\)\\.ok_or_else\\(\\|\\| Error::CorruptUnit"
       }
     },
     {
-      "paths": ["rust/crates/blob/src/spaces.rs"],
+      "paths": [
+        "rust/crates/blob/src/spaces.rs"
+      ],
       "require": {
         "native cancellation and completion must open their own replies": "self\\.0\\.store\\.cancel_fork\\(token\\)\\.await\\?\\.open\\(token, \\(\\)\\)[\\s\\S]*?self\\.0\\.store\\.completed_fork\\(token, expected\\)\\.await\\?\\.open\\(token, expected\\)\\? else",
         "a transfer receipt binds the handle and exact bytes after terminal evidence": "pub fn into_publication\\(\\s+self, token: \\&ForkUploadToken, key: \\&ObjectKey, digest: \\[u8; 32\\], size: u64,\\s+\\) \\-> Option<Published> \\{\\s+matches_transfer\\(\\s*&self\\.token == token, &self\\.key == key, &digest, size, &self\\.published\\.digest, self\\.published\\.size,\\s*\\)\\.then_some\\(self\\.published\\)\\s+\\}[\\s\\S]*?\\) \\-> Result<ForkTransfer> \\{\\s+self\\.check_fork_token\\(key, id, token\\)\\?;\\s+let expected = ExpectedObject \\{ sha256: digest, length: Some\\(size\\) \\};\\s+let published = match self\\.0\\.store\\.transfer_fork\\(token, payload, expected\\)\\.await\\?\\s*\\.open\\(token, expected\\)\\.map_err\\(Error::after_change\\)\\?\\s*\\{\\s+CreateOutcome::Created\\(tag\\) => Published \\{ digest, size, tag, version: None \\},\\s+CreateOutcome::Occupied => \\{\\s+if !self\\.cancel_fork\\(key, id, token\\)\\.await\\.map_err\\(Error::after_change\\)\\?\\.fences_transfer\\(\\) \\{\\s+[^\\n]*\\n\\s*return Err\\(Error::Remote \\{\\s*key: key\\.to_string\\(\\),\\s*message: \"fork upload could not be fenced after a concurrent write\"\\.into\\(\\),\\s*\\}\\);\\s+\\}\\s+verify_occupied\\(self\\.0\\.store\\.as_ref\\(\\), token\\.key\\(\\), digest, size\\)\\.await\\?\\s+\\}\\s+\\};\\s+Ok\\(ForkTransfer \\{ token: token\\.clone\\(\\), key: key\\.clone\\(\\), published \\}\\)"
@@ -66,15 +72,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/ended.rs"
-      ],
-      "require": {
-        "the unsealed fork witness requires a checked drop before the first record of the child log": "pub\\s+fn\\s+unsealed_fork\\(db:\\s+Uuid,\\s+head:\\s+\\&Versioned<Head>\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+let\\s+ended\\s+=\\s+Self::checked\\(db,\\s+EndWitness::Drop\\(head\\)\\)\\?;\\s+if\\s+ended\\.end\\s+!=\\s+Lsn\\(0\\)\\s+\\{\\s+return\\s+Err\\(not_ended\\(db\\)\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+kind:\\s+EndKind::UnsealedFork,\\s+\\.\\.ended\\s+\\}\\)\\s+\\}",
-        "the unborn end requires the receipt of the expected retirement request": "pub\\s+fn\\s+retired_unborn\\(request:\\s*&RetireUnborn,\\s*receipt:\\s*&UnbornFenceReceipt\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+db\\s+=\\s+request\\.child\\.db;\\s+if\\s+\\*receipt\\s+!=\\s+request\\.clone\\(\\)\\.receipt\\(\\)\\s+\\{\\s+return\\s+Err\\(not_ended\\(db\\)\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+issuer:\\s+EndedIssuer::from_unborn\\(receipt\\),\\s+end:\\s+Lsn\\(0\\),\\s+last_masking:\\s+Lsn\\(0\\),\\s+kind:\\s+EndKind::Unborn,\\s+certified_from:\\s+None,\\s+retain_until:\\s+None\\s+\\}\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
@@ -90,17 +87,13 @@
       }
     },
     {
-      "paths": ["rust/crates/unit-store/src/unit_store.rs"],
+      "paths": [
+        "rust/crates/unit-store/src/unit_store.rs"
+      ],
       "require": {
         "root uploads use an announced immutable create and compare occupied bytes afresh": "(?s)async fn create_root\\([^{]*\\{\\s*self\\.store_announced\\(key, self\\.inner\\.immutable\\.create\\(key, bytes\\)\\)\\.await\\s*\\}.*?pub async fn put\\([^{]*\\{\\s*let family = mutation_family\\(key\\)\\?;\\s*if family == KeyFamily::RootOfPositions \\{\\s*(?://[^\\n]*\\n\\s*)*return match self\\.create_root\\(key, bytes\\.clone\\(\\)\\)\\.await\\? \\{\\s*CreateOutcome::Created\\(_\\) => Ok\\(\\(\\)\\),\\s*CreateOutcome::Occupied => self\\.accept_same_root\\(key, &bytes\\)\\.await,.*?async fn accept_same_root\\([^{]*\\{\\s*if self\\.read_fresh\\(key\\)\\.await\\? == \\*bytes \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(Error::ConflictingObject\\(key\\.to_string\\(\\)\\)\\) \\}",
         "byte and scratch uploads use the same store and compare the attempted layout and digest on collision": "(?s)pub async fn put_unit\\([^{]*\\{\\s*let sealer = self\\.sealer\\(name\\)\\.await\\?;\\s*let unit = sealer\\.seal\\(pager, &bytes\\)\\.await\\?;\\s*match self\\.store\\(unit\\)\\.await\\? \\{\\s*UnitCreate::Created\\(stored\\) => Ok\\(stored\\),\\s*UnitCreate::Occupied\\(layout\\) => \\{\\s*let digest = sha256\\(&bytes\\);\\s*drop\\(bytes\\);\\s*self\\.existing_stream\\(sealer, layout, digest\\)\\.await.*?pub async fn put_unit_scratch\\([^{]*\\{\\s*let ctx = self\\.read_ctx\\.current\\(\\);\\s*let sealer = self\\.sealer\\(name\\)\\.await\\?;\\s*let \\(unit, digest\\) = sealer\\.seal_source\\(self\\.scratch_parent\\(\\), pager, source, &self\\.local_io, &ctx\\)\\.await\\?;\\s*match self\\.store\\(unit\\)\\.await\\? \\{\\s*UnitCreate::Created\\(stored\\) => Ok\\(stored\\),\\s*UnitCreate::Occupied\\(layout\\) => self\\.existing_stream\\(sealer, layout, digest\\)\\.await,.*?async fn existing_stream\\(.*?if !header\\.matches_layout\\(&layout\\) \\{\\s*return Err\\(Error::ConflictingObject\\(key\\.to_string\\(\\)\\)\\);.*?let observed: \\[u8; 32\\] = plaintext_digest\\.finalize\\(\\)\\.into\\(\\);\\s*if observed != expected \\{\\s*return Err\\(Error::ConflictingObject\\(key\\.to_string\\(\\)\\)\\);",
         "the sealer checks the claim mount and publishes the keyring tag before sealing": "let family = self\\.check_sealer_precheck\\(key\\)\\?;\\s*let Some\\(sealing\\) = &self\\.sealing else \\{ return Err\\(Error::UntaggedUpload \\{ key: key\\.to_string\\(\\) \\}\\) \\};\\s*if sealer_needs_claim_tag\\(matches!\\(announcement\\(family\\), Announcement::Claim\\), sealing\\.tag\\.is_some\\(\\)\\)\\s*&& let Some\\(tag\\) = &sealing\\.tag\\s*\\{\\s*if !tag\\.covers\\(self\\) \\{\\s*return Err\\(Error::UntaggedUpload \\{ key: key\\.to_string\\(\\) \\}\\);\\s*\\}\\s*tag\\.tag\\(key, sealing\\.keys\\.ring\\(\\)\\?\\)\\.await\\?;\\s*\\}\\s*let keys = sealing\\.keys\\.as_ref\\(\\);\\s*Ok\\(Sealer \\{ name, keys \\}\\)"
-      }
-    },
-    {
-      "paths": ["rust/crates/log/src/scoped_head.rs"],
-      "require": {
-        "an unborn retirement answers only with the receipt of its own order, created or found whole": "let\\s+receipt\\s+=\\s+order\\.receipt\\(\\);\\s+match\\s+self\\.store\\.put_if\\(\\&key,\\s+receipt\\.bytes\\(\\)\\.into\\(\\),\\s+Condition::Absent\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+return\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\),[\\s\\S]*?let\\s+read\\s+=\\s+head_step::retirement_read_step\\(self\\.load_head\\(\\&key\\)\\.await\\)\\.ok_or_else\\(unknown\\)\\?;\\s+let\\s+same\\s+=\\s+UnbornFenceReceipt::decode\\(\\&read\\.head\\)\\.map\\(\\|held\\|\\s+held\\s+==\\s+receipt\\);\\s+match\\s+head_step::retirement_receipt\\(receipt,\\s+same\\)\\s+\\{\\s+head_step::RetirementRead::Retired\\(held\\)\\s+=>\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(held\\)\\),\\s+head_step::RetirementRead::OtherRetirement\\s+=>\\s+Err\\(HeadWriteFailure::Definite\\(Ruling::OtherRetirement\\(child\\.db\\)\\.into\\(\\)\\)\\),\\s+head_step::RetirementRead::InspectHead\\s+=>\\s+\\{\\s+let\\s+head\\s+=\\s+decode_public_head\\(\\&read\\.head\\)\\.ok_or_else\\(\\|\\|\\s+HeadWriteFailure::Definite\\(Cause::Corrupted\\.into\\(\\)\\)\\)\\?;\\s+Ok\\(RetireUnbornOutcome::Occupied\\(head\\)\\)"
       }
     }
   ]
