@@ -10939,7 +10939,7 @@ rust/crates/embedded/src/database.rs	decide	shell	attempts, opens again in place
 rust/crates/embedded/src/database.rs	draw	shell	fills an array from the entropy of the host
 rust/crates/embedded/src/database.rs	erase_through	shell	reclaims the history up to the erase, then runs a checkpoint that is due
 rust/crates/embedded/src/database.rs	erase_work	shell	Projects each ErasureState to its matching Progress variant and passes the result to database_w47_step::erase_pending.
-rust/crates/embedded/src/database.rs	excludes	shell	asks the log about the claim of an uncertain submission; only a refusal excludes it
+rust/crates/embedded/src/database.rs	excludes	shell	Asks the log about an uncertain claim, projects the settlement for database_w40_step::excludes_append and wraps declared loss.
 rust/crates/embedded/src/database.rs	failed	shell	names what each failure says of the decision for database_w40_step
 rust/crates/embedded/src/database.rs	fmt	shell	writes one fixed text or the text of the held error for each variant
 rust/crates/embedded/src/database.rs	from	shell	turns the failure of a lower layer into its own variant; database_w33_step::is_in_use tells an error of a database in use

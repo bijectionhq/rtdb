@@ -18,6 +18,7 @@
   ],
   "required_functions": {
     "proof::database_w40_step::asks_again": "rust/crates/embedded/src/database/database_w40_step.rs",
+    "proof::database_w40_step::excludes_append": "rust/crates/embedded/src/database/database_w40_step.rs",
     "proof::database_w40_step::replaces_first": "rust/crates/embedded/src/database/database_w40_step.rs",
     "proof::session_w40_step::answers_times": "rust/crates/embedded/src/session/session_w40_step.rs",
     "proof::session_w40_step::continues_commit": "rust/crates/embedded/src/session/session_w40_step.rs",
@@ -220,6 +221,40 @@
         {
           "file": "rust/crates/log/src/refusal/refusal_w40_step.rs",
           "function": "told_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-database-unsettled": {
+      "defect": "Treats an unreadable claim as a permanent refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w40_step.rs",
+          "find": "Ok(Settlement::Held | Settlement::Unknown) | Err(_) => Ok(false),",
+          "replace": "Ok(Settlement::Held | Settlement::Unknown) => Ok(false),\n        Err(_) => Ok(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w40_step.rs",
+          "function": "excludes_append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-database-loss": {
+      "defect": "Retries a submission after declared loss instead of returning the loss evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w40_step.rs",
+          "find": "Ok(Settlement::DeclaredLoss(loss)) => Err(loss),",
+          "replace": "Ok(Settlement::DeclaredLoss(_)) => Ok(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w40_step.rs",
+          "function": "excludes_append",
           "category": "postcondition not satisfied"
         }
       ]

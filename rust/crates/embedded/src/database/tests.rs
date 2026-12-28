@@ -21,6 +21,19 @@ fn decide(database: &mut Standalone, request: &Submit) -> Decided {
 fn existing(config: EmbeddedConfig) -> EmbeddedConfig { EmbeddedConfig { when_absent: WhenAbsent::Refuse, ..config } }
 
 #[test]
+fn an_undecided_retry_can_replace_a_doubt_only_after_refusal() {
+    use super::database_w40_step::{Failed, Settlement, excludes_append, replaces_first};
+
+    for settlement in [Ok(Settlement::Held), Ok(Settlement::Unknown), Err(())] {
+        let excluded = excludes_append::<u8, _>(settlement).unwrap();
+        assert!(!replaces_first(Failed::Undecided, excluded));
+    }
+    let excluded = excludes_append::<u8, ()>(Ok(Settlement::Refused)).unwrap();
+    assert!(replaces_first(Failed::Undecided, excluded));
+    assert_eq!(excludes_append::<u8, ()>(Ok(Settlement::DeclaredLoss(7))), Err(7));
+}
+
+#[test]
 fn an_unproven_erase_still_needs_work() {
     use rtdb_storage_encoding::coord::{Cut, TimedCut};
     use rtdb_typed_model::purge::{ErasureState, MissingLine};

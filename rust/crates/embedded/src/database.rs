@@ -27,7 +27,7 @@ mod database_w40_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_w47_step;
 use database_w33_step::Opening;
-use database_w40_step::Failed;
+use database_w40_step::{Failed, Settlement};
 use database_w47_step::Progress;
 
 /// Separates the name that a key gives its database from every other hash of the key.
@@ -442,12 +442,13 @@ impl Standalone {
     /// Whether the log excluded the append of an uncertain submission, or the declared loss that ended the database.
     fn excludes(&self, first: &SubmitError) -> Result<bool, SubmitError> {
         let SubmitError::Unknown(claim) = first else { return Ok(false) };
-        match self.settle(claim) {
-            Ok(Settled::DeclaredLoss(loss)) => Err(SubmitError::DeclaredLoss(loss)),
-            Ok(Settled::Refused(_)) => Ok(true),
-            // An image that covers the decision took the frame of the claim. The retry identity still answers.
-            Ok(Settled::Held(_) | Settled::Unknown(_)) | Err(_) => Ok(false),
-        }
+        let settled = self.settle(claim).map(|answer| match answer {
+            Settled::Held(_) => Settlement::Held,
+            Settled::Refused(_) => Settlement::Refused,
+            Settled::Unknown(_) => Settlement::Unknown,
+            Settled::DeclaredLoss(loss) => Settlement::DeclaredLoss(loss),
+        });
+        database_w40_step::excludes_append(settled).map_err(SubmitError::DeclaredLoss)
     }
 
     fn stopped(&self) -> bool { database_w33_step::reopens(self.running.as_ref().map(|running| running.local.stopped())) }

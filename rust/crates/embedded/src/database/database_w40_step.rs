@@ -21,6 +21,14 @@ pub(super) enum Failed {
     Undecided,
 }
 
+/// Settlement of the first claim, retaining the terminal evidence for the caller.
+pub(super) enum Settlement<L> {
+    Held,
+    Refused,
+    Unknown,
+    DeclaredLoss(L),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -42,6 +50,21 @@ pub(super) fn asks_again(failed: Failed, stopped: bool) -> bool {
     match failed {
         Failed::Unknown | Failed::Storage => stopped,
         Failed::Settled | Failed::Undecided => false,
+    }
+}
+
+/// Only a permanent refusal lets an undecided retry displace the first failure.
+/// A checkpoint can make the original claim unreadable even though its retry identity still answers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Ok(true)) <==> settled == Ok(Settlement::Refused),
+    (out == Ok(false)) <==> (settled is Err || settled == Ok(Settlement::Held) || settled == Ok(Settlement::Unknown)),
+    settled matches Ok(Settlement::DeclaredLoss(loss)) ==> out == Err(loss),
+))]
+pub(super) fn excludes_append<L, E>(settled: Result<Settlement<L>, E>) -> Result<bool, L> {
+    match settled {
+        Ok(Settlement::Refused) => Ok(true),
+        Ok(Settlement::DeclaredLoss(loss)) => Err(loss),
+        Ok(Settlement::Held | Settlement::Unknown) | Err(_) => Ok(false),
     }
 }
 
