@@ -34,7 +34,7 @@ A process that counts keepers' answers for the lost segment without having verif
 `LossCertificate` may count a named member's store that returned with its old disk. No premise says this does not
 happen. RTDB's readers of an unended tail are the writer, installing what a quorum acknowledged, and the followed
 database's replica (`rtdb_database::replica::Replica`): before either serves a position, its claim is a record of the
-node's served log (Rust `rtdb_log::served::ledger::ServedRecord`, `rtdb_served::served::journal::ServedLog`, held by
+node's served log (Rust `rtdb_log::served::ledger::ServedRecord`, held by
 `rtdb_served::served::Revocations` for the node across restarts). The node's claims are the Fold of that log
 (`RTDB.Log.Served.servedRun`), each one `Settlement.Frontier.served segment (p, ())`. Every checked head read of the
 database (`rtdb_log::checked_head`), a restart's replay and the settler's head reads settle it by the segment's

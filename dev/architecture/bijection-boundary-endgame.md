@@ -123,7 +123,7 @@ Only the authenticated ingress-to-node transport conveys the admitted destinatio
 
 ## One Submit for every batch
 
-`Submit` admits every batch up to `rtdb_typed_model::submit::SUBMIT_BATCH`, and the embedded database admits the same.
+`Submit` admits every batch up to `rtdb_submit::submit::SUBMIT_BATCH`, and the embedded database admits the same.
 The caller sends the batch once, repeats the same request after a lost answer, and gets one receipt.
 It holds no part, manifest, lease or cleanup.
 An erase retains its submitted slot on both hosts, including on a retained comparison.

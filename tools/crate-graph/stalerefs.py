@@ -15,7 +15,7 @@ Each distinct (referring file, stale reference) pair counts once.
 `--check` fails above the committed count in `stale-refs.baseline`.
 `--count` prints the current count for lowering the baseline after a sweep.
 """
-import argparse, ast, collections, json, os, re, subprocess, sys
+import argparse, ast, collections, hashlib, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
 
@@ -35,10 +35,16 @@ PINNED_PROJECTIONS = {}
 BIJECTION_PROJECTIONS = set()
 # Paths in the Logkeeper repository's layout: its pinned Lake dependency and the vendored link runner's default package.
 LOGKEEPER_PATHS = {
+    'verification/logkeeper_sources.py': {'contracts/iam.json', 'verification/rtdb/.lake/packages/logkeeper'},
     'verification/rtdb/lakefile.lean': {'verification/lean'},
     'verification/rtdb/lake-manifest.json': {'verification/lean'},
     'verification/rtdb/link/vendor/run.py': {'verification/lean'},
 }
+IN_PLACE = ('verification/in_place.json', 'verification/in_place_verified.json')
+VERIFIED = IN_PLACE[1]
+# A dependency area selects contracts from the export that Logkeeper publishes at the pinned revision.
+LOGKEEPER_EXPORT = 'contracts/foreign_contracts.json'
+DEPENDENCY_AREA = re.compile(r'verification/rtdb/dependencies/[^/]+/area\.json')
 RELATIVE_BASES = {
     # gate.py runs the oracle with the Lake project as its working directory.
     'verification/rtdb/oracle/Main.lean': 'verification/rtdb',
@@ -113,7 +119,7 @@ def without_fixture_code(rel, text):
 
 def mounted_sources(rel, text):
     """verification/run.py mounts the selected Logkeeper modules beside the dependency harness."""
-    if not re.fullmatch(r'verification/rtdb/dependencies/[^/]+/area\.json', rel):
+    if not DEPENDENCY_AREA.fullmatch(rel):
         return set()
     try:
         sources = json.loads(text).get('logkeeper_sources', [])
@@ -124,6 +130,31 @@ def mounted_sources(rel, text):
     return {os.path.join(os.path.dirname(rel), os.path.basename(source))
             for source in sources if isinstance(source, str)
             and re.fullmatch(r'(?:law|contract|proto)/src/[a-z][a-z0-9_]*\.rs', source)}
+
+
+def without_void_records(repo, rel, text):
+    """A proof record names the functions of the crate as its run read it, and it counts only while the crate keeps that source."""
+    if rel != VERIFIED:
+        return text
+    try:
+        kept = json.loads(text)
+        crates = kept.get('crates', {})
+        kept['crates'] = {crate: run for crate, run in crates.items() if run['source'] == crate_source(repo, crate)}
+    except (ValueError, AttributeError, KeyError, TypeError):
+        return text
+    return json.dumps(kept)
+
+
+def crate_source(repo, crate):
+    """The digest that `verification/in_place.py` records, over every file of the crate, committed or not."""
+    listed = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', crate],
+                            cwd=repo, text=True, capture_output=True, check=True).stdout
+    files = {}
+    for file in filter(None, listed.split('\0')):
+        path = os.path.join(repo, file)
+        if os.path.isfile(path):
+            with open(path, 'rb') as src: files[file] = hashlib.sha256(src.read()).hexdigest()
+    return hashlib.sha256(json.dumps(sorted(files.items())).encode()).hexdigest()
 
 
 def lean_outputs(rel, text):
@@ -184,6 +215,7 @@ def scan(repo, crates):
         outputs = lean_outputs(rel, text) | mounted_sources(rel, text)
         text = without_fixture_code(rel, text)
         text = without_shell_patterns(rel, text)
+        text = without_void_records(repo, rel, text)
         for m in PATH.finditer(text):
             tok = m.group(1).rstrip('.,:;)')
             tok = re.split(r'[#:]', tok)[0]
@@ -198,6 +230,7 @@ def scan(repo, crates):
                 if not any(ok(os.path.join(b, stem) + x) for b in bases for x in LINK_SUFFIXES): stale[rel].add(tok)
             elif first in top and first != 'src':
                 if first == tok.rstrip('/') or tok.rstrip('/') in LOGKEEPER_PATHS.get(rel, ()): continue
+                if tok == LOGKEEPER_EXPORT and DEPENDENCY_AREA.fullmatch(rel): continue
                 revision = PINNED_PROJECTIONS.get(rel)
                 if tok.startswith('rust/crates/') and revision and exists_in_revision(revision, tok): continue
                 if not ok(os.path.join(repo, tok)): stale[rel].add(tok)
@@ -206,7 +239,7 @@ def scan(repo, crates):
                 if not ok(os.path.join(repo, 'rust', tok)): stale[rel].add(tok)
         # Verus identifies an inherent or trait implementation by an ordinal.
         # Resolve the method against the crate instead of treating "impl" as its name.
-        if rel == 'verification/in_place.json':
+        if rel in IN_PLACE:
             text = re.sub(r'::impl&%[0-9]+::', '::', text)
         for m in MODREF.finditer(text):
             segs = m.group(2).split('::')[1:]

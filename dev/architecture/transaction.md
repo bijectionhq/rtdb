@@ -69,7 +69,7 @@ This path takes the basis from the receipt without imposing the direct adapter e
 It makes no claim that the full guard evaluation is independent of the sample.
 
 The frame header of a recorded typed decision signs a commitment to its outcome (`HeaderCommitment::Decision`).
-The [commitment](../../rust/crates/typed-model/src/submit/decision.rs) covers the receipt key, the digest of the request and either the applied outcome or the class of the recorded refusal.
+The [commitment](../../rust/crates/submit/src/submit/decision.rs) covers the receipt key, the digest of the request and either the applied outcome or the class of the recorded refusal.
 An applied outcome covers the chosen arm, batch digest, add results, row deadlines, erasure ids and write admission.
 The cut and its time are header fields of their own.
 The header outlives an erasure, so the commitment is salted with 32 random bytes that the writer draws per submission.
@@ -685,7 +685,7 @@ After a writer takeover the current map and replayed owner sections establish th
 It subtracts the old holders changed by the batch and adds the live matching rows of the final overlay, including puts and removals after the check in that batch.
 As a mutation, a duplicate returns `Refusal.duplicate` with the submitted table and index and no tuple values, holder identities or row effects.
 A failed uniqueness check refuses the batch before any mutation commits.
-The writer removes expired rows with an ordered sweep page (`rtdb_typed_model::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
+The writer removes expired rows with an ordered sweep page (`rtdb_submit::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
 The single owner's row-deadline reservation binds automatic deadline arms and committed sweep retirements to the same keeper append as their transaction.
 For each typed row write it takes the change in deadlines from the asserted valid-time slices used by index derivation.
 A replacement of the last slice carrying a deadline retires that deadline in the replacement append.
@@ -803,7 +803,7 @@ The ordered writer reads the slots named by its deadline seeks after a restore a
 On a fork it also omits a durable arming already ended at the head by an ancestor mask.
 The restored census excludes rows absent at the cap from deadline rewind, and the slot root excludes armings ended by a permanent mask.
 The native transaction response exposes this list in `rtdb.v1.Receipt.cancelled_deadlines`.
-One submit is one batch and one log append, bounded by `rtdb_typed_model::submit::SUBMIT_BATCH`, published as `Capabilities.append_envelope`.
+One submit is one batch and one log append, bounded by `rtdb_submit::submit::SUBMIT_BATCH`, published as `Capabilities.append_envelope`.
 At most 8192 guards and 8192 mutations count toward the append.
 The request's encoding plus the key and value bytes of every named typed row can cost up to 8 MiB.
 The hosted and the embedded database admit the same batch, each measured in its own encoding, and each decides it as one native decision.
@@ -924,29 +924,7 @@ The fingerprint covers the complete ordered submission and a terminal commitment
 The applied receipt retains this terminal commitment for exact retries after the staging release.
 The normal typed receipt-retention bound and key-conflict outcomes apply.
 
-
-## Change interest edits (R73)
-
-`Mutation::Interest` declares or withdraws a [change interest](control-plane.md#declared-change-interests-r73) in an arm, beside its rows and row deadlines.
-The hosted and embedded Data Submit routes admit it under the release capability `typed.change-interests`.
-An edit needs unrestricted read authority, because an interest can select every place of its table.
-The judge asks for it before it reads a row, so the refusal tells nothing of one.
-The deadline of a declaration has to be on a row that lives after the arm. The arm can put that row itself.
-An arm edits one interest at most once.
-
-`rtdb_typed_model::submit::interest::InterestRegistry::decide` is the one decision for both hosts.
-It returns the slot edits and, where an interest began or ended, the registry that follows. Both settle with the rows and the receipt.
-A refusal of the decision is `Refusal::Interest`, and nothing of the arm is applied.
-
-A change is matched by the table and the place of its row, from `Effect::changed_row`.
-The author refuses its own record when an effect changes a row of a typed table and signs no address of it (`db_writer::owes_an_address`), so matching and signing cannot disagree about what changed.
-An edit of an instant series is a change of its place.
-The places that lost a sample come from the fold of the erase (`StagedWrite::erased_series`), and the rows that a fork inherits and an ancestor's erase takes come from its lineage mask (`MaskedPlaces`).
-
-A handler ends its event with `RowDeadline Cancel` in the submission of its effects.
-A stale event refuses that submission as a whole, so of two handlers for one event one commits.
-
-### Native retries after a name rebind
+## Native retries after a name rebind
 
 Both Native keyed entry points settle a rebound through the host's original receipt port before calling the attached writer.
 A complete lookup of the recorded namespace and anchor within retention that finds nothing answers conflict 150.

@@ -221,7 +221,6 @@ A keeper writes only in Logkeeper's registers bucket, and holds no right in RTDB
 Workers and the control process hold no right on the log's key home.
 Logkeeper's registers bucket is encrypted under S3's own key, so a keeper needs no right on any KMS key, and it refuses every put without a precondition.
 What RTDB keeps beside a head, under `registers/rtdb/keepers/`, lies in RTDB's registers bucket under RTDB's KMS key, in every deployment.
-The [cell](../../rust/crates/cell-custody/src/head_objects.rs) routes each object of the log tier by its key: `registers/` goes to the cell's registers, and `head/` and every other key to Logkeeper's.
 The tombstone of an unborn database is the one RTDB object at a head key, so it lies in Logkeeper's bucket. It has to race the birth on the same slot.
 `RegisterSpace` supplies the qualified provider prefix and `RegisterFamily` derives its scope from its grant class.
 `RegisterNamespace` supplies the literal parts around that scope to the local key builder and the managed deployment policy compiler.

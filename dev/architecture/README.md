@@ -551,7 +551,7 @@ Its serving surface speaks lower-band types: typed adapter submit options are `r
 The cell, session and protocols use `rtdb-database` to serve. The registers of the cell take `rtdb-history` alone.
 `rtdb-database` rechecks the erasure basis of each protected answer.
 `rtdb-embedded` is the [embedded composition](embedded.md): it opens the standalone, registered or linked typed writer over `rtdb-local-log` and binds its clock, recovery, publication and guarded observation contracts.
-It supplies the [decision log](../../rust/crates/frame-evidence/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/journal/src/lib.rs) of an installation or a family.
+It supplies the [decision log](../../rust/crates/embedded/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/journal/src/lib.rs) of an installation or a family.
 Opening returns an `EmbeddedDatabase` that implements `rtdb-client-api::Database`.
 `rtdb-embedded` joins the local log to `rtdb-tx` and the shared read and change feed ports.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.

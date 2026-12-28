@@ -728,11 +728,11 @@ The query refuses malformed values and does not infer a numeric encoding from op
 `Answer::Groups` keys contain a single timestamp.
 Bucket measures follow request order and reading cells are the value, basis (missing 0, observed 1, previous 2, next 3, linear 4), and nullable before and after timestamps.
 
-A caller that has already resolved one series can read it at chosen instants with `rtdb_typed_model::series_resample`, which performs no read of its own.
+A caller that has already resolved one series can read it at chosen instants with `rtdb_series::series_resample`, which performs no read of its own.
 Each reading names its basis and the samples it used, the nearest sample always decides, and an instant with no sample within the declared gap is missing rather than zero or null.
 The operator declares the exact sample range that can decide its instants, holds two samples, and gives the same readings for any split of the instants read with their own ranges.
-`rtdb_typed_model::series_buckets` folds such a series in windows, and its exact sums are canonical text (`ExactSum::text`) that a caller stores and adds, so a rollup of rollups equals one fold of the samples.
-`rtdb_typed_model::series_frames` turns stored frames into the samples both operators take, holding one frame charged to the caller's account until the next one tells where it ends.
+`rtdb_series::series_buckets` folds such a series in windows, and its exact sums are canonical text (`ExactSum::text`) that a caller stores and adds, so a rollup of rollups equals one fold of the samples.
+`rtdb_series::series_frames` turns stored frames into the samples both operators take, holding one frame charged to the caller's account until the next one tells where it ends.
 A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
 The query predicate supplies the selected places and valid window.
 The reader folds that group's signed contributions from the sections at the cut, with no row lookups.
@@ -1173,7 +1173,7 @@ Packing verifies the reply size with exact seal evidence and protobuf framing an
 If the delivery cannot fit even alone, the definite page-byte refusal names its original receipt and interest.
 Native readers use the same first-delivery rule with retained image costs and a hard limit of 64 MiB.
 
-[Complete-commit assembly](../../rust/crates/typed-model/src/changes/assembly.rs) runs after raw page admission.
+[Complete-commit assembly](../../rust/crates/changes/src/changes/assembly.rs) runs after raw page admission.
 The decoder validates order and the exact opening event. The assembler joins a continuation only at the same stamped commit.
 A returned prefix can leave a private cursor and a charged tail. Neither the cursor nor the tail advances public coverage.
 An embedded turn drains each partial source at or below its bound, takes the minimum completed cut including quiet sources,
@@ -1708,7 +1708,7 @@ The cache lives only for that touch and each interest still matches the original
 `typed.change-transition` adds optional `RowEvent.transition` on Changes and the corresponding `ReceiptedChange.transition` in memory.
 A present transition binds one ordinary point edit to the normalized selection including table, filter, places, families, projection and valid selector, the database and writer position, receipt key, interest, address and exact selected images.
 Embedded delivery uses interest zero and the big-endian ordinal.
-The native [binding](../../rust/crates/typed-model/src/changes/transition.rs) streams ordered cells into a digest without copying the payload.
+The native [binding](../../rust/crates/changes/src/changes/transition.rs) streams ordered cells into a digest without copying the payload.
 The digest detects swapped references within an authenticated delivery, including a different prior at the same address.
 The writer seal covers its cut and does not sign this per-reader projection.
 Consumers compare against their actual registration and authenticated route, require ordered whole coverage from their own cursor and independently enforce custody and release.
@@ -1788,7 +1788,7 @@ An image that an erase took at or before the version of a put or a delete theref
 Between such an event and the marker, a follower of a table with valid time can lack a slice that the row still holds.
 Embedded range and keyed readers apply this same predecessor projection and preserve the original ordinal after family masking and purge.
 `RowEvent.replaced` says what a put did to the images before it, and zero says that nothing is stated.
-[`PutOrigin`](../../rust/crates/typed-model/src/changes/replaced.rs) names what made the put and `replaced` turns it into the statement, so no source of a put can read as an insertion by default.
+[`PutOrigin`](../../rust/crates/changes/src/changes/replaced.rs) names what made the put and `replaced` turns it into the statement, so no source of a put can read as an insertion by default.
 The hosted feed sets the origin where it makes the touch; the embedded feed derives it from the commit, since a snapshot does not store it.
 A label-restricted reader always gets zero.
 The Data API advertises `typed.delete-before-image`, `typed.delete-names-erased-row` and `typed.put-names-erased-row` through `Capabilities.features` and uses `RowEvent.before` and `RowEvent.erased` on Changes.

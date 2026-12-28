@@ -1742,7 +1742,7 @@ entity RestoreTimeFencedTenure {
 -- Each commit that writes at least one row of a table advances that table's version by exactly one, however many rows it writes, and so does a put, a delete, an erase, a definition or a drop.
 -- A table that no commit wrote has version 0, and an expectation of 0 for it holds.
 -- A table that is dropped keeps its version, and a table made later under the name counts on from it.
--- The tables that only the database writes have no version: the catalogs, the receipts, the index tables, the bounds and what else the engine keeps for itself (rtdb_typed_model::client_write::keeps_version).
+-- The tables that only the database writes have no version: the catalogs, the receipts, the index tables, the bounds and what else the engine keeps for itself (rtdb_bounds::client_write::keeps_version).
 -- An expectation from the wire that names one of these tables is refused InvalidRequest, because an expected 0 would hold whatever its rows are.
 -- A record that defines or drops a table, or fixes a placement class, advances catalog.
 -- A record that erases advances erasure, and so does a lineage mask that takes effect on the head or a write of legal hold storage.

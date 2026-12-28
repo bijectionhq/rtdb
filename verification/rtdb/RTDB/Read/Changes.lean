@@ -379,7 +379,7 @@ theorem pending_drain_horizon (position left right : Nat) :
 /-! ### Page request limits
 
 One rule sizes every page a read answers: answer rows, ranked hits, change groups and change bytes
-(`rtdb_typed_model::request_limit::request_limit`, Verus area `request_limit`). A zero request asks for
+(`rtdb_storage_encoding::request_limit::request_limit`, Verus area `request_limit`). A zero request asks for
 the most a page may hold; any other request is cut to it. -/
 
 def requestLimit (requested most : Nat) : Nat :=
@@ -425,7 +425,7 @@ theorem limitedPage_progress (requested most : Nat) (items : List α) (positive 
 /-! ### Admitted page requests
 
 A protocol request that names its page size is admitted by the refusing form of the rule
-(`rtdb_typed_model::request_limit::admitted_limit`, Verus area `request_limit`; adapter-services's route, armed and fired
+(`rtdb_storage_encoding::request_limit::admitted_limit`, Verus area `request_limit`; adapter-services's route, armed and fired
 deadline pages and the fence-rebuild census page): a zero request asks for the page's fallback, a request past the
 bound is refused rather than cut, and any other request is answered exactly. -/
 
@@ -467,7 +467,7 @@ theorem requestLimit_never_refuses_past_bound :
 /-! ### Ranked windows
 
 A maintained ranked leg (spatial, vector, text and fused seeds, and `top_k`) keeps `limit + lookahead` hits and
-reads one hit past them (`rtdb_typed_model::request_limit::ranked_window`, Verus area `request_limit`). The extra hit names
+reads one hit past them (`rtdb_storage_encoding::request_limit::ranked_window`, Verus area `request_limit`). The extra hit names
 the unseen cutoff, and its presence alone tells whether more hits remain past the window. No smaller read tells:
 a read of only the kept hits sees the same page whether the index holds exactly the window or more. The Rust takes
 the sum once and refuses a window whose read leaves `usize`. -/

@@ -9,7 +9,7 @@
 - In a keeper, `predecessor_holds` (`keeper/src/core/mod.rs`) refuses a genesis whose predecessor cites evidence of the lost CA, as `Forged`, at every member. The database takes no write until the CA is back.
 - A keeper that starts reads its pool's directory from the last snapshot on (`proto/src/directory/view_chain.rs`). It verifies the snapshot and every delta since, and a snapshot comes every 64 changes, so they can be months old. Without the CA the directory cannot be read, and nobody can propose a change to it either.
 - In the client, one verifier serves both ages. `Appended::verify` (`contract/src/api.rs`) judges the segment's writer binding, which is kept, and the votes of the reply, which are fresh, with the same `&dyn IdentityVerifier`.
-  RTDB's own `EvidenceVerifier` (`rust/crates/deploy/src/providers/evidence.rs`) therefore certifies a fresh reply under a retired CA too, if the reply states an old time. The kind of the signature does not help: a vote, a fence of this round and a kept fence are all `SignKind::Position`.
+  RTDB's own `EvidenceVerifier`, which `rtdb-deploy` had then, therefore certifies a fresh reply under a retired CA too, if the reply states an old time. The kind of the signature does not help: a vote, a fence of this round and a kept fence are all `SignKind::Position`.
 
 RTDB cannot separate the two alone. So `deployment.cloud.retiredTrust` must be empty until the types below exist.
 

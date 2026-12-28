@@ -4,6 +4,8 @@ import json, subprocess, sys, tempfile
 from pathlib import Path
 here = Path(__file__).resolve().parent
 script = here.parent / 'stalerefs.py'
+sys.path.insert(0, str(here.parent))
+import stalerefs
 
 DOC = '''See rust/crates/alpha/src/lib.rs:12 and rust/crates/gone/src/lib.rs, and crates/alpha/src/m.rs.
 Types: rtdb_alpha::m::choose, rtdb_alpha::m::Thing, rtdb_alpha::Thing, rtdb_alpha::nope, rtdb_beta::x.
@@ -107,8 +109,28 @@ with tempfile.TemporaryDirectory(prefix='stalerefs-fixture-') as d:
         'rtdb_alpha::m::impl&%3::nope': 'rust/crates/alpha/src/m.rs',
     }))
 
+    (root / 'verification/rtdb/dependencies/export').mkdir()
+    (root / 'verification/rtdb/dependencies/export/area.json').write_text(json.dumps({
+        'contract_dependencies': {'contracts/foreign_contracts.json': ['a'], 'contracts/missing_export.json': ['b']},
+    }))
+    (root / 'contracts').mkdir()
+    (root / 'contracts/topology.json').write_text('{}')
+    (root / 'rust/crates/beta').mkdir()
+    (root / 'rust/crates/beta/lib.rs').write_text('')
+    subprocess.run(['git', 'add', '.'], cwd=root, check=True)
+    names = {'1': 'rtdb_alpha::m::impl&%0::choose', '2': 'rtdb_alpha::m::impl&%1::unproved'}
+    (root / 'verification/in_place_verified.json').write_text(json.dumps({'crates': {
+        'rust/crates/alpha': {'source': stalerefs.crate_source(root, 'rust/crates/alpha'),
+                              'functions': {'rust/crates/alpha/src/m.rs': names}},
+        'rust/crates/beta': {'source': 'an earlier source', 'functions': {
+            'rust/crates/beta/lib.rs': {'1': 'rtdb_alpha::m::since_removed'}}},
+    }}))
     subprocess.run(['git', 'add', 'verification'], cwd=root, check=True)
     _, out = run('--print')
+    checks.append(('a proof record loses its impl ordinals', 'rtdb_alpha::m::unproved' in out, out))
+    checks.append(('a proof record of an earlier source is void', 'since_removed' not in out, out))
+    checks.append(('only the published export of Logkeeper resolves outside the repository',
+                   'foreign_contracts.json' not in out and 'contracts/missing_export.json' in out, out))
     checks.append(('Verus impl ordinals preserve method checks',
                    'rtdb_alpha::m::impl' not in out and 'rtdb_alpha::m::nope' in out
                    and 'rtdb_alpha::m::choose' not in out, out))
