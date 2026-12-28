@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/domain/src/member_endpoint.rs"],
+      "require": {
+        "native and mapped IPv4 return the member address refusal": "let code = endpoint_step::refusal_code\\(error, errors::MEMBER_IPV4, errors::ADDRESS_KIND\\);\\s*Anomaly::from_code\\(code, endpoint_step::refusal_message\\(error\\)\\)",
+        "socket addresses use the member contract": "fn require_member_address\\(address: SocketAddr\\) -> Result<\\(\\)> \\{\\s*member_address\\(address\\)\\.map\\(drop\\)\\.map_err\\(member_address_refusal\\)\\s*\\}",
+        "literal endpoints use the member contract": "match endpoint_step::advertisement\\(member_endpoint\\(endpoint\\)\\) \\{\\s*Advertisement::Accepted => Ok\\(\\(\\)\\),\\s*Advertisement::CheckName => named_member_endpoint\\(endpoint\\)\\.map\\(drop\\),\\s*Advertisement::Refused\\(error\\) => Err\\(member_address_refusal\\(error\\)\\),\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "aws/terraform/rtdb-cell/members.tf"
       ],
@@ -111,10 +119,8 @@
         "rust/crates/net/src/lib.rs"
       ],
       "require": {
-        "native and mapped IPv4 return the member address refusal": "MemberAddressError::Ipv4 \\| MemberAddressError::Ipv4Mapped => errors::MEMBER_IPV4",
-        "all DNS answers are checked before dialing": "for addr in &addrs \\{\\s+addr\\.require_member_family\\(\\)\\?;\\s+\\}",
-        "socket addresses use the member contract": "member::member_address\\(address\\)\\.map\\(drop\\)\\.map_err\\(member_address_refusal\\)",
-        "literal endpoints use the member contract": "match member::member_endpoint\\(endpoint\\) \\{"
+        "TCP member addresses reach the domain family check": "fn require_member_family\\(&self\\) -> Result<\\(\\)> \\{\\s*match self \\{\\s*Self::Tcp\\(addr\\) => require_member_address\\(\\*addr\\),\\s*Self::Memory\\(_\\) => Ok\\(\\(\\)\\),\\s*\\}\\s*\\}",
+        "all DNS answers are checked before dialing": "for addr in &addrs \\{\\s+addr\\.require_member_family\\(\\)\\?;\\s+\\}"
       }
     },
     {
