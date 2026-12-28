@@ -4355,7 +4355,7 @@
           "function": "rtdb_adapter_services::verbs::answer_step::witness_progress",
           "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
           "find": "Some(at) if at > previous => at,",
-          "replace": "Some(at) => at,"
+          "replace": "Some(at) if at != previous => at,"
         },
         "missing_floor_skips_genesis": {
           "function": "rtdb_adapter_services::verbs::answer_step::floor_position",

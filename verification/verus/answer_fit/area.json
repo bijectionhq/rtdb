@@ -41,7 +41,7 @@
         {
           "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
           "find": "Some(at) if at > previous => at,",
-          "replace": "Some(at) => at,"
+          "replace": "Some(at) if at != previous => at,"
         }
       ],
       "expect": [
