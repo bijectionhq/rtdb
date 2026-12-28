@@ -31284,7 +31284,7 @@ rust/crates/sql-indexes/src/spatial.rs	bind_filters	shell	builds a claim or cove
 rust/crates/sql-indexes/src/spatial.rs	check_posting_key	shell	Decodes the marker and identity, checking posting_kind and posting_id_step.
 rust/crates/sql-indexes/src/spatial.rs	contains	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	corrupt_posting	shell	Constructs the spatial posting corruption anomaly.
-rust/crates/sql-indexes/src/spatial.rs	cover	shell	builds a claim or cover where spatial_step admits one
+rust/crates/sql-indexes/src/spatial.rs	cover	shell	Binds the spatial predicate and delegates the speculative cover result to cover_result_step.
 rust/crates/sql-indexes/src/spatial.rs	decode	shell	Reads the probe and optional radius described by claim_header_step, then checks complete consumption.
 rust/crates/sql-indexes/src/spatial.rs	decode_operand	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	default	shell	constructs or looks up one registry value
@@ -31310,7 +31310,7 @@ rust/crates/sql-indexes/src/spatial.rs	propose	shell	Enumerates spatial declarat
 rust/crates/sql-indexes/src/spatial.rs	propose_for	shell	Folds predicates using restriction_step and replace_cap_step, then encodes the exact payload selected by selection_step.
 rust/crates/sql-indexes/src/spatial.rs	radius_of	shell	builds a claim or cover where spatial_step admits one
 rust/crates/sql-indexes/src/spatial.rs	read	shell	walks postings of the kinds and covers that spatial_step names
-rust/crates/sql-indexes/src/spatial.rs	region_cover	shell	builds a claim or cover where spatial_step admits one
+rust/crates/sql-indexes/src/spatial.rs	region_cover	shell	Validates the region, prepares its geometry and returns the exact cover result or failure.
 rust/crates/sql-indexes/src/spatial.rs	register	shell	option and column checks of spatial_step with their typed refusals
 rust/crates/sql-indexes/src/spatial.rs	relation_name	shell	Pairs each directed predicate with its inverse and applies direction_step.
 rust/crates/sql-indexes/src/spatial.rs	relation_operands	shell	Checks the indexed column, projects the operation and binds the argument required by distance_arity_step.
@@ -31324,7 +31324,7 @@ rust/crates/sql-indexes/src/spatial.rs	spatial_ranges	shell	walks postings of th
 rust/crates/sql-indexes/src/spatial.rs	symmetric_name	shell	Maps a symmetric scalar to its literal operation name.
 rust/crates/sql-indexes/src/spatial.rs	validate	shell	option and column checks of spatial_step with their typed refusals
 rust/crates/sql-indexes/src/spatial/nearest.rs	advance	shell	advances the expanding-ring spatial kNN stream to the next entry or frontier
-rust/crates/sql-indexes/src/spatial/nearest.rs	cover	shell	computes the next expanding-ring cell cover and reaching ancestors
+rust/crates/sql-indexes/src/spatial/nearest.rs	cover	shell	Uses cover_result_step to retain only computed ranges before mapping them to the leaf key space.
 rust/crates/sql-indexes/src/spatial/nearest.rs	expand	shell	Subtracts scanned intervals, records them for a continuing ring and visits only fresh ranges.
 rust/crates/sql-indexes/src/spatial/nearest.rs	frontier	shell	emits the certified distance lower bound before expanding to the next ring
 rust/crates/sql-indexes/src/spatial/nearest.rs	into_answer	shell	turns an expanding-ring kNN stream into an Ordered or OrderedNonNull IndexAnswer

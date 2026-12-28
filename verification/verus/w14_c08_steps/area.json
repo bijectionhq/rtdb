@@ -77,6 +77,7 @@
     "proof::spatial_step::posting_kind": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::read_whole": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::registered_scalar": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::cover_result_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::direction_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::distance_arity_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::restriction_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
@@ -101,6 +102,23 @@
     "proof::laws::literal_tags_read_back": "verification/verus/w14_c08_steps/laws.rs"
   },
   "controls": {
+    "spatial_cover_result_step_defect": {
+      "defect": "Replaces a failed cover with an empty set of candidate ranges, losing possible matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "        Err(_) => None,\n    }\n}",
+          "replace": "        Err(_) => Some(Vec::new()),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "cover_result_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "spatial_direction_step_defect": {
       "defect": "Inverts the relation when the indexed column is already on the left.",
       "mutate": [

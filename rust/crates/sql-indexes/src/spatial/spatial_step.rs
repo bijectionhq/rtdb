@@ -328,3 +328,15 @@ pub(super) fn selection_step<O, P>(order: Option<O>, cap: Option<P>, narrow: Opt
         (None, None, None) => None,
     }
 }
+
+/// An unsuccessful geometry calculation supplies no restriction on the scan.
+/// A successful cover, even an empty one, keeps exactly the ranges it computed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match attempt { Ok(cover) => cover, Err(_) => None },
+))]
+pub(super) fn cover_result_step<T, E>(attempt: Result<Option<Vec<T>>, E>) -> Option<Vec<T>> {
+    match attempt {
+        Ok(cover) => cover,
+        Err(_) => None,
+    }
+}

@@ -95253,6 +95253,7 @@
         "rtdb_sql_indexes::search::term_walk::posting_of": "rust/crates/sql-indexes/src/search/term_walk.rs",
         "rtdb_sql_indexes::search::term_walk::terms_met": "rust/crates/sql-indexes/src/search/term_walk.rs",
         "rtdb_sql_indexes::spatial::spatial_step::claim_header_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::cover_result_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::coverable": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::direction_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::distance_arity_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
@@ -95294,6 +95295,13 @@
         "rtdb_sql_indexes::vector::vector_step::vector_column": "rust/crates/sql-indexes/src/vector_step.rs"
       },
       "controls": {
+        "spatial_cover_result_step_defect": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::cover_result_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "        Err(_) => None,\n    }\n}",
+          "replace": "        Err(_) => Some(Vec::new()),\n    }\n}",
+          "defect": "Replaces a failed cover with an empty set of candidate ranges, losing possible matches."
+        },
         "spatial_direction_step_defect": {
           "function": "rtdb_sql_indexes::spatial::spatial_step::direction_step",
           "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",

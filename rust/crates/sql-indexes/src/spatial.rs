@@ -495,7 +495,7 @@ fn cover(
     let Some(_lease) = memory.try_reserve(WORK_BYTES) else { return Ok(None); };
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
     let Some(region) = payload.region.location(parameters, &mut work)? else { return Ok(None); };
-    Ok(region_cover(region, predicate, &mut work))
+    Ok(spatial_step::cover_result_step(region_cover(region, predicate, &mut work)))
 }
 
 /// The radius of a claim, where null names none. None if its operand is no radius at all.
@@ -508,11 +508,11 @@ fn radius_of(payload: &SpatialClaimPayload, parameters: &BoundParameters) -> Res
     })
 }
 
-/// The cover of `region` within the budget of one read. Without one the read visits every key.
-fn region_cover(region: Location, predicate: Predicate, work: &mut GeometryWork) -> Option<Vec<rtdb_geometry::KeyRange>> {
-    predicate.validate_region(&region).ok()?;
-    let prepared = predicate.prepare_geometry(region.geometry, work, |_, _| Ok(())).ok()?;
-    predicate.cover(&prepared, work).ok().flatten()
+/// The cover of `region` within the budget of one read.
+fn region_cover(region: Location, predicate: Predicate, work: &mut GeometryWork) -> Result<Option<Vec<rtdb_geometry::KeyRange>>> {
+    predicate.validate_region(&region)?;
+    let prepared = predicate.prepare_geometry(region.geometry, work, |_, _| Ok(())).map_err(|(_, error)| error)?;
+    predicate.cover(&prepared, work)
 }
 
 /// A contiguous key range per covered cell interval, followed by the residual prefix.

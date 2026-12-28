@@ -16,7 +16,6 @@
         "rust/crates/log/src/scoped_head.rs",
         "rust/crates/query-scan/src/scan_tasks.rs",
         "rust/crates/read-tiers/src/disk_cache.rs",
-        "rust/crates/sql-indexes/src/spatial.rs",
         "rust/crates/typed-model/src/erase/binding.rs", "rust/crates/typed-engine/src/erase/binding.rs",
         "rust/crates/unit-store/src/unit_store.rs",
         "rust/crates/value/src/list_value.rs",

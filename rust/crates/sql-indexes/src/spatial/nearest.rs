@@ -81,7 +81,7 @@ impl Origin {
 
     fn cover(&mut self, radius: f64) -> Option<Vec<LeafRange>> {
         let predicate = Predicate::WithinDistance(radius);
-        let ranges = predicate.cover(&self.geometry, &mut self.work).ok()??;
+        let ranges = spatial_step::cover_result_step(predicate.cover(&self.geometry, &mut self.work))?;
         // The SQL class and cell together form one nonnegative closed integer interval.
         Some(ranges.into_iter().map(|range| LeafRange {
             first: range.start as u64, last: range.end as u64,
