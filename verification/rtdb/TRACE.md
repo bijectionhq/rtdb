@@ -1099,7 +1099,7 @@ The table says what is registered. A run record says what passed.
 | [`erase_turn`](../verus/erase_turn/area.json) | 6 | 4 | `rust/crates/typed-memory/src/memory/erase_turn.rs` |
 | [`erasure_stage`](../verus/erasure_stage/area.json) | 5 | 9 | `rust/crates/catalog/src/erasure_stage_step.rs` |
 | [`error_codes`](../verus/error_codes/area.json) | 28 | 27 | `rust/crates/value/src/error/after_apply.rs`, `rust/crates/value/src/error/anomaly.rs`, `rust/crates/value/src/error/code.rs`, `rust/crates/value/src/error/same_kind.rs`, `rust/crates/value/src/error/write_end.rs` |
-| [`error_table`](../verus/error_table/area.json) | 57 | 58 | `rust/crates/adapter-api/src/status/refusal_step.rs`, `rust/crates/value/src/error/cure.rs`, `rust/crates/wire/src/error_codec/table.rs` |
+| [`error_table`](../verus/error_table/area.json) | 58 | 60 | `rust/crates/adapter-api/src/status/refusal_step.rs`, `rust/crates/value/src/error/cure.rs`, `rust/crates/wire/src/error_codec/table.rs` |
 | [`event_columns`](../verus/event_columns/area.json) | 12 | 15 | `rust/crates/format/src/batch/event_columns.rs` |
 | [`event_page`](../verus/event_page/area.json) | 12 | 11 | `rust/crates/format/src/batch/legs.rs`, `rust/crates/format/src/frame_step.rs`, `rust/crates/unit-store/src/digest_step.rs`, `rust/crates/value/src/time/position_bytes.rs` |
 | [`event_page_rules`](../verus/event_page_rules/area.json) | 13 | 12 | `rust/crates/format/src/batch/page_rules.rs` |
