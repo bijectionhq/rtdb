@@ -42123,7 +42123,6 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	pack_seals	shell	thin cut-eviden
 rust/crates/writer/src/pipeline/cut_evidence.rs	position_holder	shell	holder_step::{looks_behind, names} decide; one arm for each holder
 rust/crates/writer/src/pipeline/cut_evidence.rs	prepare_full_evidence_packs	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	puncture_segment_records	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
-rust/crates/writer/src/pipeline/cut_evidence.rs	puncture_staged_filter	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	quorum_proof	shell	Walks live and stored vote sources over a shared prefix and returns the verified quorum proof or the recorded lookup failure.
 rust/crates/writer/src/pipeline/cut_evidence.rs	read_cut_opening	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	read_parked_cut_opening	shell	passes the call on with its own arguments; open callees: open_cut (this file)
@@ -42278,15 +42277,6 @@ rust/crates/writer/src/pipeline/erasure.rs	unread_erase	shell	thin writer erasur
 rust/crates/writer/src/pipeline/erasure.rs	untold	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	write_ledger_entry	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	write_owed_ledger_entry	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
-rust/crates/writer/src/pipeline/erasure/adoption.rs	admit_unit_bindings	shell	attaches the retirement and the adoption evidence that its helpers read; a birth that cannot be read is recorded as unavailable
-rust/crates/writer/src/pipeline/erasure/adoption.rs	adoption_birth	shell	reads the birth, the path and the disposal of the descendant and refuses one that is gone
-rust/crates/writer/src/pipeline/erasure/adoption.rs	after_refusal	shell	request one descendant batch and check it before recording evidence
-rust/crates/writer/src/pipeline/erasure/adoption.rs	binding_frontiers	shell	reads the frontier of each issuer; adoption_w35_step::later_retirement joins them
-rust/crates/writer/src/pipeline/erasure/adoption.rs	bound_descendants	shell	adoption_w35_step::is_binding decides; collects the descendants that the operations name
-rust/crates/writer/src/pipeline/erasure/adoption.rs	issuer_basis	shell	takes the cut of each issuer from the path, or else from shared_cut
-rust/crates/writer/src/pipeline/erasure/adoption.rs	keep_probes	shell	copies the probes of an earlier attempt
-rust/crates/writer/src/pipeline/erasure/adoption.rs	shared_cut	shell	adoption_step::project_cut and adoption_w35_step::later_cut decide; reads the path of the issuer
-rust/crates/writer/src/pipeline/erasure/adoption.rs	source_path	shell	read lineage links and accumulate cuts approved by the parent step
 rust/crates/writer/src/pipeline/erasure/hold.rs	close_family_hold	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	closes	shell	reads the masking ledger and hands its answer on
 rust/crates/writer/src/pipeline/erasure/hold.rs	descendant_hold_gate	shell	builds the value from its own arguments
@@ -42315,7 +42305,6 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	try_restore_party	shell	Attempts
 rust/crates/writer/src/pipeline/erasure/hold.rs	unit_erased	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	wake_hold_issuer	shell	Attempts to settle an ended issuer before asking the due reporter to wake it and logs failures.
 rust/crates/writer/src/pipeline/expiry.rs	expiry_indexes	shell	holds_rows decides; walks the tables of the head
-rust/crates/writer/src/pipeline/expiry.rs	has_expiry_indexes	shell	asks whether the cut names an expiry index
 rust/crates/writer/src/pipeline/expiry.rs	holds_rows	shell	holds_rows of expiry_w35_step decides; asks memory and the catalog
 rust/crates/writer/src/pipeline/expiry.rs	sweep_error	shell	Wraps the supplied diagnostic in the fixed EXPIRY_SWEEP refusal
 rust/crates/writer/src/pipeline/expiry/invitation.rs	answered	shell	Consumes the guard and releases its pending invitation without writing over a concurrent fire.
@@ -42338,29 +42327,6 @@ rust/crates/writer/src/pipeline/expiry/owner.rs	retain_earliest	shell	Applies in
 rust/crates/writer/src/pipeline/expiry/owner.rs	row_expiry_delay	shell	micros_until counts; no wait outside an admitted writer, and at least the pause after a failure
 rust/crates/writer/src/pipeline/expiry/owner.rs	sweep_deadlines	shell	maps each answer of the ordered sweep to what the timer does
 rust/crates/writer/src/pipeline/expiry/owner.rs	sweep_row_expiry_page	shell	has_come, starts_over and waits_for_keepers decide; reads the page and the next expiry
-rust/crates/writer/src/pipeline/fences.rs	authorize_fence_writes	shell	asks the registers in order for a write that enrollment_step::passes_unasked does not let pass
-rust/crates/writer/src/pipeline/fences.rs	begin_fence_read	shell	reads the drain count unless a rebuild holds the lineage closed
-rust/crates/writer/src/pipeline/fences.rs	drain_fence_lineage	shell	carries out the turn that a begun rebuild gives the drain
-rust/crates/writer/src/pipeline/fences.rs	drains_fences	shell	looks for a drain that holds a rebuild
-rust/crates/writer/src/pipeline/fences.rs	enroll_open_namespace	shell	enrolls the ledgers of one namespace and keeps the tags that enrollment_step::is_current confirms
-rust/crates/writer/src/pipeline/fences.rs	enrollment_namespaces	shell	groups the ledgers of a head by their namespace
-rust/crates/writer/src/pipeline/fences.rs	fence_drain_count	shell	reads the count that enrollment_step::drains gives
-rust/crates/writer/src/pipeline/fences.rs	fence_enrollment_basis	shell	gathers what an enrollment read asks about where enrollment_step::may_observe lets it
-rust/crates/writer/src/pipeline/fences.rs	fences_enrolled	shell	asks enrollment_step::is_current about the incarnation that enrolled
-rust/crates/writer/src/pipeline/fences.rs	issued_fences	shell	lists the fence writes that name their issuer
-rust/crates/writer/src/pipeline/fences.rs	lacks_registers	shell	asks enrollment_step::is_current about the incarnation that found no registers
-rust/crates/writer/src/pipeline/fences.rs	ledgers_to_enroll	shell	lists the ledgers that must_enroll asks for
-rust/crates/writer/src/pipeline/fences.rs	next	shell	keeps one register read and drops it where enrollment_step::drops_read says that its basis changed
-rust/crates/writer/src/pipeline/fences.rs	observe_fence_enrollment	shell	builds the read that enrolls each ledger and collects its tags
-rust/crates/writer/src/pipeline/fences.rs	order_fence_enrollment	shell	appends an observed enrollment while its basis still stands
-rust/crates/writer/src/pipeline/fences.rs	register_rebuilt	shell	builds one refusal
-rust/crates/writer/src/pipeline/fences.rs	registers_unavailable	shell	builds one refusal
-rust/crates/writer/src/pipeline/fences.rs	require_fence_drain_count	shell	refuses an approval that enrollment_step::approval_stands does not keep
-rust/crates/writer/src/pipeline/fences.rs	resume_fence_lineage	shell	carries out the turn that an ended rebuild gives the drain
-rust/crates/writer/src/pipeline/fences.rs	stamps_lineage	shell	gathers the three facts that enrollment_step::marks_lineage judges
-rust/crates/writer/src/pipeline/fences.rs	start_fence_open	shell	stores the state that enrollment_step::opening names
-rust/crates/writer/src/pipeline/fences.rs	unbound_lineage	shell	builds one refusal
-rust/crates/writer/src/pipeline/fences.rs	with_local_fence_gate	shell	attaches the gate that enrollment_step::needs_gate and waits judge
 rust/crates/writer/src/pipeline/floor_raise.rs	finish_ordered_raise	shell	Retries after roll_for_raise and uses the observed effective floor to end passed answers and arm collection.
 rust/crates/writer/src/pipeline/floor_raise.rs	floor_clamp	shell	supplies the current pinned read time to floor_clamp_with_pin
 rust/crates/writer/src/pipeline/floor_raise.rs	floor_clamp_with_pin	shell	folds each hold, read and registered fork frontier through clamps_further and propagates missing registration or read errors
@@ -42379,17 +42345,14 @@ rust/crates/writer/src/pipeline/flow.rs	observe_turn	shell	Converts elapsed time
 rust/crates/writer/src/pipeline/flow.rs	threshold	shell	Passes the publication forecast from arriving to cut_threshold.
 rust/crates/writer/src/pipeline/flow.rs	window	shell	Converts the slot count and returns the bounded count from group_window on the free room of this estimate.
 rust/crates/writer/src/pipeline/flush.rs	accept_job	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/flush.rs	advance	shell	Loads the scoped cursor, retires one page, recovers leases and persists or clears the cursor as selected by sweep_step.
 rust/crates/writer/src/pipeline/flush.rs	advance_history_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	advance_restorable_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	anchored_chain	shell	chain_start decides; builds the chain or the refusal
 rust/crates/writer/src/pipeline/flush.rs	answer	shell	Dispatches derived_work and sweep_work to the corresponding publication, walk, journal or tail I/O port.
 rust/crates/writer/src/pipeline/flush.rs	answer_drain	shell	dispatches the requested drain_run action and returns its observation to the plan
-rust/crates/writer/src/pipeline/flush.rs	answer_journal	shell	Lists rows and forwards the journal operation to the key, description, drop and tombstone ports, reporting confirmed drops.
 rust/crates/writer/src/pipeline/flush.rs	answer_plan	shell	Refreshes publication order, resolves owed erasure and forwards the plan position to judge and check as selected by derived_work.
 rust/crates/writer/src/pipeline/flush.rs	answer_publication	shell	Issues the requested lease, tail claim, ledger read or append and returns its observation to DerivedRun.
 rust/crates/writer/src/pipeline/flush.rs	answer_root	shell	root_run decides each step; calls the one that is asked for
-rust/crates/writer/src/pipeline/flush.rs	answer_walk	shell	Performs the walk read, journal write, settlement, descent, predecessor tile query or clearance prescribed by SegmentSweep.
 rust/crates/writer/src/pipeline/flush.rs	append	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	append_root	shell	thin shell; delegates decision to verified root_run
 rust/crates/writer/src/pipeline/flush.rs	append_tables	shell	thin async I/O orchestration shell
@@ -42422,13 +42385,10 @@ rust/crates/writer/src/pipeline/flush.rs	compaction_horizon	shell	thin delegatio
 rust/crates/writer/src/pipeline/flush.rs	complete_boundary	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	complete_empty_boundary	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	confirm_root	shell	thin shell; delegates decision to verified drain_run
-rust/crates/writer/src/pipeline/flush.rs	continue_sweep	shell	Obtains the current checkpoint and advances the residual page only under goes_on, retaining the continuation it reports.
 rust/crates/writer/src/pipeline/flush.rs	cover_before_park	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	cover_rolled	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	covered_predecessor_end	shell	projects where the predecessor of the oldest held segment ends
 rust/crates/writer/src/pipeline/flush.rs	covering	shell	thin delegation and state projection shell
-rust/crates/writer/src/pipeline/flush.rs	current_limit	shell	Observes the seated log and root register, verifies the checkpoint and returns only a limit admitted by sweep_seat_valid and sweep_scope_valid.
-rust/crates/writer/src/pipeline/flush.rs	cursor_scope	shell	Copies the authorized barrier, writer, checkpoint and limit into the ledger cursor key.
 rust/crates/writer/src/pipeline/flush.rs	cut_boundary	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	cut_in_progress	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	cut_owed_boundary	shell	thin async I/O orchestration shell
@@ -42443,14 +42403,11 @@ rust/crates/writer/src/pipeline/flush.rs	drop_covered_segments	shell	thin async 
 rust/crates/writer/src/pipeline/flush.rs	drop_inherited_sketches	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	drop_prepared_segments	shell	Passes a permanent journal anomaly and the fresh sweep result to sweep_result for precedence.
 rust/crates/writer/src/pipeline/flush.rs	drop_seated_segments	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/flush.rs	drop_tail	shell	Executes the covered tail drop through the ledger with retained evidence before puncturing records.
 rust/crates/writer/src/pipeline/flush.rs	due	shell	thin shell; verified plan_step::flush_due_now, has_live_work decides
 rust/crates/writer/src/pipeline/flush.rs	epoch	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	erase_basis	shell	reads the newest erase of the table of a derived record
-rust/crates/writer/src/pipeline/flush.rs	execute	shell	Rechecks scoped restore and trim evidence and supplies the authorized basis and limit to the sweep port.
 rust/crates/writer/src/pipeline/flush.rs	finish_cut	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	finish_raised_floor	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/flush.rs	finish_sweep	shell	Installs clearing or unnamed-root state, propagates evidence and log failures, and refreshes registrations when floor_rose.
 rust/crates/writer/src/pipeline/flush.rs	flush	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	flush_as	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	flush_chain_scan_error	shell	thin variant projection or dispatch over enum
@@ -42473,9 +42430,7 @@ rust/crates/writer/src/pipeline/flush.rs	job_root	shell	thin delegation and stat
 rust/crates/writer/src/pipeline/flush.rs	job_root_leased	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	judge	shell	keeps_judgement and plan_step::lacks_absorbed_sketches decide; keeps the judged job
 rust/crates/writer/src/pipeline/flush.rs	judged	shell	thin delegation and state projection shell
-rust/crates/writer/src/pipeline/flush.rs	late_job	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	lease	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/flush.rs	limits	shell	Reads retirements and supplies boundaries, tail IDs and predecessor evidence to drop_through, owed_outside, owes_barrier and drop_pass_needed.
 rust/crates/writer/src/pipeline/flush.rs	log_punctures	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	matches	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	materialize_fork	shell	thin async I/O orchestration shell
@@ -42539,7 +42494,6 @@ rust/crates/writer/src/pipeline/flush.rs	require_told_root	shell	constructs type
 rust/crates/writer/src/pipeline/flush.rs	resident	shell	the predecessor and require_same_erases decide; takes the catalog of the publication
 rust/crates/writer/src/pipeline/flush.rs	resolve_flush_erasures	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	resolved_upload	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/flush.rs	retire_page	shell	Registers and journals listed segments before arming collection, marks a lost writer fenced and reports other page errors through failed_key_sweep.
 rust/crates/writer/src/pipeline/flush.rs	retirement	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	retirement_owners	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	retirement_owners_leased	shell	thin async I/O orchestration shell
@@ -42562,7 +42516,6 @@ rust/crates/writer/src/pipeline/flush.rs	tail_ends	shell	pairs each rolled segme
 rust/crates/writer/src/pipeline/flush.rs	tell_time_ahead	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	tracked_tag	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	trim_coverage	shell	Passes exact publication and seal registration to rests_on and pairs the selected cut with its evidence.
-rust/crates/writer/src/pipeline/flush.rs	trimmed	shell	plan_step::needs_deadline_trim decides; trims the cuts through the deadline index
 rust/crates/writer/src/pipeline/flush.rs	unflushed	shell	thin shell; delegates decision to verified drain_run
 rust/crates/writer/src/pipeline/flush.rs	upload	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	upload_lease	shell	constructs typed refusal anomaly
@@ -42580,19 +42533,11 @@ rust/crates/writer/src/pipeline/flush/root_size.rs	history_remedy	shell	Formats 
 rust/crates/writer/src/pipeline/flush/root_size.rs	remedy	shell	Selects the operator guidance for the reported root section.
 rust/crates/writer/src/pipeline/flush/root_size.rs	told	shell	Publishes section sizes and reports a nonempty diagnostic without changing the write result.
 rust/crates/writer/src/pipeline/fork.rs	basis_request	shell	fork_step::bitemporal_cut decides; one arm for each form of the request
-rust/crates/writer/src/pipeline/fork.rs	birth_uploads	shell	picks the staging store where the birth is staged and tags its uploads
-rust/crates/writer/src/pipeline/fork.rs	check_filtered_cut	shell	compares the selected version with the cut
 rust/crates/writer/src/pipeline/fork.rs	checkpoint	shell	one arm for each basis of a root object
 rust/crates/writer/src/pipeline/fork.rs	child_depth	shell	fork_step::child_depth decides; words the overflow
 rust/crates/writer/src/pipeline/fork.rs	child_root	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/fork.rs	cold_fork_point	shell	takes the root of an admitted birth or the newest one and copies the pinned fork; open callees: checkpoint (this file)
 rust/crates/writer/src/pipeline/fork.rs	cut	shell	maps the optional exact cut to its ForkCut form
-rust/crates/writer/src/pipeline/fork.rs	filter_overtaken	shell	builds one fixed refusal
-rust/crates/writer/src/pipeline/fork.rs	filtered_birth	shell	owes_staging decides; opens the parent at the cut and acquires the copy
-rust/crates/writer/src/pipeline/fork.rs	filtered_meta	shell	projects the census and the series into the fold of the child
-rust/crates/writer/src/pipeline/fork.rs	filtered_root	shell	next_write decides whether another write starts; writes the image until no erase overtakes it
-rust/crates/writer/src/pipeline/fork.rs	filtered_series	shell	ForkScopeFilter::admits decides; keeps the admitted series and events
-rust/crates/writer/src/pipeline/fork.rs	folded_birth_deadlines	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/fork.rs	folded_fork_birth	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/fork.rs	fork_cold	shell	checks the window, then takes the cold point and the shared birth
 rust/crates/writer/src/pipeline/fork.rs	fork_cut	shell	fork_step::time_agrees decides; opens the basis, and records an exact cut unless the head was asked and reached
@@ -42602,8 +42547,6 @@ rust/crates/writer/src/pipeline/fork.rs	fork_point	shell	fork_step::reported_dep
 rust/crates/writer/src/pipeline/fork.rs	fork_reaching	shell	covers_version and root_history.covers decide; takes the admitted root, the newest or a new one, in this order
 rust/crates/writer/src/pipeline/fork.rs	fork_root	shell	rolls the seat, and takes the rolled end for a fork from the head
 rust/crates/writer/src/pipeline/fork.rs	from	shell	one arm for each cut that fork_step::bitemporal_cut answers
-rust/crates/writer/src/pipeline/fork.rs	imported_birth_deadlines	shell	passes the call on with its own arguments; open callees: from_cold (tx/src/replay.rs)
-rust/crates/writer/src/pipeline/fork.rs	live_deadlines	shell	Refreshes ancestor masks, then loads folded armings and standing interests at the opened head cut.
 rust/crates/writer/src/pipeline/fork.rs	local_fork_point	shell	reads the frontier, a covering root and its cut
 rust/crates/writer/src/pipeline/fork.rs	local_retained_root	shell	fork_step::is_publication_of decides whether the newest record is the root; flushes, publishes and reads
 rust/crates/writer/src/pipeline/fork.rs	local_retained_root_covering	shell	covers_version and root_history.covers decide; publishes a root where the newest is behind
@@ -42621,7 +42564,6 @@ rust/crates/writer/src/pipeline/fork.rs	retention_still_applies	shell	Requires a
 rust/crates/writer/src/pipeline/fork.rs	root_checkpoint	shell	reads the image of a root and its owed closures; open callees: checkpoint (this file)
 rust/crates/writer/src/pipeline/fork.rs	settle_fork_caps	shell	one arm for each answer of the settlement of the head; appends the record of a settled one
 rust/crates/writer/src/pipeline/fork.rs	shared_birth	shell	birth_window checks the window; builds the fork root over the registered pin
-rust/crates/writer/src/pipeline/fork.rs	still_applies	shell	holds_stand decides; compares each frozen fact with the present one
 rust/crates/writer/src/pipeline/fork.rs	unrooted	shell	builds one fixed refusal
 rust/crates/writer/src/pipeline/fork/boundary.rs	ambiguous	shell	Constructs LOSS_BOUNDARY_AMBIGUOUS from the boundary diagnostic supplied by the caller
 rust/crates/writer/src/pipeline/fork/boundary.rs	boundary_root	shell	cut_covers and reader_floor of the verified boundary_step decide; rebuild and write give the files
@@ -42646,14 +42588,12 @@ rust/crates/writer/src/pipeline/fork/import.rs	project_image	shell	Checks fold_w
 rust/crates/writer/src/pipeline/fork/import.rs	replay_image	shell	Applies each decoded source entry, checks owed erase coverage and enforces suffix_record and reaches_image before projection.
 rust/crates/writer/src/pipeline/fork/import.rs	require_sealed_erase	shell	Looks up the issuer, version and units of each candidate closure and enforces the erase obligation
 rust/crates/writer/src/pipeline/fork/projection.rs	definitions	shell	reads the typed registry where the source has one
-rust/crates/writer/src/pipeline/fork/projection.rs	fork_filter	shell	gives the filter of a filtered selection
 rust/crates/writer/src/pipeline/fork/projection.rs	rebuild	shell	starts the catalog at the birth version and passes it to write_tables and seal
 rust/crates/writer/src/pipeline/fork/projection.rs	rows	shell	reads the filtered or the whole rows of a table at the cut
 rust/crates/writer/src/pipeline/fork/projection.rs	seal	shell	asks the coverage decision of the flush, then compares the named objects with those put
 rust/crates/writer/src/pipeline/fork/projection.rs	write	shell	refuses coverage or metadata of another database, then writes the checkpointed pages and publishes their keys
 rust/crates/writer/src/pipeline/fork/projection.rs	write_table	shell	puts one file with its sections; held_rows and section_generation hold its count and generation
 rust/crates/writer/src/pipeline/fork/projection.rs	write_tables	shell	reads each table in order, the batch times last, and leaves whether one is empty to is_empty
-rust/crates/writer/src/pipeline/fork/projection.rs	written_tables	shell	leaves out each table that is_omitted names
 rust/crates/writer/src/pipeline/fresh.rs	admit_read_index	shell	reads the seat and the grant; names_other_pool refuses a foreign pool
 rust/crates/writer/src/pipeline/fresh.rs	certify_leased_read_index	shell	admits the scope and forwards a confirmed lease to read_index_at, preserving absence
 rust/crates/writer/src/pipeline/fresh.rs	certify_read_index	shell	admits the scope, confirms the cut and passes both witnesses to read_index_at
@@ -42688,10 +42628,7 @@ rust/crates/writer/src/pipeline/lineage_masks.rs	apply_lineage_masks	shell	makes
 rust/crates/writer/src/pipeline/lineage_masks.rs	confirm_recorded_masks	shell	refreshes the ledgers between begin_refresh and confirms on the captured mark
 rust/crates/writer/src/pipeline/lineage_masks.rs	erase_models_under	shell	Reads every inherited suffix and folds first_deadline over its entries before submitting the model change. The k12-refreeze-after-clear shell binds the prefix, ids, deadline, mark and write.
 rust/crates/writer/src/pipeline/lineage_masks.rs	lineage_text_subjects	shell	collects the subjects of each unapplied ledger suffix
-rust/crates/writer/src/pipeline/lineage_masks.rs	masked_deadline_rows	shell	collects the deadline rows of each table with an inherited erase
 rust/crates/writer/src/pipeline/lineage_masks.rs	masked_evidence	shell	captures within evidence_room and repeats only on the prefix returned by retry_prefix
-rust/crates/writer/src/pipeline/lineage_masks.rs	masked_places	shell	Reads the places that the interests follow and the masks take
-rust/crates/writer/src/pipeline/lineage_masks.rs	masked_rows_of	shell	Asks the head for each row with a deadline whether the masks take it
 rust/crates/writer/src/pipeline/lineage_masks.rs	pending_lineage_masks	shell	Refreshes the ledgers and asks unapplied_lineage_masks
 rust/crates/writer/src/pipeline/lineage_masks.rs	record_lineage_mask	shell	Gathers the parts of one mask record and appends it; lineage_masks_step decided its prefix
 rust/crates/writer/src/pipeline/lineage_masks.rs	report_lost_counts	shell	records an incident where loses_counts finds one
@@ -42778,8 +42715,6 @@ rust/crates/writer/src/pipeline/restore.rs	act	shell	Dispatches show_work to arc
 rust/crates/writer/src/pipeline/restore.rs	admit_restored_head	shell	admit_park decides; open callees: admit_park (reclaim-ledger/src/collection.rs)
 rust/crates/writer/src/pipeline/restore.rs	answer	shell	one act for each request of its run, which decides the order
 rust/crates/writer/src/pipeline/restore.rs	archive_work	shell	Reads, stores or publishes the exact seal pack for the segment and restore position selected by show_work.
-rust/crates/writer/src/pipeline/restore.rs	arm_restored_expiry	shell	seeds the expiry index and arms the conversions and the first expiry that it owes
-rust/crates/writer/src/pipeline/restore.rs	arm_restored_index_stages	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	arm_restored_maintenance	shell	Forwards the restore timers selected by succession::timers to the due reporter using the masked head at the restored cut and standing_index_stages.
 rust/crates/writer/src/pipeline/restore.rs	assign_restore_commit	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/restore.rs	at_restore_head	shell	thin shell; delegates decision to verified order_step
@@ -42794,7 +42729,6 @@ rust/crates/writer/src/pipeline/restore.rs	committed_order	shell	thin async I/O 
 rust/crates/writer/src/pipeline/restore.rs	committed_record	shell	thin shell; verified plan_step::committed_page_valid decides
 rust/crates/writer/src/pipeline/restore.rs	committed_scope	shell	names the scope of the restore from the log and its base
 rust/crates/writer/src/pipeline/restore.rs	cut_proof	shell	judge_step::evidence decides; then the proof that it names is read
-rust/crates/writer/src/pipeline/restore.rs	deadlines_to_restore	shell	restore_deadlines_empty of the verified plan_step decides; reads what the restore starts from
 rust/crates/writer/src/pipeline/restore.rs	decode	shell	takes the format off; receipt_identity_matches, seals_marker and names_cut compare what is left
 rust/crates/writer/src/pipeline/restore.rs	drop_parked_restore_segment	shell	registers the root that a stopped park left pending, then hands the log to drop_parked_history; admit_step::awaits_register decides
 rust/crates/writer/src/pipeline/restore.rs	encode	shell	thin CBOR codec wrapper
@@ -42803,12 +42737,10 @@ rust/crates/writer/src/pipeline/restore.rs	end_lapsed_answers	shell	thin async I
 rust/crates/writer/src/pipeline/restore.rs	end_passed_answers	shell	thin shell; verified plan_step::passed_answers_due decides
 rust/crates/writer/src/pipeline/restore.rs	end_unreadable_answers	shell	thin shell; verified plan_step::unreadable_answer_floor decides
 rust/crates/writer/src/pipeline/restore.rs	exact_restore_cut	shell	reads the facts of the cut; cut_time_agrees and judge_step::evidence decide
-rust/crates/writer/src/pipeline/restore.rs	expose_appended_stamp	shell	restored_end and VerifiedSeal::verify decide; stamp_run parks and shows the head
 rust/crates/writer/src/pipeline/restore.rs	expose_decided_rewind	shell	thin shell; delegates decision to verified show_run
 rust/crates/writer/src/pipeline/restore.rs	expose_landed_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	expose_parked_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	expose_restore	shell	thin shell; verified plan_step::restore_epoch_matches decides
-rust/crates/writer/src/pipeline/restore.rs	expose_stamped_head	shell	thin shell; delegates decision to verified expose_run
 rust/crates/writer/src/pipeline/restore.rs	finish	shell	opens the unsent work and hands it to the attempt run
 rust/crates/writer/src/pipeline/restore.rs	finish_committed_restore	shell	decided word and path_step::left decide how the restore is finished; open callees: restore_held (this file)
 rust/crates/writer/src/pipeline/restore.rs	finish_from_receipt	shell	path_step::fit and the verified seal decide whether the record is the one of the receipt
@@ -42817,7 +42749,6 @@ rust/crates/writer/src/pipeline/restore.rs	fold_from_receipt	shell	folds the rec
 rust/crates/writer/src/pipeline/restore.rs	fold_restore_record	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	fork_birth_proof	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	found	shell	thin shell; reads the stored receipt; judge_step::hidden decides
-rust/crates/writer/src/pipeline/restore.rs	fresh_stamp_frame	shell	seals the stamp into its reserved segment, as the birth where there was none
 rust/crates/writer/src/pipeline/restore.rs	gated	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/restore.rs	give_up_lost_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	give_up_refused_restore	shell	thin async I/O orchestration shell
@@ -42827,7 +42758,6 @@ rust/crates/writer/src/pipeline/restore.rs	head_moved	shell	constructs typed ref
 rust/crates/writer/src/pipeline/restore.rs	imported_loss_root	shell	Opens the imported birth root and projects its signature, placement and loss_image_owned evidence to the restore plan.
 rust/crates/writer/src/pipeline/restore.rs	install_cold	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	install_registered_root	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/restore.rs	into_rewind	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/restore.rs	invalid_restore	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/restore.rs	judge	shell	admit_step::seat_stands and the hidden restore of the log decide
 rust/crates/writer/src/pipeline/restore.rs	judge_refusal	shell	restore_step::leaves_nothing decides; only a parked head is kept
@@ -42850,31 +42780,21 @@ rust/crates/writer/src/pipeline/restore.rs	new	shell	thin shell; verified plan_s
 rust/crates/writer/src/pipeline/restore.rs	new_rewind	shell	Drives the hidden rewind plan, resolves the cap from its cut proof and seals and claims the new marker only for a backward step.
 rust/crates/writer/src/pipeline/restore.rs	no_rewind	shell	thin shell; delegates decision to verified rewind_run
 rust/crates/writer/src/pipeline/restore.rs	of	shell	thin variant projection or dispatch over enum
-rust/crates/writer/src/pipeline/restore.rs	older_outstanding	shell	Scans outstanding ledger drops using drop_precedes against the parked segment base.
 rust/crates/writer/src/pipeline/restore.rs	open_restore_base	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	open_restore_basis	shell	thin shell; delegates decision to verified floor_step
 rust/crates/writer/src/pipeline/restore.rs	ordered_restore	shell	thin shell; delegates decision to verified order_step
 rust/crates/writer/src/pipeline/restore.rs	over	shell	thin delegation and state projection shell
-rust/crates/writer/src/pipeline/restore.rs	park	shell	parks the stamped head, with the proof of its birth where it is the first record
 rust/crates/writer/src/pipeline/restore.rs	parked_restore_cut	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/restore.rs	place	shell	reads the place that the next record takes
 rust/crates/writer/src/pipeline/restore.rs	prepare_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	prepare_rewind	shell	Recovers an accepted marker or asks for a fresh rewind, then folds checked bytes and hands the frame to the restore plan.
-rust/crates/writer/src/pipeline/restore.rs	prepare_stamp	shell	can_mark and stamp_record_valid of the verified steps decide; folds the stamp before it is sent
-rust/crates/writer/src/pipeline/restore.rs	probe_segment	shell	Probes the parked checkpoint and passes the segment evidence to found.
 rust/crates/writer/src/pipeline/restore.rs	publish_last_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	publish_owed_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	raise_answer_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	read	shell	reads the receipt and tells its verdict
-rust/crates/writer/src/pipeline/restore.rs	record_drop	shell	Records the outstanding segment extent and settles the observed tombstone for a gone segment.
-rust/crates/writer/src/pipeline/restore.rs	record_refired	shell	records each fire that the restore brings back
 rust/crates/writer/src/pipeline/restore.rs	recorded_restore	shell	passes the call on with its own arguments; open callees: saved_restore (this file)
-rust/crates/writer/src/pipeline/restore.rs	recorded_stamped_head	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	recover	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/restore.rs	register_root	shell	Supplies the selected seal to awaits_register and registers the woken root under the succeeding authority.
-rust/crates/writer/src/pipeline/restore.rs	report_restored_deadlines	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	require_kept_basis	shell	thin shell; delegates decision to verified judge_step
-rust/crates/writer/src/pipeline/restore.rs	require_named_erases	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/restore.rs	require_private_scope	shell	private_scope_valid decides on the scope; an awake writer and an unhidden pool are refused
 rust/crates/writer/src/pipeline/restore.rs	require_settled_restore	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/restore.rs	require_unretired_basis	shell	thin async I/O orchestration shell
@@ -42894,9 +42814,7 @@ rust/crates/writer/src/pipeline/restore.rs	restore_seal	shell	constructs typed r
 rust/crates/writer/src/pipeline/restore.rs	restore_sections	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	restore_to	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	restore_under_party	shell	drives the verified rewind_run and appends the record that it asks for
-rust/crates/writer/src/pipeline/restore.rs	restored_deadlines	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	restored_standing	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/restore.rs	retirement_coverage	shell	Passes the retirement journal and parked extent to journal_tiles_predecessor_prefix.
 rust/crates/writer/src/pipeline/restore.rs	rewind_marker	shell	Samples inherited erasure, census fence and keeper time for assign_restore_commit and binds the parked root and scope to the marker.
 rust/crates/writer/src/pipeline/restore.rs	rewind_ticket	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	run	shell	thin shell; delegates decision to verified expose_run
@@ -42911,11 +42829,8 @@ rust/crates/writer/src/pipeline/restore.rs	settle_restore_base	shell	thin shell;
 rust/crates/writer/src/pipeline/restore.rs	settle_standing_restore	shell	thin shell; delegates decision to verified path_step
 rust/crates/writer/src/pipeline/restore.rs	shown_by	shell	thin shell; verified plan_step::head_shows_stamp, unscoped_head_shows_restore decides
 rust/crates/writer/src/pipeline/restore.rs	shown_restore	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/restore.rs	stamped_birth_sections	shell	adds the admission and the birth census of a fork
-rust/crates/writer/src/pipeline/restore.rs	stamped_chain	shell	gives the chain of the root, of the import or of a new database
 rust/crates/writer/src/pipeline/restore.rs	start_append	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	store_given_up	shell	thin shell; delegates decision to verified word_run
-rust/crates/writer/src/pipeline/restore.rs	stored_for_test	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/restore.rs	stored_receipt	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	successor_epoch	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/restore.rs	told_end	shell	one arm for each end of attempt_run
@@ -42925,7 +42840,6 @@ rust/crates/writer/src/pipeline/restore.rs	unwoken_birth	shell	thin shell; verif
 rust/crates/writer/src/pipeline/restore.rs	unwoken_fork_floor	shell	thin shell; delegates decision to verified floor_step
 rust/crates/writer/src/pipeline/restore.rs	unwoken_version	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/restore.rs	visible_restore	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/restore.rs	visible_stamped_head	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	word	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/seat.rs	begin_parking	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	branch_prefix	shell	Uses take_reusable_prewarmed with matching masking and verifies the won branch for a prefix above the opening.
@@ -43068,8 +42982,6 @@ rust/crates/writer/src/pipeline/writer.rs	append_root_record	shell	thin async I/
 rust/crates/writer/src/pipeline/writer.rs	append_section_group	shell	wraps the entries and appends them; open callees: append_entries (this file)
 rust/crates/writer/src/pipeline/writer.rs	append_sections	shell	appends one beacon with the sections given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), require_settled_epoch (this file), reserve_control (this file), commit_one (writer/src/pipeline/writer/append.rs)
 rust/crates/writer/src/pipeline/writer.rs	append_sections_before	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/writer.rs	applied_fence_floors	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/writer.rs	applied_plainly	shell	reads the evidence of a transaction for the step of that name
 rust/crates/writer/src/pipeline/writer.rs	apply	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	apply_router	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	apply_router_once	shell	reads, decides and commits one router order; plan_step decides whether it was overtaken
@@ -43082,8 +42994,6 @@ rust/crates/writer/src/pipeline/writer.rs	batchable	shell	thin delegation and st
 rust/crates/writer/src/pipeline/writer.rs	begin_cut	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	bind_answer_holds	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	bind_submit_writer	shell	thin shell; delegates decision to verified asked
-rust/crates/writer/src/pipeline/writer.rs	binding_incomplete	shell	constructs typed refusal anomaly
-rust/crates/writer/src/pipeline/writer.rs	binding_park_end	shell	thin shell; delegates decision to verified park_step
 rust/crates/writer/src/pipeline/writer.rs	burst_capacity	shell	thin shell; verified plan_step::adaptive_burst_capacity decides
 rust/crates/writer/src/pipeline/writer.rs	bytes_due	shell	thin shell; verified plan_step::settled_bytes_due decides
 rust/crates/writer/src/pipeline/writer.rs	can_prepare_open_time	shell	Projects order, publication, fence and time bounds into may_probe, then passes the anchored receipt lookup with its authority namespace to receipt_absent
@@ -43111,7 +43021,6 @@ rust/crates/writer/src/pipeline/writer.rs	deadline_or_now	shell	passes values on
 rust/crates/writer/src/pipeline/writer.rs	default	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	drain	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	drain_cut	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/writer.rs	drain_fence_lineage	shell	sends one control to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer.rs	drop	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	durable_lookup	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	edits_checkpoint	shell	selects among cases and passes refusals on; nothing here is proved
@@ -43119,7 +43028,6 @@ rust/crates/writer/src/pipeline/writer.rs	end	shell	marks the handle ended and s
 rust/crates/writer/src/pipeline/writer.rs	end_by_panic	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	end_idle_hold	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	end_relief	shell	records how a relief act ended and recovers the writer where it failed
-rust/crates/writer/src/pipeline/writer.rs	enroll_fences	shell	orders a fence enrollment and recovers the writer where it fails
 rust/crates/writer/src/pipeline/writer.rs	enrolled_at	shell	passes values on without a branch of its own
 rust/crates/writer/src/pipeline/writer.rs	ensure_horizon_published	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	exact_mirror	shell	thin delegation and state projection shell
@@ -43169,7 +43077,6 @@ rust/crates/writer/src/pipeline/writer.rs	looks_up	shell	thin delegation and sta
 rust/crates/writer/src/pipeline/writer.rs	lost	shell	thin shell; delegates decision to verified asked
 rust/crates/writer/src/pipeline/writer.rs	maintain_routers	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	maintenance_class	shell	selects among cases and passes refusals on; nothing here is proved
-rust/crates/writer/src/pipeline/writer.rs	mark_plain_put_without_deadlines	shell	collects the facts for skips_deadline_decode
 rust/crates/writer/src/pipeline/writer.rs	matches_observed_head	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	may_be_fenced	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	measure_owed_evidence	shell	measures the kept evidence where none was measured
@@ -43187,7 +43094,6 @@ rust/crates/writer/src/pipeline/writer.rs	offer_waiting	shell	passes the call on
 rust/crates/writer/src/pipeline/writer.rs	on_local_progress	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	order	shell	thin shell; delegates decision to verified asked
 rust/crates/writer/src/pipeline/writer.rs	order_adapter	shell	Submits each ordered attempt with fresh claims and forwards progress only when finish_attempt returns an answer.
-rust/crates/writer/src/pipeline/writer.rs	order_adapter_with_probes	shell	Attaches claims and probe evidence to each order and forwards progress only on the answer returned by finish_attempt.
 rust/crates/writer/src/pipeline/writer.rs	order_cursor_pin	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/writer/src/pipeline/writer.rs	order_error	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/writer.rs	order_router	shell	forwards one request or control to the writer actor
@@ -43210,7 +43116,6 @@ rust/crates/writer/src/pipeline/writer.rs	prepare	shell	fetches the reads of a w
 rust/crates/writer/src/pipeline/writer.rs	prepare_again	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/writer.rs	prepare_for	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	prepare_work	shell	Holds the preparation permit while the joined read prefetches the published snapshot, leaving failed reads to the ordered turn.
-rust/crates/writer/src/pipeline/writer.rs	probe_round	shell	thin shell; delegates decision to verified park_step
 rust/crates/writer/src/pipeline/writer.rs	project_answer	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	project_receipt	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer.rs	project_with_labels	shell	thin async I/O orchestration shell
@@ -43254,7 +43159,6 @@ rust/crates/writer/src/pipeline/writer.rs	require_router_purge	shell	thin shell;
 rust/crates/writer/src/pipeline/writer.rs	require_settled_epoch	shell	thin shell; verified plan_step::epoch_matches decides
 rust/crates/writer/src/pipeline/writer.rs	reserve_control	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	resident_router_head	shell	loads the table of a router place
-rust/crates/writer/src/pipeline/writer.rs	resume_fence_lineage	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	retire_erased_routers	shell	finds the generation of each model, asks models_found and retirement_stands, and orders the rest
 rust/crates/writer/src/pipeline/writer.rs	retirement_owners	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	retry_conflict	shell	thin async I/O orchestration shell
@@ -43274,7 +43178,6 @@ rust/crates/writer/src/pipeline/writer.rs	settle_cut_step	shell	carries out the 
 rust/crates/writer/src/pipeline/writer.rs	settle_on_exit	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	settled_flush	shell	require_settled_epoch decides; open callees: require_settled_epoch (this file)
 rust/crates/writer/src/pipeline/writer.rs	settled_prefix	shell	constructs typed refusal anomaly
-rust/crates/writer/src/pipeline/writer.rs	shared	shell	builds the value from its own arguments; open callees: spawn (this file), run (this file)
 rust/crates/writer/src/pipeline/writer.rs	ship	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	shipped	shell	thin shell; verified plan_step::reports_ship_stall decides
 rust/crates/writer/src/pipeline/writer.rs	shutdown	shell	sends one control to the writer and waits for its answer
@@ -43322,7 +43225,6 @@ rust/crates/writer/src/pipeline/writer.rs	wake_after	shell	waits on the clock fo
 rust/crates/writer/src/pipeline/writer.rs	wake_at	shell	waits on the clock for one due time
 rust/crates/writer/src/pipeline/writer.rs	watch_applied	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	watch_restorable_floor	shell	thin delegation and state projection shell
-rust/crates/writer/src/pipeline/writer.rs	with_probes	shell	Attaches collected evidence to the request when ProbeRound reports a nonempty collection.
 rust/crates/writer/src/pipeline/writer.rs	withdraw	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	withdraw_writer	shell	passes the call on with its own arguments; open callees: withdraw (this file)
 rust/crates/writer/src/pipeline/writer.rs	without_actor	shell	thin delegation and state projection shell
@@ -43383,7 +43285,6 @@ rust/crates/writer/src/pipeline/writer/append.rs	publish_staged_burst	shell	hand
 rust/crates/writer/src/pipeline/writer/append.rs	publish_staged_with_evidence	shell	Sequences observed group application, authorized installation, evidence and publication with timing diagnostics.
 rust/crates/writer/src/pipeline/writer/append.rs	records_client_command	shell	projects the recorded command, encoded sections and acknowledgement evidence
 rust/crates/writer/src/pipeline/writer/append.rs	records_erasure	shell	projects the recorded command, encoded sections and acknowledgement evidence
-rust/crates/writer/src/pipeline/writer/append.rs	refresh_ceilings	shell	Reads the earliest object claim end and recomputes the combined member and claim bound against the sending seat.
 rust/crates/writer/src/pipeline/writer/append.rs	refresh_published	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/append.rs	require_segment_start	shell	asks SegmentStart::admits about the first record of a group that begins a segment
 rust/crates/writer/src/pipeline/writer/append.rs	require_timely	shell	Reads reservation end evidence for a late group and translates send_timing into the typed append refusal.
@@ -43408,7 +43309,6 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	admit_prepared	shell	thin re
 rust/crates/writer/src/pipeline/writer/decisions.rs	admit_resolution	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	admit_wave_member	shell	Looks up the receipt and checks the local turn before prepared admission and funding.
 rust/crates/writer/src/pipeline/writer/decisions.rs	answer_decided	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
-rust/crates/writer/src/pipeline/writer/decisions.rs	append_clock	shell	Offers the provisional grant to window_check, provisional_fits and holds_to_horizon before assembling clock evidence.
 rust/crates/writer/src/pipeline/writer/decisions.rs	apply_own_order	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	apply_resolution	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	apply_resolution_loop	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
@@ -43429,16 +43329,13 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	decide_one	shell	thin resolv
 rust/crates/writer/src/pipeline/writer/decisions.rs	decide_validates_only	shell	picks the witnessed, keeper or durable time, reads at the durable head and hands the decision to validated_answer
 rust/crates/writer/src/pipeline/writer/decisions.rs	end_serial_attempt	shell	Executes complete_attempt and ticket_lapsed by appending the reservation end only for an eligible live ticket.
 rust/crates/writer/src/pipeline/writer/decisions.rs	enrich_group_request	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
-rust/crates/writer/src/pipeline/writer/decisions.rs	enrich_group_request_slow	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	erase_over_memory	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	finish_transaction_replay	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	first_reads	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	fresh_census_moment	shell	Executes census_source and checks the live cutoff before returning publication time.
-rust/crates/writer/src/pipeline/writer/decisions.rs	fresh_fence_head	shell	Borrows the speculative head or reads durable transaction metadata when unseated.
 rust/crates/writer/src/pipeline/writer/decisions.rs	fresh_kernel	shell	Assembles the kernel request through erasure ancestry, issued fence authorization, local fence gate and drain checks.
 rust/crates/writer/src/pipeline/writer/decisions.rs	fund_candidate	shell	Validates against prefix identities and footprints before charging evidence and reserving staged bytes.
 rust/crates/writer/src/pipeline/writer/decisions.rs	fund_wave	shell	Stops at needs_staged_versions or wave_takes refusal and accumulates the identities and footprints of the admitted prefix.
-rust/crates/writer/src/pipeline/writer/decisions.rs	grant_fits	shell	Presents provisional assignments to provisional_fits and holds_to_horizon before requesting key admission.
 rust/crates/writer/src/pipeline/writer/decisions.rs	handle_resolution_refusal	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	inherited	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	install_group_wave	shell	Submits an eligible unblocked pass prefix to try_parallel_adapter_wave and returns installed_tail.
@@ -43462,7 +43359,6 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	require_covered	shell	thin r
 rust/crates/writer/src/pipeline/writer/decisions.rs	require_fresh_transaction_order	shell	checks the scope and the firing admission of an order and forwards its authority to require_ordered_authority
 rust/crates/writer/src/pipeline/writer/decisions.rs	require_grant_unexpired	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	require_granted_scope	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
-rust/crates/writer/src/pipeline/writer/decisions.rs	require_interest_custody	shell	Projects deadline storage, reporting, seat and placement into may_keep_interests and returns the typed timer error on refusal.
 rust/crates/writer/src/pipeline/writer/decisions.rs	require_ordered_authority	shell	asks the epoch, grant and dedicated-turn checks in their order; the expiry is judged by decision_step::grant_expired
 rust/crates/writer/src/pipeline/writer/decisions.rs	require_unfenced	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	require_within_arm_fence	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
@@ -43492,9 +43388,6 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	wave_evidence	shell	Checks s
 rust/crates/writer/src/pipeline/writer/decisions.rs	wave_grants	shell	Projects member_moment and the witness lower bound to the batch sequencer for the admitted count.
 rust/crates/writer/src/pipeline/writer/decisions.rs	wave_jobs	shell	Walks the granted span, handing each owned append its preceding cut and transaction key before dispatch.
 rust/crates/writer/src/pipeline/writer/decisions.rs	wave_window	shell	Acquires the member clock, checks the generation and capacity through wave_room and snapshots the predecessor and reservation clock.
-rust/crates/writer/src/pipeline/writer/erase_hold.rs	closes_append_bound	shell	Dispatches Open and UntilDecided directly. Only the common keeper lapse rule can open a dated hold.
-rust/crates/writer/src/pipeline/writer/erase_hold.rs	default	shell	Constructs the initial Open hold without a refusal or a lapse.
-rust/crates/writer/src/pipeline/writer/erase_hold.rs	observe	shell	Maps a pending stamp refusal to a keeper-armed lapse and delegates the member decision and hold transition to hold_step.
 rust/crates/writer/src/pipeline/writer/leave.rs	ask	shell	Publishes leave_step::begin under the sender lock and returns the guard.
 rust/crates/writer/src/pipeline/writer/leave.rs	asked	shell	Waits for a positive command count and remains pending after sender closure.
 rust/crates/writer/src/pipeline/writer/leave.rs	default	shell	Opens the watch channel at leave_step::initial.
@@ -43572,7 +43465,6 @@ rust/crates/writer/src/pipeline/writer/ports.rs	execute_group_1	shell	thin write
 rust/crates/writer/src/pipeline/writer/ports.rs	execute_group_2	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	execute_group_3	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	execute_group_4	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
-rust/crates/writer/src/pipeline/writer/ports.rs	filtered_birth	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	finish	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	finish_erases	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	fork_image	shell	sends one request to the writer and waits for its answer
@@ -43615,7 +43507,6 @@ rust/crates/writer/src/pipeline/writer/ports.rs	read_masks	shell	thin writer-por
 rust/crates/writer/src/pipeline/writer/ports.rs	read_parked_cut_opening	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer/ports.rs	reclaim_keys	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	recorded_restore	shell	sends one request to the writer and waits for its answer
-rust/crates/writer/src/pipeline/writer/ports.rs	recorded_stamped_head	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	redeem_reservation_conflict	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	refresh	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	refuse_pin_request	shell	sends one request to the writer and waits for its answer
@@ -43671,8 +43562,6 @@ rust/crates/writer/src/pipeline/writer/publication.rs	discard_lapsed_parts	shell
 rust/crates/writer/src/pipeline/writer/publication.rs	discard_over_parts	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	earlier_decision	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	finalize_staging_edit	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
-rust/crates/writer/src/pipeline/writer/publication.rs	finish	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
-rust/crates/writer/src/pipeline/writer/publication.rs	get_page	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer/publication.rs	heard	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	install_stage	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	prepare_decision	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
@@ -43687,8 +43576,6 @@ rust/crates/writer/src/pipeline/writer/publication.rs	publication_release_retent
 rust/crates/writer/src/pipeline/writer/publication.rs	publish_order_failure	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	publish_publication	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	publish_publication_ordered	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
-rust/crates/writer/src/pipeline/writer/publication.rs	put_allocated	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
-rust/crates/writer/src/pipeline/writer/publication.rs	put_staged_payload	shell	passes the call on with its own arguments; open callees: upload (this file)
 rust/crates/writer/src/pipeline/writer/publication.rs	refresh_publication	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	release_parts	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	require_live_publication_time	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
@@ -43710,7 +43597,6 @@ rust/crates/writer/src/pipeline/writer/publication.rs	stage_guard_prefix	shell	R
 rust/crates/writer/src/pipeline/writer/publication.rs	stage_refusal	shell	Maps each PartError to the corresponding typed anomaly.
 rust/crates/writer/src/pipeline/writer/publication.rs	stage_stored_part	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	stage_within_room	shell	Checks the part, rights and units under its admitted lease, then stages and installs the directory edit before retiring replaced payload keys.
-rust/crates/writer/src/pipeline/writer/publication.rs	upload	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/record_sections.rs	claimed	shell	Maps the database and epoch checked by PublishableNow::append_by to the claimed value and optional Timestamp, or ROOT_OVERTAKEN
 rust/crates/writer/src/pipeline/writer/record_sections.rs	files	shell	Forwards each file entry with the deadline returned by claimed
 rust/crates/writer/src/pipeline/writer/record_sections.rs	plain	shell	Projects Entry::any_in over SectionFamily::names_stored_objects into RECORD_NAMES_UNSTORED or the unchanged entry
@@ -43886,27 +43772,20 @@ rust/crates/writer/src/pipeline/writer/submission_time.rs	sample	shell	projects 
 rust/crates/writer/src/pipeline/writer/submission_time.rs	settled	shell	adds the time between a send and its answer to the flight time
 rust/crates/writer/src/pipeline/writer/submission_time.rs	stage	shell	adds the time of one staging to the sum and to the longest; submission_time_step::counted counts the writes
 rust/crates/writer/src/pipeline/writer/submission_time.rs	within	shell	maps the cut into the log and keeps each position that is_covered allows
-rust/crates/writer/src/record_protection.rs	birth_address	shell	passes the call on with its own arguments
 rust/crates/writer/src/record_protection.rs	fault	shell	Reports the committed position and segment database to the incident sink and log
 rust/crates/writer/src/record_protection.rs	hex	shell	record_protection_step::hex_pair writes each byte
 rust/crates/writer/src/record_protection.rs	invalid_opening	shell	Constructs PLAIN_COMMITMENT for a metadata mismatch detected by the caller
 rust/crates/writer/src/record_protection.rs	kept_vote	shell	copies the fields of a signed vote into the record that is kept
 rust/crates/writer/src/record_protection.rs	log_record_keys	shell	builds the value from its own arguments
 rust/crates/writer/src/record_protection.rs	open	shell	passes the call on with its own arguments
-rust/crates/writer/src/record_protection.rs	open_fork_filter	shell	Opens the committed birth ciphertext at the registered base and extracts its fork filter
 rust/crates/writer/src/record_protection.rs	open_payload	shell	Decodes a decrypted payload, applies checked_opening to header agreement and propagates errors before restoring control fields
 rust/crates/writer/src/record_protection.rs	open_restore_opening	shell	gives the restore opening of the opened payload
-rust/crates/writer/src/record_protection.rs	open_staged_fork_filter	shell	Applies checked_opening to the selected child filter under its own lineage and digest
 rust/crates/writer/src/record_protection.rs	protection	shell	builds the value from its own arguments
 rust/crates/writer/src/record_protection.rs	puncture	shell	Reads a restore opening only for a named digest, classifies its failure with opening_failure_step and releases the key only on may_puncture.
-rust/crates/writer/src/record_protection.rs	puncture_staged_filter	shell	Destroys the selected child lineage's staged birth filter at its birth address
 rust/crates/writer/src/record_protection.rs	seal	shell	Binds marker_fits and sealed_header to the same payload and leaf, returning the checked pair
 rust/crates/writer/src/record_protection.rs	seal_payload	shell	Submits the staged genesis filter or seals one fresh payload at the appender address
 rust/crates/writer/src/record_protection.rs	split_history	shell	Stores both signed votes and reports both before handling storage failure
-rust/crates/writer/src/record_protection.rs	stage_fork_filter	shell	stages the filter at the birth address under the keys of the parent
-rust/crates/writer/src/recovery.rs	answer	shell	makes the one call that each ask of older_run names
 rust/crates/writer/src/recovery.rs	answered_erases	shell	Decodes the image erases and maps the unmasked issuer and position from answered to the recovery refusal.
-rust/crates/writer/src/recovery.rs	below	shell	steps down one segment and keeps the row of the one that it met
 rust/crates/writer/src/recovery.rs	check_anchor	shell	asks the genesis and its writer binding to verify themselves, and refuses with one anomaly
 rust/crates/writer/src/recovery.rs	check_boundary_image	shell	checks the anchor and then the fenced image
 rust/crates/writer/src/recovery.rs	check_covering_header	shell	recovery_step::covering_header_step compares the fenced header before VerifiedSeal checks any supplied seal
@@ -43971,7 +43850,6 @@ rust/crates/writer/src/speculation.rs	acknowledge_applied	shell	Speculative head
 rust/crates/writer/src/speculation.rs	admission_bytes	shell	passes the call on with its own arguments
 rust/crates/writer/src/speculation.rs	advance_receipts	shell	selects the durable cut and erasure masks for the conflict window
 rust/crates/writer/src/speculation.rs	apply_staged_group	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
-rust/crates/writer/src/speculation.rs	armings	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	build_preresolved	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	decide_append	shell	dispatches at the speculative head and carries the answer, or stages what was prepared
 rust/crates/writer/src/speculation.rs	decide_kernel	shell	takes the identity of a request and passes it to one of three dispatches
@@ -43996,7 +43874,6 @@ rust/crates/writer/src/speculation.rs	judge_preresolved	shell	Passes eligible ca
 rust/crates/writer/src/speculation.rs	matches	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	meta	shell	gives back what it holds; open callees: predecessor_meta (this file)
 rust/crates/writer/src/speculation.rs	moved_over	shell	builds the value from its own arguments; open callees: predecessor_meta (this file)
-rust/crates/writer/src/speculation.rs	needed	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	new	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	next_generation	shell	resets the conflict window and invalidates the speculative cache
 rust/crates/writer/src/speculation.rs	order_error	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
@@ -44020,9 +43897,7 @@ rust/crates/writer/src/speculation.rs	require_resident	shell	compares the cut of
 rust/crates/writer/src/speculation.rs	root	shell	builds the value from its own arguments; open callees: with_lineage_erasures (fold-persisted/src/snapshot/snapshot.rs)
 rust/crates/writer/src/speculation.rs	serial_preresolved_eligible	shell	Projects the effective and requested bounds into rebind_window and checks rebind_snapshot before the shared placement and room gate.
 rust/crates/writer/src/speculation.rs	set_lineage_erasures	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
-rust/crates/writer/src/speculation.rs	settle	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	settle_erased_staging	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
-rust/crates/writer/src/speculation.rs	settle_prefetch_armings	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	speculative	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	stage_decided	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	staged_erasure	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
