@@ -86,8 +86,8 @@
     "proof::laws::every_representable_window_includes_its_start": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::keyring_layout_reads_back": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::keyring_header_reads_back": "verification/verus/w21_c12_steps/laws.rs",
-    "proof::laws::a_matching_unit_never_revives_a_drop": "verification/verus/w21_c12_steps/laws.rs",
-    "proof::laws::a_prior_put_neither_uses_the_new_definition_nor_takes_the_delete_origin": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::retained_posting_route": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::damage_excludes_expiry": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::reread_requires_the_same_position": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::one_retraction_undoes_one_contribution": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::one_new_leaf_uses_one_component": "verification/verus/w21_c12_steps/laws.rs",
@@ -671,11 +671,6 @@
         }
       ]
     },
-    "w21_c12_prior_put_is_charged_as_a_delete": {
-      "defect": "The original put is passed as a delete and takes the carrier version.",
-      "mutate": [{"file": "verification/verus/w21_c12_steps/laws.rs", "find": "let known = erasure_step::carrier_origin(Some(Some(written)), version);", "replace": "let known = erasure_step::carrier_origin(None, version);"}],
-      "expect": [{"file": "verification/verus/w21_c12_steps/laws.rs", "function": "a_prior_put_neither_uses_the_new_definition_nor_takes_the_delete_origin", "category": "assertion failed"}]
-    },
     "w21_c12_erasure_count_debt": {
       "defect": "An erased row with just one missing cell escapes the count review.",
       "mutate": [
@@ -791,6 +786,40 @@
         {
           "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
           "function": "cutoff_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_retained_posting_route": {
+      "defect": "Ignore the retained index after a table drop.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "find": "dropped_with_index(defined, true)",
+          "replace": "dropped_with_index(defined, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "function": "retained_posting_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_damage_excludes_expiry": {
+      "defect": "Pass a damaged row as complete to expiry selection.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "find": "expiry_source(expires, missing, ended)",
+          "replace": "expiry_source(expires, 0, ended)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "function": "damage_excludes_expiry",
           "category": "postcondition not satisfied"
         }
       ]

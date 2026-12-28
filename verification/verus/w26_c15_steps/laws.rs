@@ -32,16 +32,17 @@ proof fn a_digest_marker_round_trips(present: bool)
 {
 }
 
-proof fn a_supplied_tag_needs_evidence(admission: bool)
-    requires peer_step::backed(true, admission),
-    ensures admission,
+fn exact_digest_frame(present: bool) -> (out: Option<bool>)
+    ensures out == Some(present),
 {
+    peer_step::digest_frame(peer_step::marker(present), peer_step::frame_width(present))
 }
 
-fn accepted_payload_is_recorded(admitted: bool, recorded: bool, equal: bool) {
-    let backed = peer_step::evidence_present(true, admitted);
-    let matches_record = peer_step::recorded_matches(recorded, true, equal);
-    assert(backed && (!admitted || matches_record) ==> admitted && recorded && equal);
+fn short_digest_frame(available: usize) -> (out: Option<bool>)
+    requires available < 33,
+    ensures out is None,
+{
+    peer_step::digest_frame(peer_step::marker(true), available)
 }
 
 }

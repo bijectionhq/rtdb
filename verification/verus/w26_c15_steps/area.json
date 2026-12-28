@@ -41,8 +41,8 @@
     "proof::laws::rejection_leaves_exactly_the_earlier_successors": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::an_empty_replacement_removes_the_leaf": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::a_digest_marker_round_trips": "verification/verus/w26_c15_steps/laws.rs",
-    "proof::laws::accepted_payload_is_recorded": "verification/verus/w26_c15_steps/laws.rs",
-    "proof::laws::a_supplied_tag_needs_evidence": "verification/verus/w26_c15_steps/laws.rs"
+    "proof::laws::exact_digest_frame": "verification/verus/w26_c15_steps/laws.rs",
+    "proof::laws::short_digest_frame": "verification/verus/w26_c15_steps/laws.rs"
   },
   "controls": {
     "grpc_origin_checks_home_instead_of_target": {
@@ -432,6 +432,40 @@
         {
           "file": "rust/crates/tx/src/transact/peer_step.rs",
           "function": "put_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_exact_digest_frame": {
+      "defect": "Give a present digest only the width of an absent marker.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c15_steps/laws.rs",
+          "find": "peer_step::frame_width(present)",
+          "replace": "peer_step::frame_width(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c15_steps/laws.rs",
+          "function": "exact_digest_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_short_digest_frame": {
+      "defect": "Treat a truncated digest as an absent digest.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c15_steps/laws.rs",
+          "find": "peer_step::marker(true), available",
+          "replace": "peer_step::marker(false), available"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c15_steps/laws.rs",
+          "function": "short_digest_frame",
           "category": "postcondition not satisfied"
         }
       ]

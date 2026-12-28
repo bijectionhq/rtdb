@@ -71,8 +71,8 @@
     "proof::laws::reversing_the_arc_keeps_the_projection_test": "verification/verus/w21_c13_steps/laws.rs",
     "proof::laws::missing_place_evidence_covers_every_matching_row": "verification/verus/w21_c13_steps/laws.rs",
     "proof::laws::placed_bytes_skip_exactly_the_locality_prefix": "verification/verus/w21_c13_steps/laws.rs",
-    "proof::laws::first_part_is_implicit_only_for_resolutions": "verification/verus/w21_c13_steps/laws.rs",
-    "proof::laws::held_work_is_distinct_at_every_part": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::resolution_key_width": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::resolution_parts_are_distinct": "verification/verus/w21_c13_steps/laws.rs",
     "proof::laws::traversal_ends_exactly_after_the_last_unit": "verification/verus/w21_c13_steps/laws.rs",
     "proof::laws::restaging_keeps_the_certified_seal": "verification/verus/w21_c13_steps/laws.rs"
   },
@@ -865,6 +865,40 @@
         {
           "file": "rust/crates/unit-store/src/memory_step.rs",
           "function": "retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_resolution_key_width": {
+      "defect": "Charge an explicit part for the initial resolution.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c13_steps/laws.rs",
+          "find": "request_step::resolution_suffix(request_step::resolution_part(part))",
+          "replace": "request_step::resolution_suffix(Some(part))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c13_steps/laws.rs",
+          "function": "resolution_key_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_resolution_parts_are_distinct": {
+      "defect": "Reuse the first part number for both retry slots.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c13_steps/laws.rs",
+          "find": "request_step::resolution_part(right)",
+          "replace": "request_step::resolution_part(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c13_steps/laws.rs",
+          "function": "resolution_parts_are_distinct",
           "category": "postcondition not satisfied"
         }
       ]

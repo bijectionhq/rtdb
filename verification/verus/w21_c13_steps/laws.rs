@@ -55,16 +55,19 @@ proof fn placed_bytes_skip_exactly_the_locality_prefix(i: int)
 {
 }
 
-proof fn first_part_is_implicit_only_for_resolutions(part: u64, removes: bool)
-    ensures
-        (request_step::encoded_part(part) != request_step::held(part, removes).0) <==> (part == 0),
-        53 + request_step::suffix(request_step::encoded_part(part)) == if part == 0 { 53int } else { 61int },
+fn resolution_key_width(part: u64) -> (extra: usize)
+    ensures 53 + extra == if part == 0 { 53int } else { 61int },
 {
+    request_step::resolution_suffix(request_step::resolution_part(part))
 }
 
-proof fn held_work_is_distinct_at_every_part(part: u64)
-    ensures request_step::held(part, false) != request_step::held(part, true),
+fn resolution_parts_are_distinct(left: u64, right: u64) -> (parts: (Option<u64>, Option<u64>))
+    ensures
+        (parts.0 == parts.1) <==> left == right,
+        parts.0 is None <==> left == 0,
+        parts.1 is None <==> right == 0,
 {
+    (request_step::resolution_part(left), request_step::resolution_part(right))
 }
 
 proof fn traversal_ends_exactly_after_the_last_unit(at: usize, count: usize)

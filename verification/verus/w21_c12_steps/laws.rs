@@ -150,22 +150,24 @@ proof fn keyring_header_reads_back(n: u32)
         | (n as u8 as u32)) == n) by (bit_vector);
 }
 
-proof fn a_matching_unit_never_revives_a_drop(generation: u64, earlier: bool, later: bool)
-    ensures erasure_step::attached_spec(erasure_step::attached_spec(earlier, true), later),
-        erasure_step::active_generation_spec(Some((generation, true))) == None,
+// RTDB.Erase.PartRead.a_posting_has_one_route
+fn retained_posting_route(defined: bool) -> (dropped: bool)
+    ensures dropped != defined,
 {
+    erasure_step::dropped_with_index(defined, true)
 }
 
-fn a_prior_put_neither_uses_the_new_definition_nor_takes_the_delete_origin(
-    definition: Option<u64>, version: u64, written: u64,
-)
-    requires 0 < version, written < version,
+// RTDB.Erase.PartRead.damage_precludes_an_expiry_source and a_fold_uses_the_ended_event
+fn damage_excludes_expiry(expires: bool, missing: usize, erased: usize, ended: Option<u64>)
+    -> (out: (bool, Option<u64>))
+    ensures
+        out.0 <==> missing > 0 && erased > 0,
+        out.0 ==> out.1 is None,
+        out.1 == if expires && missing == 0 { ended } else { None },
 {
-    let image = erasure_step::put_definition(true, definition);
-    let known = erasure_step::carrier_origin(Some(Some(written)), version);
-    let unknown = erasure_step::carrier_origin(Some(None), version);
-    let delete = erasure_step::carrier_origin(None, version);
-    assert(image is None && known < delete && unknown < delete);
+    let debt = erasure_step::count_debt(missing, erased);
+    let source = erasure_step::expiry_source(expires, missing, ended);
+    (debt, source)
 }
 
 fn reread_requires_the_same_position(version: u64, position: u64, judged: u64) -> (reused: bool)
