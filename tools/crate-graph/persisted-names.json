@@ -5734,7 +5734,6 @@
    "rtdb.v1.tables.Interest.KeyedRows.table=1",
    "rtdb.v1.tables.Interest.LatestRows.partition_prefix=3",
    "rtdb.v1.tables.Interest.LatestRows.table=1",
-   "rtdb.v1.tables.Interest.held_answer=4",
    "rtdb.v1.tables.Interest.id=1",
    "rtdb.v1.tables.Interest.keyed_rows=7",
    "rtdb.v1.tables.Interest.latest_rows=6",

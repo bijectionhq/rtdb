@@ -54,7 +54,7 @@ message Interest {
     reserved 2;
     bytes partition_prefix = 3;
   }
-  reserved 5;
+  reserved 4, 5;
   // The rows at one place whose ids hash into a range.
   message KeyedRows {
     reserved 5 to 7;
@@ -73,9 +73,6 @@ message Interest {
     // Witness advancement is independent of the row cursor, including partial commit positions.
     // Positioned Changes also deliver data-table events at the witnessed destinations.
     bytes witnessed = 3;
-    // The opaque Answer.recorded_answer of a committed indexed KeyIn read.
-    // Redeemed under InterestAuthority as a witnessed dependency at its retained cut.
-    bytes held_answer = 4;
     // Requires ChangesOpen.event_pages. Within each delivered cursor interval
     // only the last admitted point change per (place,id) survives, without
     // before-images. Schema, range erasures and address-only erasures retain

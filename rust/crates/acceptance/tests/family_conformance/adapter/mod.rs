@@ -26,7 +26,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Status, metadata::AsciiMetadataValue, transport::Channel};
 use uuid::Uuid;
 
-use rtdb_conformance::{Batch, Change, Database, Decision, Interest, InterestEvents, Read, ReadAnswer, Result, Runner, SealedWindow};
+use rtdb_conformance::{Batch, Change, Database, Decision, InterestEvents, Read, ReadAnswer, Result, Runner, SealedWindow};
 
 #[derive(Clone)]
 pub struct Target {
@@ -121,7 +121,7 @@ impl Adapter {
                 (rows, typed::change_projection(selection)?)
             }
             Target::KeyedRows(rows) => (None, rules::implicit_projection(Some(rows.ids_only))),
-            Target::LatestRows(_) | Target::Witnessed(_) | Target::HeldAnswer(_) =>
+            Target::LatestRows(_) | Target::Witnessed(_) =>
                 (None, rules::implicit_projection(None)),
         })
     }
@@ -464,11 +464,8 @@ impl Runner for Adapter {
         Ok(events.into_iter().map(|(_, change)| change).collect())
     }
 
-    async fn interest_events(&mut self, after: u64, through: u64, interest: &Interest) -> Result<InterestEvents> {
-        let target = match interest {
-            Interest::Selection(selection) => wire::interest::Target::Selection(typed::selection_to_wire(selection)),
-            Interest::HeldAnswer { sealed } => wire::interest::Target::HeldAnswer(Bytes::copy_from_slice(sealed)),
-        };
+    async fn interest_events(&mut self, after: u64, through: u64, selection: &Selection) -> Result<InterestEvents> {
+        let target = wire::interest::Target::Selection(typed::selection_to_wire(selection));
         self.feed(after, through, target, true).await
     }
 

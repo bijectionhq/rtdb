@@ -315,26 +315,6 @@ impl ChangeFeedPort for FeedPort {
         Ok(WatchedWitness::new(WitnessInterest::new(witness, None, positioned), |table, place| head.lineage_keys().change_place(table, place)))
     }
 
-    async fn admit_held_witness(
-        &self, admission: &Admission<ReadCall>, sealed: &[u8], positioned: bool,
-        charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
-    ) -> Outcome<WatchedWitness> {
-        admission.authority.interest_scope().await?;
-        let attachment = self.opened.attachment();
-        let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
-        let now = head.cut().system_time;
-        let (witness, filter) = attachment.read_tokens().open_held_answer_witness(
-            sealed, None, &head, &admission.scope, charge,
-        ).await.map_err(|error| match change_feed_step::held_failure(error.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED) {
-            change_feed_step::HeldFailure::Bytes => crate::protocol::change_feed::change_feed_bytes_refusal(),
-            change_feed_step::HeldFailure::Forward => refusal_of(&error),
-        })?;
-        attachment.adapter_live_witness(&head, &witness, &admission.scope, now).await
-            .map_err(|error| refusal_of(&error))?;
-        admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
-        Ok(WatchedWitness::new(WitnessInterest::new(witness, filter, positioned), |table, place| head.lineage_keys().change_place(table, place)))
-    }
-
     async fn admit_indexed_selection(
         &self, admission: &Admission<ReadCall>, selection: IndexedSelection, basis: u64, positioned: bool,
         charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,

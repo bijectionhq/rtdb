@@ -716,13 +716,9 @@ async fn register<P: ChangeFeedPort>(
     let admission = interests.admission(handle).ok_or_else(invalid)?;
     let mut charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + bytes)).ok_or_else(change_feed_bytes_refusal)?;
     let reservation = Arc::get_mut(&mut charge).ok_or(proto::Reason::Internal(proto::Empty {}))?;
-    let target = match interest.target.as_ref().ok_or_else(invalid)? {
-        proto::interest::Target::HeldAnswer(sealed) => {
-            let witness = port.admit_held_witness(admission, sealed, positioned, reservation, report).await?;
-            Target::Witnessed(witness)
-        }
-        other => register_other_target(port, admission, interest, other, after, open, positioned, reservation, report).await?,
-    };
+    let target = register_target(
+        port, admission, interest, interest.target.as_ref().ok_or_else(invalid)?, after, open, positioned, reservation, report,
+    ).await?;
     let lapses_at = admission.lapses_at;
     interests.register_target(id, target, handle, Some(charge)).map_err(|_| invalid())?;
     Ok(lapses_at)
@@ -755,7 +751,7 @@ async fn register_selection_target<P: ChangeFeedPort>(
     })
 }
 
-async fn register_other_target<P: ChangeFeedPort>(
+async fn register_target<P: ChangeFeedPort>(
     port: &P,
     admission: &Admission<P::Authority>,
     interest: &proto::Interest,
@@ -785,7 +781,6 @@ async fn register_other_target<P: ChangeFeedPort>(
         proto::interest::Target::Witnessed(sealed) => {
             Target::Witnessed(port.admit_witness(admission, sealed, positioned, report).await?)
         }
-        proto::interest::Target::HeldAnswer(_) => return Err(invalid()),
     })
 }
 

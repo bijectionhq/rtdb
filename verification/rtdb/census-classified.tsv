@@ -1841,7 +1841,6 @@ rust/crates/adapter-services/src/cell/heads/route/footprint.rs	told_bound	shell	
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	totals_contents	shell	names what an answer without erasable content holds
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	admit	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	admit_authority	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
-rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	admit_held_witness	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	admit_indexed_selection	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	admit_keyed	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	admit_reader	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
@@ -2320,7 +2319,6 @@ rust/crates/adapter-services/src/data/adapter.rs	work_refusal	shell	Projects ord
 rust/crates/adapter-services/src/data/adapter.rs	write_refused	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	admit	shell	binds an interest to its read call and forwards the feed result or refusal
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	admit_authority	shell	binds an interest to its read call and forwards the feed result or refusal
-rust/crates/adapter-services/src/data/adapter/change_feed.rs	admit_held_witness	shell	opens and checks the held answer under its own authority before release
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	admit_indexed_selection	shell	charges captured evidence and checks it against the witnessed head
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	admit_keyed	shell	binds the admitted key lane and rechecks scope after reading
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	admit_witness	shell	binds an interest to its read call and forwards the feed result or refusal
@@ -3027,7 +3025,7 @@ rust/crates/adapter-services/src/verbs.rs	read_pin_register	shell	thin verb disp
 rust/crates/adapter-services/src/verbs.rs	read_refusal_with_work	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	read_suspension	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	register	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	register_other_target	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	register_target	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	register_selection_target	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	release_feed_pin	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	replies	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step

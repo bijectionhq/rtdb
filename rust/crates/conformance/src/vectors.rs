@@ -10,7 +10,7 @@ use rtdb_client_api::{
 use rtdb_value::timestamp::Timestamp;
 
 use crate::{
-    Batch, Change, Check, Coverage, Database, EventKind, Evidence, Expected, InterestTarget, Operation, ReadAnswer, Stage, Timeline, Vector,
+    Batch, Change, Check, Coverage, Database, EventKind, Evidence, Expected, Operation, ReadAnswer, Stage, Timeline, Vector,
 };
 
 mod builders;
@@ -30,7 +30,7 @@ pub fn vectors<R: crate::Runner>(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.activation());
     vectors.push(f.indexed_destinations());
     vectors.push(f.change_transition());
-    vectors.push(f.held_interests());
+    vectors.push(f.indexed_interests());
     vectors.push(f.summary_contributor_witnesses());
     vectors.push(f.count_contributor_redemption());
     vectors.extend(f.total_frames::<R>());
@@ -125,8 +125,8 @@ impl Fixture {
         ]
     }
 
-    fn held_interests(&self) -> Vector {
-        let def = self.def("held_interests");
+    fn indexed_interests(&self) -> Vector {
+        let def = self.def("indexed_interests");
         let mut registry = self.def("held_registry");
         registry.columns = vec![
             column("rank", ColumnType::Int64, false, None),
@@ -159,10 +159,6 @@ impl Fixture {
             union: KeyInputs::new([selector, KeySource::Literal(HERE.to_vec())]).unwrap(),
             residual: None,
         });
-        let query = Query {
-            predicate: Predicate { partition_in: BTreeSet::new(), filter: filter.clone(), ..predicate(&def, HERE) },
-            ..shape(&def, Shape::Count)
-        };
         let selection = Selection {
             table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter, projection: rtdb_client_api::interest::ChangeProjection::Full,
         };
@@ -175,9 +171,9 @@ impl Fixture {
             },
         };
         Vector {
-            name: "held answers and an indexed union follow the same destinations until membership changes",
+            name: "an indexed selection follows captured destinations until membership changes",
             features: &[
-                "typed.held-answer-interest", "typed.key-in-indexed-interest",
+                "typed.key-in-indexed-interest",
                 "typed.positioned-witness-events", "typed.range-completeness",
             ],
             setup: vec![self.batch(1, vec![define(&def), define(&registry)])],
@@ -186,14 +182,9 @@ impl Fixture {
                     put(&def, row(HERE, 1, "first")), put(&def, row(THERE, 2, "second")),
                     put(&def, row(gap, 3, "in the gap")), grant(1, 1, HERE), grant(2, 5, THERE), grant(3, 4, gap),
                 ]), "initial"),
-                Check {
-                    operation: Operation::Evidence(Evidence::RecordedRead { query, save: "held" }),
-                    expected: Expected::Read(ReadAnswer::Count(2)),
-                },
                 applied(self.batch(3, vec![put(&def, row(HERE, 1, "changed"))]), "row"),
                 applied(self.batch(4, vec![grant(4, 6, gap)]), "admitted"),
-                follow(InterestTarget::HeldAnswer("held"), "row"),
-                follow(InterestTarget::Selection(selection), "admitted"),
+                follow(selection, "admitted"),
             ],
         }
     }

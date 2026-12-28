@@ -12330,3 +12330,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run formatting, vocabulary, crate graph, static, lint, persisted format and Allium checks.
     Reconcile retired register proof areas, source mounts, shell reviews, mutation anchors and link bindings with the changed Rust and specs.
     Check decision encoding, counter actor order, submission identity, predecessor admission, replay, succession and writer turns with the affected Verus, Lean, Link and TLA+ suites.
+
+- [ ] refactor(read): subscribe directly to indexed selections at the resume cut (unverified)
+  - [ ] Regenerate v1 bindings and review capability and descriptor changes. Compile and lint affected adapter, embedded and conformance consumers. Exercise indexed subscriptions, authority and memory refusals, partial cursor resume, invalidation and erasure in targeted tests and recheck the read and transaction verification shells.

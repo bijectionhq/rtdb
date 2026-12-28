@@ -1216,11 +1216,10 @@ The stream holds no history across collection.
 `Interest.target.witnessed` redeems the same `ReadFootprint.derived` used by typed guards under the interest's own effective read scope.
 The witness cut must be retained at registration and for each evaluation.
 A handle renewal preserves the effective scope bound by its witnesses.
-`Interest.held_answer` accepts `Answer.recorded_answer` from a committed indexed KeyIn read under `typed.held-answer-interest`.
-The recorded body validates the original handle against both its bytes and recorded position before registration, count redemption, or ordered guard evaluation can use it.
-The adapter authenticates and redeems the handle under the interest's scope and the current erase certificate, and charges the decoded dependency to the feed's memory.
-The embedded engine registers inline positioned witnesses and held answers through its memory ports.
-Both engines open the same held dependency, project the same captured rows, and defer invalidation until the positioned cursor drains those rows through the observation.
+A subscription to indexed membership supplies a selection with KeyIn.
+At registration the service resolves the indexed sources under the caller’s authority and charges the captured ranges to the feed.
+A partial commit cursor selects the preceding cut so membership covers the undispatched tail.
+The positioned cursor drains matching events through the invalidating observation before the interest expires.
 Embedded answer custody records unit digests from the admitted data destinations and registry ranges at the observed cut.
 Embedded redemption and purge intersect those digests with closed units, so a closure outside the dependency leaves the hold redeemable.
 The interest follows the captured ranges and may conservatively invalidate when a candidate changes.
