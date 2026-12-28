@@ -22,15 +22,13 @@ impl HealthChecks {
     }
 
     pub fn alive(&self) -> HealthResponse {
-        HealthResponse { status: 200, body: "Alive." }
+        let (status, body) = checks_step::response(checks_step::Probe::Alive, false);
+        HealthResponse { status, body }
     }
 
     pub fn ready(&self) -> HealthResponse {
-        if self.shutdown.is_cancelled() {
-            HealthResponse { status: 503, body: "Draining." }
-        } else {
-            HealthResponse { status: 200, body: "Ready." }
-        }
+        let (status, body) = checks_step::response(checks_step::Probe::Ready, self.shutdown.is_cancelled());
+        HealthResponse { status, body }
     }
 }
 
@@ -58,8 +56,11 @@ mod tests {
     fn public_readiness_follows_the_listener_lifecycle() {
         let shutdown = CancellationToken::new();
         let checks = HealthChecks::new(shutdown.clone());
+        assert_eq!(checks.started(), HealthResponse { status: 200, body: "Started." });
+        assert_eq!(checks.alive(), HealthResponse { status: 200, body: "Alive." });
         assert_eq!(checks.ready(), HealthResponse { status: 200, body: "Ready." });
         shutdown.cancel();
+        assert_eq!(checks.started(), HealthResponse { status: 200, body: "Started." });
         assert_eq!(checks.ready(), HealthResponse { status: 503, body: "Draining." });
         assert_eq!(checks.alive(), HealthResponse { status: 200, body: "Alive." });
     }

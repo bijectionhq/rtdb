@@ -20097,8 +20097,8 @@ rust/crates/host/src/health.rs	default	shell	copies default_address and default_
 rust/crates/host/src/health.rs	respond	shell	maps the path to a probe, asks method_refusal and answers with the check of the same name
 rust/crates/host/src/health.rs	shutdown	shell	one cancellation
 rust/crates/host/src/health.rs	text	shell	writes sent_status, the body and two fixed headers
-rust/crates/host/src/health/checks.rs	alive	shell	Returns the fixed public liveness response required by public-health.
-rust/crates/host/src/health/checks.rs	ready	shell	Reads listener cancellation and returns the ready or draining response required by public-health.
+rust/crates/host/src/health/checks.rs	alive	shell	Passes the liveness probe to checks_step::response independently of shutdown and forwards both fields.
+rust/crates/host/src/health/checks.rs	ready	shell	Samples listener cancellation once and forwards the status and body from checks_step::response.
 rust/crates/host/src/health/checks.rs	started	shell	Returns the startup status and text from checks_step after bind.
 rust/crates/host/src/host_effects.rs	install_logging	shell	installs one subscriber for the process; open callees: build_subscriber (telemetry/src/logging.rs)
 rust/crates/host/src/host_effects.rs	log_to_stderr	shell	Passes the standard error destination to install_logging.

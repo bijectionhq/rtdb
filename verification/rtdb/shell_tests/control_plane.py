@@ -1285,11 +1285,11 @@ class ControlPlaneShellTests(ShellCase):
              '"/healthz/alive" => Probe::Alive,',
              '"/healthz/alive" => Probe::Ready,'),
             ("public readiness reads the listener shutdown signal",
-             "if self.shutdown.is_cancelled() {",
-             "if false {"),
+             "checks_step::response(checks_step::Probe::Ready, self.shutdown.is_cancelled())",
+             "checks_step::response(checks_step::Probe::Ready, false)"),
             ("public liveness reports the running listener",
-             '        HealthResponse { status: 200, body: "Alive." }',
-             '        liveness(self.node.catalog().open_database_map().get(DEFAULT_DATABASE))'),
+             "checks_step::response(checks_step::Probe::Alive, false)",
+             "checks_step::response(checks_step::Probe::Ready, false)"),
         ):
             self.check_rejected_replacements("public-health", law, original, (mutant,))
 

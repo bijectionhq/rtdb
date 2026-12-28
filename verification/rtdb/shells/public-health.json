@@ -10,8 +10,8 @@
     {
       "paths": ["rust/crates/host/src/health/checks.rs"],
       "require": {
-        "public readiness reads the listener shutdown signal": "pub fn ready\\(&self\\) -> HealthResponse \\{\\s*if self\\.shutdown\\.is_cancelled\\(\\) \\{\\s*HealthResponse \\{ status: 503, body: \"Draining\\.\" \\}",
-        "public liveness reports the running listener": "pub fn alive\\(&self\\) -> HealthResponse \\{\\s*HealthResponse \\{ status: 200, body: \"Alive\\.\" \\}\\s*\\}"
+        "public readiness reads the listener shutdown signal": "pub fn ready\\(&self\\) -> HealthResponse \\{\\s*let \\(status, body\\) = checks_step::response\\(checks_step::Probe::Ready, self\\.shutdown\\.is_cancelled\\(\\)\\);\\s*HealthResponse \\{ status, body \\}\\s*\\}",
+        "public liveness reports the running listener": "pub fn alive\\(&self\\) -> HealthResponse \\{\\s*let \\(status, body\\) = checks_step::response\\(checks_step::Probe::Alive, false\\);\\s*HealthResponse \\{ status, body \\}\\s*\\}"
       }
     }
   ]
