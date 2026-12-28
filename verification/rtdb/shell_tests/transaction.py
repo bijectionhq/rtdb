@@ -992,7 +992,8 @@ class TransactionShellTests(ShellCase):
         for law, original, mutants in (
             (identity, "digest.update(place);", ("digest.update([]);",)),
             (identity, "digest.update(entry.version.to_bytes());", ("digest.update(Version::default().to_bytes());", "")),
-            (identity, "Sign::Minus => i256::ZERO.wrapping_sub(contribution)", ("Sign::Minus => contribution",)),
+            (identity, "Coefficient::from_le_bytes(digest.finalize().into())", ("Coefficient::from_le_bytes([0; 32])",)),
+            (identity, "Sign::Minus => coefficient::negate(contribution)", ("Sign::Minus => contribution",)),
             (capture, "let (rows, selected) = read.count(range, window);", ("let (rows, selected) = read.count(range, None);",)),
             (capture, "let (rows, selected) = read.count(range, window);\n            contributors = contributors.combine(selected);",
              ("let (rows, selected) = read.count(range, window);\n            contributors = selected;",)),
