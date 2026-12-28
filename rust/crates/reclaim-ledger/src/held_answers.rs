@@ -4,7 +4,7 @@
 //! an adopted copy via a separate path. Purge removes any unrecognised fragment in the scanned scope.
 //! Publication uses a payload-free reservation followed by validation and an exact-tag replacement.
 //! Every body is a read witness in ephemeral custody (`rtdb_unit_store::unit_name::Custody::Ephemeral`): an instance of
-//! Logkeeper's `Lease` (`logkeeper_law::Lease`, Lean `Logkeeper.Lease`) fenced just past its cut. The floor advance ends
+//! Logkeeper's `Lease` (`rtdb_domain::lapse::Lease`, Lean `Logkeeper.Lease`) fenced just past its cut. The floor advance ends
 //! it (`Lease::expire`), and so does its loss (`Lease::observe` of a decided `Lost`): a crash that drops an unsynced body,
 //! a torn body that no longer hashes to its address, or a purge that retired it. An ended witness is never usable
 //! (`ended_not_usable`), so its redeemer refuses `InvalidReadWitness`, and the read is retried. That is why a witness is

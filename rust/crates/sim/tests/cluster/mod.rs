@@ -235,7 +235,7 @@ fn sim_control_spec(seed: u64, with_genesis: bool) -> ProcessSpec {
             home_account: None,
             assignment_root: None,
             genesis_databases,
-            clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
+            clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             configured_access: sim_auth(),
             modules: Vec::new(),
@@ -898,7 +898,7 @@ impl Cluster {
         let cell = CellMedia::with_epoch_and_clock_bounds(
             Seed(root_seed),
             DEFAULT_EPOCH,
-            logkeeper_law::ClockBounds::DEFAULT,
+            rtdb_domain::lapse::ClockBounds::DEFAULT,
             FaultPlan::empty(),
         )
         .unwrap();
@@ -1136,7 +1136,7 @@ impl Cluster {
             let primary_keeper = members[zone_idx].keeper;
             let peer_keeper = members[(zone_idx + 1) % members.len()].keeper;
             let part_keeper = members[(zone_idx + 2) % members.len()].keeper;
-            let mut wall_ahead_active: Option<logkeeper_contract::KeeperId> = None;
+            let mut wall_ahead_active = None;
 
             match mutation {
                 Some(FaultMutation::CrashBeforeFsync) => {

@@ -1657,7 +1657,7 @@ mod wal_batch_codec_tests {
 
 #[cfg(test)]
 mod idle_witness_tests {
-    use {logkeeper_law::ClockBounds, logkeeper_contract::{
+    use {rtdb_domain::lapse::ClockBounds, logkeeper_contract::{
     ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId, PositionState, SegmentId, SignKind, SignedPosition, Signer,
 }, logkeeper_proto::Stamps};
     use rtdb_fold_persisted::sections::HistoryPinReleased;

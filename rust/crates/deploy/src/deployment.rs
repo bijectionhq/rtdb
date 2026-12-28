@@ -326,12 +326,12 @@ pub struct S3Location {
 }
 
 trait ClockBounds {
-    fn to_bounds(self) -> Result<logkeeper_law::ClockBounds>;
+    fn to_bounds(self) -> Result<rtdb_domain::lapse::ClockBounds>;
 }
 
 impl ClockBounds for ClockBoundsConfig {
-    fn to_bounds(self) -> Result<logkeeper_law::ClockBounds> {
-        logkeeper_law::ClockBounds::new(self.max_behind_us, self.max_ahead_us, self.max_rate_ppm)
+    fn to_bounds(self) -> Result<rtdb_domain::lapse::ClockBounds> {
+        rtdb_domain::lapse::ClockBounds::new(self.max_behind_us, self.max_ahead_us, self.max_rate_ppm)
             .ok_or_else(|| {
                 invalid(
                     "keepers.clockBounds requires maxBehindUs <= maxAheadUs <= MAX_CLOCK_BOUND_US \
@@ -342,16 +342,16 @@ impl ClockBounds for ClockBoundsConfig {
 }
 
 pub(crate) trait KeeperBounds {
-    fn resolved_clock_bounds(&self) -> Result<logkeeper_law::ClockBounds>;
+    fn resolved_clock_bounds(&self) -> Result<rtdb_domain::lapse::ClockBounds>;
     fn resolved_operator_key(&self) -> Result<Option<[u8; 32]>>;
 }
 
 impl KeeperBounds for Keepers {
-    /// Resolved X-7 clock bounds floor (defaulting to [`logkeeper_law::ClockBounds::DEFAULT`]).
-    fn resolved_clock_bounds(&self) -> Result<logkeeper_law::ClockBounds> {
+    /// Resolved X-7 clock bounds floor (defaulting to [`rtdb_domain::lapse::ClockBounds::DEFAULT`]).
+    fn resolved_clock_bounds(&self) -> Result<rtdb_domain::lapse::ClockBounds> {
         match self.clock_bounds {
             Some(cfg) => cfg.to_bounds(),
-            None => Ok(logkeeper_law::ClockBounds::DEFAULT),
+            None => Ok(rtdb_domain::lapse::ClockBounds::DEFAULT),
         }
     }
 

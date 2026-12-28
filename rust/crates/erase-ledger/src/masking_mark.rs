@@ -36,9 +36,18 @@ impl MarkRegister {
 
 #[cfg(test)]
 pub(crate) fn ended(db: Uuid) -> EndedIssuer {
-    use logkeeper_proto::{DurablePoint, EndCause, Head, SealedCut};
-    let cause = EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo: bytes::Bytes::new() };
-    EndedIssuer::from_head(db, &Head::Ended { cut: SealedCut::empty([0; 32]), cause }).unwrap()
+    use rtdb_domain::{birth::FeedKey, placement::{PoolId, Scope}};
+    use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
+
+    EndedIssuer::from_unborn(&UnbornFenceReceipt {
+        child: Scope {
+            cell: "cell".to_owned().try_into().unwrap(),
+            pool: PoolId::new("domain".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
+        }.db(db),
+        feed_key: FeedKey::new(b"reserved".to_vec()).unwrap(),
+        reservation: [1; 32],
+        decision: [2; 32],
+    })
 }
 
 /// Passive single-writer register codec for `masking-mark/<domain>/<db>`.

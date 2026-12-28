@@ -991,7 +991,7 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
 }
 
 #[test]
-fn control_records_settle_lost_ack_creates_and_deletes_via_logkeeper_law() {
+fn control_records_settle_lost_ack_creates_and_deletes_via_storage_settlement() {
     use rtdb_blob::{StorageRoot, consulted::Consulted, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,

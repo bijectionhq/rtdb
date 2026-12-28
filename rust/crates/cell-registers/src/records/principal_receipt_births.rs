@@ -1822,7 +1822,7 @@ mod tests {
         let original = publish(&records, &cell, &pool, 1, "orders").await;
 
         let wide_bounds = ValidatedClockBounds::new(
-            logkeeper_law::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap(),
+            rtdb_domain::lapse::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap(),
         )
         .unwrap();
         let wide_policy = TargetClockPolicy::CellWide(wide_bounds);

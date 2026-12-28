@@ -12649,6 +12649,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] refactor(keys): own publication lease bounds and memory wrapping inputs (Wave 37 Lane 5, unverified)
   - [ ] Reconcile the lockfile and check host, cell, deploy, dr-recovery, engine-memory, unit-store, erasure and keys builds and lints. Exercise lease expiry, recovery, KMS and simulation snapshot tests and recheck affected proofs. Pinned keyhome and segment custody still require their nominal key type.
 
+- [ ] refactor(time): use domain clock bounds and isolate simulation controls (Wave 37 Lane 5, unverified)
+  - [ ] Reconcile lockfile entries, then check affected crates and Verus features. Run targeted control record, clock configuration, reclaim, erasure, masking mark, keeper restart and simulation regressions. The domain clock contract still shares nominal types with the pinned log.
+
 - [ ] dev(crate-graph): enforce the Band 2 Logkeeper boundary (Wave 37 Lane 5, unverified)
   - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
     Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.

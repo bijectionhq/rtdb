@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use bijection_effects::{Monotonic, Tick};
-use logkeeper_law::{ClockBounds, SafeLowerBound};
+use rtdb_domain::lapse::{ClockBounds, SafeLowerBound};
 use rtdb_store::register::Millis;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
 use serde::{Deserialize, Serialize};

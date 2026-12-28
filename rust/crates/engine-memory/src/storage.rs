@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use bijection_effects::{Entropy, Monotonic};
 use keyhome::{Kms, MemoryKeyBucket};
 use {logkeeper::LogConfig, bijection_object_store::Objects};
-use {logkeeper_law::ClockBounds, logkeeper_proto::{HeadReads, Heads, SegmentReads}, logkeeper_contract::{NodeId, Replication}};
+use {rtdb_domain::lapse::ClockBounds, logkeeper_proto::{HeadReads, Heads, SegmentReads}, logkeeper_contract::{NodeId, Replication}};
 use logkeeper_segment_keys::SegmentKeys;
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_budget::memory::MemoryBudget;

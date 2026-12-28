@@ -8,9 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-logkeeper-law.workspace = true
 base64.workspace = true
-logkeeper-contract.workspace = true
 bijection-effects.workspace = true
 rtdb-auth.workspace = true
 rtdb-cell-registers.workspace = true

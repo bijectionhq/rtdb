@@ -216,7 +216,7 @@ mod tests {
     use crate::timing::{RETRY_FOR, millis};
 
     fn wide() -> ValidatedClockBounds {
-        ValidatedClockBounds::new(logkeeper_law::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap()).unwrap()
+        ValidatedClockBounds::new(rtdb_domain::lapse::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap()).unwrap()
     }
 
     #[tokio::test]

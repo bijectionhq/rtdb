@@ -893,7 +893,7 @@ async fn pause_claim(clock: &dyn bijection_effects::Monotonic, attempt: usize) {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_law::ClockBounds;
+    use rtdb_domain::lapse::ClockBounds;
     use rtdb_store::register::{Db, RegisterStore};
     use uuid::Uuid;
 

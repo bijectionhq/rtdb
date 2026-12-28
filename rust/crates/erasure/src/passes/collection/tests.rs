@@ -94,7 +94,7 @@ impl crate::ParkedFloorReader for NoopParkedFloor {
 /// Sets the clocks of the keepers so that a round proves `micros` as its lower bound. A keeper signs how far its clock may
 /// run ahead, and a round takes that off, so clocks that read `micros` prove an earlier time.
 fn witness_from(world: &Mutex<MemoryLogWorld>, micros: i64) {
-    let ahead = i64::try_from(logkeeper_law::ClockBounds::DEFAULT.max_ahead_us).unwrap();
+    let ahead = i64::try_from(rtdb_domain::lapse::ClockBounds::DEFAULT.max_ahead_us).unwrap();
     world.lock().unwrap().set_time(micros + ahead);
 }
 

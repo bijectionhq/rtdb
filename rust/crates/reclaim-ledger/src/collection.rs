@@ -2090,7 +2090,7 @@ mod tests {
             units: ProtectedUnits::new(BTreeSet::from([KeyId([4; 32])])).unwrap(),
         }).await.unwrap();
 
-        use logkeeper_law::ClockBounds;
+        use rtdb_domain::lapse::ClockBounds;
         let mut clock = AuthenticTestClock::new(ClockBounds::DEFAULT);
         clock.refuse_round = Some(2);
         let clock = Arc::new(clock);
@@ -3082,7 +3082,7 @@ mod tests {
     /// `Witnessed` constructors or visibility overrides (F14-07).
     struct AuthenticTestClock {
         keepers: [(logkeeper_contract::KeeperId, logkeeper_contract::Zone, logkeeper_contract::Signer); 3],
-        clock_bounds: logkeeper_law::ClockBounds,
+        clock_bounds: rtdb_domain::lapse::ClockBounds,
         raw_at_us: std::sync::atomic::AtomicI64,
         next_nonce: std::sync::atomic::AtomicU64,
         refuse_round: Option<u64>,
@@ -3112,7 +3112,7 @@ mod tests {
     }
 
     impl AuthenticTestClock {
-        fn new(clock_bounds: logkeeper_law::ClockBounds) -> Self {
+        fn new(clock_bounds: rtdb_domain::lapse::ClockBounds) -> Self {
             use logkeeper_contract::{KeeperId, Signer, Zone};
             Self {
                 keepers: [
@@ -3393,7 +3393,7 @@ mod tests {
     /// and collapse conservatively to `Unbounded` above MAX_RETIRED_KEY_LEASES.
     #[tokio::test]
     async fn retired_key_leases_merge_prune_and_bound_entries() {
-        use logkeeper_law::ClockBounds;
+        use rtdb_domain::lapse::ClockBounds;
         use rtdb_value::timestamp::Timestamp;
 
         let db = Uuid::from_u128(9);

@@ -77,25 +77,28 @@ pub struct Cluster {
     endpoints: Vec<Endpoint>,
 }
 
+fn keeper_at<T>(members: &[T], index: usize) -> Result<&T> {
+    members.get(index).ok_or_else(|| invalid("Unknown keeper index"))
+}
+
 impl Cluster {
     pub fn endpoints(&self) -> &[Endpoint] { &self.endpoints }
     pub fn keeper_count(&self) -> usize { self.media.keepers().members().len() }
 
-    fn keeper(&self, index: usize) -> Result<logkeeper_contract::KeeperId> {
-        self.media.keepers().members().get(index).map(|m| m.keeper).ok_or_else(|| invalid("Unknown keeper index"))
-    }
-
     pub fn stop_keeper(&self, index: usize) -> Result<bool> {
-        Ok(self.media.keepers().stop(self.keeper(index)?))
+        let keepers = self.media.keepers();
+        Ok(keepers.stop(keeper_at(&keepers.members(), index)?.keeper))
     }
 
     pub fn restart_keeper(&self, index: usize) -> Result<()> {
-        self.media.keepers().start(self.keeper(index)?, KeeperMedia::Retained, Skew::NONE)
+        let keepers = self.media.keepers();
+        keepers.start(keeper_at(&keepers.members(), index)?.keeper, KeeperMedia::Retained, Skew::NONE)
     }
 
     /// Restart immediately after losing the unsynced tail, returning the discarded byte count.
     pub fn crash_keeper(&self, index: usize) -> Result<usize> {
-        self.media.keepers().crash_unfsynced(self.keeper(index)?, Skew::NONE)
+        let keepers = self.media.keepers();
+        keepers.crash_unfsynced(keeper_at(&keepers.members(), index)?.keeper, Skew::NONE)
     }
 
     pub fn fail_disk_writes(&self, enabled: bool) {
@@ -220,7 +223,7 @@ pub fn run<T>(
     let effects = runtime.effects();
     let consultation = runtime.consultation();
     runtime.block_on(async move {
-        let media = MemoryMedia::simulated(effects.clone(), logkeeper_law::ClockBounds::DEFAULT)?;
+        let media = MemoryMedia::simulated(effects.clone(), rtdb_log::ClockBounds::DEFAULT)?;
         let anchors = anchors(&media)?;
         let auth = AuthConfig::SingleRootUser { password: Secret::new(PASSWORD) };
         let mut control = start_control(&media, &auth).await?;

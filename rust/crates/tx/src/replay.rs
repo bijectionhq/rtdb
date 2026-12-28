@@ -4136,7 +4136,7 @@ mod idle_witness_replay_tests {
 
 use std::sync::Arc;
 
-    use {logkeeper_law::ClockBounds, logkeeper_contract::{
+    use {rtdb_domain::lapse::ClockBounds, logkeeper_contract::{
     ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId, PositionState, SegmentId, SignKind, SignedPosition, Signer,
 }, logkeeper_proto::Stamps};
     use {rtdb_history::Entry as HistoryEntry, rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, IdleRound}};

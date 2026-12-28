@@ -613,7 +613,7 @@ fn a_control_config_carries_the_cells_assignment_root_key_and_refuses_one_that_i
     let ProcessSpec { role: Role::Control(sections), .. } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
     let root = sections.assignment_root.expect("the deployment's assignment root");
     assert_eq!(root, AssignmentRoot::try_from(ASSIGNMENT_KEY.to_owned()).unwrap());
-    assert_eq!(sections.clock_bounds, logkeeper_law::ClockBounds::DEFAULT);
+    assert_eq!(sections.clock_bounds, rtdb_domain::lapse::ClockBounds::DEFAULT);
     for refused in ["not-base64!", "AAAA"] {
         assert!(ResolvedConfig::decode(&local(&format!("  control: {{operator: '[::1]:3006', peer: '[::1]:3005', legalErasureBound: P2D, assignmentRoot: '{refused}'}}\n"))).is_err(), "{refused}");
     }
@@ -627,7 +627,7 @@ fn a_control_config_carries_the_cells_assignment_root_key_and_refuses_one_that_i
     let ProcessSpec { role: Role::Control(wide_sections), .. } = wide_control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
     assert_eq!(
         wide_sections.clock_bounds,
-        logkeeper_law::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap(),
+        rtdb_domain::lapse::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap(),
     );
 }
 
