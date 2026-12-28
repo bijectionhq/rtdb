@@ -287,6 +287,7 @@
         "rtdb_adapter_api::typed::append::append_step::submission_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_w38_step::piece_fits": "rust/crates/adapter-api/src/typed/append/append_w38_step.rs",
         "rtdb_adapter_api::typed::append::append_w38_step::with_erase": "rust/crates/adapter-api/src/typed/append/append_w38_step.rs",
+        "rtdb_adapter_api::typed::changes::changes_step::event_key_mode": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::address_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::columns_complete": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::event_evidence": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
@@ -465,6 +466,13 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "adapter_event_key_mode": {
+          "function": "rtdb_adapter_api::typed::changes::changes_step::event_key_mode",
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "(true, _, false) => EventKey::Refuse,",
+          "replace": "(true, _, false) => EventKey::Split,",
+          "defect": "Decodes a row key on a redacted address."
+        },
         "adapter_unique_version": {
           "function": "rtdb_adapter_api::evidence::failover::failover_w40_step::unique_version",
           "file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",

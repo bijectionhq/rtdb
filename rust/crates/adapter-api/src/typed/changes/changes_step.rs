@@ -6,6 +6,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: feed_delivery
+pub(super) enum EventKey {
+    Bare,
+    Split,
+    Refuse,
+}
+
 /// What an event says of its row, as far as the statements beside it depend on that.
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
@@ -41,6 +49,13 @@ pub(super) enum Taken {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: feed_delivery = RTDB.Read.FeedPage.eventKey
+pub(super) open spec fn event_key_mode_spec(redacted: bool, schema: bool, empty: bool) -> EventKey {
+    if redacted && !empty { EventKey::Refuse }
+    else if empty && (redacted || schema) { EventKey::Bare }
+    else { EventKey::Split }
+}
 
 /// How many rows a transition can match: one or none for a put, exactly one for a delete.
 pub(super) open spec fn matches_rows(kind: Kind, matched: u32) -> bool {
@@ -177,6 +192,18 @@ pub(super) fn notice_admitted(
 ) -> bool {
     if !same_database || observed < since || (observed != 0 && !timed) { return false; }
     !drains || covered
+}
+
+/// A redacted address must be bare. Schema events may also have an encoded key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == event_key_mode_spec(redacted, schema, empty),
+))]
+pub(super) fn event_key_mode(redacted: bool, schema: bool, empty: bool) -> EventKey {
+    match (redacted, schema, empty) {
+        (true, _, false) => EventKey::Refuse,
+        (true, _, true) | (false, true, true) => EventKey::Bare,
+        (false, _, _) => EventKey::Split,
+    }
 }
 
 /// A point erase must identify its row. All events must name a table and carry consistent claims.

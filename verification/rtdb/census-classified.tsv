@@ -642,6 +642,7 @@ rust/crates/adapter-api/src/typed/changes.rs	encode_stream	shell	picks the colum
 rust/crates/adapter-api/src/typed/changes.rs	encoded_fields_len	shell	adds the encoded lengths of prost
 rust/crates/adapter-api/src/typed/changes.rs	encoded_len	shell	passes the fields to encoded_fields_len
 rust/crates/adapter-api/src/typed/changes.rs	erased_address	shell	address_stands decides
+rust/crates/adapter-api/src/typed/changes.rs	event_key	shell	Projects the event tag and key emptiness to event_key_mode and invokes split_key only for an encoded address.
 rust/crates/adapter-api/src/typed/changes.rs	event_parts	shell	maps each change to its parts
 rust/crates/adapter-api/src/typed/changes.rs	fill_columns	shell	states a null for each column that is lacking; may_lack decides
 rust/crates/adapter-api/src/typed/changes.rs	fits	shell	compares an image with the demand and the address

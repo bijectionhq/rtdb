@@ -185,6 +185,18 @@ theorem link_moves_on (after through : Nat) (inside same : Bool) :
     moves_on after through inside same ↔ FeedPage.movesOn after through inside same := by
   cases inside <;> cases same <;> simp [moves_on, FeedPage.movesOn]
 
+private def keyModeOf : FeedPage.KeyMode → EventKey
+  | .bare => .Bare
+  | .split => .Split
+  | .refuse => .Refuse
+
+theorem link_event_key_mode_spec (redacted schema empty : Bool) :
+    event_key_mode_spec redacted schema empty = keyModeOf (FeedPage.eventKey redacted schema empty) := by
+  cases redacted <;> cases schema <;> cases empty <;> simp [event_key_mode_spec, keyModeOf, FeedPage.eventKey]
+
+#print axioms link_event_key_mode_spec
+#print axioms FeedPage.redacted_address_carries_no_key
+
 theorem link_event_evidence (table pointErase : Bool) (idBytes : Nat) (transition replacement naming : Bool) :
     event_evidence table pointErase idBytes transition replacement naming ↔
       FeedPage.eventEvidence table pointErase idBytes transition replacement naming := by

@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::changes_step::event_key_mode": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::transition_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::naming_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::statement_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
@@ -93,6 +94,23 @@
     "proof::laws::an_analyzer_adds_one_argument": "verification/verus/w17_c08_steps/laws.rs"
   },
   "controls": {
+    "adapter_event_key_mode": {
+      "defect": "Decodes a row key on a redacted address.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "(true, _, false) => EventKey::Refuse,",
+          "replace": "(true, _, false) => EventKey::Split,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "event_key_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "notice_released_before_delivery": {
       "defect": "A notice releases while the named commit still has undisclosed fragments.",
       "mutate": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","find":"    !drains || covered\n}","replace":"    drains || covered\n}"}],

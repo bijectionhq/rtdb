@@ -41,6 +41,21 @@ open RTDB.Read.Changes RTDB.Read.WholeAnswer
 /-- A delivery at `at_` lies after the cursor. `past` compares it with the delivery the cursor names, if any. -/
 def owed (at_ after : Nat) (past : Option Bool) : Prop := after < at_ ∨ (at_ = after ∧ past = some true)
 
+inductive KeyMode where
+  | bare
+  | split
+  | refuse
+
+/-- Only redacted addresses and schema events can omit the encoded row key. -/
+def eventKey (redacted schema empty : Bool) : KeyMode :=
+  if redacted then
+    if empty then .bare else .refuse
+  else if schema && empty then .bare else .split
+
+theorem redacted_address_carries_no_key (schema empty : Bool)
+    (accepted : eventKey true schema empty ≠ .refuse) : empty = true := by
+  cases empty <;> simp [eventKey] at *
+
 /-- Erasing a single row differs from erasing a range, whose start can be empty. -/
 def eventEvidence (table pointErase : Bool) (idBytes : Nat) (transition replacement naming : Bool) : Prop :=
   table = true ∧ (pointErase = false ∨ 0 < idBytes) ∧

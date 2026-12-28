@@ -208,11 +208,14 @@ fn page_order(
 
 fn event_key(event: &proto::RowEvent) -> Option<(Vec<u8>, &[u8])> {
     use proto::row_event::Event;
-    match event.event.as_ref()? {
-        Event::ErasedAddress(_) if event.primary_key.is_empty() => Some((Vec::new(), &[])),
-        Event::ErasedAddress(_) => None,
-        Event::Schema(_) if event.primary_key.is_empty() => Some((Vec::new(), &[])),
-        _ => rtdb_storage_encoding::row_key::split_key(&event.primary_key),
+    use changes_step::EventKey;
+    let action = event.event.as_ref()?;
+    match changes_step::event_key_mode(
+        matches!(action, Event::ErasedAddress(_)), matches!(action, Event::Schema(_)), event.primary_key.is_empty(),
+    ) {
+        EventKey::Bare => Some((Vec::new(), &[])),
+        EventKey::Split => rtdb_storage_encoding::row_key::split_key(&event.primary_key),
+        EventKey::Refuse => None,
     }
 }
 
@@ -784,6 +787,19 @@ fn decode_transition(value: &proto::ChangeTransition) -> Result<ChangeTransition
 mod tests {
     use super::*;
     use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, ValidTime, Value};
+
+    #[test]
+    fn schema_can_name_a_row_but_a_redacted_address_cannot() {
+        use proto::row_event::Event;
+        let mut event = proto::RowEvent { event: Some(Event::Schema(proto::Empty {})), ..Default::default() };
+        assert_eq!(event_key(&event), Some((Vec::new(), &[][..])));
+        event.primary_key = rtdb_storage_encoding::row_key::row_key(b"prefix", b"row").into();
+        assert_eq!(event_key(&event), Some((b"prefix".to_vec(), &b"row"[..])));
+        event.event = Some(Event::ErasedAddress(proto::Empty {}));
+        assert_eq!(event_key(&event), None);
+        event.primary_key = Bytes::new();
+        assert_eq!(event_key(&event), Some((Vec::new(), &[][..])));
+    }
 
     #[test]
     fn delivery_positions_order_by_writer_key_then_interest() {

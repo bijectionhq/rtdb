@@ -28,6 +28,13 @@
     "theorem": "link_same_group"
   },
   {
+    "name": "redacted_address_discloses_key",
+    "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "find": "if redacted && !empty { EventKey::Refuse }",
+    "replace": "if redacted && !empty { EventKey::Split }",
+    "theorem": "link_event_key_mode_spec"
+  },
+  {
     "name": "a_point_erase_can_omit_its_row",
     "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "find": "table && (!point_erase || id > 0) && transition",
