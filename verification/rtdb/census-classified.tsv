@@ -1997,28 +1997,36 @@ rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	invalid	shell	
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	restore_chain_page	shell	reads the chain between scope checks, serializes the recorded end and obtains the directory release
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	seal_history	shell	resolves the birth, reads one page and rechecks authority before release, using history_opens and history_goes_on for continuation
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	archive_refusal	shell	needs_cut_certificate decides which refusal is worded
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	attach_opening	shell	Checks the through cut belongs to the requested database, attaches nonempty evidence and returns its timed frontier.
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	below_archive_floor	shell	words the expiry of a cursor with what end_below_floor answers
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	configured_sealed_binding	shell	asks for the binding with the grants of the caller
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	confirm_reader	shell	Reopens the requested id and passes its binding, in_pool and exact scope comparisons to same_reader
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	cut_refusal	shell	words the refusal by the kind of the anomaly
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	definition	shell	reads one feed definition; open callees: read_feed_definition (adapter-feeds/src/feeds/definitions.rs), applied_position (adapter-feeds/src/feeds/adapter_changes.rs)
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	indexed_rows	shell	Registers opening selections and projects the affirmed window or its empty row page.
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	opened_at	shell	opens one cut and words its error
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	page_head	shell	is_certified_seat decides; takes the live head or opens that of the archive
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	registry_interruption	shell	Renders a restore or expired cursor and refuses unexpected touches in place of a registry window.
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	registry_response	shell	Attaches the opening of a changed pin to the affirmed prefix or sends the indexed prefix alone.
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	render_owner_page	shell	page_head gives the head; projects the page and attaches the proof of the certificate
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	seal_positioned_page	shell	owes the page nothing, since its reader attaches the opening or the certificate
-rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	sealed_changes_read	shell	Checks feed visibility and beyond_terminal before the range read, renders the registry frontier and exact openings, then confirms the hold, reader and pin before release
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	sealed_changes_read	shell	Reads owner or registry history under full visibility and clears the response before reconfirming the hold and reader for release.
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	sealed_error	shell	passes the call on with its own arguments; open callees: sealed_refusal (this file)
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	sealed_owner_changes	shell	Opens one archive under reads_owner and is_below_floor, refreshes it under may_advance_home and confirms the reader and pin after projecting the certified selection
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	sealed_read_release	shell	mints the release under the authority that the caller has now
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	sealed_read_scope	shell	stands_without_epoch decides; confirms the capability or the configured binding
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	sealed_refusal	shell	archive_told decides; words each answer
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	sealed_response	shell	Forwards restores and assembles the opened page with its registry frontier and comparison birth evidence.
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	sealed_target	shell	Checks beyond_terminal and both requested positions against the captured head before asking range_step for the target.
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	time_at	shell	reads the recorded time, or else that of the cursor
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	touches	shell	makes one call and words its error; open callees: read_adapter_changes_from_floor (adapter-feeds/src/feeds/adapter_changes.rs), read_adapter_owner_changes (adapter-feeds/src/feeds/adapter_changes.rs)
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	unopened	shell	names each case of the error
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	unsealable	shell	words the refusal of one cut
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	wire_cut	shell	cut_time decides the time; copies the cut
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	wire_pin	shell	puts each value in the field that names it; open callees: wire_cut (this file)
-rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	sealed_snapshot_read	shell	Reads under snapshot_allowed and sealed_cut, projects the exact opening or refusal and clears the page after the hold and confirm_reader checks
+rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	check_snapshot_cut	shell	Translates sealed_cut into wire refusals and checks the head for an undone cut.
+rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	sealed_snapshot_read	shell	Reads a database-wide snapshot under check_snapshot_cut, then confirms hold, scope and release before clearing the result.
+rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	snapshot_evidence	shell	Opens the answered cut and forwards the birth, inherited refusal, certificate requirement or exact frame evidence.
 rust/crates/adapter-services/src/cell/lifecycle.rs	admin_cut	shell	copies the fields of a cut
 rust/crates/adapter-services/src/cell/lifecycle.rs	admin_refusal	shell	asks each group of refusals in turn
 rust/crates/adapter-services/src/cell/lifecycle.rs	administer	shell	one order between two checks of the actor

@@ -6,7 +6,7 @@ use rtdb_adapter_feeds::feeds::{AdapterChanges, AdapterChangesRequest, FeedDefin
 use rtdb_adapter_feeds::read_capture::CapturedHead;
 use rtdb_frame_evidence::certificate::Selection;
 use rtdb_domain::cell::CellRange;
-use rtdb_typed_engine::interest::RegistryPin;
+use rtdb_typed_engine::interest::{IndexedChangeWindow, RegistryPin};
 use rtdb_typed_model::model::TableName;
 use rtdb_storage_encoding::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
@@ -84,15 +84,7 @@ impl BoundHeads {
             return Ok((page, interests));
         }
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, admitted).await.map_err(sealed_error())?;
-        let terminal = sealed.terminal();
-        if let Some(beyond) = beyond_terminal(request.after, request.through, terminal) {
-            return Err(unsealable(database, beyond));
-        }
-        sealed.head().check_not_undone(request.after).map_err(|error| refusal(&error))?;
-        if let Some(requested) = request.through {
-            sealed.head().check_not_undone(requested).map_err(|error| refusal(&error))?;
-        }
-        let target = range_step::target(request.through, terminal);
+        let target = sealed_target(&sealed, request)?;
         let source = SealedChanges { sealed: &sealed };
         let registry = if indexed.is_empty() {
             None
@@ -102,32 +94,10 @@ impl BoundHeads {
         };
         let (rows, registry) = match registry {
             Some(Ok((window, memory))) => {
-                for &id in indexed.keys() {
-                    if let Some(rows) = window.opening.rows(id) {
-                        interests.register(id, rows.clone(), 0, None)
-                            .map_err(|_| Reason::Internal(Empty {}))?;
-                    }
-                }
-                let rows = if interests.is_empty() {
-                    RowChangeResponse::Page(proto::RowChangePage {
-                        after: request.after, through: Some(wire_cut(window.through)),
-                        left_out: Some(rtdb_adapter_api::typed::changes::left_out_to_wire(rtdb_typed_model::changes::LeftOut::Nothing)),
-                        ..Default::default()
-                    })
-                } else {
-                    let read = TypedChangesRead {
-                        interests: &interests, after: request.after, through: Some(window.through.basis.position()),
-                        limit_groups: request.limit_groups, after_event: None, event_pages: None,
-                    };
-                    project_typed_changes(&source, database, read).await?
-                };
+                let rows = indexed_rows(&source, request, &window, indexed.keys().copied(), &mut interests).await?;
                 (rows, Some((window, memory)))
             }
-            Some(Err(AdapterChanges::Expired { end, time, restores })) => return Err(cursor_expired(to_wire(database), end, time, restores)),
-            Some(Err(AdapterChanges::Restored { past, cap_time })) => {
-                (RowChangeResponse::Restored { cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0) }, None)
-            }
-            Some(Err(AdapterChanges::Touches { .. })) => return Err(Reason::IncompleteHistory(Empty {})),
+            Some(Err(changes)) => (registry_interruption(database, changes)?, None),
             None => {
                 let read = TypedChangesRead {
                     interests: &interests, after: request.after, through: Some(target), limit_groups: request.limit_groups,
@@ -136,45 +106,7 @@ impl BoundHeads {
                 (project_typed_changes(&source, database, read).await?, None)
             }
         };
-        let response = match rows {
-            RowChangeResponse::Page(mut page) => {
-                let cut = page.through.clone().ok_or(Reason::IncompleteHistory(Empty {}))?;
-                let at = cut.told().ok().filter(|at| at.database == database.0).ok_or(Reason::IncompleteHistory(Empty {}))?;
-                if at.position > 0 {
-                    opened_at(&sealed, &cut).await?.attach(&mut page);
-                }
-                if let Some((window, _memory)) = &registry {
-                    let through = TimedCut { basis: Cut::new(at.database, at.position),
-                        system_time: Timestamp(range_step::told_time(at.time_micros)) };
-                    let (frontier, changed) = window.frontier(through).ok_or(Reason::IncompleteHistory(Empty {}))?;
-                    let comparison_birth = match window.comparison_birth {
-                        None => None,
-                        Some(cursor) => match opened_at(&sealed, &wire_cut(cursor)).await? {
-                            OpenedEnd::Inherited(birth) => Some(birth),
-                            OpenedEnd::Frame { .. } => return Err(Reason::IncompleteHistory(Empty {})),
-                        },
-                    };
-                    let prefix = proto::IndexedSealedChangesPage {
-                        page: Some(page), registry_frontier: Some(wire_pin(frontier)), comparison_birth,
-                    };
-                    if let Some(changed) = changed {
-                        let mut terminal = proto::SealedChangesRegistryChanged {
-                            prefix: Some(prefix), registry_pin: Some(wire_pin(changed)), ..Default::default()
-                        };
-                        match opened_at(&sealed, &wire_cut(changed.cut)).await? {
-                            OpenedEnd::Frame { sealed, frame } => (terminal.sealed, terminal.frame) = (Some(sealed), Some(frame)),
-                            OpenedEnd::Inherited(birth) => terminal.inherited = Some(birth),
-                        }
-                        SealedChangeResponse::RegistryChanged(terminal)
-                    } else {
-                        SealedChangeResponse::Indexed(prefix)
-                    }
-                } else {
-                    SealedChangeResponse::Rows(RowChangeResponse::Page(page))
-                }
-            }
-            restored @ RowChangeResponse::Restored { .. } => SealedChangeResponse::Rows(restored),
-        };
+        let response = sealed_response(&sealed, database, rows, registry.as_ref().map(|(window, _)| window)).await?;
         let response = sealed.clear_family(response).await.map_err(|error| refusal(&error))?;
         self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;
         self.confirm_reader(id, admitted, &pool, &scope).await?;
@@ -286,6 +218,107 @@ pub(super) fn below_archive_floor(
 fn wire_cut(cut: TimedCut) -> proto::Cut {
     proto::Cut { database_id: Bytes::copy_from_slice(&cut.basis.database_id()), position: Some(cut.basis.position()),
         time_micros: range_step::cut_time(cut.basis.position(), cut.system_time.0) }
+}
+
+fn sealed_target(sealed: &SealedDatabase, request: SealedChangeRange) -> Reply<u64> {
+    let terminal = sealed.terminal();
+    if let Some(beyond) = beyond_terminal(request.after, request.through, terminal) {
+        return Err(unsealable(request.database, beyond));
+    }
+    sealed.head().check_not_undone(request.after).map_err(|error| refusal(&error))?;
+    if let Some(requested) = request.through {
+        sealed.head().check_not_undone(requested).map_err(|error| refusal(&error))?;
+    }
+    Ok(range_step::target(request.through, terminal))
+}
+
+fn registry_interruption(database: DatabaseId, changes: AdapterChanges) -> Reply<RowChangeResponse> {
+    match changes {
+        AdapterChanges::Expired { end, time, restores } => Err(cursor_expired(to_wire(database), end, time, restores)),
+        AdapterChanges::Restored { past, cap_time } => Ok(RowChangeResponse::Restored {
+            cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0),
+        }),
+        AdapterChanges::Touches { .. } => Err(Reason::IncompleteHistory(Empty {})),
+    }
+}
+
+async fn indexed_rows(
+    source: &SealedChanges<'_>, request: SealedChangeRange, window: &IndexedChangeWindow,
+    ids: impl Iterator<Item = u64>, interests: &mut InterestIndex,
+) -> Reply<RowChangeResponse> {
+    for id in ids {
+        if let Some(rows) = window.opening.rows(id) {
+            interests.register(id, rows.clone(), 0, None)
+                .map_err(|_| Reason::Internal(Empty {}))?;
+        }
+    }
+    let rows = if interests.is_empty() {
+        RowChangeResponse::Page(proto::RowChangePage {
+            after: request.after, through: Some(wire_cut(window.through)),
+            left_out: Some(rtdb_adapter_api::typed::changes::left_out_to_wire(rtdb_typed_model::changes::LeftOut::Nothing)),
+            ..Default::default()
+        })
+    } else {
+        let read = TypedChangesRead {
+            interests, after: request.after, through: Some(window.through.basis.position()),
+            limit_groups: request.limit_groups, after_event: None, event_pages: None,
+        };
+        project_typed_changes(source, request.database, read).await?
+    };
+    Ok(rows)
+}
+
+async fn attach_opening(sealed: &SealedDatabase, database: DatabaseId, page: &mut proto::RowChangePage) -> Reply<TimedCut> {
+    let cut = page.through.clone().ok_or(Reason::IncompleteHistory(Empty {}))?;
+    let at = cut.told().ok().filter(|at| at.database == database.0).ok_or(Reason::IncompleteHistory(Empty {}))?;
+    if at.position > 0 {
+        opened_at(sealed, &cut).await?.attach(page);
+    }
+    Ok(TimedCut { basis: Cut::new(at.database, at.position),
+        system_time: Timestamp(range_step::told_time(at.time_micros)) })
+}
+
+async fn sealed_response(
+    sealed: &SealedDatabase, database: DatabaseId, rows: RowChangeResponse, registry: Option<&IndexedChangeWindow>,
+) -> Reply<SealedChangeResponse> {
+    let mut page = match rows {
+        RowChangeResponse::Page(page) => page,
+        restored @ RowChangeResponse::Restored { .. } => return Ok(SealedChangeResponse::Rows(restored)),
+    };
+    let through = attach_opening(sealed, database, &mut page).await?;
+    let Some(window) = registry else {
+        return Ok(SealedChangeResponse::Rows(RowChangeResponse::Page(page)));
+    };
+    let (frontier, changed) = window.frontier(through).ok_or(Reason::IncompleteHistory(Empty {}))?;
+    let comparison_birth = match window.comparison_birth {
+        None => None,
+        Some(cursor) => match opened_at(sealed, &wire_cut(cursor)).await? {
+            OpenedEnd::Inherited(birth) => Some(birth),
+            OpenedEnd::Frame { .. } => return Err(Reason::IncompleteHistory(Empty {})),
+        },
+    };
+    let prefix = proto::IndexedSealedChangesPage {
+        page: Some(page), registry_frontier: Some(wire_pin(frontier)), comparison_birth,
+    };
+    registry_response(sealed, prefix, changed).await
+}
+
+async fn registry_response(
+    sealed: &SealedDatabase, prefix: proto::IndexedSealedChangesPage, changed: Option<RegistryPin>,
+) -> Reply<SealedChangeResponse> {
+    let response = if let Some(changed) = changed {
+        let mut terminal = proto::SealedChangesRegistryChanged {
+            prefix: Some(prefix), registry_pin: Some(wire_pin(changed)), ..Default::default()
+        };
+        match opened_at(sealed, &wire_cut(changed.cut)).await? {
+            OpenedEnd::Frame { sealed, frame } => (terminal.sealed, terminal.frame) = (Some(sealed), Some(frame)),
+            OpenedEnd::Inherited(birth) => terminal.inherited = Some(birth),
+        }
+        SealedChangeResponse::RegistryChanged(terminal)
+    } else {
+        SealedChangeResponse::Indexed(prefix)
+    };
+    Ok(response)
 }
 
 fn wire_pin(pin: RegistryPin) -> proto::SealedChangesRegistryPin {
