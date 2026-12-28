@@ -399,6 +399,16 @@ impl RootWrite {
 }
 
 impl RootRegister {
+    /// The roots this database published itself. The entry of an imported birth keeps the catalog that its image was
+    /// projected into and is none of them: no root object stands for it, and the birth root answers until the first own root.
+    pub fn published_objects(&self) -> impl Iterator<Item = PublishedRoot<'_>> {
+        self.covered.iter().filter_map(PublishedRoot::own_object)
+    }
+
+    pub fn root_published(&self) -> impl Iterator<Item = RegisteredRoot> + '_ {
+        self.published_objects().map(PublishedRoot::root)
+    }
+
     pub fn protected(&self) -> impl Iterator<Item = &RegisteredRoot> {
         self.covered.iter().map(|record| &record.root).chain(&self.pending)
     }

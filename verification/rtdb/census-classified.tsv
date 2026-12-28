@@ -29290,6 +29290,7 @@ rust/crates/reclaim-ledger/src/collection.rs	prepare_disposal_completion	shell	t
 rust/crates/reclaim-ledger/src/collection.rs	prepare_settlement	shell	thin collection shell; drop_step::seals_require_replace decides
 rust/crates/reclaim-ledger/src/collection.rs	protected	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	publish_lease_row	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	published_objects	shell	Iterates covered entries through PublishedRoot::own_object, which excludes imported births and retains the original seal.
 rust/crates/reclaim-ledger/src/collection.rs	raise_held_answer_floor	shell	change_witness_fence decides; open callees: change_witness_fence (unit-store/src/ephemeral.rs)
 rust/crates/reclaim-ledger/src/collection.rs	read_disposal_completion	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	read_root_edit	shell	Reads and settles the tagged predecessor through CreateDoubt and readback::resume before any new edit.
@@ -29316,6 +29317,7 @@ rust/crates/reclaim-ledger/src/collection.rs	retired_key_leases	shell	thin async
 rust/crates/reclaim-ledger/src/collection.rs	retired_keys	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	retirement_records	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	retirements	shell	collects the stream of retirement_records; open callees: retirement_records (this file)
+rust/crates/reclaim-ledger/src/collection.rs	root_published	shell	Projects each published object to its registered root without consulting pending roots.
 rust/crates/reclaim-ledger/src/collection.rs	run_lease_edit_once	shell	thin collection shell; lease_edit_run::begin decides
 rust/crates/reclaim-ledger/src/collection.rs	schedule	shell	thin collection shell; key_step::write_id_collides decides
 rust/crates/reclaim-ledger/src/collection.rs	seal_disposal_leases	shell	thin async I/O shell over verified collection steps
@@ -29404,8 +29406,6 @@ rust/crates/reclaim-ledger/src/collection/lost_cut.rs	with	shell	joins two sets 
 rust/crates/reclaim-ledger/src/collection/opening.rs	opened	shell	Collects the predecessor positions of both floors and the tail and active segments from the same writer opening (shells/registered-retained-roots.json).
 rust/crates/reclaim-ledger/src/collection/opening.rs	staging	shell	Passes the proposed root and applied head to stage_root, reports a typed refusal and stores exactly the returned root (shells/registered-retained-roots.json).
 rust/crates/reclaim-ledger/src/collection/parked.rs	store_parked	shell	claims the object for the writer epoch and writes it before issuing ParkedObject::written, propagating each error
-rust/crates/reclaim-ledger/src/collection/register.rs	published_objects	shell	iterates only covered entries and forwards each to PublishedRoot::own_object, with traversal bound by retained-trust-predecessor
-rust/crates/reclaim-ledger/src/collection/register.rs	root_published	shell	maps PublishedRoot::root over published_objects without reselecting a position or catalog
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	claim_staged_payload	shell	puts the custody record then checks the ending mark with require_open for this staged payload writer
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	decode	shell	maps canonical codec errors and calls unit_order::canonical on the original digest list before constructing ProtectedUnits
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	encode	shell	serializes the epoch, seal fields and protected unit digests in their existing order

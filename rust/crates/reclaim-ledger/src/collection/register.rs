@@ -405,7 +405,7 @@ impl<'a> PublishedRoot<'a> {
         out matches Some(own) ==> own.0 == entry && own.key() == entry.root
             && Some(own.constraint()) == reading(Some(*entry), entry.root),
     ))]
-    fn own_object(entry: &'a RegisteredEntry) -> Option<Self> {
+    pub(super) fn own_object(entry: &'a RegisteredEntry) -> Option<Self> {
         if entry.is_birth() { None } else { Some(Self(entry)) }
     }
 
@@ -515,19 +515,5 @@ impl RootRegister {
         #[cfg(verus_keep_ghost)]
         proof! { assert forall|j: int| !self.sealed_at(checkpoint.through.0, checkpoint.opaque_root_digest, j) by {} }
         false
-    }
-}
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl RootRegister {
-    /// The roots this database published itself. The entry of an imported birth keeps the catalog that its image was
-    /// projected into and is none of them: no root object stands for it, and the birth root answers until the first own root.
-    pub fn published_objects(&self) -> impl Iterator<Item = PublishedRoot<'_>> {
-        self.covered.iter().filter_map(PublishedRoot::own_object)
-    }
-
-    pub fn root_published(&self) -> impl Iterator<Item = RegisteredRoot> + '_ {
-        self.published_objects().map(PublishedRoot::root)
     }
 }

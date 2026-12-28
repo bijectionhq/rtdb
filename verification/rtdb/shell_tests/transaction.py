@@ -328,7 +328,7 @@ class TransactionShellTests(ShellCase):
              "self.covered.iter().filter_map(PublishedRoot::own_object)", "self.pending.iter()"),
             ("enumerating publications attaches each covered entry to its own seal",
              ".filter_map(PublishedRoot::own_object)", ".map(PublishedRoot)"),
-            ("enumerating publications attaches each covered entry to its own seal",
+            ("an imported birth is the only covered entry without its own object",
              "if entry.is_birth() { None } else { Some(Self(entry)) }", "Some(Self(entry))"),
             ("enumerating publications attaches each covered entry to its own seal",
              "self.published_objects().map(PublishedRoot::root)", "self.protected().copied()"),
