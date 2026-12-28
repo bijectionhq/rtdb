@@ -261,8 +261,10 @@ impl HttpClient<Infrastructure> {
 
 /// Keep the grant's memory reservation through the last slice or clone of the body.
 fn charge(response: http::Response<Bytes>, memory: &Arc<MemoryBudget>) -> Result<http::Response<Bytes>> {
-    if response.body().is_empty() { return Ok(response); }
-    let reservation = memory.reserve(response.body().len())?;
+    let Some(size) = crate::outbound_step::response_body_charge(response.body().len()) else {
+        return Ok(response);
+    };
+    let reservation = memory.reserve(size)?;
     Ok(response.map(|bytes| Bytes::from_owner(Charged { bytes, _reservation: reservation })))
 }
 
@@ -310,6 +312,25 @@ mod tests {
                 assert_eq!(admits_server_name(Some(&[a]), &[b]), a.eq_ignore_ascii_case(&b));
             }
         }
+    }
+
+    #[test]
+    fn a_retained_slice_keeps_the_full_charge_but_allows_empty_responses() {
+        let memory = MemoryBudget::new(2);
+        let response = charge(http::Response::new(Bytes::from_static(b"ab")), &memory).unwrap();
+        let slice = response.into_body().slice(1..);
+        assert_eq!(memory.used_bytes(), 2);
+        let empty = charge(http::Response::new(Bytes::new()), &memory).unwrap();
+        assert!(empty.body().is_empty());
+        let one = || http::Response::new(Bytes::from_static(b"x"));
+        assert_eq!(charge(one(), &memory).unwrap_err().code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
+        assert_eq!(memory.used_bytes(), 2);
+        drop(slice);
+        assert_eq!(memory.used_bytes(), 0);
+        let response = charge(one(), &memory).unwrap();
+        assert_eq!(memory.used_bytes(), 1);
+        drop(response);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[tokio::test]

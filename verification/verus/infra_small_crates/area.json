@@ -110,6 +110,7 @@
     "proof::outbound_step::grpc_tls_admitted": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::grpc_tls_micros": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::resolved_port_matches": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::response_body_charge": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::metadata_path_valid": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::infrastructure_security_admitted": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::trust_anchors_non_empty": "rust/crates/outbound/src/outbound_step.rs",
@@ -1377,6 +1378,40 @@
         {
           "file": "rust/crates/outbound/src/outbound_step.rs",
           "function": "resolved_port_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_response_skips_one_byte": {
+      "defect": "A one-byte body escapes its reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "if body_len == 0 { None }",
+          "replace": "if body_len <= 1 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "response_body_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_response_undercharges": {
+      "defect": "A nonempty body is charged one byte too little.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "else { Some(body_len) }",
+          "replace": "else { Some(body_len - 1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "response_body_charge",
           "category": "postcondition not satisfied"
         }
       ]

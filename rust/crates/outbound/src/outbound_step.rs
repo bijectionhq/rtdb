@@ -1,4 +1,4 @@
-//! Pure verified egress policy, TLS requirement, and timeout rules for `rtdb-outbound`.
+//! Pure egress, TLS, timeout and response accounting rules for `rtdb-outbound`.
 //!
 //! `verification/verus/infra_small_crates` mounts this file and Cargo Verus checks it in-place.
 
@@ -98,6 +98,16 @@ pub fn grpc_origin_admitted(root_path: bool, has_query: bool) -> bool {
 ))]
 pub fn resolved_port_matches(resolved_port: u16, expected_port: u16) -> bool {
     resolved_port == expected_port
+}
+
+/// Only an empty response body can pass through without a reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> body_len > 0,
+        out matches Some(bytes) ==> bytes == body_len,
+))]
+pub(crate) fn response_body_charge(body_len: usize) -> Option<usize> {
+    if body_len == 0 { None } else { Some(body_len) }
 }
 
 /// Whether a metadata request path is strictly origin-form (`/path`, never `//host`).

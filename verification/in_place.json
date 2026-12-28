@@ -75598,6 +75598,7 @@
         "rtdb_outbound::outbound_step::metadata_path_valid": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::plaintext_connection_admitted": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::resolved_port_matches": "rust/crates/outbound/src/outbound_step.rs",
+        "rtdb_outbound::outbound_step::response_body_charge": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::scheme_matches_security": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::secret_requires_tls": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::timeout_duration_valid": "rust/crates/outbound/src/outbound_step.rs",
@@ -75717,6 +75718,18 @@
           "file": "rust/crates/outbound/src/outbound_step.rs",
           "find": "pub fn resolved_port_matches(resolved_port: u16, expected_port: u16) -> bool {\n    resolved_port == expected_port\n}",
           "replace": "pub fn resolved_port_matches(resolved_port: u16, expected_port: u16) -> bool {\n    true\n}"
+        },
+        "outbound_response_skips_one_byte": {
+          "function": "rtdb_outbound::outbound_step::response_body_charge",
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "if body_len == 0 { None }",
+          "replace": "if body_len <= 1 { None }"
+        },
+        "outbound_response_undercharges": {
+          "function": "rtdb_outbound::outbound_step::response_body_charge",
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "else { Some(body_len) }",
+          "replace": "else { Some(body_len - 1) }"
         },
         "outbound_scheme_matches_security_always_true": {
           "function": "rtdb_outbound::outbound_step::scheme_matches_security",

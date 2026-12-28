@@ -24586,6 +24586,7 @@ rust/crates/outbound/src/grpc.rs	tls	shell	Rejects URL fragments before parsing 
 rust/crates/outbound/src/grpc.rs	tls_at	shell	Delegates direct dial admission to grpc_address_admitted and wires the injected network, TLS name, HTTP/2 and wall clock.
 rust/crates/outbound/src/http_client.rs	apply_http_auth	shell	Encodes the chosen authentication scheme and inserts its validated Authorization header.
 rust/crates/outbound/src/http_client.rs	build_external_headers	shell	Parses caller headers and applies authentication and destination authority.
+rust/crates/outbound/src/http_client.rs	charge	shell	Reserves the size selected by response_body_charge and attaches the reservation to the bytes owner, passing empty bodies through unchanged.
 rust/crates/outbound/src/http_client.rs	execute	shell	Checks security, constructs the request and uses the granted pool with the request limits and memory budget.
 rust/crates/outbound/src/http_client.rs	fmt	shell	Renders the authentication variant and Basic user name without credentials.
 rust/crates/outbound/src/http_client.rs	for_origin	shell	Clones the pooled client returned by infrastructure URL admission.
@@ -24599,6 +24600,7 @@ rust/crates/outbound/src/http_client.rs	validate_external_security	shell	Uses sc
 rust/crates/outbound/src/infrastructure.rs	address	shell	Builds the fixed socket for the selected metadata service.
 rust/crates/outbound/src/infrastructure.rs	admit_metadata	shell	Checks that the typed target belongs to the configured metadata service.
 rust/crates/outbound/src/infrastructure.rs	admit_url	shell	Parses and checks the host and looks up the configured pool by same_origin.
+rust/crates/outbound/src/infrastructure.rs	bind	shell	Passes the injected network, endpoint origin, security and configured host grant to http_client::pool.
 rust/crates/outbound/src/infrastructure.rs	check_host	shell	Applies the configured host policy to the destination.
 rust/crates/outbound/src/infrastructure.rs	configured	shell	States the egress policy of a configured host: that host alone, with private, loopback and plaintext access
 rust/crates/outbound/src/infrastructure.rs	connect_metadata	shell	Dials the fixed service address with the supplied timeout.
