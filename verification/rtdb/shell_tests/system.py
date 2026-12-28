@@ -799,6 +799,19 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("budget-counters", law, original, (mutant,))
 
+    def test_cancellation_polls_and_checks_each_world_at_its_own_cut(self):
+        for law, original, mutant in (
+            ("the cut checks its budget before polling and consumes a wait only on pending",
+             "cancel_step::drop_now(left)", "cancel_step::drop_now(0)"),
+            ("the cut checks its budget before polling and consumes a wait only on pending",
+             "left = next;", "left = waits;"),
+            ("the sweep checks each fresh world and its cut before returning the count or advancing",
+             "cut.completed(waits)", "cut.completed(0)"),
+            ("the sweep checks each fresh world and its cut before returning the count or advancing",
+             "check(made, cut).await;", "if completed.is_none() { check(made, cut).await; }"),
+        ):
+            self.check_rejected_replacements("host-effects", law, original, (mutant,))
+
     def test_effect_labels_state_limits_and_public_errors(self):
         for law, original, mutant in (
             ("a rendered set keeps the supplied item order", 'items.join(", ")', 'items.join("")'),

@@ -13,6 +13,13 @@
       }
     },
     {
+      "paths": ["rust/crates/effects/src/cancel.rs"],
+      "require": {
+        "the cut checks its budget before polling and consumes a wait only on pending": "pub async fn drop_at<T>[^{}]+\\{\\s*let mut work = pin!\\(work\\);\\s*let mut left = waits;\\s*std::future::poll_fn\\(\\|cx\\| \\{\\s*if cancel_step::drop_now\\(left\\) \\{\\s*return Poll::Ready\\(Cut::Dropped\\);\\s*\\}\\s*if let Poll::Ready\\(answer\\) = work\\.as_mut\\(\\)\\.poll\\(cx\\) \\{\\s*return Poll::Ready\\(Cut::Ended\\(answer\\)\\);\\s*\\}\\s*let \\(next, drop\\) = cancel_step::pending\\(left\\);\\s*left = next;\\s*if drop \\{\\s*Poll::Ready\\(Cut::Dropped\\)\\s*\\} else \\{\\s*Poll::Pending\\s*\\}\\s*\\}\\)\\.await\\s*\\}",
+        "the sweep checks each fresh world and its cut before returning the count or advancing": "pub async fn at_every_await<[^{}]+\\{\\s*let mut waits = cancel_step::first_cut\\(\\);\\s*loop \\{\\s*let made = world\\(\\)\\.await;\\s*let cut = drop_at\\(waits, work\\(&made\\)\\)\\.await;\\s*let completed = cut\\.completed\\(waits\\);\\s*check\\(made, cut\\)\\.await;\\s*if let Some\\(count\\) = completed \\{\\s*return count;\\s*\\}\\s*waits = cancel_step::next_cut\\(waits\\);\\s*assert!\\(cancel_step::below_limit\\(waits, MOST\\), \"[^\"]*\"\\);\\s*\\}\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/effects/src/actor/tla.rs"],
       "require": {
         "a rendered set keeps the supplied item order": "pub fn set<T: Tla>\\(items: impl IntoIterator<Item = T>\\) -> String \\{\\s*let items: Vec<_> = items\\.into_iter\\(\\)\\.map\\(\\|item\\| item\\.tla\\(\\)\\)\\.collect\\(\\);\\s*format!\\(\"\\{\\{\\{\\}\\}\\}\", items\\.join\\(\", \"\\)\\)\\s*\\}",
