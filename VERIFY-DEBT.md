@@ -12411,3 +12411,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(scratch): use caller entropy for scratch keys, derived builds and pgwire (unverified)
   - [ ] Run `cargo test --locked -p rtdb-scratch refused_entropy`, `cargo test --locked -p rtdb-pgwire copy`, `cargo check --locked -p rtdb-query -p rtdb-maintenance -p rtdb-flush-cut --tests`.
     Check spill and authentication failure paths with refusing entropy.
+
+- refactor(session): draw submission, lifecycle and erasure identities from injected entropy (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-session a_client_key_is_kept`, `cargo test --locked -p rtdb-erasure patch` and `cargo check --locked -p rtdb-adapter-services --tests`.
+    Qualify entropy refusal before ordering and during erasure recovery.

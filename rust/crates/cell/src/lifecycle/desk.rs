@@ -867,7 +867,7 @@ impl LifecycleDesk {
         Ok(rtdb_cell_registers::records::DropRecord { counters, ..stamped })
     }
 
-    pub(crate) fn entropy(&self) -> &dyn bijection_effects::Entropy { self.entropy.as_ref() }
+    pub fn entropy(&self) -> &dyn bijection_effects::Entropy { self.entropy.as_ref() }
     pub(super) fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
     pub(super) fn dispatcher(&self) -> &dyn ActDispatcher { self.dispatcher.as_ref() }
 

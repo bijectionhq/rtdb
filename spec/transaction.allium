@@ -1244,6 +1244,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- The statement time ends no wait for a client that does not read its rows, which has its own limit; an embedded session and a call of the C ABI have no statement time.
 -- A Flight SQL session takes the statement time of the node, and its own `statement_timeout` bounds only its commits.
 -- A session opens with the node's configured statement timeout; a zero timeout disables it, and RESET returns a setting to the value the session opened with.
+-- A keyless commit whose session entropy refuses the draw ends before submission.
+-- A caller-supplied key requires no draw.
 -- The statement timeout is the statement deadline of a commit: its resubmission budget is the earlier of the commit start plus the timeout and the key's horizon, and a keyless commit's minted key lives no longer than that timeout.
 -- The read that an open transaction keeps, and the read of each pgwire portal, is judged against later erases every 10 s, also while a statement of the session runs. So a statement of any length leaves the transaction and the other portals usable.
 -- When one of those reads must go while a statement runs, the statement is stopped as its time limit would stop it, the transaction fails or the portal is dropped, and the rows are released. In a transaction that keeps its snapshot the statement answers SerializationFailure (40001), because only a new transaction can read on. A write that is with its writer is not stopped.

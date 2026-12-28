@@ -255,7 +255,7 @@ impl PunctureIntent<'_> {
             rtdb_effects::yield_now().await;
         }
         let intent = EraseProgress::SwapIntent {
-            pass: self.pass, attempt: rtdb_effects::entropy::random_uuid_bytes(), send_until, rings,
+            pass: self.pass, attempt: rtdb_effects::entropy::uuid_from(self.marking.keys().entropy().as_ref()).map_err(|_| rtdb_value::errors::entropy_failed())?, send_until, rings,
         };
         EraseProgressRecords::new(self.marking, self.domain).write(self.issuer, self.position, &intent).await?;
         self.marks.publish().await?;
@@ -1277,7 +1277,7 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<()> {
         if let Some(kind @ IncidentKind::PunctureUnjudged) = classify_deadline_incident(verdict) {
             if swap_w31_step::records_landing(outcome.punctured) {
-                let landing = format!("{:032x}", u128::from_be_bytes(rand_landing()?));
+                let landing = format!("{:032x}", u128::from_be_bytes(rand_landing(self.storage.store().keys().entropy().as_ref())?));
                 progress.write(issuer, position, &EraseProgress::Landed { landing }).await?;
                 crate::incidents::record(self.storage.incidents(), kind, Some(issuer),
                     format!("Keeper witness could not judge the punctures for erase {position}: {witness:?}"));
@@ -1445,9 +1445,9 @@ fn add_edit(edits: &mut BTreeMap<ObjectKey, ObjectErasure>, object: ObjectKey, s
 }
 
 /// A name for one landing of an erase's punctures, unique among its landings.
-fn rand_landing() -> Result<[u8; 16]> {
+fn rand_landing(entropy: &dyn bijection_effects::Entropy) -> Result<[u8; 16]> {
     let mut landing = [0; 16];
-    rtdb_effects::entropy::fill_random_bytes(&mut landing);
+    entropy.fill_bytes(&mut landing).map_err(|_| rtdb_value::errors::entropy_failed())?;
     Ok(landing)
 }
 

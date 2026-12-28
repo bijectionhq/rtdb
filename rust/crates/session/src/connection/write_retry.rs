@@ -639,7 +639,7 @@ mod tests {
         stopped.cancel();
         for (key, effect) in [
             (client_key(), OutcomeEffect::MayHaveApplied),
-            (SubmissionKey::for_commit(None, now(), None), OutcomeEffect::NotApplied),
+            (SubmissionKey::for_commit(rtdb_effects::system::entropy().as_ref(), None, now(), None).unwrap(), OutcomeEffect::NotApplied),
         ] {
             let writer = FakeWriter::default();
             let error = complete_write(&writer, &mut submitting(key), &ALICE, [9; 32], FirstAttempt::None, &mut Resolutions::default(),
@@ -746,7 +746,7 @@ mod tests {
         let conflicts = InteractiveConflicts::default();
         let mut resolutions = Resolutions::default();
         let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionScope::unrestricted() });
-        let mut minted = submitting(SubmissionKey::for_commit(None, now(), None));
+        let mut minted = submitting(SubmissionKey::for_commit(rtdb_effects::system::entropy().as_ref(), None, now(), None).unwrap());
         let refused = decide(&writer, &mut minted, &ALICE, [9; 32], None, read, &mut resolutions, clocks(), &conflicts, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
         assert_eq!(refused.code.name, "rtdb.session/serialization-failure");
         assert_eq!(refused.kind, Kind::Conflict(ConflictKind::SerializationFailure));

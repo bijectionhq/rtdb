@@ -1587,7 +1587,7 @@ impl Collector {
         let joins = walks::Joins::unwalked(self.storage.store().as_ref(), &walkable, &prior).await?;
         let mut walks = std::mem::take(&mut prior.walks);
         self.record_joins(&facts, &erased, &joins, &mut walks).await?;
-        let pass = rtdb_effects::entropy::random_uuid_bytes();
+        let pass = rtdb_effects::entropy::uuid_from(reach.marking.keys().entropy().as_ref()).map_err(|_| rtdb_value::errors::entropy_failed())?;
         Ok(Rewrite { erased, entry, prior, walks, pass, family_mask_digest, audited_mask, window_retired: BTreeSet::new() })
     }
 

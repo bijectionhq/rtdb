@@ -345,7 +345,8 @@ impl Node {
         let started = monotonic.now();
         let sampled = monotonic.now();
         let now = self.now();
-        let key = SubmissionKey::for_commit(commit.key, now, commit.statement_timeout);
+        let key = SubmissionKey::for_commit(self.entropy().as_ref(), commit.key, now, commit.statement_timeout)
+            .map_err(|error| WriteEnd::before(error, unasked(false)))?;
         self.require_writable().map_err(|error| key.unasked(error))?;
         let needed = session_rights(operations.row_use(|writes| self.row_use(writes)).map_err(|error| key.unasked(error))?);
         let operations = operations.into_inner();

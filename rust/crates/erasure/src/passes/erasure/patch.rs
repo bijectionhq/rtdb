@@ -106,8 +106,12 @@ impl PatchKind {
 }
 
 /// A patch of `issuer`'s erase at ledger position `position`, which names the erase that condemned what it replaces.
-fn patch_key(domain: &str, issuer: Uuid, position: u64, kind: PatchKind) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}.{}", issuer.simple(), Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple(), patch_w47_step::extension(kind)))?)
+fn fresh(entropy: &dyn bijection_effects::Entropy) -> Result<Uuid> {
+    rtdb_effects::entropy::uuid_from(entropy).map(Uuid::from_bytes).map_err(|_| rtdb_value::errors::entropy_failed())
+}
+
+fn patch_key(entropy: &dyn bijection_effects::Entropy, domain: &str, issuer: Uuid, position: u64, kind: PatchKind) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}.{}", issuer.simple(), fresh(entropy)?.simple(), patch_w47_step::extension(kind)))?)
 }
 
 pub(super) async fn read_metadata_patch(store: &UnitStore, successor: &Successor) -> Result<Replacement> {
@@ -368,7 +372,7 @@ impl<'a> Patcher<'a> {
             Ok(slot_event_page(batch, slot, false, seed, &room)?.is_none())
         }).await?;
         units = held;
-        let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
+        let name = PhysicalObjectName { database_id: fresh(sealing.keys().entropy().as_ref())?, sequence: 0 };
         let stored = sealing.put_unit_scratch(&UnitName::new(ObjectKey::new(name.to_string())?)?, &PARQUET_FILE, &file).await?;
         let data = publication::PhysicalObject {
             sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
@@ -473,7 +477,7 @@ impl<'a> Patcher<'a> {
                     (meta, prep)
                 }).unzip();
             let (bytes, patch_pages) = rtdb_format::ipc::write_prepared_file(schema.as_ref(), &prepared)?;
-            let patch = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Pages)?;
+            let patch = patch_key(sealing.keys().entropy().as_ref(), self.storage.domain_name(), issuer, position, PatchKind::Pages)?;
             sealing.put_unit(&UnitName::new(patch.clone())?, &ARROW_FILE, Bytes::from(bytes)).await?;
             for ((data_page, leaf, seal, over, values, digest), patch_page) in leaves_of.into_iter().zip(patch_pages) {
                 let target = PatchPage { patch: patch.clone(), page: patch_page };
@@ -512,7 +516,7 @@ impl<'a> Patcher<'a> {
                 sections.push(held.clone());
                 continue;
             }
-            let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
+            let name = PhysicalObjectName { database_id: fresh(sealing.keys().entropy().as_ref())?, sequence: 0 };
             let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &FIXED, Bytes::from(kept.encode())).await?;
             sections.push(publication::IndexSection {
                 object: Some(publication::PhysicalObject {
@@ -546,7 +550,7 @@ impl<'a> Patcher<'a> {
         next_overlay: BTreeMap<u32, PatchPage>, sections: Vec<publication::IndexSection>, replaced_sections: Vec<(ObjectKey, UnitSeal)>,
     ) -> Result<WrittenPatch> {
         let pager: &'static dyn Paging = if patch_step::has_fixed_pages(parquet, rebuilt.run_index.is_some()) { &FIXED } else { &ARROW_FILE };
-        let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
+        let name = PhysicalObjectName { database_id: fresh(sealing.keys().entropy().as_ref())?, sequence: 0 };
         let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, pager, rebuilt.bytes).await?;
         let replacement = publication::File {
             data,
@@ -563,7 +567,7 @@ impl<'a> Patcher<'a> {
         };
         let overlay = patch_step::names_patches(parquet, next_overlay.len()).then_some(next_overlay);
         let record = Replacement { file: replacement, overlay }.encode()?;
-        let record_key = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Metadata)?;
+        let record_key = patch_key(sealing.keys().entropy().as_ref(), self.storage.domain_name(), issuer, position, PatchKind::Metadata)?;
         let written = WrittenMetadata::from_bytes(record_key, &record);
         erase_ledger::put_unit(sealing, written.key().clone(), Bytes::from(record)).await?;
         let rewritten = replaced_sections.len();
@@ -621,7 +625,7 @@ mod tests {
     #[test]
     fn a_metadata_only_rewrite_identifies_the_condemning_erase() {
         let issuer = Uuid::from_u128(17);
-        let patch = patch_key("test", issuer, 19, PatchKind::Metadata).unwrap();
+        let patch = patch_key(rtdb_effects::system::entropy().as_ref(), "test", issuer, 19, PatchKind::Metadata).unwrap();
         assert_eq!(super::super::condemned_by(patch.as_str()), Some((issuer, 19)));
         assert_eq!(super::super::condemned_by("data/test/objects/ordinary"), None);
         let id = issuer.simple();

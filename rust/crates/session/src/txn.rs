@@ -140,8 +140,8 @@ impl SubmissionKey {
     /// The key a write commits under: its transaction's client key, or, without one, a random 128-bit `Session` key
     /// minted at commit start `now` whose horizon is `now` plus the resubmission budget (the statement timeout, or
     /// [`MINTED_KEY_WINDOW`] without one), under the writer's cap.
-    pub fn for_commit(client: Option<ClientKey>, now: Timestamp, statement_timeout: Option<Duration>) -> Self {
-        match client {
+    pub fn for_commit(entropy: &dyn bijection_effects::Entropy, client: Option<ClientKey>, now: Timestamp, statement_timeout: Option<Duration>) -> Result<Self> {
+        Ok(match client {
             Some(key) => Self::Client(key),
             None => {
                 let window = client_step::minted_window(
@@ -151,11 +151,11 @@ impl SubmissionKey {
                 let end = budget::start(now, Timestamp::MAX, window).end();
                 let not_after = Timestamp(client_step::minted_horizon(end.0));
                 #[allow(clippy::expect_used, reason = "A nonce is refused only when it is all zero, and a version 4 UUID always has its version bits set.")]
-                let identity = BoundedIdentity::minted(not_after, rtdb_effects::entropy::random_uuid_bytes())
+                let identity = BoundedIdentity::minted(not_after, rtdb_effects::entropy::uuid_from(entropy).map_err(|_| rtdb_value::errors::entropy_failed())?)
                     .expect("UUIDv4 nonce is non-zero");
                 Self::Session(ClientKey { identity })
             }
-        }
+        })
     }
 
     pub fn not_after(&self) -> Timestamp { self.identity().not_after() }
@@ -486,13 +486,20 @@ mod tests {
     #[test]
     fn a_client_key_is_kept_and_a_keyless_commit_mints_a_session_key_within_its_budget() {
         let client = client_key(b"order-7", Timestamp(9_000_000));
-        assert_eq!(SubmissionKey::for_commit(Some(client.clone()), Timestamp(1), None), SubmissionKey::Client(client));
-        let minted = SubmissionKey::for_commit(None, Timestamp(1_000_000), Some(Duration::from_secs(5)));
+        struct Refuse;
+        impl bijection_effects::Entropy for Refuse {
+            fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), bijection_effects::EntropyFailed> {
+                Err(bijection_effects::EntropyFailed)
+            }
+        }
+        assert!(SubmissionKey::for_commit(&Refuse, None, Timestamp(1), None).is_err());
+        assert_eq!(SubmissionKey::for_commit(&Refuse, Some(client.clone()), Timestamp(1), None).unwrap(), SubmissionKey::Client(client));
+        let minted = SubmissionKey::for_commit(rtdb_effects::system::entropy().as_ref(), None, Timestamp(1_000_000), Some(Duration::from_secs(5))).unwrap();
         assert!(matches!(&minted, SubmissionKey::Session(key) if key.not_after() == Timestamp(6_000_000)));
         assert!(!minted.resumable());
-        let unbounded = SubmissionKey::for_commit(None, Timestamp(0), None);
+        let unbounded = SubmissionKey::for_commit(rtdb_effects::system::entropy().as_ref(), None, Timestamp(0), None).unwrap();
         assert_eq!(unbounded.not_after(), Timestamp(MINTED_KEY_WINDOW.as_micros() as i64));
-        assert_ne!(SubmissionKey::for_commit(None, Timestamp(0), None), unbounded);
+        assert_ne!(SubmissionKey::for_commit(rtdb_effects::system::entropy().as_ref(), None, Timestamp(0), None).unwrap(), unbounded);
     }
 
     #[test]

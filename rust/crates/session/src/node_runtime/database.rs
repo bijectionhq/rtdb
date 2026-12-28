@@ -173,7 +173,7 @@ impl DatabaseFactory {
         let placed = driver.placed().database_id();
         static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
         let ticket = ATTACHMENTS.fetch_add(1, Ordering::Relaxed);
-        let opening = step::opening(ticket, placed, rtdb_effects::entropy::random_uuid_bytes());
+        let opening = step::opening(ticket, placed, rtdb_effects::entropy::uuid_from(self.entropy.as_ref()).map_err(|_| rtdb_value::errors::entropy_failed())?);
         let fragment_origin = rtdb_query_scan::FragmentOrigin { database: opening.fragment };
         Ok(Arc::new(Database {
             attachment: opening.attachment, protected_equality_epoch: uuid::Uuid::from_bytes(opening.equality),

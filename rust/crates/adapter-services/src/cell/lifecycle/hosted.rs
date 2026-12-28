@@ -110,14 +110,19 @@ impl LifecycleApi {
         hosted_step::clamp_wall_millis(self.wall.now().as_millis())
     }
 
+    fn fresh_uuid(&self) -> Result<uuid::Uuid> {
+        rtdb_effects::entropy::uuid_from(self.desk.entropy()).map(uuid::Uuid::from_bytes)
+            .map_err(|_| rtdb_value::errors::entropy_failed())
+    }
+
     /// The receipt key of an order that its caller cannot retry under a key of its own.
-    fn fresh_receipt_key(&self, caller: &CallerScope) -> (i64, ReceiptKey) {
+    fn fresh_receipt_key(&self, caller: &CallerScope) -> Result<(i64, ReceiptKey)> {
         let now = self.now_millis();
-        (now, ReceiptKey {
+        Ok((now, ReceiptKey {
             issued_at_millis: now,
             principal: caller.principal().to_owned(),
-            key: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string(),
-        })
+            key: self.fresh_uuid()?.to_string(),
+        }))
     }
 
     fn receipt_key(&self, caller: &CallerScope, retry_key: &[u8]) -> Reply<(i64, ReceiptKey)> {
@@ -194,12 +199,12 @@ impl LifecycleApi {
         let name = DatabaseName::parse(&request.name).map_err(|e| before(refusal(&e)))?;
         let planned = match request.database_id.as_deref() {
             Some(bytes) => chosen_id(bytes).map_err(|e| before(refusal(&e)))?,
-            None => Db(uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
+            None => Db(self.fresh_uuid().map_err(|e| before(refusal(&e)))?),
         };
         let statement = rtdb_history::lineage::BirthStatement::from_slice(&request.statement).ok_or_else(|| before(refusal(&Anomaly::from_code(
             rtdb_cell_registers::errors::CONFIGURATION, "A database's birth statement is exactly 32 bytes, not all zero",
         ))))?;
-        let (_, key) = self.fresh_receipt_key(caller);
+        let (_, key) = self.fresh_receipt_key(caller).map_err(|e| before(refusal(&e)))?;
         let req = DatabaseCreate {
             name, database: planned, id_chosen: request.database_id.is_some(), actor: actor.clone(), statement,
         };
@@ -246,7 +251,7 @@ impl LifecycleApi {
         let record = self.desk.drop_record(lo_micros, DropOrigin {
             caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: None,
         }, basis, rtdb_cell_registers::records::DropCounters::ordered(false)).map_err(|e| before(refusal(&e)))?;
-        let (now, key) = self.fresh_receipt_key(caller);
+        let (now, key) = self.fresh_receipt_key(caller).map_err(|e| before(refusal(&e)))?;
         let req = LifecycleRequest::Drop {
             name,
             pool: self.pool.clone(),
