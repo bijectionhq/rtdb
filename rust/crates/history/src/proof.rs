@@ -21,9 +21,6 @@ struct Envelope {
 pub const HOSTED_CUT_V1: u32 = 6;
 pub const EMBEDDED_CUT_V1: u32 = 7;
 pub const DECISION_V1: u32 = 8;
-/// Control's attestation of one replacement birth at its inherited version.
-pub const REGIONAL_RESTORE_V1: u32 = 9;
-
 pub fn wrap(kind: u32, bytes: Vec<u8>) -> Vec<u8> {
     Envelope { kind, bytes }.encode_to_vec()
 }

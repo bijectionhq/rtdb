@@ -9,11 +9,11 @@ use prost::Message as _;
 use super::HostedDatabase;
 use crate::{
     answers,
-    evidence::{CellTrustAnchors, EvidenceVerifier},
+    evidence::{TrustBundle, EvidenceVerifier},
 };
 
 impl HostedDatabase {
-    fn anchors(&self) -> Result<&CellTrustAnchors, Anomaly> {
+    fn anchors(&self) -> Result<&TrustBundle, Anomaly> {
         self.config.evidence.as_ref().map(|evidence| &evidence.anchors).ok_or_else(|| {
             Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(), "The client holds no trust anchors to verify evidence by")
         })

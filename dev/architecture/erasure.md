@@ -1271,10 +1271,8 @@ E2 uses the recovery witness on a DynamoDB multi-Region strongly consistent glob
 Its conditional single-item puts are the witness compares, its strongly consistent reads are the quorum-confirmed fresh reads without leader leases, and DynamoDB owns replica membership and the recovery of a lost region.
 E2 and E4 activation require final-phase Lean results in `RTDB.Erase` and concrete E2 fault evidence as recorded in `VERIFY-DEBT.md`.
 
-`Data.ReadRecoveryCertificate` uses the database's writer route and verifies the exact database and writer generation for a caller with unrestricted Read.
-The serving writer revalidates the bound scope before answering.
-While E2 is disabled the endpoint answers `recovery_certificate_unavailable`.
-Only an activated authority can affirm that no eligible certificate exists or return a challenge-bound certificate attestation from the current pool signing slot.
+Regional coverage is an operator observation verified inside the client.
+The client accepts only the challenged, signed restorable set for the selected cells.
 The whole-Cell cut verified at the recovery witness yields each database's certificate through `VerifiedCellCut::certified`, which fixes the bucket end from the live class window and the witness time of the verifying view.
 Control must build its per-database recovery certificates from that projection, never from a `CoveredCut` advertisement.
 

@@ -74,7 +74,7 @@ It carries neither the set of all minimum contributors nor a history of transien
 | `PendingRowDues` | Read over the table of pending deadlines, then Watch. |
 | `Changes` | Watch. The history of a sealed database is a range that ends. |
 | `PinFeed`, `ReleaseFeedPin`, `RaiseFloor` | Retain. |
-| `ReadRecoveryCertificate` | Attest. |
+| `AdminClient::read_region_cut` | Verify inside RTDB. |
 | `Capabilities` | `Capabilities`. |
 
 ### `rtdb.admin.v1.Admin` (13 RPCs)

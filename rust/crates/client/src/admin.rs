@@ -11,14 +11,14 @@ pub use messages::DatabaseStatus;
 use std::{future::Future, sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use rtdb_client_api::CommitProof;
+use rtdb_client_api::schema::SchemaHost;
 use rtdb_domain::names::CellName;
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use rtdb_wire::{admin::v1 as proto, grpc::database::target_database};
 use tonic::{Request, Response, Status, metadata::AsciiMetadataValue};
 
-use crate::{CellTrustAnchors, DatabaseSession, EffectiveCapabilities, EvidenceVerifier, answers::{self, invalid}, connections::{AdminCalls, Connections}};
+use crate::{TrustBundle, DatabaseSession, EffectiveCapabilities, EvidenceVerifier, answers::{self, invalid}, connections::{AdminCalls, Connections}};
 
 /// The account under which the orders are given.
 ///
@@ -205,12 +205,20 @@ pub struct FailoverRegion {
     pub replacement: DatabaseId,
 }
 
-/// Control attests to the inherited history at this cut, independently of subsequent writes.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RestoredDatabase {
-    pub database_id: DatabaseId,
-    pub cut: Cut,
-    pub proof: CommitProof,
+/// The latest verified recovery point for the requested source database.
+#[derive(Clone, Eq, PartialEq)]
+pub struct RegionCut {
+    source: DatabaseId,
+    digest: [u8; 32],
+    version: Version,
+}
+
+/// A replacement whose signed birth agrees with the observed recovery point.
+#[derive(Clone, Eq, PartialEq)]
+pub struct FailoverOutcome(Cut);
+
+impl FailoverOutcome {
+    pub fn inherited_cut(&self) -> Cut { self.0 }
 }
 
 /// Gives the orders of one account to one cell.
@@ -311,19 +319,30 @@ impl AdminClient {
         messages::deleted(order, told)
     }
 
+    /// Read the point that the surviving cell could restore, without fencing the lost cell.
+    pub async fn read_region_cut(&self, order: &FailoverRegion, trust: &TrustBundle) -> Result<RegionCut, Anomaly> {
+        if !trust.names_control() { return Err(invalid("The bundle cannot verify regional recovery")); }
+        let session = DatabaseSession::new(order.lost);
+        let challenge = self.connections.effects.draw()?;
+        let read = self.region_order(&session, messages::read_cut(order, challenge)).await?;
+        let cut = messages::certified_cut(order, read)?;
+        let (digest, version) = EvidenceVerifier::new(trust.clone()).region_cut(order, &cut, &challenge)?;
+        Ok(RegionCut { source: order.lost, digest, version: Version(version) })
+    }
+
     /// Fences the lost cell and restores one database at the newest certified cut.
     /// Connect to the surviving Control operator listener with an operator certificate.
     /// The order can outlive a disconnected call. Repeat it with the same loss and database identities.
     pub async fn failover_region(
-        &self, order: &FailoverRegion, replacement: &CellTrustAnchors,
-    ) -> Result<RestoredDatabase, Anomaly> {
-        if !replacement.names_control() { return Err(invalid("The trust anchors of the replacement cell name no key of its Control")); }
-        let session = DatabaseSession::new(order.lost);
-        let read = self.region_order(&session, messages::read_cut(order)).await?;
-        let digest = messages::certified_cut(order, read)?;
-        let reply = self.region_order(&session, messages::failover(order, digest)).await?;
-        let certificate = messages::failed_over(order, digest, reply)?;
-        EvidenceVerifier::new(replacement.clone()).restored(order, &certificate)
+        &self, order: &FailoverRegion, replacement: &TrustBundle,
+    ) -> Result<FailoverOutcome, Anomaly> {
+        let observed = self.read_region_cut(order, replacement).await?;
+        let session = DatabaseSession::new(observed.source);
+        let reply = self.region_order(&session, messages::failover(order, observed.digest)).await?;
+        let certificate = messages::failed_over(order, observed.digest, reply)?;
+        let cut = EvidenceVerifier::new(replacement.clone()).restored_cut(order, &certificate)?;
+        if cut.version() != observed.version { return Err(answers::malformed().with_prior_use_unknown()); }
+        Ok(FailoverOutcome(cut))
     }
 
     async fn region_order(

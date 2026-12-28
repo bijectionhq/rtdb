@@ -59,7 +59,7 @@ pub struct Origin(GrpcOrigin);
 
 impl Origin {
     /// `uri` has the scheme `https`. `tls` holds the anchors of the cell and the certificate of the caller
-    /// ([`crate::CellTrustAnchors::tls`]).
+    /// ([`crate::TrustBundle::tls`]).
     pub fn tls(network: Arc<dyn Network>, uri: &str, tls: TransportSecurity) -> Result<Self, Anomaly> {
         let parsed = uri.parse::<Uri>().map_err(|error| refused(&format!("The address of the cell cannot be read: {error}")))?;
         if !step::is_https(parsed.scheme_str().map(str::as_bytes)) { return Err(refused("A cell is reached over https")); }
@@ -142,7 +142,7 @@ pub struct Connections {
 impl Connections {
     /// Call inside Tokio to open an HTTPS endpoint with the installation's connection roots.
     pub fn connect(
-        uri: &str, anchors: &crate::CellTrustAnchors, identity: Option<crate::ClientIdentity>,
+        uri: &str, anchors: &crate::TrustBundle, identity: Option<crate::ClientIdentity>,
     ) -> Result<Arc<Self>, Anomaly> {
         let effects = Effects::system();
         let network = Arc::new(crate::TcpNetwork::new(effects.clock.clone()));

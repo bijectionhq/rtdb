@@ -108,6 +108,7 @@ struct SurvivingCertificate {
 /// The view, fence and image installation come from mounted, surviving authorities.
 #[async_trait]
 pub trait RegionalRecovery: CellCoverageRead {
+    fn attest_cut(&self, coverage: &rtdb_recovery_proof::verified::VerifiedCoverage<'_>, challenge: &[u8; 16]) -> Result<Vec<u8>>;
     /// Fence the lost writer, then take every named database over or free it from an id that can never be born. It is signed only
     /// when each has its end. A repeat of the same order goes on where the last one stopped.
     async fn failover(&self, request: FailoverRequest) -> Result<SignedFailover>;
@@ -418,6 +419,10 @@ impl CellCoverageRead for RecoveryLifecycle {
 
 #[async_trait]
 impl RegionalRecovery for RecoveryLifecycle {
+    fn attest_cut(&self, coverage: &rtdb_recovery_proof::verified::VerifiedCoverage<'_>, challenge: &[u8; 16]) -> Result<Vec<u8>> {
+        self.installer.sign_cut(&rtdb_recovery_proof::failover::CutObservation::latest(coverage, &self.cell, challenge))
+    }
+
     async fn failover(&self, request: FailoverRequest) -> Result<SignedFailover> {
         let FailoverRequest { operation, source_cell, manifest_digest, databases } = request;
         let (certificate, view) = self.latest(&source_cell).await?

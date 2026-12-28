@@ -223,9 +223,10 @@ Every other order names its database by its id, as a read does, and the router o
 The account is proved by the certificate of the connection or by a password.
 
 An operator calls `AdminClient::failover_region` on the surviving Control listener with the loss identifier, lost cell, source database and fresh replacement identity.
-The client reads the certified cut and submits its digest with that one pair of databases.
+`AdminClient::read_region_cut` checks the challenge, both cells, the manifest digest and the ordered database versions under the installation bundle.
+The client submits the verified digest with that one pair of databases.
 Control and regional recovery fence the source, reopen the cold objects, install the replacement and establish its pool ([storage.md](storage.md)).
-The client checks the signature under the replacement cell's configured Control keys and checks the order, digest and result before returning `RestoredDatabase`.
+The client checks the signature under the replacement cell's configured Control keys and checks the order, digest and result and the inherited version before returning `FailoverOutcome`.
 A spent identity yields an error.
 The operator can repeat a disconnected order with the same loss and identities.
 
@@ -440,22 +441,12 @@ A `Perishable` copy requires a runtime for idle eviction and refuses new readers
 Without `HostedConfig::evidence` the client trusts the server that TLS authenticated.
 It checks that a reply names its database, its cut and its cursor, and verifies no signature.
 
-`HandleEvidence` holds the `CellTrustAnchors` and the owner under whose name the handle submits.
+`HandleEvidence` holds the `TrustBundle` and the owner under whose name the handle submits.
 Both come from the installation, and never from a reply.
 
-`CellTrustAnchors` names everything that a caller believes about one cell:
-
-| Anchor | What it judges |
-| --- | --- |
-| The name of the cell | Everything. One CA can certify the writers of several cells. |
-| `connection_ca_pem` | The connection, and evidence of this moment. |
-| `evidence_cas_pem` | The writers of the records that the cell or the caller still keeps. It contains the CAs of today. |
-| A `PoolKey` for each key that a pool had | What a pool states of its own work: purges, floors, raises and ends. No CA certifies the signer of a pool. |
-| The key of Control | The takeover of a lost cell. |
-
-Provision each current signer with `PoolKey::from_operator` from the authenticated `Operator.GrantRoots` answer for that pool.
-Keep earlier keys in the evidence anchors when the pool changes its signer.
-The client verifies against those anchors without consulting the routing directory.
+The installation supplies one opaque `TrustBundle` per cell.
+Its canonical CBOR array holds the expected cell name, current TLS roots, retained writer authorities, a list of encoded pool slots and a list of Control signing keys.
+The client loads it independently of any reply and never promotes historical evidence keys into connection roots.
 
 With the anchors, each of these calls verifies its answer before it returns:
 
@@ -465,7 +456,8 @@ With the anchors, each of these calls verifies its answer before it returns:
 | A read that asks to verify | `VerifiedCut` | |
 | HostedDatabase::erase_progress | Verified erase response | ErasureProof |
 | `Database::retained_floor` and `raise_floor`, under a capability | Their plain answer | |
-| `AdminClient::failover_region` | `RestoredDatabase` | `CommitProof` |
+| `AdminClient::read_region_cut` | `RegionCut` | |
+| `AdminClient::failover_region` | `FailoverOutcome` | |
 
 What the caller keeps is an envelope: bytes that only RTDB reads, and that prove nothing by themselves.
 `EvidenceVerifier::new(anchors)` reads one later. It asks no server and no clock, so it says that the statement was made, and not that it still holds.
@@ -478,8 +470,6 @@ No call names a frame, a segment, a seal or a certificate authority of RTDB or L
 - An answer that does not hold under the key that the handle learned last is judged once more under the key of now, because the pool can have changed it.
 - A pool seals nothing for a caller without a capability. `erase_progress` needs one. `retained_floor` and `raise_floor` verify the seal of their answer only for a caller that has one, and are the word of the server for any other.
 - A purge receipt names the erase and not its units. A purge without attested key custody does not verify.
-- `EvidenceVerifier::verify_failover` checks the inherited version against the saved order and cut.
-  Its proof has a separate purpose from a timed read or a keeper quorum.
 - Feeds and Arrow scans are not verified. Their pages carry evidence that the client does not open.
 
 ## External copies

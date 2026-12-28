@@ -1,12 +1,9 @@
 //! What the handles of `rtdb_client_api` rest on: the checks of a reply under an authority that the caller holds itself.
 //!
-//! A caller names the roots of its trust once, as [`CellTrustAnchors`], and hears conclusions. The certificates, segments, frames
+//! A caller names the roots of its trust once, as [`TrustBundle`], and hears conclusions. The certificates, segments, frames
 //! and keys that lead there stay in this crate.
 //!
-//! Two things have authority in a cell. The CAs certify its writers and keepers, and so the records of the log. Statements about
-//! the cell's own work, such as a purge or an end, are sealed by the signer of a pool. No CA certifies that signer: its key is told
-//! over an authenticated connection to the cell, and is a [`PoolKey`]. The takeover of a lost cell is signed by Control, whose key the
-//! installation names too.
+//! The installation supplies one encoded bundle per cell, independently of any reply.
 mod verifier;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_w40_step;
@@ -36,7 +33,7 @@ pub use verifier::EvidenceVerifier;
 ///
 /// The name of the cell is part of it, because one CA can certify the writers of several cells.
 #[derive(Clone)]
-pub struct CellTrustAnchors {
+pub struct TrustBundle {
     cell: CellName,
     writers: Arc<dyn WriterVerifier>,
     connection_cas: TrustAnchors,
@@ -44,36 +41,44 @@ pub struct CellTrustAnchors {
     control_keys: Vec<PublicKey>,
 }
 
-impl CellTrustAnchors {
-    /// `connection_ca_pem` holds the CAs of the cell today. `evidence_cas_pem` holds every CA that certified evidence which the
-    /// cell or the caller still keeps, those of today included.
-    pub fn from_pem(cell: CellName, connection_ca_pem: &[u8], evidence_cas_pem: &[u8]) -> Result<Self, Anomaly> {
-        let writers: Arc<dyn WriterVerifier> = Arc::new(CellAuthority::from_pem(connection_ca_pem, evidence_cas_pem)?);
-        Ok(Self { cell, writers, connection_cas: TrustAnchors::from_pem(connection_ca_pem)?, pool_keys: Vec::new(), control_keys: Vec::new() })
+impl TrustBundle {
+    /// Load the installation's bundle for the expected cell. Historical signers never become TLS roots.
+    pub fn from_bytes(cell: CellName, bytes: &[u8]) -> Result<Self, Anomaly> {
+        let malformed = || invalid("Invalid cell trust bundle");
+        let mut input = Reader::new(bytes);
+        if input.array() != Some(5) || input.str() != Some(cell.as_str()) { return Err(malformed()); }
+        let current = input.bytes().ok_or_else(malformed)?;
+        let history = input.bytes().ok_or_else(malformed)?;
+        let mut bundle = Self::authorities(cell, current, history)?;
+        for _ in 0..input.array().ok_or_else(malformed)? {
+            bundle = bundle.with_pool_key(PoolKey::from_bytes(input.bytes().ok_or_else(malformed)?)?)?;
+        }
+        for _ in 0..input.array().ok_or_else(malformed)? {
+            let key = PublicKey::from_spki(input.bytes().ok_or_else(malformed)?)?;
+            if !bundle.control_keys.contains(&key) { bundle.control_keys.push(key); }
+        }
+        if !input.finished() { return Err(malformed()); }
+        Ok(bundle)
     }
 
-    /// Replace the writer evidence verifier, for simulated cells whose in-process keepers use an in-memory authority.
-    pub fn with_writers(mut self, writers: Arc<dyn WriterVerifier>) -> Self {
-        self.writers = writers;
-        self
+    fn authorities(cell: CellName, current: &[u8], history: &[u8]) -> Result<Self, Anomaly> {
+        let writers = Arc::new(CellAuthority::from_pem(current, history)?);
+        Ok(Self { cell, writers, connection_cas: TrustAnchors::from_pem(current)?, pool_keys: Vec::new(), control_keys: Vec::new() })
+    }
+
+    #[cfg(feature = "test-support")]
+    pub fn simulated(cell: CellName, pem: &[u8], writers: Arc<dyn WriterVerifier>) -> Result<Self, Anomaly> {
+        Ok(Self { writers, ..Self::authorities(cell, pem, pem)? })
     }
 
     /// Also believes this key about its pool. Add each key under which evidence was kept: a pool changes its key, and the cell
     /// tells only the present one.
-    pub fn with_pool_key(mut self, key: PoolKey) -> Result<Self, Anomaly> {
+    fn with_pool_key(mut self, key: PoolKey) -> Result<Self, Anomaly> {
         match evidence_w40_step::joins(key.cell == self.cell, self.pool_keys.contains(&key)) {
             KeyStep::Foreign => return Err(invalid("The key is one of another cell")),
             KeyStep::Held => {}
             KeyStep::New => self.pool_keys.push(key),
         }
-        Ok(self)
-    }
-
-    /// Also believes this key about the takeover of lost cells, which the Control of this cell signs. `spki` is the public key in
-    /// DER, from the trust history of the cell and never from a certificate. Add each key that Control had.
-    pub fn with_control_key(mut self, spki: &[u8]) -> Result<Self, Anomaly> {
-        let key = PublicKey::from_spki(spki)?;
-        if !self.control_keys.contains(&key) { self.control_keys.push(key); }
         Ok(self)
     }
 
@@ -90,9 +95,9 @@ impl CellTrustAnchors {
     pub(crate) fn replies(&self, id: DatabaseId) -> ReplyVerifier<'_> { ReplyVerifier::new(self.cell.as_str(), id.0, &*self.writers) }
 }
 
-impl std::fmt::Debug for CellTrustAnchors {
+impl std::fmt::Debug for TrustBundle {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("CellTrustAnchors").field("cell", &self.cell).field("pool_keys", &self.pool_keys).field("control_keys", &self.control_keys).finish_non_exhaustive()
+        formatter.debug_struct("TrustBundle").field("cell", &self.cell).finish_non_exhaustive()
     }
 }
 
@@ -100,7 +105,7 @@ impl std::fmt::Debug for CellTrustAnchors {
 ///
 /// Obtain this key through authenticated operator provisioning and keep it apart from the evidence.
 #[derive(Clone, Eq, PartialEq)]
-pub struct PoolKey {
+pub(super) struct PoolKey {
     cell: CellName,
     pool: PoolName,
     signer: PoolSignerSlot,
@@ -118,13 +123,14 @@ impl PoolKey {
     #[cfg(test)]
     fn told(cell: CellName, pool: PoolName, signer: PoolSignerSlot) -> Self { Self { cell, pool, signer } }
 
-    pub fn to_bytes(&self) -> Vec<u8> {
+    #[cfg(test)]
+    fn to_bytes(&self) -> Vec<u8> {
         let mut out = Writer::new();
         out.array(Self::FIELDS).str(self.cell.as_str()).str(self.pool.as_str()).u64(self.signer.version()).bytes(self.signer.key().spki());
         out.finish()
     }
 
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Anomaly> {
+    fn from_bytes(bytes: &[u8]) -> Result<Self, Anomaly> {
         let unread = || invalid("The bytes are not a pool key");
         let mut input = Reader::new(bytes);
         if !evidence_w40_step::has_fields(input.array(), Self::FIELDS) { return Err(unread()); }
@@ -140,19 +146,19 @@ impl PoolKey {
 /// By what a handle judges the evidence that it is given.
 #[derive(Clone, Debug)]
 pub struct HandleEvidence {
-    pub anchors: CellTrustAnchors,
+    pub anchors: TrustBundle,
     /// Under whose name the submissions of the handle are decided. A decision of anyone else does not verify.
     pub owner: OwnerId,
 }
 
 impl HandleEvidence {
     /// The receipt address of the configured account, independent of its password.
-    pub fn account(anchors: CellTrustAnchors, name: &str, incarnation: &[u8; 16]) -> Self {
+    pub fn account(anchors: TrustBundle, name: &str, incarnation: &[u8; 16]) -> Self {
         Self { anchors, owner: OwnerId::account(name, incarnation) }
     }
 
     /// The stable commissioned member owns receipts across rotations of a signing leaf.
-    pub fn member(anchors: CellTrustAnchors, member_digest: [u8; 32]) -> Self {
+    pub fn member(anchors: TrustBundle, member_digest: [u8; 32]) -> Self {
         Self { owner: OwnerId::member(anchors.cell(), &member_digest), anchors }
     }
 
@@ -224,6 +230,6 @@ mod tests {
     #[test]
     fn anchors_need_a_certificate() {
         let cell = CellName::try_from("cell".to_owned()).unwrap();
-        assert!(CellTrustAnchors::from_pem(cell, b"", b"").is_err());
+        assert!(TrustBundle::from_bytes(cell, b"").is_err());
     }
 }

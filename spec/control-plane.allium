@@ -225,6 +225,10 @@
 -- The surviving operator listener authorizes a failover using a same-cell operator certificate and a live permit.
 -- rtdb.admin.v1.RegionAdmin.FailoverRegion carries every order about a lost region: read the certified cut, take databases over, or record the destruction of the lost Cell.
 -- AdminClient.failover_region names one lost database and one fresh replacement under a stable regional loss.
+-- Control signs the lost and replacement cell names, a client challenge, the latest verified manifest digest and its ordered restorable database identities and versions.
+-- The client verifies this observation under the independently provisioned bundle before submitting the digest.
+-- It accepts only a signed takeover of that loss and database pair at exactly the selected version.
+-- Proofs remain internal to RTDB.
 -- RTDB reads the certified cut, fences the lost writers, reopens cold objects and places the replacement in a surviving pool.
 -- Only a verified certificate of service for that order yields the replacement database id, inherited cut and opaque commit proof.
 -- A spent replacement id yields no restored database.

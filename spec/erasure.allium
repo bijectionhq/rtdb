@@ -1664,11 +1664,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The floor is a version of the database's own line. The log position of the cut is another number after a restore in place and in a replacement, so it is never compared with the floor.
 -- A cut at the floor is eligible only while the bucket is live.
 -- A cut below the floor refuses before regional object I/O, and reopening the bucket after a certificate read rechecks the floor before decoding.
--- ReadRecoveryCertificate routes to the exact named database and positive writer epoch under current unrestricted Read.
--- The client contributes a fresh 32-byte challenge, and the serving writer checks current authority before answering.
--- With E2 disabled, the admitted read returns RecoveryCertificateUnavailable and releases no coverage evidence.
--- NoRecoveryCertificate requires affirmative evidence from the activated recovery authority.
--- A verified certificate projection has a current pool COSE seal binding the route and challenge, both family heads, witnessed time, bucket identity and generations, the logical and physical cuts, and the signed certificate whose digest the Cell manifest records.
+-- Regional recovery reads are restricted to the surviving Control operator listener.
+-- The client checks a fresh challenge and the exact database in the signed restorable set before accepting a region cut.
 -- The evidence read checks the exact committed regional copy using the same image and closure checks as restore.
 -- It discards the reconstructed image, reopens the bucket and signed floor, and confirms that the witness still selects the checked family head before returning evidence.
 -- Installation evidence additionally reopens the replacement birth object against the reconstructed image binding,

@@ -12319,6 +12319,11 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Regenerate v1 bindings and descriptor budgets, reconcile persisted names and review protocol diffs. Compile and lint adapter-api, adapter-services, native-api, client, conformance and host consumers.
   - [ ] Run targeted admission, unknown field, receipt, history pin, publication, relay, retry, erasure and native transaction tests, including malformed mixed requests. Recheck transaction shells and Verus told and service proofs. Review direct callers and the remaining separation between execution plans.
 
+- `refactor(client): verify regional recovery under one trust bundle (unverified)`
+  - [ ] Regenerate admin bindings, descriptor fixtures and persisted names with the new cut attestation and signing domain.
+    Run `cargo build --locked -p rtdb-wire`, `cargo test --locked -p rtdb-client -p rtdb-recovery-proof -p rtdb-adapter-api -p rtdb-adapter-services -p rtdb-cell -p rtdb-host -p rtdb-cli -p rtdb-testkit`, `dev/check-static.sh` and `python3 -I verification/verify_queue.py --plan`.
+    Qualify CBOR provisioning, challenge replay, altered cut, signer rotation, failover retries and the client, control and recovery proofs, shells and link inventory.
+
 - `refactor(history): report one pin count limit (unverified)`
   - [ ] Regenerate both error descriptors via `cargo build --locked -p rtdb-wire` and check the persisted name inventory.
   - [ ] Run `cargo test --locked -p rtdb-value -p rtdb-wire -p rtdb-history -p rtdb-fold-persisted -p rtdb-adapter-api`, `dev/check-static.sh` and `python3 -I verification/verify_queue.py --plan`.

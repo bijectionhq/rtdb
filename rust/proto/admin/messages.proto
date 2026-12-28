@@ -144,10 +144,10 @@ message FailoverRegionReply {
   }
 }
 
-message ReadCertifiedCut {}
+message ReadCertifiedCut { bytes challenge = 1; }
 
 // The newest certified cut of a cell. Control verified it against a fresh view of the key home, which a majority of three
-// regions keeps. It is an observation on this authenticated connection, and carries no signature.
+// regions keeps. Control signs the challenge, cell pair, manifest digest and ordered restorable database ids and versions.
 message CertifiedCut {
   string lost_cell = 1;
   string source_region = 2;
@@ -160,6 +160,7 @@ message CertifiedCut {
   repeated CertifiedDatabase databases = 6;
   // The other databases of the cell. The cut has no image of them, or an image that no takeover accepts any more.
   repeated bytes lost_database_ids = 7;
+  bytes attestation = 8;
 }
 
 message CertifiedDatabase {
