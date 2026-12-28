@@ -48,7 +48,8 @@
     "proof::policy::PolicyRevision::version": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::PolicyRevision::digest": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::next_revision": "rust/crates/trust/src/policy/decision.rs",
-    "proof::production::copy_export_rights": "rust/crates/trust/src/authorization/decision.rs"
+    "proof::production::copy_export_rights": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::laws::a_new_revision_is_current_only_for_its_own_digest": "verification/verus/capability_admission/laws.rs"
   },
   "controls": {
     "trust_copy_key_ignores_last_byte": {
@@ -710,6 +711,40 @@
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
           "function": "copy_actor_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "policy_observation_checks_itself": {
+      "defect": "Checks the recorded digest against itself instead of the digest the node presented.",
+      "mutate": [
+        {
+          "file": "verification/verus/capability_admission/laws.rs",
+          "find": "agreement(true, recorded, asked)",
+          "replace": "agreement(true, recorded, &digest)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/capability_admission/laws.rs",
+          "function": "a_new_revision_is_current_only_for_its_own_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_loses_digest": {
+      "defect": "Stores the nil digest in place of the accepted policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "Some(PolicyRevision { digest, version: version + 1 })",
+          "replace": "Some(PolicyRevision { digest: ZERO_DIGEST, version: version + 1 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "next_revision",
           "category": "postcondition not satisfied"
         }
       ]

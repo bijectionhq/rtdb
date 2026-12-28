@@ -6,9 +6,9 @@ use rtdb_scalar::lex::compare;
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-const ZERO_DIGEST: [u8; 32] = [0; 32];
+pub(super) const ZERO_DIGEST: [u8; 32] = [0; 32];
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-const ZERO_INCARNATION: [u8; 16] = [0; 16];
+pub(super) const ZERO_INCARNATION: [u8; 16] = [0; 16];
 
 /// The digest of the cell's effective configured access policy and the root-set version that recorded it.
 #[derive(Clone, Copy)]
@@ -20,12 +20,21 @@ pub struct PolicyRevision {
     version: u64,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl PolicyRevision {
+        pub closed spec fn recorded_digest(self) -> Seq<u8> { self.digest@ }
+
+        pub closed spec fn recorded_at(self) -> u64 { self.version }
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PolicyRevision {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.digest@))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.recorded_digest()))]
     pub fn digest(&self) -> &[u8; 32] { &self.digest }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.version))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.recorded_at()))]
     pub fn version(&self) -> u64 { self.version }
 }
 
@@ -33,9 +42,9 @@ impl PolicyRevision {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> version < u64::MAX && digest@ != ZERO_DIGEST@ && match current {
         None => true,
-        Some(old) => old.digest@ != digest@,
+        Some(old) => old.recorded_digest() != digest@,
     },
-    out matches Some(revision) ==> revision.version as int == version as int + 1 && revision.digest@ == digest@,
+    out matches Some(revision) ==> revision.recorded_at() as int == version as int + 1 && revision.recorded_digest() == digest@,
 ))]
 pub(super) fn next_revision(version: u64, current: Option<PolicyRevision>, digest: [u8; 32]) -> Option<PolicyRevision> {
     if version == u64::MAX || matches!(compare(&digest, &ZERO_DIGEST), Ordering::Equal) {
@@ -65,7 +74,7 @@ pub(super) fn follows(same_cell: bool, strictly_increasing: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> ordered && identified && (!issuer || version > 0) && match revision {
         None => true,
-        Some(policy) => policy.digest@ != ZERO_DIGEST@ && 0 < policy.version <= version,
+        Some(policy) => policy.recorded_digest() != ZERO_DIGEST@ && 0 < policy.recorded_at() <= version,
     },
 ))]
 pub(super) fn snapshot_valid(
@@ -149,8 +158,8 @@ pub(super) enum Agreement {
     ensures
         out is Inactive <==> !active,
         out is Missing <==> active && recorded is None,
-        out is Drift <==> active && (recorded matches Some(policy) && policy.digest@ != digest@),
-        out is Current <==> active && (recorded matches Some(policy) && policy.digest@ == digest@),
+        out is Drift <==> active && (recorded matches Some(policy) && policy.recorded_digest() != digest@),
+        out is Current <==> active && (recorded matches Some(policy) && policy.recorded_digest() == digest@),
 ))]
 pub(super) fn agreement(active: bool, recorded: Option<PolicyRevision>, digest: &[u8; 32]) -> Agreement {
     if !active { return Agreement::Inactive; }

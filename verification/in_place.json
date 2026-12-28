@@ -113097,6 +113097,13 @@
           "find": "access_step::lifecycle_holds(self.signed.bits(), access.bits(), verb),\n            None => false,",
           "replace": "access_step::lifecycle_holds(self.signed.bits(), access.bits(), verb),\n            None => true,",
           "defect": "A role without assigned access holds a lifecycle verb."
+        },
+        "trust_policy_loses_digest": {
+          "function": "rtdb_trust::policy::decision::next_revision",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "Some(PolicyRevision { digest, version: version + 1 })",
+          "replace": "Some(PolicyRevision { digest: ZERO_DIGEST, version: version + 1 })",
+          "defect": "Stores the nil digest in place of the accepted policy."
         }
       },
       "areas_only": [

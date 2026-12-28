@@ -1,4 +1,4 @@
-use crate::policy::PolicyVersions;
+use crate::policy::{Agreement, PolicyVersions, ZERO_DIGEST, agreement, next_revision};
 use crate::production::{CopyActor, allows, copy_actor_bound, copy_export_rights, covers};
 use crate::rights::{Right, RightSet};
 use vstd::prelude::*;
@@ -38,6 +38,18 @@ verus! {
     )
         ensures !covers(false, admitted, observed),
     {}
+
+    fn a_new_revision_is_current_only_for_its_own_digest(
+        version: u64, digest: [u8; 32], asked: &[u8; 32],
+    ) -> (out: Agreement)
+        requires version < u64::MAX, digest@ != ZERO_DIGEST@,
+        ensures
+            out is Current <==> asked@ == digest@,
+            out is Drift <==> asked@ != digest@,
+    {
+        let recorded = next_revision(version, None, digest);
+        agreement(true, recorded, asked)
+    }
 
     fn copy_export_requires_exact_rights_unrestricted_scope_and_member_key(
         other: RightSet, verified: &[u8; 32], foreign: [u8; 32],
