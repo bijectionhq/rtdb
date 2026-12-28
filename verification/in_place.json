@@ -100769,6 +100769,24 @@
           "find": "    tainted && erased_model\n",
           "replace": "    tainted\n"
         },
+        "tx_replay_defer_record": {
+          "function": "rtdb_tx::replay::replay_step::defer_record",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "Some(bytes) => small_record(bytes),",
+          "replace": "Some(bytes) => !small_record(bytes),"
+        },
+        "tx_replay_extend_small_record": {
+          "function": "rtdb_tx::replay::replay_step::extend_small_record",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "if small_record(total) { Some(total) } else { None }",
+          "replace": "if small_record(total) { Some(section) } else { None }"
+        },
+        "tx_replay_small_record": {
+          "function": "rtdb_tx::replay::replay_step::small_record",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    bytes <= 1024 * 1024\n}",
+          "replace": "    bytes <= 2 * 1024 * 1024\n}"
+        },
         "tx_retry_decision": {
           "function": "rtdb_tx::transact::state_step::retry_decision",
           "file": "rust/crates/tx/src/transact/state_step.rs",
