@@ -963,7 +963,14 @@ It judges evidence through `rtdb_client::evidence`, and holds the conclusions of
 Only `rtdb-keys` depends directly on `keyhome`, through a normal dependency.
 The restriction covers every workspace member, including tests and build scripts.
 The crates below have no normal or build edge to `logkeeper`, `logkeeper-contract`, `logkeeper-durable`, `logkeeper-keeper`, `logkeeper-net`, `logkeeper-proto`, and no entry under [Known violations](#known-violations) can exempt one.
-A dev edge stays allowed, since a test builds the evidence that it checks.
+Band 1 keeps the specific dev edges that build evidence for tests.
+Across the workspace, `LOGKEEPER_BAND_ONE` in `tools/crate-graph/ideal.py` lists each remaining edge outside the designated ports by dependency kind, source and destination.
+Remove its entry when an edge disappears.
+No build script may depend on the engine, and a dev edge grants no production access.
+
+Band 2 leaves only the designated `LOGKEEPER_PORTS` for normal and dev dependencies.
+`rtdb-log` uses `logkeeper`, and `rtdb-local-log` uses `logkeeper` and `logkeeper-local`.
+Only `rtdb-testkit`, `rtdb-sim` and `rtdb-acceptance` have a designated `logkeeper-testkit` port.
 
 **Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-flush-cut`, `rtdb-xtql`.
 
@@ -971,8 +978,6 @@ A dev edge stays allowed, since a test builds the evidence that it checks.
 They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.
 Take a name off the list when an RTDB type replaces it, and add none that an RTDB type can say.
 The crate does not hold the log either: it reads and moves the head through the port `HeadSnapshots`, which has three acts.
-
-`rtdb-local-log` and the control-plane crates that open or drive a log (`rtdb-cell`, `rtdb-cell-records`, `rtdb-head-look`) are outside the rule and keep their edges.
 
 ## Cross-cutting rules
 

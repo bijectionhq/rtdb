@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ideal
+from meta_from_manifests import metadata
 import third_party
 
 
@@ -298,7 +299,7 @@ class Architecture(unittest.TestCase):
             ('tx', 'dev'),
         ])
         packages['rtdb-embedded']['dependencies'].append(dict(name='logkeeper-local', kind=None))
-        packages['rtdb-local-log'] = package([('effects', None), ('frame-evidence', None), ('journal', None), ('value', None), ('tx', None)])
+        packages['rtdb-local-log'] = package([('effects', None), ('frame-evidence', None), ('value', None), ('tx', None)])
         for name in ('logkeeper', 'logkeeper-contract', 'logkeeper-local', 'logkeeper-durable', 'logkeeper-keeper'):
             packages['rtdb-local-log']['dependencies'].append(dict(name=name, kind=None))
         for src in ('rtdb-embedded', 'rtdb-local-log'):
@@ -316,9 +317,6 @@ class Architecture(unittest.TestCase):
             ('dev', 'rtdb-embedded', 'rtdb-tx'),
             ('normal', 'rtdb-embedded', 'logkeeper-local'),
             ('normal', 'rtdb-local-log', 'rtdb-tx'),
-            ('normal', 'rtdb-local-log', 'logkeeper-contract'),
-            ('normal', 'rtdb-local-log', 'logkeeper-durable'),
-            ('normal', 'rtdb-local-log', 'logkeeper-primitives'),
             ('normal', 'rtdb-local-log', 'logkeeper-keeper'),
             ('dev', 'rtdb-local-log', 'logkeeper-keeper'),
             ('dev', 'rtdb-embedded', 'logkeeper-keeper'),
@@ -365,7 +363,7 @@ class Architecture(unittest.TestCase):
                 self.assertEqual(ideal.permits(name, harness, kind),
                                  kind == 'dev' and name in {'rtdb-acceptance', 'rtdb-embedded', 'rtdb-testkit'}, (name, kind))
             self.assertEqual(ideal.permits('rtdb-acceptance', 'rtdb-client-api', kind), kind == 'dev')
-            self.assertEqual(ideal.permits('rtdb-embedded', 'rtdb-index', kind), kind == 'dev')
+            self.assertEqual(ideal.permits('rtdb-embedded', 'rtdb-index', kind), kind == 'normal')
 
     def test_another_repository_reaches_the_storage_model_through_the_facade(self):
         target = '## Internal crates\n**Internal to RTDB.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.INTERNAL)) + '.'
@@ -668,8 +666,6 @@ class Architecture(unittest.TestCase):
                 edge = (kind or 'normal', src, dst)
                 self.assertEqual(ideal.forbidden_edges(packages), {edge})
                 reason = ideal.FORBIDDEN[(src, dst)]
-                if dst.startswith('logkeeper-'):
-                    reason = ideal.QUARANTINE_REASON
                 self.assertEqual(ideal.check(packages, found, {}), [
                     f'forbidden {kind or "normal"} {src} -> {dst}: {reason}',
                 ])
@@ -700,24 +696,36 @@ class Architecture(unittest.TestCase):
         packages['rtdb-query'] = {'dependencies': [dict(name='rtdb-store', kind=None), dict(name='tokio', kind=None)]}
         self.assertEqual(ideal.forbidden_edges(packages), set())
 
-    def test_every_engine_edge_requires_a_designated_port_even_in_tests(self):
+    def test_engine_edges_are_limited_to_designated_ports_and_existing_band_one_edges(self):
+        workspace = ideal.workspace(metadata(ideal.REPO))
+        self.assertEqual(ideal.stale_logkeeper_edges(workspace), [])
+        declared = {(dep['kind'], src, dep['name']) for src, package in workspace.items()
+                    for dep in package['dependencies']}
+        with patch.dict(ideal.LOGKEEPER_BAND_ONE, {('dev', 'rtdb-query'): {'logkeeper-future'}}):
+            self.assertEqual(ideal.stale_logkeeper_edges(workspace), [
+                'dev rtdb-query -> logkeeper-future no longer needs a Band 1 entry: remove it from LOGKEEPER_BAND_ONE',
+            ])
         for dst in ('logkeeper', 'logkeeper-local', 'logkeeper-testkit', 'logkeeper-contract', 'logkeeper-durable',
                     'logkeeper-net', 'logkeeper-keeper', 'logkeeper-proto', 'logkeeper-law', 'logkeeper-pki',
                     'logkeeper-primitives', 'logkeeper-segment-keys', 'logkeeper-objects', 'logkeeper-objects-fs',
                     'logkeeper-wire-sim', 'logkeeper-future', 'bijection-primitives'):
             for kind in (None, 'build', 'dev'):
                 with self.subTest(dst=dst, kind=kind):
-                    packages = {src: dict(dependencies=[dict(name=dst, rename='renamed', kind=kind)]) for src in ideal.MAP}
+                    packages = {src: dict(dependencies=[dict(name=dst, rename='renamed', kind=kind)])
+                                for src in ideal.MAP.keys() | {'rtdb-future'}}
                     permitted = {
                         'logkeeper': {'rtdb-log', 'rtdb-local-log'},
                         'logkeeper-local': {'rtdb-local-log'},
                         'logkeeper-testkit': {'rtdb-testkit', 'rtdb-sim', 'rtdb-acceptance'},
                     }.get(dst, set()) if kind != 'build' else set()
+                    if kind != 'build':
+                        permitted |= {src for src in packages if (kind, src, dst) in declared
+                                      and (kind == 'dev' or src not in ideal.LOG_CONTRACT_QUARANTINE)}
                     expected = {(kind or 'normal', src, dst) for src in packages.keys() - permitted}
                     self.assertEqual(ideal.quarantined_edges(packages), expected)
                     self.assertEqual(ideal.inversions(packages), expected)
                     for edge in expected:
-                        self.assertEqual(ideal.outright_reason(edge), ideal.QUARANTINE_REASON)
+                        self.assertEqual(ideal.outright_reason(edge), ideal.FORBIDDEN.get(edge[1:], ideal.QUARANTINE_REASON))
 
     def test_upstream_packages_require_an_explicit_port_even_without_the_engine_prefix(self):
         for kind in (None, 'build', 'dev'):
@@ -756,7 +764,9 @@ class Architecture(unittest.TestCase):
 
     def test_the_document_names_every_quarantined_crate(self):
         text = ideal.TARGET.read_text()
-        self.assertEqual(ideal.check_doc(text.replace('`rtdb-tx`, `rtdb-typed-model`', '`rtdb-typed-model`'), {}), [
+        mutated = text.replace('`rtdb-tx`, `rtdb-writer`', '`rtdb-writer`')
+        self.assertNotEqual(mutated, text)
+        self.assertEqual(ideal.check_doc(mutated, {}), [
             'the Logkeeper quarantine of rtdb-tx differs between README.md and ideal.py',
         ])
 

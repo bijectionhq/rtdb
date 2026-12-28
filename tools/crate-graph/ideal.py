@@ -331,7 +331,7 @@ FORBIDDEN = {
 # workspace and any feature that such a crate enables, and not only the edges of their own manifests.
 EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi', 'rtdb-ffi-ephemeral', 'rtdb-ffi-sql')
 
-# Band 2. Every other engine edge, including a build script or fixture, is forbidden.
+# Only these ports remain when Band 2 is complete.
 LOGKEEPER_PORTS = {
     'rtdb-log': {'logkeeper'},
     'rtdb-local-log': {'logkeeper', 'logkeeper-local'},
@@ -339,11 +339,56 @@ LOGKEEPER_PORTS = {
     'rtdb-sim': {'logkeeper-testkit'},
     'rtdb-acceptance': {'logkeeper-testkit'},
 }
+# Band 1 edges outside the designated ports, frozen by dependency kind. Remove each as its owner cuts over.
+LOGKEEPER_BAND_ONE = {
+    ('dev', 'rtdb-adapter-services'): {
+        'logkeeper', 'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto',
+        'logkeeper-testkit',
+    },
+    ('dev', 'rtdb-cell'): {'logkeeper', 'logkeeper-testkit'},
+    ('dev', 'rtdb-cell-custody'): {'logkeeper-segment-keys', 'logkeeper-testkit'},
+    ('dev', 'rtdb-dr-recovery'): {'logkeeper-proto', 'logkeeper-testkit'},
+    ('dev', 'rtdb-embedded'): {'logkeeper-contract', 'logkeeper-proto'},
+    ('dev', 'rtdb-erasure'): {'logkeeper-contract', 'logkeeper-proto', 'logkeeper-testkit'},
+    ('dev', 'rtdb-fold-persisted'): {'logkeeper-contract', 'logkeeper-proto', 'logkeeper-testkit'},
+    ('dev', 'rtdb-host'): {'logkeeper-law', 'logkeeper-primitives', 'logkeeper-testkit'},
+    ('dev', 'rtdb-identity'): {'logkeeper-net'},
+    ('dev', 'rtdb-log'): {
+        'logkeeper-keeper', 'logkeeper-net', 'logkeeper-objects', 'logkeeper-objects-fs',
+        'logkeeper-testkit',
+    },
+    ('dev', 'rtdb-record-payload'): {'logkeeper-contract', 'logkeeper-proto'},
+    ('dev', 'rtdb-served'): {'logkeeper-testkit'},
+    ('dev', 'rtdb-tx'): {'logkeeper-contract', 'logkeeper-proto'},
+    ('dev', 'rtdb-writer'): {'logkeeper', 'logkeeper-primitives', 'logkeeper-testkit'},
+    ('normal', 'rtdb-cell'): {'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto'},
+    ('normal', 'rtdb-cell-custody'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto'},
+    ('normal', 'rtdb-cell-registers'): {'logkeeper-contract'},
+    ('normal', 'rtdb-deploy'): {'logkeeper', 'logkeeper-contract', 'logkeeper-net', 'logkeeper-pki', 'logkeeper-proto'},
+    ('normal', 'rtdb-domain'): {'logkeeper-law'},
+    ('normal', 'rtdb-dr-recovery'): {'logkeeper-contract'},
+    ('normal', 'rtdb-engine-memory'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto', 'logkeeper-segment-keys'},
+    ('normal', 'rtdb-frame-evidence'): {'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto'},
+    ('normal', 'rtdb-head-look'): {'logkeeper-proto'},
+    ('normal', 'rtdb-host'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto', 'logkeeper-segment-keys'},
+    ('normal', 'rtdb-iam'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto'},
+    ('normal', 'rtdb-identity'): {'logkeeper-contract', 'logkeeper-pki'},
+    ('normal', 'rtdb-keys'): {'logkeeper-primitives'},
+    ('normal', 'rtdb-local-log'): {'logkeeper-contract', 'logkeeper-durable', 'logkeeper-primitives', 'logkeeper-proto'},
+    ('normal', 'rtdb-log'): {
+        'logkeeper-contract', 'logkeeper-keeper', 'logkeeper-law', 'logkeeper-net',
+        'logkeeper-objects', 'logkeeper-objects-fs', 'logkeeper-primitives', 'logkeeper-proto',
+        'logkeeper-testkit',
+    },
+    ('normal', 'rtdb-reclaim-ledger'): {'logkeeper-contract', 'logkeeper-primitives', 'logkeeper-proto'},
+    ('normal', 'rtdb-seal-history'): {'logkeeper-contract'},
+    ('normal', 'rtdb-served'): {'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto'},
+}
 # The documented list concerns the log contract. Key custody has one owner across all bands.
 LOG_CONTRACT_QUARANTINE = {
     name for name, band in MAP.items() if band in {'Index', 'Write path', 'Query engine', 'Write resolution', 'Database serving', 'Data plane', 'Protocols'}
 } | {'rtdb-auth', 'rtdb-cell-membership', 'rtdb-client-api', 'rtdb-history', 'rtdb-pool-feed', 'rtdb-trust'}
-QUARANTINE_REASON = 'Only log adapters and test assemblies may use their designated Logkeeper ports.'
+QUARANTINE_REASON = 'Logkeeper edges are limited to designated ports and the remaining Band 1 dependencies.'
 
 
 def engine_package(name):
@@ -353,7 +398,19 @@ def engine_package(name):
 def quarantined(src, dst, kind):
     if dst == 'keyhome':
         return src != 'rtdb-keys' or kind != 'normal'
-    return engine_package(dst) and (kind == 'build' or dst not in LOGKEEPER_PORTS.get(src, ()))
+    if not engine_package(dst):
+        return False
+    if kind == 'build' or (src in LOG_CONTRACT_QUARANTINE and kind != 'dev'):
+        return True
+    return dst not in LOGKEEPER_PORTS.get(src, ()) and dst not in LOGKEEPER_BAND_ONE.get((kind, src), ())
+
+
+def stale_logkeeper_edges(packages):
+    remaining = {(kind, src, dst) for (kind, src), names in LOGKEEPER_BAND_ONE.items() for dst in names}
+    declared = {(dep['kind'] or 'normal', src, dep['name']) for src, package in packages.items()
+                for dep in package['dependencies'] if dep['name'] not in LOGKEEPER_PORTS.get(src, ())}
+    return [f'{describe(edge)} no longer needs a Band 1 entry: remove it from LOGKEEPER_BAND_ONE'
+            for edge in sorted(remaining - declared)]
 
 
 def points_upward(src, dst):
@@ -375,7 +432,7 @@ def permits(src_crate, dst_crate, kind):
         return kind == 'normal' and dst_crate in LOCAL_LOG_USES
     if src_crate == 'rtdb-embedded':
         return (kind == 'normal' and dst_crate in EMBEDDED_USES
-                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'rtdb-guidance', 'rtdb-index'})
+                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'rtdb-guidance'})
     if dst_crate in SHARED_FOUNDATION:
         return True
     source, target = MAP[src_crate], MAP[dst_crate]
@@ -644,13 +701,15 @@ def outright_reason(entry):
     kind, src, dst = entry
     if kind == 'module':
         return CLIENT_MODULE_REASON if dst.startswith('rtdb-typed-model::') else MODULE_REASON
+    if reason := FORBIDDEN.get((src, dst)):
+        return reason
     if quarantined(src, dst, kind):
         if dst == 'keyhome':
             return 'Only rtdb-keys may take a normal dependency on keyhome. Build and test edges are forbidden.'
         return QUARANTINE_REASON
     if 'rtdb-conformance' in (src, dst) and not permits(src, dst, kind):
         return 'Only RTDB tests may drive the public database contract through rtdb-conformance.'
-    return FORBIDDEN.get((src, dst))
+    return None
 
 
 PATH_ATTR = re.compile(r'#\s*\[\s*(?:path\s*=|cfg_attr\s*\()')
@@ -892,7 +951,8 @@ def check_main(meta):
     problems = (check(packages, found, allowed) + check_doc(target, allowed) + check_internal(target, CONSUMERS.read_text())
                 + check_conformance_manifest(tomllib.loads((REPO / 'rust/crates/conformance/Cargo.toml').read_text()))
                 + check_value_surface((REPO / 'rust/crates/value/src/lib.rs').read_text())
-                + check_lock_edges(packages, locked) + third_party.check(packages) + stream_problems(packages))
+                + check_lock_edges(packages, locked) + stale_logkeeper_edges(packages)
+                + third_party.check(packages) + stream_problems(packages))
     for problem in problems:
         print('crate-graph:', problem)
     return int(bool(problems))

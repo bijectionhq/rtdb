@@ -12951,3 +12951,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The unit cases inject Denied at the first post-admission decision because a configured Read grant currently yields Database.
   Exercise a restricted admission against a real sealed continuation and confirm no token access, replica read or trailer release.
   Verify the w19_c04_steps and in-place serves_exact_read postcondition and both rank and scope mutations, and review FollowedRead against the RTDB.Read proofs.
+
+- fix(crate-graph): enforce Band 1 Logkeeper edges by kind and designated ports (unverified)
+  Run `python3 -m unittest discover -s tools/crate-graph/tools` during qualification and confirm all 59 test_ideal cases, including quarantine drift, port ownership and stale edge rejection.
+  The implementation-only pass ran all 13 requested static checks successfully using manifest metadata where applicable.
+  Check the resolved external dependency graph in the later locked build pass.
