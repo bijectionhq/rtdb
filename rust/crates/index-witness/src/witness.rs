@@ -407,16 +407,7 @@ impl<A: Clone> DerivedFootprint<A> {
         })
     }
 
-    pub fn with_total_time(mut self, total_time: TotalTime) -> Self {
-        self.total_time = Some(total_time);
-        self
-    }
-
     pub fn total_time(&self) -> Option<TotalTime> { self.total_time }
-
-    pub fn summary_section(&self) -> Option<&SectionKey> {
-        self.live_summary().map(|(section, _)| section)
-    }
 
     /// The clock at which the summary over `section` was read at `cut`.
     pub fn summary_frame(&self, section: &SectionKey, cut: TimedCut) -> TotalFrame {
@@ -481,12 +472,6 @@ impl<A: Clone> DerivedFootprint<A> {
         } else {
             debug_assert!(epochs.is_empty(), "text epochs require a projection footprint");
         }
-        self
-    }
-
-    /// This footprint of a read that judged expiry at `instant`, after its cut.
-    pub fn with_live_at(mut self, instant: Timestamp) -> Self {
-        self.set_live_at(instant);
         self
     }
 
@@ -867,9 +852,11 @@ mod tests {
         let interval = prefix_range(ordered_component(b"data"));
         let clock = TotalTime { frame: TotalFrame { live_at: Timestamp(13), moving_valid_time: false }, recheck_at: Some(Timestamp(42)) };
         let original = DerivedFootprint::summary(section.clone(), vec![interval.clone()], b"private input".to_vec())
-            .with_total_time(clock);
+            .with_total_time(clock)
+            .with_live_at(Timestamp(17));
         let held = original.clone().into_answer_ranges();
         assert_eq!(held.total_time(), Some(clock));
+        assert_eq!(held.live_at(&section), Some(Timestamp(17)));
         assert_eq!(original.summary_section(), Some(&section));
         assert!(held.summary_section().is_none());
         let mut ranges = Vec::new();

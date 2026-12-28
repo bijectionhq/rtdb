@@ -113,10 +113,12 @@ fn kept_rows_reach_their_section_alone<A>(part: &Sections<A>, section: &SectionK
 fn a_held_answer_has_no_summary_projection<A>(live: DerivedFootprint<A>) {
     let held = live.into_answer_ranges();
     let projection = held.summary_projection();
+    let section = held.summary_section();
     assert forall|i: int| !(#[trigger] first_summed(held.parts(), i)) by {
         if 0 <= i < held.parts().len() { assert(!(*held.parts()[i].sections is Summary)); }
     }
     assert(projection is None);
+    assert(section is None);
     assert forall|i: int| 0 <= i < live.parts().len() implies
         (#[trigger] held.parts()[i]).keys == live.parts()[i].keys by {
         assert(held.parts()[i].answers(live.parts()[i]));

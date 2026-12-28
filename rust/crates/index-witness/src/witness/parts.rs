@@ -136,6 +136,13 @@ impl<A> DerivedFootprint<A> {
     pub closed spec fn clock(self) -> Option<TotalTime> { self.total_time }
 
     pub closed spec fn selected_at(self) -> Option<Timestamp> { self.selection_live_at }
+
+    pub open spec fn judged_at(self, before: Self, instant: Timestamp) -> bool {
+        &&& self.parts().len() == before.parts().len()
+        &&& forall|i: int| 0 <= i < before.parts().len() ==> (#[trigger] self.parts()[i]).judged(before.parts()[i], instant)
+        &&& self.selected_at() == if before.parts().len() == 0 { Some(instant) } else { before.selected_at() }
+        &&& self.clock() == before.clock()
+    }
 }
 
 } // verus!
@@ -242,6 +249,14 @@ impl<A> DerivedFootprint<A> {
     pub fn is_place_selection(&self) -> bool { self.projections.is_empty() }
 
     #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
+        out.clock() == Some(total_time), out.parts() == self.parts(), out.selected_at() == self.selected_at(),
+    ))]
+    pub fn with_total_time(mut self, total_time: TotalTime) -> Self {
+        self.total_time = Some(total_time);
+        self
+    }
+
+    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
         out matches Some(i) ==> first_rowed(self.parts(), i as int),
         out is None ==> none_rowed(self.parts()),
     ))]
@@ -337,6 +352,17 @@ impl<A> DerivedFootprint<A> {
         Some((section, summary))
     }
 
+    /// The section of the first live summary, even when other projections precede it.
+    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
+        out is None ==> none_summed(self.parts()),
+        out matches Some(section) ==> exists|i: int| #[trigger] first_summed(self.parts(), i)
+            && (*self.parts()[i].sections matches Sections::Summary(key, _) && key == *section),
+    ))]
+    pub fn summary_section(&self) -> Option<&SectionKey> {
+        let (section, _) = self.live_summary()?;
+        Some(section)
+    }
+
     /// The clock and kept counts use the same section and ranges as the first live summary.
     #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
         out is None ==> none_summed(self.parts()),
@@ -418,12 +444,7 @@ impl<A> DerivedFootprint<A> {
     /// Records that the read judged the rows of its own table at `instant`, after its cut.
     /// It read the grants of a registry at the cut.
     #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(
-        ensures
-            final(self).parts().len() == old(self).parts().len(),
-            forall|i: int| 0 <= i < old(self).parts().len()
-                ==> (#[trigger] final(self).parts()[i]).judged(old(self).parts()[i], instant),
-            final(self).selected_at() == if old(self).parts().len() == 0 { Some(instant) } else { old(self).selected_at() },
-            final(self).clock() == old(self).clock(),
+        ensures final(self).judged_at(*old(self), instant),
     ))]
     pub fn set_live_at(&mut self, instant: Timestamp) {
         let count = self.projections.len();
@@ -443,6 +464,15 @@ impl<A> DerivedFootprint<A> {
             if !matches!(&*projection.sections, Sections::Membership(_)) { projection.live_at = Some(instant); }
             i += 1;
         }
+    }
+
+    /// This footprint of a read that judged expiry at `instant`, after its cut.
+    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
+        out.judged_at(self, instant),
+    ))]
+    pub fn with_live_at(mut self, instant: Timestamp) -> Self {
+        self.set_live_at(instant);
+        self
     }
 
     /// The instant at which a read that took its rows from their histories judged expiry, where it is later than the cut.

@@ -18,14 +18,17 @@
     "proof::parts::Sections::orders": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::place_selection": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::is_place_selection": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::with_total_time": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::first_rows": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::first_summary": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::row_scope": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::into_answer_ranges": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::live_summary": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::summary_section": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::summary_projection": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::restore_live_summary": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::set_live_at": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::with_live_at": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::rows_live_at": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::key::SectionKey::same": "rust/crates/index/src/section/key.rs",
     "proof::key::SectionKey::clone": "rust/crates/index/src/section/key.rs",
@@ -42,6 +45,57 @@
     "proof::laws::kept_rows_reach_their_section_alone": "verification/verus/answer_footprint/laws.rs"
   },
   "controls": {
+    "a_total_loses_its_clock": {
+      "defect": "Attaching a total's evaluation frame and deadline clears the clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "self.total_time = Some(total_time);",
+          "replace": "self.total_time = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "with_total_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_summary_hides_its_section": {
+      "defect": "A live summary has a matcher but supplies no section for its count transfers.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "        Some(section)\n",
+          "replace": "        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "summary_section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_footprint_ignores_the_expiry_instant": {
+      "defect": "The returned footprint keeps the previous expiry instant even when the read judged expiry later.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "self.set_live_at(instant);",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "with_live_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_copied_key_loses_its_generation": {
       "defect": "The copy of a section key names generation 0.",
       "mutate": [
