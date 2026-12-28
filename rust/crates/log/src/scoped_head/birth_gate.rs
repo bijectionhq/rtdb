@@ -394,7 +394,7 @@ mod tests {
                     for _ in 0..2 { assert_eq!(registers.retire_unborn(order.clone()).await.unwrap(), retired); }
                     let other = RetireUnborn { decision: [3; 32], ..order };
                     assert!(matches!(registers.retire_unborn(other).await,
-                        Err(WriteFailure::Definite(HeadRefusal::Ruled(Ruling::OtherRetirement(named)))) if named == child.db));
+                        Err(HeadWriteFailure::Definite(HeadRefusal::Ruled(Ruling::OtherRetirement(named)))) if named == child.db));
                     assert!(log.birth(&db, Birth::empty(db.log, [9; 32])).await.is_err());
                     assert!(crate::refusal::is_retired_unborn(&registers.read(&child, None).await.unwrap_err()));
                     assert_eq!(registers.unborn_receipt(&child).await.unwrap(), Some(receipt));

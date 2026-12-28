@@ -1453,10 +1453,11 @@ impl ScopedHeadRegisters {
         }
         let unknown = || HeadWriteFailure::unknown(UnknownCause::Register);
         let read = head_step::retirement_read_step(self.load_head(&key).await).ok_or_else(unknown)?;
-        match UnbornFenceReceipt::decode(&read.head) {
-            Some(held) if held == receipt => Ok(RetireUnbornOutcome::RetiredUnborn(receipt)),
-            Some(_) => Err(HeadWriteFailure::Definite(Ruling::OtherRetirement(child.db).into())),
-            None => {
+        let same = UnbornFenceReceipt::decode(&read.head).map(|held| held == receipt);
+        match head_step::retirement_receipt(receipt, same) {
+            head_step::RetirementRead::Retired(held) => Ok(RetireUnbornOutcome::RetiredUnborn(held)),
+            head_step::RetirementRead::OtherRetirement => Err(HeadWriteFailure::Definite(Ruling::OtherRetirement(child.db).into())),
+            head_step::RetirementRead::InspectHead => {
                 let head = decode_public_head(&read.head).ok_or_else(|| HeadWriteFailure::Definite(Cause::Corrupted.into()))?;
                 Ok(RetireUnbornOutcome::Occupied(head))
             }

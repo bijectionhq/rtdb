@@ -23814,7 +23814,7 @@ rust/crates/log/src/scoped_head.rs	require_unfenced_annex	shell	Decodes the anne
 rust/crates/log/src/scoped_head.rs	restore_read_error	shell	refusal::read_elsewhere decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	resume_certification	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	resume_refusal	shell	thin adapter delegating to log contract or runtime primitives
-rust/crates/log/src/scoped_head.rs	retire_unborn	shell	Takes the head from retirement_read_step and compares the stored retirement with the requested receipt.
+rust/crates/log/src/scoped_head.rs	retire_unborn	shell	Attempts a create-only write, finishes a competing birth and passes the readback comparison to retirement_receipt before decoding any public head.
 rust/crates/log/src/scoped_head.rs	selected	shell	Borrows the public, restore base or staged bytes named by the observation.
 rust/crates/log/src/scoped_head.rs	served_database	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	settle_ended_node	shell	thin adapter delegating to log contract or runtime primitives

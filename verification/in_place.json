@@ -68144,6 +68144,7 @@
         "rtdb_log::scoped_head::head_step::readable": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::restored_past": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::retirement_read_step": "rust/crates/log/src/scoped_head/head_step.rs",
+        "rtdb_log::scoped_head::head_step::retirement_receipt": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::seal_over": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::told_predecessor": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::judge::judge_w50_step::consumes_move": "rust/crates/log/src/scoped_head/judge_w50_step.rs",
@@ -69211,6 +69212,12 @@
           "file": "rust/crates/log/src/database_scope/boundary_step.rs",
           "find": "    scoped && base == through\n",
           "replace": "    scoped && base <= through\n"
+        },
+        "log_retirement_credits_another_order": {
+          "function": "rtdb_log::scoped_head::head_step::retirement_receipt",
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "Some(false) => RetirementRead::OtherRetirement,",
+          "replace": "Some(false) => RetirementRead::Retired(receipt),"
         },
         "log_retirement_drops_readback": {
           "function": "rtdb_log::scoped_head::head_step::retirement_read_step",

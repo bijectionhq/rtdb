@@ -263,6 +263,26 @@ pub(super) fn retirement_read_step<T, E>(read: Result<Option<T>, E>) -> Option<T
     }
 }
 
+pub(super) enum RetirementRead<R> {
+    Retired(R),
+    OtherRetirement,
+    InspectHead,
+}
+
+/// Only an exact tombstone settles this order. A non-tombstone still needs a public head decode.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == RetirementRead::Retired(receipt) <==> same == Some(true),
+    out is OtherRetirement <==> same == Some(false),
+    out is InspectHead <==> same is None,
+))]
+pub(super) fn retirement_receipt<R>(receipt: R, same: Option<bool>) -> RetirementRead<R> {
+    match same {
+        Some(true) => RetirementRead::Retired(receipt),
+        Some(false) => RetirementRead::OtherRetirement,
+        None => RetirementRead::InspectHead,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,5 +299,12 @@ mod tests {
         assert_eq!(retirement_read_step::<_, ()>(Ok(Some(7))), Some(7));
         assert_eq!(retirement_read_step::<u8, ()>(Ok(None)), None);
         assert_eq!(retirement_read_step::<u8, _>(Err(9)), None);
+    }
+
+    #[test]
+    fn only_the_same_retirement_returns_the_requested_receipt() {
+        assert!(matches!(retirement_receipt(7, Some(true)), RetirementRead::Retired(7)));
+        assert!(matches!(retirement_receipt(7, Some(false)), RetirementRead::OtherRetirement));
+        assert!(matches!(retirement_receipt(7, None), RetirementRead::InspectHead));
     }
 }
