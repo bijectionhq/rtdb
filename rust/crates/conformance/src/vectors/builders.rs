@@ -9,7 +9,7 @@ use rtdb_typed_model::{
     filter::{Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, TableDef, Value},
     query::{Projection, Query, Shape},
-    submit::Mutation,
+    submit::{AtomicAdd, Mutation},
 };
 use rtdb_value::timestamp::Timestamp;
 
@@ -53,6 +53,23 @@ pub open spec fn prior_matches_spec(images: usize) -> bool {
 // lean-link: conformance_vectors = RTDB.Serve.ConformanceVectors.frameInstant
 pub open spec fn frame_instant_spec(moving: bool, live_at: i64) -> Option<i64> {
     if moving { Some(live_at) } else { None }
+}
+
+// lean-link: conformance_vectors = RTDB.Serve.ConformanceVectors.frameCount
+pub open spec fn frame_count_spec(fold: bool, offset: i64) -> u64 {
+    if offset < 0 { 1u64 } else if fold { 1u64 } else { 0u64 }
+}
+
+// lean-link: conformance_vectors = RTDB.Serve.ConformanceVectors.counterBounds
+pub open spec fn counter_bounds_spec() -> (i64, i64) {
+    (0i64, 10i64)
+}
+
+// lean-link: conformance_vectors = RTDB.Serve.ConformanceVectors.originBytes
+pub open spec fn origin_bytes_spec(sign: u8) -> Seq<u8> {
+    seq![1u8, 1u8, 0u8, 0u8, 0u8,
+        0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, sign,
+        0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
 }
 
 pub open spec fn frame_valid(moving: bool, live_at: i64) -> ValidSelect {
@@ -395,4 +412,38 @@ pub(super) fn prior_matches(images: usize) -> Option<u32> {
         1 => Some(1),
         _ => None,
     }
+}
+
+/// Count the one event at a fixed system cut, before, at or after its exclusive end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == frame_count_spec(policy == OnExpire::Fold, offset),
+))]
+pub(super) fn frame_count(policy: OnExpire, offset: i64) -> u64 {
+    if matches!(policy, OnExpire::Fold) || offset < 0 { 1 } else { 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures cloned(def.table, out.table) && out.place@ == place@ && out.id@ == seq![1u8]
+        && out.column@ == column@ && out.delta == delta
+        && out.min == Some(counter_bounds_spec().0) && out.max == Some(counter_bounds_spec().1),
+))]
+pub(super) fn add(def: &TableDef, place: &[u8], column: &str, delta: i64) -> AtomicAdd {
+    AtomicAdd {
+        table: def.table.clone(),
+        place: copy_bytes(place),
+        id: vec![1],
+        column: column.to_owned(),
+        delta,
+        min: Some(0), max: Some(10),
+    }
+}
+
+/// A little-endian WKB point at the origin with the supplied longitude sign byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out matches Value::Geometry(bytes) && bytes@ == origin_bytes_spec(sign),
+))]
+pub(super) fn origin(sign: u8) -> Value {
+    Value::Geometry(vec![1, 1, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, sign,
+        0, 0, 0, 0, 0, 0, 0, 0])
 }

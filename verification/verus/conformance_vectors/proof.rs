@@ -67,7 +67,7 @@ pub mod model {
     #[derive(Clone, Copy)]
     pub enum OnExpire { Drop, Fold }
     pub struct ColumnType(pub Vec<u8>);
-    pub struct Value(pub Vec<u8>);
+    pub enum Value { Geometry(Vec<u8>), Other(Vec<u8>) }
     pub struct ColumnDef {
         pub name: String, pub ty: ColumnType, pub nullable: bool, pub backfill: Option<Value>,
     }
@@ -97,6 +97,10 @@ pub mod model {
 }
 pub mod submit {
     use super::*;
+    pub struct AtomicAdd {
+        pub table: Vec<u8>, pub place: Vec<u8>, pub id: Vec<u8>, pub column: String,
+        pub delta: i64, pub min: Option<i64>, pub max: Option<i64>,
+    }
     pub enum Mutation {
         Define(model::TableDef),
         PrepareIndex { def: model::TableDef, lease: lifecycle::StageLease },

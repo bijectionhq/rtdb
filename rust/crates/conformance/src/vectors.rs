@@ -1243,22 +1243,25 @@ impl Fixture {
         let mut fold = self.def("total_fold");
         fold.expires = true;
         fold.indexes.push(total_index(OnExpire::Fold));
-        let make = |name, features: &'static [&'static str], def: &TableDef, event, moving, retained| {
-            let frame = |live_at| framed_total(def, live_at, moving);
+        let make = |name, features: &'static [&'static str], def: &TableDef, event, moving, policy| {
+            let frame = |offset| {
+                let live_at = Timestamp(boundary.0 + offset);
+                read(Some("fixed_cut"), framed_total(def, live_at, moving), count(frame_count(policy, offset)))
+            };
             Vector {
                 name, features,
                 setup: vec![self.batch(1, vec![define(def)])],
                 operation: vec![
                     applied(self.batch(2, vec![put(def, event)]), "fixed_cut"),
-                    read(Some("fixed_cut"), frame(Timestamp(boundary.0 - 1)), count(1)),
-                    read(Some("fixed_cut"), frame(boundary), count(retained)),
-                    read(Some("fixed_cut"), frame(Timestamp(boundary.0 + 1)), count(retained)),
+                    frame(-1),
+                    frame(0),
+                    frame(1),
                 ],
             }
         };
         let mut crossing = make(
             "C5 moving valid time crosses the exclusive end at a fixed system cut",
-            &[FRAME], &period, moving, true, 0,
+            &[FRAME], &period, moving, true, OnExpire::Drop,
         );
         let missing_instant = total(&period, Some(TotalFrame {
             live_at: Timestamp(boundary.0 - 1), moving_valid_time: true,
@@ -1268,10 +1271,10 @@ impl Fixture {
         ));
         vec![
             make("C5 live_at excludes expiry at a fixed system cut",
-                &[FRAME], &live, expiring.clone(), false, 0),
+                &[FRAME], &live, expiring.clone(), false, OnExpire::Drop),
             crossing,
             make("C5 fold preserves the total beyond expiry",
-                &[FRAME, "typed.on-expire-fold"], &fold, expiring, false, 1),
+                &[FRAME, "typed.on-expire-fold"], &fold, expiring, false, OnExpire::Fold),
         ]
     }
 
@@ -1392,14 +1395,9 @@ impl Fixture {
             compare(field("vec"), Compare::Eq, vector(3)),
             compare(field("vec"), Compare::Ne, vector(1)),
             Filter::In { column: field("vec"), values: vec![vector(2), vector(3)] },
-            compare(field("shape"), Compare::Eq, Self::origin(0x80)),
+            compare(field("shape"), Compare::Eq, origin(0x80)),
         ]);
         refused
-    }
-
-    // A point at (0, 0) in little-endian WKB, with a choice of sign for the longitude.
-    fn origin(sign: u8) -> Value {
-        Value::Geometry([&[1, 1, 0, 0, 0][..], &[0, 0, 0, 0, 0, 0, 0, sign], &[0; 8]].concat())
     }
 
     fn operand_kinds(&self) -> Vector {
@@ -1417,7 +1415,7 @@ impl Fixture {
             row.columns.insert("n".into(), Term::Value(Value::Int64(i64::from(id))));
             row.columns.insert("tags".into(), Term::Value(Value::List(vec![Value::Utf8("a".into())])));
             row.columns.insert("vec".into(), Term::Value(vector(2)));
-            row.columns.insert("shape".into(), Term::Value(Self::origin(0)));
+            row.columns.insert("shape".into(), Term::Value(origin(0)));
             put(&def, row)
         };
         let selected = |filter: Filter| Query {
@@ -1445,7 +1443,7 @@ impl Fixture {
             (compare(field("tags"), Compare::Eq, tags()), 2),
             (compare(field("tags"), Compare::Ne, tags()), 0),
             (compare(field("vec"), Compare::Eq, vector(2)), 2),
-            (compare(field("shape"), Compare::Eq, Self::origin(0)), 2),
+            (compare(field("shape"), Compare::Eq, origin(0)), 2),
         ];
         let mut operation: Vec<Check> = refused.into_iter()
             .map(|filter| read(Some("written"), selected(filter), Expected::Read(ReadAnswer::InvalidQuery))).collect();
@@ -2153,17 +2151,6 @@ fn put(def: &TableDef, mut row: PutRow) -> Mutation {
     Mutation::Put {
         table: def.table.clone(),
         row,
-    }
-}
-
-fn add(def: &TableDef, place: &[u8], column: &str, delta: i64) -> AtomicAdd {
-    AtomicAdd {
-        table: def.table.clone(),
-        place: place.to_vec(),
-        id: vec![1],
-        column: column.into(),
-        delta,
-        min: Some(0), max: Some(10),
     }
 }
 

@@ -28,7 +28,10 @@
     "proof::builders::bound_full": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::debit_contributors": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::prior_matches": "rust/crates/conformance/src/vectors/builders.rs",
-    "proof::builders::framed_total": "rust/crates/conformance/src/vectors/builders.rs"
+    "proof::builders::framed_total": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::frame_count": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::add": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::origin": "rust/crates/conformance/src/vectors/builders.rs"
   },
   "controls": {
     "vector_column": {
@@ -452,6 +455,57 @@
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
           "function": "framed_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_vectors_frame_count": {
+      "defect": "Counts a dropped event at the exclusive end.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "|| offset < 0 { 1 } else { 0 }",
+          "replace": "|| offset <= 0 { 1 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "frame_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_vectors_add": {
+      "defect": "Allows the first overflowing increment.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "min: Some(0), max: Some(10)",
+          "replace": "min: Some(0), max: Some(11)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_vectors_origin": {
+      "defect": "Loses the longitude sign of negative zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "0, 0, 0, 0, 0, 0, 0, sign,",
+          "replace": "0, 0, 0, 0, 0, 0, 0, 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "origin",
           "category": "postcondition not satisfied"
         }
       ]

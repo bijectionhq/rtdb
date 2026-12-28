@@ -28,10 +28,11 @@ verification/verus/conformance_vectors/proof.rs	filter::ValidSelect	carrier	crat
 verification/verus/conformance_vectors/proof.rs	model::ColumnType	carrier	crate	The type passes through without inspection.
 verification/verus/conformance_vectors/proof.rs	model::IndexKind	model	crate	Text and Total retain their options. The default text analyzer selects Simple and bounds are opaque.
 verification/verus/conformance_vectors/proof.rs	model::TableDef	model	crate	The table and remaining schema fields are opaque tokens. Derived Clone retains them and the index list.
-verification/verus/conformance_vectors/proof.rs	model::Value	carrier	crate	The optional backfill passes through without inspection.
+verification/verus/conformance_vectors/proof.rs	model::Value	carrier	crate	Geometry carries the exact WKB bytes. Other backfill values pass through without inspection.
 verification/verus/conformance_vectors/proof.rs	query::Projection	carrier	crate	The fixture chooses All. Other projections are distinct opaque values.
 verification/verus/conformance_vectors/proof.rs	query::Query	model	crate	Empty staged edits model the default with neither rows nor instant series. Section cursors are opaque.
 verification/verus/conformance_vectors/proof.rs	query::Shape	carrier	crate	Rows, Text and Total retain their fields. Cursor, order and group elements and other shapes are opaque.
+verification/verus/conformance_vectors/proof.rs	submit::AtomicAdd	carrier	crate	The table uses the same opaque token as the schema. Address, column, delta and both bounds retain their types.
 verification/verus/conformance_vectors/proof.rs	submit::Mutation	carrier	crate	Only Define and PrepareIndex are constructed. Both carry the schema and the latter carries the lease.
 verification/verus/contributor_page/proof.rs	filter::Column	model	crate	The real type has more columns. The mounted code builds only these two
 verification/verus/contributor_page/proof.rs	filter::Compare	model	crate	The real type has more comparisons. The mounted code builds only these two

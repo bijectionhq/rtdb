@@ -47,5 +47,26 @@
     "find": "if moving { Some(live_at) } else { None }",
     "replace": "if moving { None } else { Some(live_at) }",
     "theorem": "link_frame_instant_spec"
+  },
+  {
+    "name": "include_expiry_instant",
+    "file": "rust/crates/conformance/src/vectors/builders.rs",
+    "find": "if offset < 0 { 1u64 }",
+    "replace": "if offset <= 0 { 1u64 }",
+    "theorem": "link_frame_count_spec"
+  },
+  {
+    "name": "admit_eleven",
+    "file": "rust/crates/conformance/src/vectors/builders.rs",
+    "find": "(0i64, 10i64)",
+    "replace": "(0i64, 11i64)",
+    "theorem": "link_counter_bounds_spec"
+  },
+  {
+    "name": "shift_longitude_sign",
+    "file": "rust/crates/conformance/src/vectors/builders.rs",
+    "find": "0u8, 0u8, 0u8, sign,",
+    "replace": "0u8, 0u8, sign, 0u8,",
+    "theorem": "link_origin_bytes_spec"
   }
 ]

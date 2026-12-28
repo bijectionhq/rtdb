@@ -30,6 +30,27 @@ theorem frame_instant_exact (moving : Bool) (liveAt instant : Int) :
     frameInstant moving liveAt = some instant ↔ moving = true ∧ liveAt = instant := by
   cases moving <;> simp [frameInstant]
 
+/-- The frame probes lie one microsecond before, at and one microsecond after the exclusive end. -/
+def frameCount (fold : Bool) (offset : Int) : Nat :=
+  if fold then 1 else if offset < 0 then 1 else 0
+
+theorem frame_boundary (offset : Int) :
+    frameCount false offset = 0 ↔ 0 ≤ offset := by
+  by_cases h : offset < 0 <;> simp [frameCount, h] <;> omega
+
+def counterBounds : Int × Int := (0, 10)
+
+theorem counter_overflow : counterBounds.1 ≤ 10 ∧ 10 ≤ counterBounds.2 ∧ 11 > counterBounds.2 := by
+  decide
+
+/-- In a little-endian WKB point, the longitude ends at byte twelve. -/
+def originBytes (sign : UInt8) : List UInt8 :=
+  [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, sign, 0, 0, 0, 0, 0, 0, 0, 0]
+
+theorem origin_sign (sign : UInt8) :
+    (originBytes sign)[12]? = some sign ∧ (originBytes sign).length = 21 := by
+  exact ⟨rfl, rfl⟩
+
 def pageLimit : Nat := 32
 
 /-- The fixture exercises an embedded zero between the tenant and its local key. -/
