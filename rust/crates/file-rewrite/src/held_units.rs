@@ -28,7 +28,7 @@ impl HeldUnits {
     pub fn of(recorded: RecordedUnits) -> Self { Self { recorded, misses: held_units_step::fresh() } }
 
     /// Forgets what an earlier attempt read, which the next one reads again.
-    pub fn restart(&mut self) { self.misses = held_units_step::fresh(); }
+    pub fn restart(&mut self) { held_units_step::reset_misses(&mut self.misses); }
 
     /// Holds the evidence to one row of the file, which carries `units`.
     pub fn hold_to(&mut self, units: impl IntoIterator<Item = KeyId>, closes: impl Fn(&KeyId) -> bool) {

@@ -20,6 +20,14 @@ pub(super) struct Misses<K> {
 verus! {
 broadcast use lemma_btree_set_insert_ensures_if_obeys_cmp_concrete_eq;
 
+pub(super) open spec fn empty_attempt<K: Ord>(misses: &Misses<K>) -> bool {
+    &&& misses.rows == 0
+    &&& btree_set_inv(&misses.closed)
+    &&& misses.closed@ == Set::empty()
+    &&& btree_set_inv(&misses.sample)
+    &&& misses.sample@ == Set::empty()
+}
+
 pub open spec fn sampled(count: usize, limit: usize) -> bool { count < limit }
 
 pub open spec fn destination(closes: bool, count: usize, limit: usize) -> Option<bool> {
@@ -35,13 +43,18 @@ pub open spec fn counted(rows: u64, missed: bool) -> int {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires obeys_cmp::<K>(),
-    ensures
-        out.rows == 0,
-        btree_set_inv(&out.closed), out.closed@ == Set::empty(),
-        btree_set_inv(&out.sample), out.sample@ == Set::empty(),
+    ensures empty_attempt(&out),
 ))]
 pub(super) fn fresh<K: Ord>() -> Misses<K> {
     Misses { rows: 0, closed: BTreeSet::new(), sample: BTreeSet::new() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires obeys_cmp::<K>(),
+    ensures empty_attempt(final(misses)),
+))]
+pub(super) fn reset_misses<K: Ord>(misses: &mut Misses<K>) {
+    *misses = fresh();
 }
 
 /// The sample limit never excludes a closed unit.

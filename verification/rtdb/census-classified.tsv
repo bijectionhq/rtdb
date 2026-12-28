@@ -13384,7 +13384,6 @@ rust/crates/file-rewrite/src/findings.rs	incident	shell	names the metric, the co
 rust/crates/file-rewrite/src/held_units.rs	hold_to	shell	Passes each catalog miss to record_miss and folds the row count with row_missed and finish_row.
 rust/crates/file-rewrite/src/held_units.rs	hold_to_page	shell	Decodes the page only when has_evidence permits it and passes the units selected by readable_units to hold_to.
 rust/crates/file-rewrite/src/held_units.rs	missed	shell	Copies the evidence into the file report when the row count requires one.
-rust/crates/file-rewrite/src/held_units.rs	restart	shell	Replaces the findings with held_units_step::fresh and keeps the file evidence in place.
 rust/crates/file-rewrite/src/page_values.rs	insert	shell	charge_with and spare_places of the verified page_step give the charge, which is held before the leaf is kept
 rust/crates/file-rewrite/src/page_values.rs	invalid	shell	formats one anomaly
 rust/crates/file-rewrite/src/page_values.rs	kept_children	shell	gathers the kept rows of each leg, and a null leg has only a length

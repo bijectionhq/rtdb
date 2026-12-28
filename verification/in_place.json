@@ -33101,6 +33101,7 @@
         "rtdb_file_rewrite::held_units::held_units_step::keep_closed": "rust/crates/file-rewrite/src/held_units_step.rs",
         "rtdb_file_rewrite::held_units::held_units_step::readable_units": "rust/crates/file-rewrite/src/held_units_step.rs",
         "rtdb_file_rewrite::held_units::held_units_step::record_miss": "rust/crates/file-rewrite/src/held_units_step.rs",
+        "rtdb_file_rewrite::held_units::held_units_step::reset_misses": "rust/crates/file-rewrite/src/held_units_step.rs",
         "rtdb_file_rewrite::held_units::held_units_step::row_charge": "rust/crates/file-rewrite/src/held_units_step.rs",
         "rtdb_file_rewrite::held_units::held_units_step::row_missed": "rust/crates/file-rewrite/src/held_units_step.rs",
         "rtdb_file_rewrite::held_units::held_units_step::sample_open": "rust/crates/file-rewrite/src/held_units_step.rs",
@@ -33290,6 +33291,13 @@
           "find": "Misses { rows: 0, closed: BTreeSet::new(), sample: BTreeSet::new() }",
           "replace": "Misses { rows: 1, closed: BTreeSet::new(), sample: BTreeSet::new() }",
           "defect": "Charges a missed row before reading the first row of a new attempt."
+        },
+        "w25_c16_held_units_reset_misses": {
+          "function": "rtdb_file_rewrite::held_units::held_units_step::reset_misses",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
+          "find": "    *misses = fresh();",
+          "replace": "    misses.rows = 0;",
+          "defect": "Resets the row count but carries both sets of missed units into the next attempt."
         },
         "w25_c16_held_units_record_miss": {
           "function": "rtdb_file_rewrite::held_units::held_units_step::record_miss",

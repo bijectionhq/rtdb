@@ -46,6 +46,7 @@
     "proof::held_units_step::keep_closed": "rust/crates/file-rewrite/src/held_units_step.rs",
     "proof::held_units_step::row_missed": "rust/crates/file-rewrite/src/held_units_step.rs",
     "proof::held_units_step::record_miss": "rust/crates/file-rewrite/src/held_units_step.rs",
+    "proof::held_units_step::reset_misses": "rust/crates/file-rewrite/src/held_units_step.rs",
     "proof::held_units_step::row_charge": "rust/crates/file-rewrite/src/held_units_step.rs",
     "proof::held_units_step::finish_row": "rust/crates/file-rewrite/src/held_units_step.rs",
     "proof::held_units_step::readable_units": "rust/crates/file-rewrite/src/held_units_step.rs",
@@ -480,6 +481,23 @@
         {
           "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "function": "fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_held_units_reset_misses": {
+      "defect": "Resets the row count but carries both sets of missed units into the next attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
+          "find": "    *misses = fresh();",
+          "replace": "    misses.rows = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
+          "function": "reset_misses",
           "category": "postcondition not satisfied"
         }
       ]
