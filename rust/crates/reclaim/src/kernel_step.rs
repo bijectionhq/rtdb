@@ -463,6 +463,7 @@ pub open spec fn disposal_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S>
 }
 
 /// What `reach_step` pushes: the ids of `successors[..upto]` not in `visited`, in order.
+#[verifier::opaque]
 pub open spec fn pushed_ids(successors: Seq<u64>, visited: Seq<u64>, upto: int) -> Seq<u64>
     decreases upto,
 {
@@ -1062,6 +1063,11 @@ pub fn is_visited(visited: &[u64], id: u64) -> bool {
 ))]
 pub fn reach_step(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &[u64]) -> Option<u64> {
     let mut index = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal_with_fuel(pushed_ids, 1);
+        assert(pushed_ids(successors@, visited@, 0) == Seq::<u64>::empty());
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             index <= successors@.len(),
@@ -1070,6 +1076,14 @@ pub fn reach_step(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &
         decreases successors@.len() - index,
     ))]
     while index < successors.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal_with_fuel(pushed_ids, 1);
+            let prefix = pushed_ids(successors@, visited@, index as int);
+            let id = successors@[index as int];
+            assert(pushed_ids(successors@, visited@, index as int + 1)
+                == if visited@.contains(id) { prefix } else { prefix.push(id) });
+        }
         if !is_visited(visited, successors[index]) {
             frontier.push(successors[index]);
         }

@@ -137,6 +137,7 @@ pub proof fn lemma_pushed_ids(successors: Seq<u64>, visited: Seq<u64>, upto: int
             ==> pushed_ids(successors, visited, upto).contains(successors[i]),
     decreases upto,
 {
+    reveal_with_fuel(pushed_ids, 1);
     if upto > 0 {
         lemma_pushed_ids(successors, visited, upto - 1);
         let earlier = pushed_ids(successors, visited, upto - 1);
