@@ -78,7 +78,8 @@ fn a_copy_and_a_cut_agree(rows: Vec<u64>, least: u64) -> (out: (Vec<u64>, Vec<u6
         requires at < rows@.len(),
         ensures said == kept_of(rows@, stays_g@)(at as int),
     { if rows[at] >= least { Some(rows[at]) } else { None } };
-    let copied = #[verus_spec(with Ghost(kept_of(rows@, stays)))] gather(rows.len(), choose);
+    assert(selects(choose, rows@.len() as usize, kept_of(rows@, stays)));
+    let copied = gather(rows.len(), choose);
     let mut rows = rows;
     let keeps = |row: &u64| -> (said: bool)
         ensures said == (stays_g@)(*row),
@@ -126,7 +127,8 @@ fn a_join_tells_every_pair_once(left: &Vec<u64>, right: &Vec<u64>, walks: bool) 
             let row = right[at];
             if row < probe { Ordering::Less } else if row == probe { Ordering::Equal } else { Ordering::Greater }
         };
-        let run = #[verus_spec(with Ghost(stand))] matching(0, right.len(), walks, order);
+        assert(compares(order, 0, right@.len() as usize, stand));
+        let run = matching(0, right.len(), walks, order);
         proof {
             assert(ascends(stand, 0, right@.len() as int)) by {
                 assert forall|m: int, n: int| 0 <= m < n < right@.len()

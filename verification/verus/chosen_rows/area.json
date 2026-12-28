@@ -76,8 +76,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/rows.rs",
-          "find": "        if let Some(row) = choose(at) { out.push(row); }\n",
-          "replace": "        let _ = choose(at);\n"
+          "find": "        if let Some(row) = selected { out.push(row); }\n",
+          "replace": "        let _ = selected;\n"
         }
       ],
       "expect": [
@@ -93,8 +93,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/rows.rs",
-          "find": "        if let Some(row) = choose(at) { out.push(row); }\n",
-          "replace": "        let Some(row) = choose(at) else { return out; };\n        out.push(row);\n"
+          "find": "        if let Some(row) = selected { out.push(row); }\n",
+          "replace": "        let Some(row) = selected else { return out; };\n        out.push(row);\n"
         }
       ],
       "expect": [

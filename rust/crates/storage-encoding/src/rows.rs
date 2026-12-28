@@ -36,6 +36,15 @@ broadcast use {
 /// What a rule makes of the row at each place.
 pub type Told<U> = spec_fn(int) -> Option<U>;
 
+/// Every possible reply at a visited place agrees with this selection.
+pub open spec fn selects<U, F: Fn(usize) -> Option<U>>(choose: F, count: usize, told: Told<U>) -> bool {
+    forall|at: usize, said: Option<U>| at < count && #[trigger] choose.ensures((at,), said) ==> said == told(at as int)
+}
+
+pub open spec fn produced<U, F: Fn(usize) -> Option<U>>(choose: F, count: usize, row: U) -> bool {
+    exists|slot: usize| slot < count && #[trigger] choose.ensures((slot,), Some(row))
+}
+
 /// What the rule made of the first `count` places, in their order.
 pub open spec fn gathered<U>(told: Told<U>, count: int) -> Seq<U>
     decreases count,
@@ -52,6 +61,17 @@ pub open spec fn gathered<U>(told: Told<U>, count: int) -> Seq<U>
 
 /// How the row at each place compares with the probe.
 pub type Stand = spec_fn(int) -> Ordering;
+
+/// A comparison rule for this probe, restricted to the suffix the search may inspect.
+pub open spec fn compares<F: Fn(usize) -> Ordering>(order: F, from: usize, count: usize, stand: Stand) -> bool {
+    forall|at: usize, said: Ordering| from <= at < count && #[trigger] order.ensures((at,), said)
+        ==> said == stand(at as int)
+}
+
+spec fn lower_bound(stand: Stand, from: usize, start: usize, count: usize) -> bool {
+    &&& forall|at: int| from <= at < start ==> #[trigger] stand(at) == Ordering::Less
+    &&& start < count ==> stand(start as int) != Ordering::Less
+}
 
 pub open spec fn rank(said: Ordering) -> int {
     match said { Ordering::Less => 0, Ordering::Equal => 1, Ordering::Greater => 2 }
@@ -107,11 +127,11 @@ pub fn first<F: Fn(usize) -> bool>(count: usize, holds: F) -> Option<usize> {
 
 /// What `choose` makes of each of `count` places, where it makes something, in the order of the places.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(told): Ghost<Told<U>>
-    requires
-        forall|at: usize| at < count ==> #[trigger] choose.requires((at,)),
-        forall|at: usize, said: Option<U>| at < count && #[trigger] choose.ensures((at,), said) ==> said == told(at as int),
-    ensures out@ == gathered(told, count as int),
+    requires forall|at: usize| at < count ==> #[trigger] choose.requires((at,)),
+    ensures
+        out@.len() <= count,
+        forall|i: int| 0 <= i < out@.len() ==> produced(choose, count, #[trigger] out@[i]),
+        forall|told: Told<U>| #[trigger] selects(choose, count, told) ==> out@ == gathered(told, count as int),
 ))]
 #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the sum in range.")]
 pub fn gather<U, F: Fn(usize) -> Option<U>>(count: usize, choose: F) -> Vec<U> {
@@ -121,13 +141,28 @@ pub fn gather<U, F: Fn(usize) -> Option<U>>(count: usize, choose: F) -> Vec<U> {
         invariant
             at <= count,
             forall|slot: usize| slot < count ==> #[trigger] choose.requires((slot,)),
-            forall|slot: usize, said: Option<U>| slot < count && #[trigger] choose.ensures((slot,), said)
-                ==> said == told(slot as int),
-            out@ == gathered(told, at as int),
+            out@.len() <= at,
+            forall|i: int| 0 <= i < out@.len() ==> produced(choose, count, #[trigger] out@[i]),
+            forall|told: Told<U>| #[trigger] selects(choose, count, told) ==> out@ == gathered(told, at as int),
         decreases count - at,
     ))]
     while at < count {
-        if let Some(row) = choose(at) { out.push(row); }
+        let selected = choose(at);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|told: Told<U>| #[trigger] selects(choose, count, told) implies
+                gathered(told, at + 1) == match selected {
+                    Some(row) => out@.push(row),
+                    None => out@,
+                } by {
+                assert(selected == told(at as int));
+            }
+            if let Some(row) = selected {
+                assert(choose.ensures((at,), Some(row)));
+                assert(produced(choose, count, row));
+            }
+        }
+        if let Some(row) = selected { out.push(row); }
         at += 1;
     }
     out
@@ -191,29 +226,26 @@ pub fn keep<T, F: Fn(&T) -> bool>(rows: &mut Vec<T>, keeps: F) {
 /// `walks` says how the first match is found: place by place for a probe whose matches begin near `from`, by halves for any
 /// other. The answer is the same.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(stand): Ghost<Stand>
     requires
         from <= count,
         forall|at: usize| from <= at < count ==> #[trigger] order.requires((at,)),
-        forall|at: usize, said: Ordering| from <= at < count && #[trigger] order.ensures((at,), said) ==> said == stand(at as int),
     ensures
         from <= out.start <= out.end <= count,
-        ascends(stand, from as int, count as int) ==>
-            forall|at: int| from <= at < count ==> (out.start <= at < out.end) == (#[trigger] stand(at) == Ordering::Equal),
+        forall|stand: Stand| #[trigger] compares(order, from, count, stand) && ascends(stand, from as int, count as int)
+            ==> forall|at: int| from <= at < count ==> (out.start <= at < out.end) == (#[trigger] stand(at) == Ordering::Equal),
 ))]
 #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the sums in range.")]
 pub fn matching<F: Fn(usize) -> Ordering>(from: usize, count: usize, walks: bool, order: F) -> Range<usize> {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost lower: cut::Test<usize> = |at: usize| stand(at as int) == Ordering::Less;
-        let ghost upper: cut::Test<usize> = |at: usize| stand(at as int) != Ordering::Greater;
         let ghost all = cut::places(count as int);
     }
     let start = if walks {
         let reached = {
             #[cfg_attr(verus_keep_ghost, verus_spec(said =>
                 requires step < count - from,
-                ensures said == (stand(from + step) != Ordering::Less),
+                ensures forall|stand: Stand| #[trigger] compares(order, from, count, stand)
+                    ==> said == (stand(from + step) != Ordering::Less),
             ))]
             |step: usize| -> bool { !matches!(order(from + step), Ordering::Less) }
         };
@@ -223,28 +255,37 @@ pub fn matching<F: Fn(usize) -> Ordering>(from: usize, count: usize, walks: bool
         let start = match found { Some(steps) => from + steps, None => count };
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert forall|at: int| from <= at < start implies #[trigger] stand(at) == Ordering::Less by {
-                let step = (at - from) as usize;
-                assert(told.ensures((step,), false));
-                assert(from + step == at);
+            assert forall|stand: Stand| #[trigger] compares(order, from, count, stand)
+                implies lower_bound(stand, from, start, count) by {
+                assert forall|at: int| from <= at < start implies #[trigger] stand(at) == Ordering::Less by {
+                    let step = (at - from) as usize;
+                    assert(told.ensures((step,), false));
+                    assert(from + step == at);
+                }
+                if start < count { assert(told.ensures(((start - from) as usize,), true)); }
             }
-            if start < count { assert(told.ensures(((start - from) as usize,), true)); }
         }
         start
     } else {
         let below = {
             #[cfg_attr(verus_keep_ghost, verus_spec(said =>
                 requires from <= at, at < count,
-                ensures said == lower(at),
+                ensures forall|stand: Stand| #[trigger] compares(order, from, count, stand)
+                    ==> said == (stand(at as int) == Ordering::Less),
             ))]
             |at: usize| -> bool { matches!(order(at), Ordering::Less) }
         };
         #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(lower) }
+        proof_decl! { let ghost probe = below; }
+        #[cfg(verus_keep_ghost)]
+        proof_with! { Ghost(|at: usize| order.ensures((at,), Ordering::Less)) }
         let start = cut::partition_places(from, count, below);
         #[cfg(verus_keep_ghost)]
         proof! {
-            if ascends(stand, from as int, count as int) {
+            assert forall|stand: Stand| #[trigger] compares(order, from, count, stand) && ascends(stand, from as int, count as int)
+                implies lower_bound(stand, from, start, count) by {
+                let lower: cut::Test<usize> = |at: usize| stand(at as int) == Ordering::Less;
+                assert(cut::tests_places(probe, lower));
                 assert forall|i: int, j: int| from <= i < j < count && lower(#[trigger] all[j]) implies lower(#[trigger] all[i]) by {
                     assert(all[i] == i as usize && all[j] == j as usize);
                     assert(rank(stand(i)) <= rank(stand(j)));
@@ -253,24 +294,31 @@ pub fn matching<F: Fn(usize) -> Ordering>(from: usize, count: usize, walks: bool
                 assert forall|at: int| from <= at < start implies #[trigger] stand(at) == Ordering::Less by {
                     assert(all[at] == at as usize && lower(all[at]));
                 }
+                if start < count { assert(all[start as int] == start && !lower(all[start as int])); }
             }
-            if start < count { assert(all[start as int] == start && !lower(all[start as int])); }
         }
         start
     };
     let through = {
         #[cfg_attr(verus_keep_ghost, verus_spec(said =>
             requires from <= at, at < count,
-            ensures said == upper(at),
+            ensures forall|stand: Stand| #[trigger] compares(order, from, count, stand)
+                ==> said == (stand(at as int) != Ordering::Greater),
         ))]
         |at: usize| -> bool { !matches!(order(at), Ordering::Greater) }
     };
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(upper) }
+    proof_decl! { let ghost probe = through; }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|at: usize| !order.ensures((at,), Ordering::Greater)) }
     let end = cut::partition_places(start, count, through);
     #[cfg(verus_keep_ghost)]
     proof! {
-        if ascends(stand, from as int, count as int) {
+        assert forall|stand: Stand| #[trigger] compares(order, from, count, stand) && ascends(stand, from as int, count as int)
+            implies forall|at: int| from <= at < count ==> (start <= at < end) == (#[trigger] stand(at) == Ordering::Equal) by {
+            assert(lower_bound(stand, from, start, count));
+            let upper: cut::Test<usize> = |at: usize| stand(at as int) != Ordering::Greater;
+            assert(cut::tests_places(probe, upper));
             assert forall|i: int, j: int| start <= i < j < count && upper(#[trigger] all[j]) implies upper(#[trigger] all[i]) by {
                 assert(all[i] == i as usize && all[j] == j as usize);
                 assert(rank(stand(i)) <= rank(stand(j)));
@@ -376,14 +424,20 @@ mod tests {
     }
 
     #[test]
+    fn a_choice_keeps_equal_results_from_distinct_places() {
+        let answers = [Some(3), None, Some(3), Some(1), None];
+        assert_eq!(gather(answers.len(), |at| answers[at]), [3, 3, 1]);
+    }
+
+    #[test]
     fn the_rows_that_match_are_one_run_however_it_is_found() {
         let rows = [1, 3, 3, 3, 5, 9, 9];
         for probe in 0..11 {
             let expected: Vec<usize> = (0..rows.len()).filter(|at| rows[*at] == probe).collect();
-            let start = rows.iter().filter(|row| **row < probe).count();
             for walks in [false, true] {
-                for from in 0..=start {
-                    assert_eq!(matching(from, rows.len(), walks, |at| rows[at].cmp(&probe)).collect::<Vec<_>>(), expected);
+                for from in 0..=rows.len() {
+                    let suffix = expected.iter().copied().filter(|at| *at >= from).collect::<Vec<_>>();
+                    assert_eq!(matching(from, rows.len(), walks, |at| rows[at].cmp(&probe)).collect::<Vec<_>>(), suffix);
                 }
             }
         }
