@@ -712,7 +712,7 @@ async fn reopen_after_refusal(
     if let Some(writer) = database.seat.phase.writer()
         && let Some(gate) = stage.authority().and_then(|authority| authority.hold_gate.as_ref())
             .or(writer.hold_gate.as_ref())
-        && let Err(error) = gate.settle_recovered(writer.acknowledged).await
+        && let Err(error) = gate.settle_recovered(rtdb_storage_encoding::coord::Lsn(writer.acknowledged.0)).await
     {
         tracing::warn!(code = %error.code, "Could not republish the family hold lease after a definite refusal");
     }

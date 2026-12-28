@@ -16,7 +16,6 @@ use rtdb_value::outcome::Turn;
 use super::*;
 use super::drain_step::{Gates, ReadMark, drained, gates};
 use crate::lineage::{unconfirmed_holds::UnconfirmedHolds, owed_erase::OwedErase};
-use logkeeper_contract::Lsn as KeeperLsn;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod gate_step;
@@ -219,7 +218,7 @@ impl FenceGate {
     /// The gate of a member's stream; `None` for the family founder, which has no ancestor to be gated by (H.19 G2).
     #[allow(clippy::too_many_arguments)]
     pub fn descendant(
-        store: Arc<UnitStore>, family: Uuid, member: Uuid, ancestors: Vec<Uuid>, stream: Uuid, epoch: u64, head: KeeperLsn,
+        store: Arc<UnitStore>, family: Uuid, member: Uuid, ancestors: Vec<Uuid>, stream: Uuid, epoch: u64, head: Lsn,
         interval: Duration, marks: Arc<dyn FenceMarks>, monotonic: Arc<dyn Monotonic>,
     ) -> Option<Arc<Self>> {
         gate_step::is_gated(member.as_u128(), family.as_u128(), ancestors.len()).then(|| Arc::new(Self {
@@ -227,7 +226,7 @@ impl FenceGate {
             state: Arc::new(RwLock::new(GateState {
                 view: SlotView::default(), draining: BTreeMap::new(), masks: BTreeMap::new(), final_holds: BTreeSet::new(), read_at: None, lease: LeaseStand::Absent,
             })),
-            settled: watch::channel(Lsn(head.0)).0,
+            settled: watch::channel(head).0,
             recovery_due: watch::channel(false).0,
             sent_through: Arc::new(AtomicU64::new(head.0)),
             last_gated: Arc::new(std::sync::Mutex::new(monotonic.now())),
@@ -276,7 +275,7 @@ impl FenceGate {
     /// The hot path: no I/O unless the lease is due. `mark_read(index, ancestor)` is the mark of `ancestor` the
     /// frame's decision read; an ancestor absent from it reads as never published (H.19 G8).
     pub async fn check(
-        &self, frames: &GatedFrames, mark_read: impl Fn(usize, Uuid) -> Option<u64>, last: KeeperLsn,
+        &self, frames: &GatedFrames, mark_read: impl Fn(usize, Uuid) -> Option<u64>, last: Lsn,
     ) -> Result<GateCheck> {
         if frames.is_exempt() { return Ok(GateCheck::Exempt); }
         let mut backoff = self.store.cas_backoff();
@@ -289,7 +288,7 @@ impl FenceGate {
                     sent_through: Arc::clone(&self.sent_through),
                     last_gated: Arc::clone(&self.last_gated),
                     monotonic: Arc::clone(&self.monotonic),
-                    last: Some(Lsn(last.0)),
+                    last: Some(last),
                     _state: state,
                 }));
             }
@@ -335,17 +334,17 @@ impl FenceGate {
     }
 
     /// The keeper acknowledged every append through `through`.
-    pub fn acknowledge(&self, through: KeeperLsn) {
+    pub fn acknowledge(&self, through: Lsn) {
         self.settled.send_if_modified(|settled| {
             if !gate_step::settles_more(settled.0, through.0) { return false; }
-            *settled = Lsn(through.0);
+            *settled = through;
             true
         });
     }
 
     /// SL′ recovery, or a definite refusal of everything unacknowledged, fixed the stream's end at `through`: nothing
     /// above it landed or will land under this tenure. Republishes the lease's sent extent as that end (H.15.1).
-    pub async fn settle_recovered(&self, through: KeeperLsn) -> Result<()> {
+    pub async fn settle_recovered(&self, through: Lsn) -> Result<()> {
         let mut state = self.state.write().await;
         if let Some(lease) = self.answered_lease(&mut state).await? {
             let recovered = match lease.state {
@@ -658,7 +657,7 @@ mod tests {
 
     fn gate(interval: Duration) -> Arc<FenceGate> {
         FenceGate::descendant(
-            Arc::new(crate::memory::units()), FAMILY, Uuid::from_u128(2), vec![FAMILY], STREAM, 1, KeeperLsn(0),
+            Arc::new(crate::memory::units()), FAMILY, Uuid::from_u128(2), vec![FAMILY], STREAM, 1, Lsn(0),
             interval, Arc::new(Unmarked), rtdb_effects::system::monotonic(),
         ).unwrap()
     }
@@ -680,7 +679,7 @@ mod tests {
         let store = Arc::new(crate::memory::units());
         let (member, marks) = (Uuid::from_u128(2), Arc::new(Lost(std::sync::atomic::AtomicBool::new(false))));
         let gate = FenceGate::descendant(
-            Arc::clone(&store), FAMILY, member, vec![FAMILY], STREAM, 1, KeeperLsn(0),
+            Arc::clone(&store), FAMILY, member, vec![FAMILY], STREAM, 1, Lsn(0),
             Duration::from_secs(3600), Arc::clone(&marks) as Arc<dyn FenceMarks>, rtdb_effects::system::monotonic(),
         ).unwrap();
         let opens = async || {
@@ -708,7 +707,7 @@ mod tests {
     /// Unrun. A gate of a member of `FAMILY`, which was lost with its mark closed at 4.
     fn gate_after_a_loss(store: &Arc<UnitStore>) -> Arc<FenceGate> {
         FenceGate::descendant(
-            Arc::clone(store), FAMILY, Uuid::from_u128(2), vec![FAMILY], STREAM, 1, KeeperLsn(0), Duration::from_secs(3600),
+            Arc::clone(store), FAMILY, Uuid::from_u128(2), vec![FAMILY], STREAM, 1, Lsn(0), Duration::from_secs(3600),
             Arc::new(Lost(std::sync::atomic::AtomicBool::new(true))), rtdb_effects::system::monotonic(),
         ).unwrap()
     }
@@ -854,11 +853,11 @@ mod tests {
         assert_eq!(stored(&gate).await, before);
 
         gate.recovery_due.send_replace(true);
-        gate.acknowledge(KeeperLsn(9));
+        gate.acknowledge(Lsn(9));
         gate.end_idle().await.unwrap();
         assert_eq!(stored(&gate).await, before);
 
-        gate.settle_recovered(KeeperLsn(9)).await.unwrap();
+        gate.settle_recovered(Lsn(9)).await.unwrap();
         gate.end_idle().await.unwrap();
         assert_eq!(stored(&gate).await.state, FenceLeaseState::Ended { last: Lsn(9) });
     }
@@ -870,12 +869,12 @@ mod tests {
         gate.renew().await.unwrap();
         let before = stored(&gate).await;
         let FenceLeaseState::Open { fence_seen, sent_through: Lsn(9) } = before.state else { panic!("expected an open lease") };
-        gate.settle_recovered(KeeperLsn(4)).await.unwrap();
+        gate.settle_recovered(Lsn(4)).await.unwrap();
         let expected = FenceLease { state: FenceLeaseState::Open { fence_seen, sent_through: Lsn(4) }, ..before };
         assert_eq!(stored(&gate).await, expected);
         assert_eq!(gate.sent_through(), Lsn(4));
         let repaired = FenceLease::read(&gate.store, FAMILY, STREAM).await.unwrap();
-        gate.settle_recovered(KeeperLsn(4)).await.unwrap();
+        gate.settle_recovered(Lsn(4)).await.unwrap();
         assert_eq!(FenceLease::read(&gate.store, FAMILY, STREAM).await.unwrap(), repaired);
     }
 
@@ -925,7 +924,7 @@ mod tests {
         gate.renew().await.unwrap();
         end_unanswered(&gate).await;
 
-        gate.settle_recovered(KeeperLsn(4)).await.unwrap();
+        gate.settle_recovered(Lsn(4)).await.unwrap();
         assert!(matches!(stored(&gate).await.state, FenceLeaseState::Opening { sent_through: Lsn(4) }));
         assert!(!gate.current(&*gate.state.read().await));
     }
@@ -961,7 +960,7 @@ mod tests {
         assert!(!gate.renew_for_eraser().await.unwrap(), "what was sent has not settled");
         assert!(matches!(stored(&gate).await.state, FenceLeaseState::Open { sent_through: Lsn(9), .. }));
 
-        gate.acknowledge(KeeperLsn(9));
+        gate.acknowledge(Lsn(9));
         assert!(gate.renew_for_eraser().await.unwrap());
     }
 

@@ -12842,3 +12842,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] Band 2 upstream dependency quarantine (source inspection only).
   Check direct, renamed, optional, build and dev dependencies against resolved metadata and the lock.
   Exercise the rejection cases for unlisted packages, including the renamed primitives and attempted allowlist exemptions.
+
+- [ ] Unit-store fork fences take RTDB positions (source inspection only).
+  Verify restart, acknowledgement, rewind, lease settlement and the eraser's stream bounds in unit-store and writer.
+  Check the resolved unit-store dependency set against the lockfile.

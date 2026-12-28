@@ -22,7 +22,6 @@ rtdb-register-schema.workspace = true
 rtdb-buggify.workspace = true
 arrow-array = { workspace = true, optional = true }
 bijection-effects.workspace = true
-logkeeper-contract.workspace = true
 rtdb-domain.workspace = true
 rtdb-lineage.workspace = true
 serde.workspace = true

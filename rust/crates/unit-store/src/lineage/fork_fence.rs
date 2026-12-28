@@ -343,7 +343,7 @@ impl FenceLease {
 
     /// HG3′ (a)–(c) for `instance`, still present, at a fresh keeper cut `through` (H.19 G1). (d) is the caller's: it
     /// needs the stream's head.
-    pub fn settles(lease: Option<&Self>, instance: &FenceInstance, through: logkeeper_contract::Lsn) -> bool {
+    pub fn settles(lease: Option<&Self>, instance: &FenceInstance, through: Lsn) -> bool {
         match lease.map(|lease| lease.state) {
             None => true,
             Some(FenceLeaseState::Opening { .. }) => false,
@@ -1164,7 +1164,7 @@ mod tests {
     #[test]
     fn a_lease_settles_an_instance_it_saw_at_or_after_the_add() {
         let added = instance(5);
-        let through = logkeeper_contract::Lsn(4);
+        let through = Lsn(4);
         let open = |fence_seen, sent_through| FenceLease { epoch: 1, seq: 1, state: FenceLeaseState::Open { fence_seen, sent_through: Lsn(sent_through) } };
         assert!(FenceLease::settles(None, &added, through));
         assert!(FenceLease::settles(Some(&open(5, 4)), &added, through));

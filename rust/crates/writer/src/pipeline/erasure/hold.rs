@@ -380,7 +380,7 @@ pub fn descendant_hold_gate(
     monotonic: Arc<dyn bijection_effects::Monotonic>,
 ) -> Option<Arc<FenceGate>> {
     let ledgers = Arc::new(AncestorLedgers { store: Arc::clone(&store), domain, marks });
-    FenceGate::descendant(store, family, member, ancestors, stream, epoch, head, interval, ledgers, monotonic)
+    FenceGate::descendant(store, family, member, ancestors, stream, epoch, rtdb_storage_encoding::coord::Lsn(head.0), interval, ledgers, monotonic)
 }
 
 /// `HOLD_ARM_WAIT` = 2·L + X8 (H.15.11).
@@ -472,7 +472,7 @@ pub async fn settle_stream(
             };
             if hold_step::stream_settles(
                 pair, log.scoped_heads().is_some(), lease.map(|held| held.epoch), epoch,
-                FenceLease::settles(lease.as_ref(), instance, through),
+                FenceLease::settles(lease.as_ref(), instance, rtdb_storage_encoding::coord::Lsn(through.0)),
             ) {
                 return Ok(SettledStream::Head { head: observed.value, epoch, through });
             }

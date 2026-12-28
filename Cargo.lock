@@ -6976,8 +6976,6 @@ dependencies = [
  "bytes",
  "futures",
  "libc",
- "logkeeper-contract",
- "logkeeper-primitives",
  "memmap2",
  "parking_lot",
  "rtdb-blob",

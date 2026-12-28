@@ -2810,7 +2810,7 @@ async fn rewind_ticket(
     gate: &rtdb_unit_store::lineage::fork_fence::FenceGate, at: Lsn,
 ) -> Result<rtdb_unit_store::lineage::fork_fence::GateTicket> {
     use rtdb_unit_store::{lineage::fork_fence::GateCheck, lineage::fork_fence::FenceGate};
-    match gate.check(&FenceGate::classify([Rewind])?, |_, _| None, at).await? {
+    match gate.check(&FenceGate::classify([Rewind])?, |_, _| None, rtdb_storage_encoding::coord::Lsn(at.0)).await? {
         GateCheck::Admitted(ticket) => Ok(ticket),
         // A rewind is a gated restore record, so without a ticket it is not sent.
         GateCheck::Exempt => Err(invalid_restore()),

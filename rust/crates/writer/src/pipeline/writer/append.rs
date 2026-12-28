@@ -617,7 +617,10 @@ impl Authority {
         let gated = FenceGate::classify(batch.frames.iter().map(|Frame { write, .. }| {
             rtdb_tx::log_entry::HoldFrame(self.stream.stream, &write.entry.record, &write.entry.sections, self.db_log.record_facts())
         }))?;
-        match gate.check(&gated, |index, ancestor| batch.frames.get(index)?.write.family_mask_read.newest(ancestor.into_bytes()), batch.cut.through).await {
+        let last = rtdb_storage_encoding::coord::Lsn(batch.cut.through.0);
+        match gate.check(&gated, |index, ancestor| {
+            batch.frames.get(index)?.write.family_mask_read.newest(ancestor.into_bytes())
+        }, last).await {
             Ok(GateCheck::Exempt) => Ok(None),
             Ok(GateCheck::Admitted(ticket)) => Ok(Some(ticket)),
             Err(error) => {
@@ -1230,7 +1233,7 @@ impl Writes<'_> {
         let writer = self.database.seat.phase.serving_mut().ok_or_else(no_writer)?;
         // Verus `laws::final_acknowledgement`: the writer's acknowledged end only advances, and only while it serves.
         let through = confirmed.acknowledge(serving, writer.acknowledged).ok_or_else(no_writer)?;
-        if let Some(gate) = &writer.hold_gate { gate.acknowledge(through); }
+        if let Some(gate) = &writer.hold_gate { gate.acknowledge(rtdb_storage_encoding::coord::Lsn(through.0)); }
         let receipts = match publication.install(&mut writer.pipeline, stream, through, runtime) {
             Ok(receipts) => receipts,
             Err(error) => {

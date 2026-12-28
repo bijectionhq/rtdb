@@ -711,7 +711,7 @@ impl Writes<'_> {
             return Err(no_writer());
         };
         if let Some(gate) = self.database.seat.phase.writer().and_then(|writer| writer.hold_gate.as_ref()) {
-            gate.settle_recovered(head).await?;
+            gate.settle_recovered(rtdb_storage_encoding::coord::Lsn(head.0)).await?;
         }
         if let Some(seat) = self.database.db_log.seat() {
             let confirmed = if head > acknowledged && seat.witnessed.has_unfolded() {
