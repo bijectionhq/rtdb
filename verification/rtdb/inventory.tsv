@@ -10874,6 +10874,7 @@ rust/crates/value/src/calendar/civil_date.rs	cast_table	verus	keep	r-w4-query	A 
 rust/crates/value/src/calendar/civil_date.rs	civil_date	verus	keep	r-w1-core	A Gregorian date and its day number undo each other over the whole calendar (no Lean statement)	design	active
 rust/crates/value/src/calendar/civil_date.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/value/src/calendar/civil_date.rs	common_type	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
+rust/crates/value/src/calendar/civil_date.rs	error_codes	verus	keep	r-w1-core	Numeric and calendar coercions preserve the declared refusal code and diagnostic.	design	active
 rust/crates/value/src/calendar/civil_date.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active
 rust/crates/value/src/calendar/civil_date.rs	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 rust/crates/value/src/calendar/civil_date.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
@@ -10916,6 +10917,7 @@ rust/crates/value/src/coercion.rs	bits	verus	keep	r-w4-query	Bits of integers ke
 rust/crates/value/src/coercion.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
 rust/crates/value/src/coercion.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/value/src/coercion.rs	common_type	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
+rust/crates/value/src/coercion.rs	error_codes	verus	keep	r-w1-core	Numeric and calendar coercions preserve the declared refusal code and diagnostic.	design	active
 rust/crates/value/src/coercion.rs	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 rust/crates/value/src/coercion.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/value/src/coercion.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
@@ -11237,9 +11239,12 @@ rust/crates/value/src/error_w46_step.rs	w46_a09_steps	verus	keep	r-w1-core	W46-A
 rust/crates/value/src/error_w46_step.rs	written_valid_time	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
 rust/crates/value/src/errors.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	design	active
 rust/crates/value/src/errors.rs	w28_c03_steps	verus	keep	r-w1-core	W28-C03: Pure decisions for family manifest records, refusal codes, birth census generations and the valid time of a fork. (w28_c03_steps)	inferred	active
+rust/crates/value/src/errors/coercion.rs	error_codes	verus	keep	r-w1-core	Numeric and calendar coercions preserve the declared refusal code and diagnostic.	design	active
 rust/crates/value/src/errors/key_range.rs	error_codes	verus	keep	r-w1-core	Key range admission preserves both endpoints and reports the declared invalid range code.	design	active
+rust/crates/value/src/errors/temporal.rs	error_codes	verus	keep	r-w1-core	Numeric and calendar coercions preserve the declared refusal code and diagnostic.	design	active
 rust/crates/value/src/errors/temporal.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/errors/temporal.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
+rust/crates/value/src/errors_step.rs	error_codes	verus	keep	r-w1-core	Numeric and calendar coercions preserve the declared refusal code and diagnostic.	design	active
 rust/crates/value/src/errors_step.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	design	active
 rust/crates/value/src/errors_step.rs	w28_c03_steps	verus	keep	r-w1-core	W28-C03: Pure decisions for family manifest records, refusal codes, birth census generations and the valid time of a fork. (w28_c03_steps)	design	active
 rust/crates/value/src/exact_sum.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
@@ -11661,6 +11666,7 @@ rust/crates/value/src/logical/time_unit.rs	coercion	verus	keep	r-w4-query	A coer
 rust/crates/value/src/logical/time_unit.rs	common_type	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
 rust/crates/value/src/logical/time_unit.rs	date_shift	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
 rust/crates/value/src/logical/time_unit.rs	equal_columns	verus	keep	r-w4-query	Time units used by the scalar type.	design	active
+rust/crates/value/src/logical/time_unit.rs	error_codes	verus	keep	r-w1-core	Numeric and calendar coercions preserve the declared refusal code and diagnostic.	design	active
 rust/crates/value/src/logical/time_unit.rs	exact_ticks	verus	keep	r-w4-query	A literal of a time is held exactly or refused (exact_ticks)	design	active
 rust/crates/value/src/logical/time_unit.rs	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 rust/crates/value/src/logical/time_unit.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active

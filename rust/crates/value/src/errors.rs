@@ -7,6 +7,9 @@ use crate::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, LimitKind, Un
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod temporal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod coercion;
+pub use coercion::{OVERFLOW_ERROR, UNSIGNED_RANGE};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_range;
 pub use key_range::INVALID_KEY_RANGE;
 pub use temporal::{
@@ -60,7 +63,6 @@ pub const INVALID_TYPED_RANGE: Code = Code::new(crate::id::INVALID_TYPED_RANGE, 
 pub const INVALID_URI: Code = Code::new("rtdb.value/invalid-uri", Kind::Incorrect(IncorrectKind::Invalid));
 pub const NUMBER_FORMAT: Code = Code::new("rtdb.expression/number-format-error", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ORDER_KEY: Code = Code::new("rtdb/order-key", Kind::Incorrect(IncorrectKind::Invalid));
-pub const OVERFLOW_ERROR: Code = Code::new("rtdb.lang/overflow-error", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
 pub const PLACEMENT_INVALID: Code = Code::new("rtdb.place/invalid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROW_PAGE_UNBOUNDED: Code = Code::new(crate::error::ROW_PAGE_UNBOUNDED, Kind::Incorrect(IncorrectKind::RowPageUnbounded));
 pub const QUERY_EXECUTION_FAILED: Code = Code::new(
@@ -74,7 +76,6 @@ pub const TYPE_RENDERING: Code = Code::new("rtdb.value/unsupported-type-renderin
 pub const TYPE_SIZE: Code = Code::new("rtdb/type-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const TZDB_UNAVAILABLE: Code = Code::new("rtdb/tzdb-unavailable", Kind::Fault(FaultKind::Internal));
 pub const UNKNOWN_ARROW_EXTENSION: Code = Code::new("rtdb/unknown-arrow-extension", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const UNSIGNED_RANGE: Code = Code::new("rtdb/unsigned-range", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
 pub const VALUE_SIZE_OVERFLOW: Code = Code::new("rtdb/value-size-overflow", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 
 pub const WRONG_FAMILY: Code = Code::new(
@@ -102,22 +103,8 @@ pub const VECTOR_COMPONENT: Code = Code::new("rtdb.vector/component", Kind::Inco
 /// A vector without a direction where a cosine distance to it is asked for, now or by an index.
 pub const VECTOR_ZERO_NORM: Code = Code::new("rtdb.vector/zero-norm", Kind::Incorrect(IncorrectKind::Invalid));
 
-impl crate::coercion::Refusal {
-    /// The one code of a refusal, whichever door gives it.
-    pub fn code(self) -> Code {
-        errors_step::by_refusal(self, OVERFLOW_ERROR, UNSIGNED_RANGE, INVALID_DATE)
-    }
-}
-
 impl From<crate::coercion::Refusal> for crate::error::Anomaly {
-    fn from(refusal: crate::coercion::Refusal) -> Self {
-        Self::from_code(refusal.code(), errors_step::by_refusal(
-            refusal,
-            "data exception - overflow error",
-            "The value is above the largest signed integer of its width",
-            "Date is outside the ISO proleptic Gregorian calendar",
-        ))
-    }
+    fn from(refusal: crate::coercion::Refusal) -> Self { refusal.anomaly() }
 }
 
 pub const ENTROPY: Code = Code::new(

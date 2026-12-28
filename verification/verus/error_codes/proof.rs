@@ -71,7 +71,24 @@ pub mod key_bounds;
 #[path = "../../../rust/crates/value/src/key_range.rs"]
 pub mod key_range;
 #[path = "../../../rust/crates/value/src/errors/key_range.rs"]
-pub mod errors;
+pub mod key_range_errors;
+#[path = "../../../rust/crates/value/src/errors/temporal.rs"]
+pub mod temporal_errors;
+pub mod errors {
+    pub use crate::key_range_errors::INVALID_KEY_RANGE;
+    pub use crate::temporal_errors::INVALID_DATE;
+}
+
+#[path = "../../../rust/crates/value/src/calendar/civil_date.rs"]
+pub mod calendar;
+#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+pub mod logical;
+#[path = "../../../rust/crates/value/src/coercion.rs"]
+pub mod coercion;
+#[path = "../../../rust/crates/value/src/errors_step.rs"]
+mod errors_step;
+#[path = "../../../rust/crates/value/src/errors/coercion.rs"]
+mod coercion_errors;
 
 #[path = "../../../rust/crates/tx-contract/src/reservation/order.rs"]
 mod reservation_order;

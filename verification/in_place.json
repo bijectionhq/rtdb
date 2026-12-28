@@ -114019,6 +114019,9 @@
         "rust/crates/value/src/tree.rs": 2
       },
       "required": {
+        "rtdb_value::coercion::Refusal::code": "rust/crates/value/src/errors/coercion.rs",
+        "rtdb_value::coercion::Refusal::message": "rust/crates/value/src/errors/coercion.rs",
+        "rtdb_value::coercion::Refusal::anomaly": "rust/crates/value/src/errors/coercion.rs",
         "rtdb_value::id::entity::EntityId::handle_parts": "rust/crates/value/src/id/entity.rs",
         "rtdb_value::key_range::KeyRange::cmp": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::partial_cmp": "rust/crates/value/src/key_range.rs",
@@ -115612,6 +115615,24 @@
         "rtdb_value::zone_label::zone_label_w41_step::hashed_length": "rust/crates/value/src/zone_label/zone_label_w41_step.rs"
       },
       "controls": {
+        "coercion_codes_swapped": {
+          "function": "rtdb_value::coercion::Refusal::code",
+          "file": "rust/crates/value/src/errors/coercion.rs",
+          "find": "errors_step::by_refusal(self, OVERFLOW_ERROR, UNSIGNED_RANGE, INVALID_DATE)",
+          "replace": "errors_step::by_refusal(self, UNSIGNED_RANGE, OVERFLOW_ERROR, INVALID_DATE)"
+        },
+        "coercion_message_loses_width": {
+          "function": "rtdb_value::coercion::Refusal::message",
+          "file": "rust/crates/value/src/errors/coercion.rs",
+          "find": "            \"The value is above the largest signed integer of its width\",",
+          "replace": "            \"data exception - overflow error\","
+        },
+        "coercion_always_blames_date": {
+          "function": "rtdb_value::coercion::Refusal::anomaly",
+          "file": "rust/crates/value/src/errors/coercion.rs",
+          "find": "Anomaly::from_code(self.code(), self.message())",
+          "replace": "Anomaly::from_code(INVALID_DATE, self.message())"
+        },
         "borrowed_handle_drops_its_tag": {
           "function": "rtdb_value::id::entity::EntityId::handle_parts",
           "file": "rust/crates/value/src/id/entity.rs",
