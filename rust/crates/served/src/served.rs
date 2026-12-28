@@ -654,13 +654,22 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_served_log_fence_waits_on_the_injected_port_at_the_cells_rate() {
+    async fn the_served_turn_excludes_a_second_open_during_the_cells_fence_wait() {
         use bijection_effects::{Pause, Tick};
-        struct Clock(Tick, Mutex<Vec<Duration>>);
+        struct Clock {
+            now: Tick,
+            wait: Mutex<Option<Duration>>,
+            waiting: Notify,
+            resume: Notify,
+        }
         impl Monotonic for Clock {
-            fn now(&self) -> Tick { self.0 }
+            fn now(&self) -> Tick { self.now }
             fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
-                Box::pin(async move { self.1.lock().push(deadline - self.0); })
+                Box::pin(async move {
+                    assert_eq!(self.wait.lock().replace(deadline - self.now), None);
+                    self.waiting.notify_one();
+                    self.resume.notified().await;
+                })
             }
             fn yield_now(&self) -> Pause<'_> { unreachable!() }
             fn cooperate(&self) -> Pause<'_> { unreachable!() }
@@ -668,14 +677,32 @@ mod tests {
 
         let world = world();
         let (mut claims, faults, _) = faulty(&world);
-        let clock = Arc::new(Clock(rtdb_effects::system::monotonic().now(), Mutex::default()));
+        let clock = Arc::new(Clock {
+            now: rtdb_effects::system::monotonic().now(),
+            wait: Mutex::default(),
+            waiting: Notify::new(),
+            resume: Notify::new(),
+        });
         claims.opener.monotonic = clock.clone();
         claims.opener.silence.bounds = ClockBounds { max_rate_ppm: 3_000, ..ClockBounds::DEFAULT };
         faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_proto::Cause::NotSilent { remaining_ms: 900 }.into());
-        claims.open().await.unwrap();
+        let mut opening = Box::pin(claims.open());
+        tokio::select! {
+            answer = &mut opening => panic!("opened before the keeper wait: {answer:?}"),
+            () = clock.waiting.notified() => {}
+        }
+        assert!(claims.log.try_lock().is_err());
+        let mut second = Box::pin(claims.open());
+        assert!(futures::poll!(&mut second).is_pending());
+        clock.resume.notify_one();
+        assert!(opening.await.unwrap().is_empty());
+        let installed = claims.segment().await.unwrap().unwrap();
+        assert!(second.await.unwrap().is_empty());
+        assert_eq!(claims.segment().await.unwrap(), Some(installed));
+        assert_eq!(claims.broken(), None);
         let required = logkeeper_proto::fence_retry_after_with_rate(900, 3_000);
         assert!(required > logkeeper_proto::fence_retry_after(900));
-        assert_eq!(clock.1.lock().as_slice(), &[required]);
+        assert_eq!(*clock.wait.lock(), Some(required));
     }
 
     /// The served database `id` as its log names it.

@@ -1371,7 +1371,7 @@
     },
     "rust/crates/served/src/served.rs::log": {
       "model": "LogClientConcurrency",
-      "test": "rust/crates/served/src/served.rs::cancelling_the_first_genesis_keeps_both_walks_and_wakes_the_next_pass"
+      "test": "rust/crates/served/src/served.rs::the_served_turn_excludes_a_second_open_during_the_cells_fence_wait"
     },
     "rust/crates/log/src/time.rs::collect": {
       "model": "LogClientConcurrency",
