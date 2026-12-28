@@ -55,6 +55,9 @@
     "proof::deterministic_step::ddmin_bisect": "rust/crates/effects/src/deterministic_step.rs",
     "proof::deterministic_step::ddmin_trials_exhausted": "rust/crates/effects/src/deterministic_step.rs",
     "proof::plan_step::precedes_erase": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::plan_step::first_dependency_source": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::plan_step::withheld_receipt": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::laws::receipt_cutoffs_and_shared_sources": "verification/verus/w9_we_steps/laws.rs",
     "proof::plan_step::table_may_have_unseen": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
     "proof::plan_step::unposted_table_eligible": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
     "proof::plan_step::hidden_artefact_included": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
@@ -677,6 +680,40 @@
         {
           "file": "rust/crates/effects/src/deterministic_step.rs",
           "function": "ddmin_trials_exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_dependency_keeps_latest": {
+      "defect": "Keeping the later source hides a shared aggregate dependency.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn first_dependency_source(prior: u64, source: u64) -> u64 {\n    if source < prior { source } else { prior }\n}",
+          "replace": "pub fn first_dependency_source(prior: u64, source: u64) -> u64 {\n    if source > prior { source } else { prior }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "first_dependency_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_withheld_excludes_erase": {
+      "defect": "A strict cutoff leaves the withheld answer of the erase intact.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn withheld_receipt(recorded_version: u64, below: u64) -> bool {\n    recorded_version <= below\n}",
+          "replace": "pub fn withheld_receipt(recorded_version: u64, below: u64) -> bool {\n    recorded_version < below\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "withheld_receipt",
           "category": "postcondition not satisfied"
         }
       ]

@@ -40,7 +40,7 @@ rust/crates/effects	kernel	361	49	9	57	0	10	6	110	102	18	47.72	56	23.24	0
 rust/crates/embedded	kernel	84	43	0	0	0	0	0	0	24	17	100.00	43	100.00	0
 rust/crates/engine	kernel	15	3	0	0	0	7	1	1	1	2	25.00	3	25.00	0
 rust/crates/erase-ledger	kernel	779	113	35	47	0	0	1	327	228	28	37.28	148	28.30	0
-rust/crates/erasure	kernel	2186	286	99	77	0	0	0	1197	441	86	27.85	383	23.09	0
+rust/crates/erasure	kernel	2189	288	99	77	0	0	0	1197	442	86	27.93	385	23.18	0
 rust/crates/eval	kernel	595	141	0	11	0	54	0	297	56	36	30.22	141	28.03	0
 rust/crates/ffi	out-of-scope	51	0	0	0	0	0	0	0	51	0	-	0	-	0
 rust/crates/ffi-core	out-of-scope	202	0	0	0	0	0	0	0	202	0	-	0	-	0

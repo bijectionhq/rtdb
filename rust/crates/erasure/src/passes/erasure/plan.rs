@@ -769,7 +769,7 @@ impl ReceiptDependencies {
         let mut closed = BTreeMap::from([(dependency::any_digest(), 0)]);
         let mut name = |table: &TableRef, iid, source: u64| {
             for digest in [dependency::subject_digest(table, iid), dependency::aggregate_digest(table)] {
-                closed.entry(digest).and_modify(|held: &mut u64| *held = (*held).min(source)).or_insert(source);
+                closed.entry(digest).and_modify(|held| *held = plan_step::first_dependency_source(*held, source)).or_insert(source);
             }
         };
         for (table, iids) in &subjects.tables {
@@ -805,7 +805,9 @@ impl ReceiptDependencies {
         let mut found = content.held_versions(closed_units).await?;
         if *table == receipts_table() {
             found.absorb(content.held_versions(&self.on(source)).await?, |recorded| source.precedes_erase(recorded));
-            found.absorb(content.held_versions(&[dependency::withheld_digest()]).await?, |recorded| recorded.version <= source.below);
+            found.absorb(content.held_versions(&[dependency::withheld_digest()]).await?, |recorded| {
+                plan_step::withheld_receipt(recorded.version, source.below)
+            });
         }
         Ok(found)
     }
@@ -1265,6 +1267,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_withheld_receipt_is_closed_at_the_erase_boundary() {
+        for below in [0, 3, u64::MAX] {
+            assert!(!plan_step::precedes_erase(below, below));
+            assert!(plan_step::withheld_receipt(below, below));
+        }
+        assert!(plan_step::withheld_receipt(2, 3));
+        assert!(!plan_step::withheld_receipt(4, 3));
+    }
+
+    #[test]
     fn a_file_is_searched_whole_for_undone_versions_and_else_only_for_the_rows_of_an_earlier_table() {
         assert_eq!(searched_below(false, 3, 0), None, "the name had no earlier table");
         assert_eq!(searched_below(false, 9, 9), None, "the table that stands wrote every row");
@@ -1417,11 +1429,17 @@ mod tests {
 
         let exact = ErasedSubjects {
             t_e: Timestamp(10), version: 3, tables: BTreeMap::new(),
-            versions: BTreeMap::from([(rows.clone(), BTreeMap::from([(row, BTreeSet::from([recorded(2)]))]))]),
+            versions: BTreeMap::from([(rows.clone(), BTreeMap::from([
+                (row, BTreeSet::from([recorded(3)])),
+                (unnamed, BTreeSet::from([recorded(2)])),
+            ]))]),
         };
         let exact = ReceiptDependencies::of(&exact);
         let line = |through| exact.on(SourceCut { line: SpaceId([1; 32]), through, below: u64::MAX });
         assert!(line(2).contains(&dependency::aggregate_digest(&rows)));
+        assert!(!line(2).contains(&dependency::subject_digest(&rows, row)));
+        assert!(line(2).contains(&dependency::subject_digest(&rows, unnamed)));
+        assert!(line(3).contains(&dependency::subject_digest(&rows, row)));
         assert_eq!(line(1), [dependency::any_digest()], "a line that shares no erased version lost no row of the table");
 
         let iid = Iid([5; 16]);

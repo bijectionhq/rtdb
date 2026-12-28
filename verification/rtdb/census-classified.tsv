@@ -12603,7 +12603,7 @@ rust/crates/erasure/src/passes/erasure/plan.rs	collect_unseen_tables	shell	thin 
 rust/crates/erasure/src/passes/erasure/plan.rs	data_pages	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	dead_below_floor	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	descends	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
-rust/crates/erasure/src/passes/erasure/plan.rs	due	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
+rust/crates/erasure/src/passes/erasure/plan.rs	due	shell	Collects pending and owed roots, then passes their audit results and the published position to joins::pass_due.
 rust/crates/erasure/src/passes/erasure/plan.rs	end_recorded	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	erased_data_pages	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	family	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
@@ -12611,7 +12611,7 @@ rust/crates/erasure/src/passes/erasure/plan.rs	files_with_units	shell	keeps the 
 rust/crates/erasure/src/passes/erasure/plan.rs	held	shell	selects the artefacts planned before the erase, pinned by page-successors
 rust/crates/erasure/src/passes/erasure/plan.rs	held_artefacts	shell	footprint decides the reach; held takes it; open callees: footprint (erasure/src/footprint.rs), held (this file)
 rust/crates/erasure/src/passes/erasure/plan.rs	held_subjects	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
-rust/crates/erasure/src/passes/erasure/plan.rs	held_versions	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
+rust/crates/erasure/src/passes/erasure/plan.rs	held_versions	shell	SegmentPages caches the file view selected by held_versions_lookup_needed. ReceiptDependencies reads attachments and filters ordinary and withheld receipts through precedes_erase and withheld_receipt respectively.
 rust/crates/erasure/src/passes/erasure/plan.rs	hidden_artefacts	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	in_subtree	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	incoming	shell	passes the call to the probes
@@ -12632,8 +12632,8 @@ rust/crates/erasure/src/passes/erasure/plan.rs	newest_image	shell	thin erasure p
 rust/crates/erasure/src/passes/erasure/plan.rs	newest_protected_image	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	note_reading	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	note_unnamed	shell	passes the caps of each file to search_step, pinned by held-image-erasure
-rust/crates/erasure/src/passes/erasure/plan.rs	of	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
-rust/crates/erasure/src/passes/erasure/plan.rs	on	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
+rust/crates/erasure/src/passes/erasure/plan.rs	of	shell	PassCoverage copies owed roots and keeps prior judgments and coverage only under the audited mask. ReceiptDependencies indexes subject and aggregate digests by first_dependency_source and adds the withheld digest to the filter.
+rust/crates/erasure/src/passes/erasure/plan.rs	on	shell	Projects the digests whose earliest source falls in the shared prefix under receipt_dependency_in_prefix.
 rust/crates/erasure/src/passes/erasure/plan.rs	open_member	shell	installs the root that opened_by names and gathers its lineage, pinned by page-successors
 rust/crates/erasure/src/passes/erasure/plan.rs	opened_by	shell	names the catalog root of each form of an image; plan_w34_step judges the ancestor
 rust/crates/erasure/src/passes/erasure/plan.rs	ordered_by	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step

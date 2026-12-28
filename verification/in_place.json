@@ -30364,6 +30364,7 @@
         "rtdb_erasure::passes::erasure::patch::patch_w50_step::resolve_leaf": "rust/crates/erasure/src/passes/erasure/patch/patch_w50_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::condemned_file_eligible": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::condemned_member_eligible": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+        "rtdb_erasure::passes::erasure::plan::plan_step::first_dependency_source": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::held_versions_lookup_needed": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::hidden_artefact_included": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::member_in_subtree": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
@@ -30373,6 +30374,7 @@
         "rtdb_erasure::passes::erasure::plan::plan_step::table_may_have_unseen": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::unposted_table_eligible": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::view_versions_needed": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+        "rtdb_erasure::passes::erasure::plan::plan_step::withheld_receipt": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_w34_step::continues_owner": "rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_w34_step::is_searched": "rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_w34_step::shown_from": "rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs",
@@ -32371,6 +32373,12 @@
           "find": "    !same_as_issuer && in_chain && !disposed\n}",
           "replace": "    !same_as_issuer && in_chain\n}"
         },
+        "w9_plan_dependency_keeps_latest": {
+          "function": "rtdb_erasure::passes::erasure::plan::plan_step::first_dependency_source",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn first_dependency_source(prior: u64, source: u64) -> u64 {\n    if source < prior { source } else { prior }\n}",
+          "replace": "pub fn first_dependency_source(prior: u64, source: u64) -> u64 {\n    if source > prior { source } else { prior }\n}"
+        },
         "w9_plan_held_versions_ignores_attached": {
           "function": "rtdb_erasure::passes::erasure::plan::plan_step::held_versions_lookup_needed",
           "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
@@ -32424,6 +32432,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
           "find": "pub fn view_versions_needed(closed_units_len: usize, has_sections: bool) -> bool {\n    closed_units_len > 0 && has_sections\n}",
           "replace": "pub fn view_versions_needed(closed_units_len: usize, has_sections: bool) -> bool {\n    closed_units_len > 0\n}"
+        },
+        "w9_plan_withheld_excludes_erase": {
+          "function": "rtdb_erasure::passes::erasure::plan::plan_step::withheld_receipt",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn withheld_receipt(recorded_version: u64, below: u64) -> bool {\n    recorded_version <= below\n}",
+          "replace": "pub fn withheld_receipt(recorded_version: u64, below: u64) -> bool {\n    recorded_version < below\n}"
         },
         "walk_reuse_ignores_newly_judged_roots": {
           "function": "rtdb_erasure::passes::erasure::walks::walk_step::covers_audit",

@@ -14,6 +14,16 @@ use vstd::prelude::*;
 
 verus! {
 
+fn receipt_cutoffs_and_shared_sources(recorded: u64, below: u64, prior: u64, source: u64, through: u64) {
+    let ordinary = precedes_erase(recorded, below);
+    let withheld = withheld_receipt(recorded, below);
+    assert(ordinary ==> withheld);
+    assert((withheld && !ordinary) <==> recorded == below);
+    let first = first_dependency_source(prior, source);
+    let included = receipt_dependency_in_prefix(first, through);
+    assert(included <==> (prior <= through || source <= through));
+}
+
 fn empty_work_and_staging_do_not_excuse_missing_evidence(claimed: bool, lost: bool, hit: bool) {
     let written = record_sweep(0, 0, 0, 0, claimed, lost);
     assert(written <==> (claimed && !lost));

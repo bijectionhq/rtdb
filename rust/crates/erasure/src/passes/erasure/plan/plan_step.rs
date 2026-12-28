@@ -18,6 +18,25 @@ pub fn precedes_erase(recorded_version: u64, below: u64) -> bool {
     recorded_version < below
 }
 
+/// The withheld entry also closes the erase's own answer, even at the last version of a line.
+#[cfg_attr(verus_keep_ghost, verus_spec(held =>
+    ensures held == (recorded_version < below || recorded_version == below),
+))]
+pub fn withheld_receipt(recorded_version: u64, below: u64) -> bool {
+    recorded_version <= below
+}
+
+/// A shared prefix names a dependency as soon as it contains either source of its digest.
+#[cfg_attr(verus_keep_ghost, verus_spec(first =>
+    ensures
+        first == prior || first == source,
+        first <= prior,
+        first <= source,
+))]
+pub fn first_dependency_source(prior: u64, source: u64) -> u64 {
+    if source < prior { source } else { prior }
+}
+
 /// Whether a table may have unseen versions hidden behind fork caps or a dead-below floor.
 #[cfg_attr(verus_keep_ghost, verus_spec(needed =>
     ensures
