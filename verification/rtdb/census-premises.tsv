@@ -15,7 +15,7 @@ rust/crates/fold-core/src/erasure/closed_bounds.rs	close	write_touch::iids_are_o
 rust/crates/fold-core/src/erasure/join_step.rs	*	write_touch::iids_are_ordered, bound_erases::erased_versions_are_ordered, missed_erases::spans_are_ordered, byte_keys::digests_are_ordered	Iid; (Iid, EraseMark); Span; [u8; 16]; [u8; 32]; ([u8; 16], u64)
 rust/crates/fold-core/src/erasure/missed_step.rs	*	write_touch::iids_are_ordered, bound_erases::erased_versions_are_ordered, missed_erases::spans_are_ordered, byte_keys::digests_are_ordered	Iid; (Iid, EraseMark); Span; [u8; 32]
 rust/crates/keys/src/keyrings/edit_step.rs	ordinal_among	keyring_edit::ordinals_are_ordered	u32
-rust/crates/scalar/src/lookup.rs	at	lawful_keys::tables_are_ordered, named_keys::the_judge_asks_with_lawful_keys	TableRef; TableName
+rust/crates/scalar/src/lookup.rs	at	lawful_keys::tables_are_ordered, named_keys::names_are_ordered	TableRef; TableName
 rust/crates/storage-encoding/src/keyed.rs	*	write_touch::iids_are_ordered, bound_account::numbers_are_orderly, keyed_index::database_numbers_are_ordered	Iid; u64; u128
 rust/crates/storage-encoding/src/keyed_step.rs	*	named_keys::times_are_ordered, bound_erases::erased_versions_are_ordered	Timestamp; (Iid, EraseMark)
 rust/crates/storage-encoding/src/page.rs	open	paging::cursor_questions_obey_eq	(&str, &str); &[u8]; Vec<u8>

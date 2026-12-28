@@ -724,9 +724,22 @@ mod tests {
     use rtdb_value::error::LimitKind;
 
     #[test]
-    fn a_resident_scan_refuses_a_page_that_is_not_ready() {
+    fn a_resident_scan_polls_once_even_if_the_next_poll_would_succeed() {
+        use std::task::Poll;
+
         assert_eq!(resident(std::future::ready(Ok(7))).unwrap(), 7);
-        let error = resident(std::future::pending::<Result<()>>()).unwrap_err();
+        let mut polls = 0;
+        let scan = std::future::poll_fn(|cx| {
+            polls += 1;
+            if polls == 1 {
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            } else {
+                Poll::Ready(Ok(7))
+            }
+        });
+        let error = resident(scan).unwrap_err();
+        assert_eq!(polls, 1);
         assert_eq!(error.code, rtdb_schema::errors::INVALID_PREDICATE);
     }
 

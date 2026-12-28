@@ -1221,7 +1221,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn cancelling_a_waiting_change_page_releases_the_watch_without_another_read() {
+    async fn a_change_page_rechecks_coalesced_progress_during_a_read_and_stops_on_cancellation() {
         use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, ChangePage, Changes};
         use rtdb_query::changes::Interval;
         use tokio::time::Instant;
@@ -1235,23 +1235,29 @@ mod tests {
             order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 1, wait: READ_CUT_WAIT,
         };
         let cancel = CancellationToken::new();
-        let reads = Cell::new(0);
+        let reads = Cell::new(0_usize);
         let mut waiting = Box::pin(request.poll_attachment(ready(progress), Instant::now, &cancel, crate::serving::interrupted, || {
+            let position = head.borrow().position.0;
+            assert_eq!([1, 3].get(reads.get()), Some(&position));
             reads.set(reads.get() + 1);
+            if position == 1 {
+                head.send_replace(applied(2, false));
+                head.send_replace(applied(3, false));
+            }
             ready(Ok(ChangePage {
-                restored: None, groups: Vec::new(), through: after,
-                coverage: Interval::new(1, None, 1, 1, false).unwrap().page(None),
+                restored: None, groups: Vec::new(), through: Basis::new([1; 16], position),
+                coverage: Interval::new(1, None, position, position, false).unwrap().page(None),
             }))
         }));
         assert!(futures::poll!(&mut waiting).is_pending());
-        assert_eq!(reads.get(), 1);
+        assert_eq!(reads.get(), 2);
         assert!(!head.is_closed());
 
         cancel.cancel();
         let error = waiting.as_mut().now_or_never().expect("cancellation must end the wait immediately")
             .err().expect("the page was cancelled");
         assert_eq!(error.code, crate::errors::REQUEST_CANCELLED);
-        assert_eq!(reads.get(), 1);
+        assert_eq!(reads.get(), 2);
         assert!(head.is_closed());
     }
 
