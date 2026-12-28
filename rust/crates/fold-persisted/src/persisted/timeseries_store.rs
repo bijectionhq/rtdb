@@ -198,13 +198,25 @@ impl PersistedTimeSeriesBlock {
 }
 
 /// Immutable projection of one admitted inline block, shared by manifest clones.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 struct InlineExtent {
     decode_bytes: u64,
     packing_bytes: u64,
     slots: Arc<[SlotImage]>,
     catalog_bytes: usize,
+    /// Only a projected extent remembers its input. The cut distinguishes
+    /// value references from byte-identical client values in a packed block.
+    projected_from: Option<([u8; 32], u64)>,
 }
+
+// Projection provenance is local to the writer and absent on cold restore.
+impl PartialEq for InlineExtent {
+    fn eq(&self, other: &Self) -> bool {
+        self.decode_bytes == other.decode_bytes && self.packing_bytes == other.packing_bytes
+            && self.slots == other.slots && self.catalog_bytes == other.catalog_bytes
+    }
+}
+impl Eq for InlineExtent {}
 
 /// Derived during the one authenticated decode. History validation and page binding
 /// can then check even masked slots without decompressing the columns again.
@@ -495,7 +507,7 @@ impl PersistedTimeSeriesStore {
             let units = sample.units.iter().map(|unit| 512 + unit.len() as u64).sum::<u64>();
             packing_bytes = packing_step::packed_bytes(packing_bytes, sample.label.len() as u64, units, length);
         }
-        Ok(InlineExtent { catalog_bytes, decode_bytes: held, packing_bytes, slots: slots.into() })
+        Ok(InlineExtent { catalog_bytes, decode_bytes: held, packing_bytes, slots: slots.into(), projected_from: None })
     }
 
     fn reuse_blocks(&mut self, old: &Self) {

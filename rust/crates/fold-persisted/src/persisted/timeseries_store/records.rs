@@ -118,6 +118,7 @@ impl InstantSeriesManifest {
                     patch.insert(block_id(key, at.0), None);
                     continue;
                 };
+                if before.entries.get(at) == Some(block) { continue; }
                 patch.insert(block_id(key, block.created_at.0), Some(proto::InstantSeriesManifest {
                     series: vec![manifest_wire::SeriesEntry {
                         schema: key.table.schema.clone(), table: key.table.table.clone(), place: Some(key.place.clone()),

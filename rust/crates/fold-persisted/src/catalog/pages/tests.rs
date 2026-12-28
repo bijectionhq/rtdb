@@ -3091,6 +3091,14 @@ async fn live_writer_checkpoints_retain_compacted_series_floor_and_stay_incremen
         assert_eq!(head.meta.instant_series().retained_floor(), Version(version));
         assert!(!head.meta.instant_series().needs_compact_below(head.catalog().fold().read_floor()));
         assert!(head.meta.instant_series().compact_below(head.catalog().fold().read_floor())?.is_none());
+        let prior = head.catalog().root.series_catalog.index();
+        let (again, changes) = head.meta.instant_series().checkpoint_values(Version(version), prior)?;
+        assert!(changes.is_empty());
+        assert!(again.records_since(prior)?.is_empty());
+        let (key, packed) = prior.series.iter().find(|(key, _)| key.series_id == [series_id]).unwrap();
+        assert_eq!(packed.blocks().len(), 1);
+        assert_eq!(packed.blocks()[0].row_count, 2);
+        assert!(Arc::ptr_eq(&packed.blocks()[0].bytes, &again.series[key].blocks()[0].bytes));
     }
 
     // Advancing the read floor via normal publication also compacts the live head once.

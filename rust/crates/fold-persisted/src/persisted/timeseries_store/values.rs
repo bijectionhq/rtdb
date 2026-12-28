@@ -194,14 +194,30 @@ impl InstantSeriesManifest {
         if !values_step::is_paired(store.inline.len(), store.blocks.len()) { return Err(invalid("Missing inline block extent")); }
         let mut projected = BTreeMap::new();
         let inline = store.inline.projection(&old.inline, |&index, extent, before| {
-            if let Some(extent) = before { extent.release(changes)?; }
-            let Some(mut extent) = extent.cloned() else { return Ok(None) };
+            let Some(mut extent) = extent.cloned() else {
+                if let Some(before) = before { before.release(changes)?; }
+                return Ok(None);
+            };
             let block = store.blocks.entries.get(&index).ok_or_else(|| invalid("Missing inline block"))?;
+            let source = (block.block_id, self.value_through);
+            // The checkpoint and live head can independently pack the same
+            // run. Its revision is new, but its projection and counts stand.
+            // The block pass below still checks the cut and installs masks.
+            if let Some(before) = before {
+                if before.projected_from == Some(source) {
+                    for (id, length) in extent.slots.iter().filter_map(|slot| slot.value) {
+                        if !self.pages.contains(&id, length) { return Err(invalid("Missing series value extent")); }
+                    }
+                    return Ok(Some(before.clone()));
+                }
+                before.release(changes)?;
+            }
             if values_step::is_projected(block.created_at.0, self.value_through) {
                 self.retain_slots(&extent.slots, changes)?;
                 projected.insert(index, block.clone());
             } else {
                 let projection = self.project_block(block, through, changes)?;
+                extent.projected_from = Some(source);
                 extent.decode_bytes = projection.decode_bytes;
                 extent.slots = projection.slots;
                 projected.insert(index, projection.block);
@@ -274,4 +290,39 @@ impl InlineExtent {
         }
         Ok(())
     }
+}
+
+#[test]
+fn independently_packed_columns_reuse_the_projection_but_take_the_latest_masks() -> Result<()> {
+    let table = rtdb_typed_model::model::TableName::new("app", "samples").unwrap();
+    let edit = |op| Edit {
+        table: table.clone(), place: vec![1], series_id: vec![2], key_payload: vec![], label: vec![3], op,
+    };
+    let mut raw = InstantSeriesManifest::new();
+    for version in 1..=2 {
+        let put = edit(Op::Put(Sample {
+            at_micros: version as i64, label: vec![3], value: vec![version as u8], units: [vec![4; 8]].into(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }));
+        raw.apply_delta(&InstantSeriesDelta {
+            version: Version(version), registrations: vec![table.table_ref()], edits: vec![put],
+        })?;
+    }
+    let mut prepared = raw.clone();
+    prepared.compact_through(Version(2))?;
+    let (prior, _) = prepared.checkpoint_values(Version(2), &Default::default())?;
+    raw.compact_through(Version(2))?;
+    raw.apply_delta(&InstantSeriesDelta {
+        version: Version(3), registrations: vec![], edits: vec![edit(Op::Point(1))],
+    })?;
+    let (next, changes) = raw.checkpoint_values(Version(3), &prior)?;
+    let (key, store) = prior.series.iter().next().unwrap();
+    let before = &store.blocks()[0];
+    let after = &next.series[key].blocks()[0];
+    assert!(changes.is_empty());
+    assert!(Arc::ptr_eq(&before.bytes, &after.bytes));
+    assert_ne!(before.retractions, after.retractions);
+    let (full, _) = raw.checkpoint_values(Version(3), &Default::default())?;
+    assert_eq!(next.encode_standalone()?, full.encode_standalone()?);
+    Ok(())
 }
