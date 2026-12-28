@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "a submission's window is judged on its assigned time, and a time outside it is an appended refusal": "(?s)fn publication\\(.*?BatchOutcome::Refused\\(_\\) => None,.*?mutation_policy::publication\\(empty, record\\).*?pub fn judge_admitted\\(.*?let time = assign_time\\(previous\\)\\?;.*?let outcome = match Self::check_window\\(submit, time\\) \\{\\s*Err\\(refusal\\) => BatchOutcome::Refused\\(refusal\\),\\s*Ok\\(\\(\\)\\) => Self::guarded_outcome\\(&judged, head, submit, identity, &mut reclaims\\)\\?,\\s*\\};.*?let reclaimed_bounds = match Self::publication\\(&outcome, submit\\) \\{.*?Publication::AppendRefusal => reclaims\\.writes\\(\\)\\.cloned\\(\\)\\.collect\\(\\),\\s*\\};\\s*Ok\\(Resolution::Append\\(PreparedBatch \\{\\s*predecessor: head,\\s*position,\\s*time,\\s*observed,\\s*principal,\\s*retry_key: submit\\.retry_key\\.clone\\(\\),\\s*fingerprint,\\s*outcome,\\s*reclaimed_bounds,\\s*\\}\\)\\)"

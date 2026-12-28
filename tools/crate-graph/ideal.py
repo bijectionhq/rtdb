@@ -24,7 +24,7 @@ BANDS = {
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted',
     'Query engine': 'eval lang plan query '
-                    'query-operators query-scan sql sql-indexes typed-engine xtql',
+                    'query-operators query-scan sql sql-indexes xtql',
     'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer writer-index writer-retention dr-export flush-cut',
     'Database serving': 'database adapter-feeds embedded',
     'Write resolution': 'resolve',
@@ -48,9 +48,7 @@ ROOTS = {'Assembly', 'Artifacts'}
 TEST_SUPPORT = {'guidance'}
 TEST_ROOTS = {'acceptance', 'sim'}
 PLUGINS = {'sql-indexes'}
-# SQL and session take neither the typed engine nor its public client facade.
-TYPED_ENGINE = {'typed-engine'}
-QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql'} - PLUGINS - TYPED_ENGINE
+QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql'} - PLUGINS
 PROTOCOL_CONTRACTS = {'adapter-api'}
 PROTOCOL_CLIENTS = {'client'}
 
@@ -131,17 +129,16 @@ USES = {
     'store-fs': 'blob',
     'erasure': 'file-rewrite gc',  # It carries out what collection decides.
     'maintenance': 'file-rewrite tx',  # It derives the sections of the typed tables with the derivation of the write path.
-    'writer': 'query flush-cut writer-retention writer-index maintenance restore-plan tx typed-engine',  # Its read index scope and the adoption of bindings are judged there.
+    'writer': 'query flush-cut writer-retention writer-index maintenance restore-plan tx',  # Its read index scope and the adoption of bindings are judged there.
     'sql': 'lang plan',  # It plans a query of another language through the port of `plan`.
     'xtql': 'lang plan',
     'plan': 'lang',
-    'typed-engine': 'query',  # Interest checks use the same section access as table reads.
     'eval': 'lang plan',
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
-    'tx': 'query typed-engine',  # The judge of typed writes, which the embedded and the hosted database share.
-    'adapter-feeds': 'plan query typed-engine',  # It serves the typed storage port over persisted pages.
-    'database': 'query adapter-feeds typed-engine',
+    'tx': 'query',  # The ordered predecessor supplies the write judge in query.
+    'adapter-feeds': 'plan query',  # It supplies captured sections and change windows over persisted pages.
+    'database': 'query adapter-feeds',
     'resolve': 'database eval plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
     'cell-registers': 'cell-records head-look pool-feed',
     'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
@@ -151,7 +148,7 @@ USES = {
     'session': 'adapter-feeds database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
     'adapter-server': 'grpc wire',
-    'adapter-services': 'plan query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-services': 'plan query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api client-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
@@ -185,7 +182,7 @@ CLI_USES = {'deploy', 'deploy-config', 'effects', 'host', 'iam', 'storage-encodi
 SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'storage-encoding', 'typed-model', 'value'}
 # Consumers name database requests, answers and storage evidence through the public client facade.
 INTERNAL = {
-    'rtdb-budget', 'rtdb-conformance', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-storage-encoding', 'rtdb-typed-engine', 'rtdb-typed-model',
+    'rtdb-budget', 'rtdb-conformance', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-storage-encoding', 'rtdb-typed-model',
 }
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOCOL_CLIENTS
 
@@ -196,7 +193,7 @@ FORBIDDEN = {
     ('rtdb-client-api', 'rtdb-budget'): 'The database owns planning, execution and operator memory.',
     ('rtdb-client-api', 'rtdb-plan'): 'The database owns planning, execution and operator memory.',
     ('rtdb-client-api', 'rtdb-query-operators'): 'The database owns planning, execution and operator memory.',
-    ('rtdb-client-api', 'rtdb-typed-engine'): 'The database owns planning, execution and operator memory.',
+    ('rtdb-client-api', 'rtdb-query'): 'The database owns planning, execution and operator memory.',
     ('rtdb-cell-custody', 'rtdb-cell'): 'Custody implements pool contracts without depending on the lifecycle executor.',
     ('rtdb-pool-feed', 'rtdb-cell'): 'A subscription follows keeper evidence without access to control or lifecycle state.',
     ('rtdb-flush-cut', 'rtdb-writer'): 'A frozen table cut writes files without reaching a live writer.',
@@ -295,7 +292,7 @@ FORBIDDEN = {
     ('rtdb-cell-records', 'rtdb-lineage'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-reclaim-ledger'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-tx'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-typed-engine'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-query'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-typed-model'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-unit-store'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-writer'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
@@ -441,7 +438,7 @@ def permits(src_crate, dst_crate, kind):
             return target in LOWER_LAYERS[source]
         return target in PASSIVE
     if src == 'session':
-        return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS | TYPED_ENGINE
+        return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS
     if src == 'grpc-flight':
         return target in PASSIVE
     if src in PROTOCOL_SERVERS:

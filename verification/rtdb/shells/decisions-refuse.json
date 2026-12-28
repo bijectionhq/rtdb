@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "typed guards and read-modify-write require the same effective visibility": "fn require_read\\(&self\\) -> Result<\\(\\), Refusal> \\{\\s*self\\.visibility\\.require_read\\(\\)\\.map_err\\(\\|_\\| Refusal::ProtectedRowUnreadable\\)\\s*\\}[\\s\\S]*?fn live_row[^{]*\\{\\s*let row = stored\\.filter\\(\\|row\\| row\\.live_at\\(self\\.time\\)\\);\\s*if row\\.is_some\\(\\) \\{ self\\.require_read\\(\\)\\?; \\}\\s*Ok\\(row\\)[\\s\\S]*?fn guard_matcher[\\s\\S]*?let tests = rtdb_typed_model::filter::SpatialTests::new\\(predicate\\);\\s*move \\|row\\| \\{\\s*if !addresses\\.admits_row\\(row\\)\\s*\\{\\s*return Ok\\(false\\);\\s*\\}\\s*self\\.require_read\\(\\)\\?;\\s*let tests = tests\\.as_ref\\(\\)\\.map_err\\(\\|detail\\| Refusal::InvalidPredicate \\{ detail: detail\\.clone\\(\\) \\}\\)\\?;\\s*tests\\.check\\(row\\)\\.map_err[\\s\\S]*?fn any_visible[\\s\\S]*?&& selected\\(row\\)\\?\\)\\)[\\s\\S]*?let chosen = view\\.guard_matcher\\(&every_time\\);[\\s\\S]*?\\|row\\| chosen\\(row\\),[\\s\\S]*?self\\.view\\.live_row\\(stored\\)[\\s\\S]*?fn counter_row[\\s\\S]*?judged\\.require_write\\(\\)\\?;\\s*judged\\.require_read\\(\\)\\?;\\s*let row = "
@@ -13,7 +13,7 @@
         "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
-        "a typed submit places the admitted principal scope on the writer decision": "let \\(visibility, write_admission\\) = self\\.submit_admission\\(transaction\\.required_rights\\(\\), order\\.client_admission_tag\\)\\?;[\\s\\S]*?let writes = visibility\\.row_writes\\(\\) == rtdb_domain::scope::RowWrites::Given;\\s*if !submits\\(writes, rtdb_typed_engine::submit::erases_only\\(&submit\\.ops\\)\\)\\s*\\{\\s*return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\);\\s*\\}[\\s\\S]*?let \\(epoch, serving\\) = authority_step::submission_epochs\\(self\\.writer_epoch, writer\\.epoch\\.0, basis_generation\\.is_some\\(\\)\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?serving_scope: serving\\.map\\(\\|current\\| rtdb_tx_contract::adapter::SubmitScope \\{\\s*epoch: current,\\s*pool: self\\.principal\\.capability\\(\\)\\.map\\(\\|capability\\| capability\\.pool\\(\\)\\.as_str\\(\\)\\.to_owned\\(\\)\\),[\\s\\S]*?let principal = self\\.receipt_principal\\(\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility, work, options, fences, write_admission, self\\.descendant_reader\\.clone\\(\\), &self\\.cancellation,"
+        "a typed submit places the admitted principal scope on the writer decision": "let \\(visibility, write_admission\\) = self\\.submit_admission\\(transaction\\.required_rights\\(\\), order\\.client_admission_tag\\)\\?;[\\s\\S]*?let writes = visibility\\.row_writes\\(\\) == rtdb_domain::scope::RowWrites::Given;\\s*if !submits\\(writes, rtdb_query::submit::erases_only\\(&submit\\.ops\\)\\)\\s*\\{\\s*return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\);\\s*\\}[\\s\\S]*?let \\(epoch, serving\\) = authority_step::submission_epochs\\(self\\.writer_epoch, writer\\.epoch\\.0, basis_generation\\.is_some\\(\\)\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?serving_scope: serving\\.map\\(\\|current\\| rtdb_tx_contract::adapter::SubmitScope \\{\\s*epoch: current,\\s*pool: self\\.principal\\.capability\\(\\)\\.map\\(\\|capability\\| capability\\.pool\\(\\)\\.as_str\\(\\)\\.to_owned\\(\\)\\),[\\s\\S]*?let principal = self\\.receipt_principal\\(\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility, work, options, fences, write_admission, self\\.descendant_reader\\.clone\\(\\), &self\\.cancellation,"
       }
     },
     {
@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "a redacted change requires database read permission before reporting a conflict": "let changes = view\\.view\\.changes\\(read, Version\\(after\\)\\)\\.map_err\\(retired\\(index\\)\\)\\?;[\\s\\S]*?if evidence::tells_of_an_erase\\(since\\.0, redacted\\) \\{\\s*view\\.visibility\\.require_read\\(\\)\\s*\\.map_err\\(\\|_\\| Refusal::ProtectedRowUnreadable\\)\\?;\\s*\\}[\\s\\S]*?Ok\\(conflict\\.map\\(Version\\)\\)",

@@ -183,7 +183,7 @@ impl Rows for Candidate<'_> {
 /// The erases ordered at or before this decision, its own included: a unit is closed once its marker row holds a
 /// version at the speculative head this decision reads, or in this decision's own writes; once a shard's ledger holds
 /// it; or once an erase ledger of the database's fork family, as the decision's head read them, names it.
-impl rtdb_typed_engine::erase::ErasedUnits for Candidate<'_> {
+impl rtdb_query::erase::ErasedUnits for Candidate<'_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
         let digest = rtdb_storage_encoding::key_id::KeyId::of(unit).0;
         // An erase by unit is issued at the family root and closes the unit for the whole family: a database forked
@@ -390,7 +390,7 @@ impl<'a> Candidate<'a> {
         match op {
             LoweredOp::Catalog(_) | LoweredOp::TypedStorage { .. } => self.execute_adapter_decl(op)?,
             LoweredOp::Delete { table, id, locality, valid, units } => {
-                rtdb_typed_engine::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
+                rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                 self.execute_delete(&table, [(&id, locality.as_ref())], valid, cut, &units)?;
             }
             LoweredOp::Row(effect) => self.execute_row(&effect, cut, &DecisionScope::unrestricted())?,
@@ -434,7 +434,7 @@ impl<'a> Candidate<'a> {
                     self.key_placed(&table, &id, Some(&cells))?;
                     // No write lands a row carrying a unit an erase ordered at or before this decision closed.
                     let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));
-                    rtdb_typed_engine::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
+                    rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     self.write(&table, id, valid, Written::Put(cells, expires_at))?;
                 }
                 LoweredOp::CloseUnits(units) => {
@@ -1444,7 +1444,7 @@ mod registration_tests {
 
     #[test]
     fn a_same_arm_closure_masks_a_unit_before_a_marker_is_available() {
-        use rtdb_typed_engine::erase::ErasedUnits;
+        use rtdb_query::erase::ErasedUnits;
 
         let head = head();
         let unit = vec![0, 8];

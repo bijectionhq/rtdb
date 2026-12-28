@@ -67,10 +67,10 @@
     "proof::delivery::floor_after": "rust/crates/typed-model/src/changes/delivery.rs",
     "proof::delivery::restore_step": "rust/crates/typed-model/src/changes/delivery.rs",
     "proof::position::TransactionKey::advances": "rust/crates/storage-encoding/src/position/key.rs",
-    "proof::coverage::Interval::new": "rust/crates/typed-engine/src/changes/coverage.rs",
-    "proof::coverage::Interval::page": "rust/crates/typed-engine/src/changes/coverage.rs",
-    "proof::coverage::Coverage::through": "rust/crates/typed-engine/src/changes/coverage.rs",
-    "proof::coverage::Coverage::reach": "rust/crates/typed-engine/src/changes/coverage.rs",
+    "proof::coverage::Interval::new": "rust/crates/query/src/changes/coverage.rs",
+    "proof::coverage::Interval::page": "rust/crates/query/src/changes/coverage.rs",
+    "proof::coverage::Coverage::through": "rust/crates/query/src/changes/coverage.rs",
+    "proof::coverage::Coverage::reach": "rust/crates/query/src/changes/coverage.rs",
     "proof::scoped_number::scoped_number": "rust/crates/typed-model/src/changes/scoped_number.rs",
     "proof::signers::expected_signer_step": "rust/crates/fold-persisted/src/history/signers.rs",
     "proof::signers::on_line": "rust/crates/fold-persisted/src/history/signers.rs",
@@ -1025,14 +1025,14 @@
       "defect": "A page that ends at a restore says that it is whole.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
+          "file": "rust/crates/query/src/changes/coverage.rs",
           "find": "last.is_some() || self.read < self.end",
           "replace": "last.is_some()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
+          "file": "rust/crates/query/src/changes/coverage.rs",
           "function": "page",
           "category": "postcondition not satisfied"
         }
@@ -1042,14 +1042,14 @@
       "defect": "A descending page over a restore starts at its cap.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
+          "file": "rust/crates/query/src/changes/coverage.rs",
           "find": "        if descending && read < end { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
+          "file": "rust/crates/query/src/changes/coverage.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -1059,14 +1059,14 @@
       "defect": "A page is whole although its interval ends above the head.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
+          "file": "rust/crates/query/src/changes/coverage.rs",
           "find": "Some(until) => (head, until == head),",
           "replace": "Some(_) => (head, true),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
+          "file": "rust/crates/query/src/changes/coverage.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -1671,14 +1671,14 @@
       "defect": "`through` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
+          "file": "rust/crates/query/src/changes/coverage.rs",
           "find": "pub fn through(self) -> u64 { self.through }",
           "replace": "pub fn through(self) -> u64 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
+          "file": "rust/crates/query/src/changes/coverage.rs",
           "function": "through",
           "category": "postcondition not satisfied"
         }
@@ -1824,14 +1824,14 @@
       "defect": "A coverage reaches elsewhere.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
+          "file": "rust/crates/query/src/changes/coverage.rs",
           "find": "out == self.reach_spec()",
           "replace": "out != self.reach_spec()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
+          "file": "rust/crates/query/src/changes/coverage.rs",
           "function": "reach",
           "category": "postcondition not satisfied"
         }

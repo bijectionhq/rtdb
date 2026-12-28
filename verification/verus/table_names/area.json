@@ -2,7 +2,7 @@
   "summary": "Production decisions in table names for the listed callers.",
   "caller_sources": [
     "rust/crates/domain/src/typed_tables.rs",
-    "rust/crates/typed-engine/src/client_write.rs",
+    "rust/crates/query/src/client_write.rs",
     "rust/crates/tx/src/typed/placer.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",

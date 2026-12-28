@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed-engine/src/judge.rs"],
+      "paths": ["rust/crates/query/src/judge.rs"],
       "require": {
         "only a matching definition digest, index and ordinal reuse the committed stage": "if\\s+let\\s+Some\\(held\\)\\s+=\\s+committed\\.staged\\.iter\\(\\)\\.find\\(\\|held\\|\\s+\\{\\s+judge_w50_step::reuse_stage\\(held\\.definition_digest\\s+==\\s+digest,\\s+held\\.index\\s+==\\s+index,\\s+held\\.ordinal,\\s+ordinal\\)\\s+\\}\\)\\s+\\{\\s+staged\\.push\\(held\\.clone\\(\\)\\);\\s+continue;\\s+\\}",
         "a newly bounded stage derives its seed from the committed generation and declaration position": "let\\s+seed\\s+=\\s+index\\.bound\\(\\)\\.filter\\(\\|_\\|\\s+previous\\.and_then\\(IndexDef::bound\\)\\.is_none\\(\\)\\)\\s+\\.map\\(\\|bound\\|\\s+judge_w50_step::generation\\(committed\\.seeded\\(&index\\.name,\\s+bound\\),\\s+position\\.0\\)\\);\\s+staged\\.push\\(StagedIndex\\s+\\{\\s+index,\\s+ordinal:\\s+u32::try_from\\(ordinal\\)\\.map_err\\(\\|_\\|\\s+Refusal::EvidenceUnavailable\\)\\?,\\s+added_columns:\\s+Vec::new\\(\\),\\s+target_expires:\\s+next\\.expires,\\s+definition_digest:\\s+digest,\\s+declared_at_micros:\\s+time,\\s+declared_position:\\s+position\\.0,\\s+seed,\\s+\\}\\);",

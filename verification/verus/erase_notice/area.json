@@ -16,11 +16,11 @@
     "proof::laws::a_reader_who_may_hold_the_row_is_told": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_reader_who_never_could_read_the_row_learns_nothing": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_reader_from_genesis_is_never_ended": "verification/verus/erase_notice/laws.rs",
-    "proof::past_restore::IntervalErases::whole": "rust/crates/typed-engine/src/changes/past_restore.rs",
-    "proof::past_restore::PastRestore::inside": "rust/crates/typed-engine/src/changes/past_restore.rs",
-    "proof::past_restore::PastRestore::new": "rust/crates/typed-engine/src/changes/past_restore.rs",
-    "proof::past_restore::PastRestore::cap": "rust/crates/typed-engine/src/changes/past_restore.rs",
-    "proof::past_restore::PastRestore::at": "rust/crates/typed-engine/src/changes/past_restore.rs",
+    "proof::past_restore::IntervalErases::whole": "rust/crates/query/src/changes/past_restore.rs",
+    "proof::past_restore::PastRestore::inside": "rust/crates/query/src/changes/past_restore.rs",
+    "proof::past_restore::PastRestore::new": "rust/crates/query/src/changes/past_restore.rs",
+    "proof::past_restore::PastRestore::cap": "rust/crates/query/src/changes/past_restore.rs",
+    "proof::past_restore::PastRestore::at": "rust/crates/query/src/changes/past_restore.rs",
     "proof::laws::no_reader_passes_a_restore_over_an_erase_it_may_hold": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_second_restore_hides_no_erase_under_the_first": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_stranger_passes_the_restore": "verification/verus/erase_notice/laws.rs",
@@ -103,12 +103,12 @@
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "function": "new",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "function": "new",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -118,14 +118,14 @@
       "defect": "The marker is given without a look at the erases that the restore undid the batches of, and the reader keeps an erased row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "find": "while index < erases.len() {",
           "replace": "while index < 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -135,19 +135,19 @@
       "defect": "Only the erases above the marker are judged, which the resumed feed tells anyway.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "find": "if cap < erase.at && erase.at <= at {",
           "replace": "if at < erase.at {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "function": "new",
           "category": "invariant not satisfied at end of loop body"
         },
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "function": "new",
           "category": "assertion failed"
         }
@@ -157,14 +157,14 @@
       "defect": "The value that stands for the whole interval holds none of the listed erases, and every reader passes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "find": "Self { cap, at, erases }",
           "replace": "Self { cap, at, erases: Vec::new() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "function": "whole",
           "category": "postcondition not satisfied"
         }
@@ -174,14 +174,14 @@
       "defect": "A reader at the cap gets the marker although no erase of the interval was judged.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "find": "if after > cap {",
           "replace": "if after >= cap {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "function": "inside",
           "category": "postcondition not satisfied"
         }
@@ -259,14 +259,14 @@
       "defect": "`cap` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "find": "pub fn cap(self) -> u64 { self.cap }",
           "replace": "pub fn cap(self) -> u64 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "function": "cap",
           "category": "postcondition not satisfied"
         }
@@ -276,14 +276,14 @@
       "defect": "`at` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "find": "pub fn at(self) -> u64 { self.at }",
           "replace": "pub fn at(self) -> u64 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/changes/past_restore.rs",
+          "file": "rust/crates/query/src/changes/past_restore.rs",
           "function": "at",
           "category": "postcondition not satisfied"
         }

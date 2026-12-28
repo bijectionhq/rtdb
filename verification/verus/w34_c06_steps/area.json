@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for the obligations of derived copies, the first image of a suspension register and the visible bytes of lent spans.",
+  "summary": "Visible bytes of lent spans.",
   "caller_sources": [
-    "rust/crates/columnar/src/gather.rs",
-    "rust/crates/typed-engine/src/suspension.rs"
+    "rust/crates/columnar/src/gather.rs"
   ],
   "flags": [
     "--edition",
@@ -12,48 +11,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::suspension_w34_step::opening": "rust/crates/typed-engine/src/suspension/suspension_w34_step.rs",
-    "proof::suspension_w34_step::no_receipt": "rust/crates/typed-engine/src/suspension/suspension_w34_step.rs",
     "proof::gather_w34_step::visible_after": "rust/crates/columnar/src/gather/gather_w34_step.rs",
     "proof::gather_w34_step::known_visible": "rust/crates/columnar/src/gather/gather_w34_step.rs",
     "proof::laws::the_order_of_views_shows_the_same_bytes": "verification/verus/w34_c06_steps/laws.rs",
     "proof::laws::a_view_hides_nothing_counted": "verification/verus/w34_c06_steps/laws.rs"
   },
   "controls": {
-    "w34_c06_suspension_opening": {
-      "defect": "Opens a register suspended.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension/suspension_w34_step.rs",
-          "find": "    (1, false)\n",
-          "replace": "    (1, true)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension/suspension_w34_step.rs",
-          "function": "opening",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c06_suspension_no_receipt": {
-      "defect": "States a digest where the register keeps no receipt.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension/suspension_w34_step.rs",
-          "find": "    [0; 32]\n",
-          "replace": "    [1; 32]\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/suspension/suspension_w34_step.rs",
-          "function": "no_receipt",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w34_c06_gather_visible_after": {
       "defect": "Counts a view without a size as empty.",
       "mutate": [

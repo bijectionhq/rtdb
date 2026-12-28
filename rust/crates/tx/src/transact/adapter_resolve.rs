@@ -24,14 +24,14 @@ use rtdb_fold_core::erasure::{EraseMark, Slot};
 use super::state::View;
 use super::*;
 use rtdb_typed_model::submit::BatchOutcome;
-use rtdb_typed_engine::judge::{Resolution, SubmitJudge};
+use rtdb_query::judge::{Resolution, SubmitJudge};
 use crate::adapter::SubmitFrame;
 use super::frame::GrantedTime;
 use rtdb_typed_model::submit::{
     self as adapter, ChangeError, Evidence, ExpiredEvent, Head, IndexedGuardBasis, IndexedGuardError,
     IndexedGuardSelection, Refusal, RetainedReceipt, TableChanges, UniqueRead, UnitVersion, VersionAt,
 };
-use rtdb_typed_engine::submit::Predecessor;
+use rtdb_query::submit::Predecessor;
 use crate::typed::cells;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::{

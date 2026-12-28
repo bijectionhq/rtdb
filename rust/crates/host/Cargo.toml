@@ -250,7 +250,6 @@ rtdb-plan.workspace = true
 rtdb-sql = { workspace = true, features = ["test-support"] }
 rtdb-store = { workspace = true, features = ["test-support"] }
 rtdb-text.workspace = true
-rtdb-typed-engine.workspace = true
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-value.workspace = true
 rtdb-wire.workspace = true

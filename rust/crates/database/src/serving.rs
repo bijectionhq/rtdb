@@ -191,7 +191,7 @@ impl HostedDatabase {
     pub async fn adapter_indexed_interest(
         &self, selection: rtdb_typed_model::interest::IndexedSelection, at: u64, positioned: bool, now: Timestamp,
         scope: &ScopeFilter, cancellation: &CancellationToken, report: &rtdb_query::sections::read::ReadReport,
-    ) -> Result<rtdb_typed_engine::interest::WitnessInterest> {
+    ) -> Result<rtdb_query::interest::WitnessInterest> {
         let selection = &selection;
         cancellation.run_until_cancelled(read_past_erase(Some(report), || async {
             let floor = self.handle.read_floor(Some(at)).await?;
@@ -1162,7 +1162,7 @@ impl HostedDatabase {
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
-        work: Option<rtdb_typed_engine::submit::SubmitWork>, options: rtdb_tx_contract::adapter::AdapterSubmitOptions,
+        work: Option<rtdb_query::submit::SubmitWork>, options: rtdb_tx_contract::adapter::AdapterSubmitOptions,
         expected_incarnation: Option<rtdb_typed_model::submit::DatabaseIncarnation>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {

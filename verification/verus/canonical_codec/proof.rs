@@ -28,8 +28,6 @@ pub mod birth_root;
 pub mod family_birth;
 #[path = "../../../rust/crates/typed-model/src/reservation/stored.rs"]
 pub mod conflict_header;
-#[path = "../../../rust/crates/typed-engine/src/place_census/stored.rs"]
-pub mod census_cursor;
 #[path = "../../../rust/crates/query/src/sections/text/stored.rs"]
 pub mod posting_suffix;
 #[path = "../../../rust/crates/frame-evidence/src/frame_header/decision_kind.rs"]

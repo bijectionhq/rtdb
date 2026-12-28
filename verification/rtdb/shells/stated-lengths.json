@@ -21,7 +21,7 @@
         "rust/crates/store-fs/src/blob_store.rs",
         "rust/crates/tx/src/transact/receipts/body.rs",
         "rust/crates/tx/src/transact/recorded.rs",
-        "rust/crates/typed-model/src/procedure.rs", "rust/crates/typed-engine/src/procedure.rs",
+        "rust/crates/typed-model/src/procedure.rs", "rust/crates/query/src/procedure.rs",
         "rust/crates/typed-model/src/reservation.rs"
       ],
       "forbid": {

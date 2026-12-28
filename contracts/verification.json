@@ -7980,10 +7980,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/row_envelopes",
-      "status": "unproved"
-    },
-    {
       "id": "verus/row_estimate",
       "status": "unproved"
     },
@@ -10153,10 +10149,6 @@
     },
     {
       "id": "verus/w30_c01_steps",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/w30_c04_steps",
       "status": "unproved"
     },
     {

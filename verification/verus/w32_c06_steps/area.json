@@ -4,7 +4,7 @@
     "rust/crates/log/src/scoped_head.rs",
     "rust/crates/log/src/seat.rs",
     "rust/crates/typed-memory/src/durable/decisions.rs",
-    "rust/crates/typed-engine/src/judge.rs"
+    "rust/crates/query/src/judge.rs"
   ],
   "flags": [
     "--edition",
@@ -14,14 +14,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::judge_w32_step::governing_label": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
-    "proof::judge_w32_step::series_label_admitted": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
-    "proof::judge_w32_step::column_label_admitted": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
-    "proof::judge_w32_step::redefines": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
-    "proof::judge_w32_step::adds_behind_put": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
-    "proof::judge_w32_step::series_label_strays": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
-    "proof::judge_w32_step::undeclared_end": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
-    "proof::judge_w32_step::born_over": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::governing_label": "rust/crates/query/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::series_label_admitted": "rust/crates/query/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::column_label_admitted": "rust/crates/query/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::redefines": "rust/crates/query/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::adds_behind_put": "rust/crates/query/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::series_label_strays": "rust/crates/query/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::undeclared_end": "rust/crates/query/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::born_over": "rust/crates/query/src/judge/judge_w32_step.rs",
     "proof::seat_w32_step::retains_claim": "rust/crates/log/src/seat/seat_w32_step.rs",
     "proof::seat_w32_step::counted_submits": "rust/crates/log/src/seat/seat_w32_step.rs",
     "proof::seat_w32_step::claimed_bytes": "rust/crates/log/src/seat/seat_w32_step.rs",
@@ -46,14 +46,14 @@
       "defect": "Judges a counter on the label that does not govern it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "find": "    if by_place { Some(place) } else { stored }\n",
           "replace": "    if by_place { stored } else { Some(place) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "function": "governing_label",
           "category": "postcondition not satisfied"
         }
@@ -63,14 +63,14 @@
       "defect": "Refuses every labelled series.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "find": "Some(carried) => !series || carried,",
           "replace": "Some(_) => !series,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "function": "series_label_admitted",
           "category": "postcondition not satisfied"
         }
@@ -80,14 +80,14 @@
       "defect": "Lets a kept total outlive the label of its rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "find": "    binary && !folds_ended && !keeps_erased\n",
           "replace": "    binary && !folds_ended\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "function": "column_label_admitted",
           "category": "postcondition not satisfied"
         }
@@ -97,14 +97,14 @@
       "defect": "Drops a change of label alone.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "find": "    reshapes || staged || relabels\n",
           "replace": "    reshapes || staged\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "function": "redefines",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +114,14 @@
       "defect": "Refuses every added column.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "find": "    added != 0 && put\n",
           "replace": "    added != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "function": "adds_behind_put",
           "category": "postcondition not satisfied"
         }
@@ -131,14 +131,14 @@
       "defect": "Refuses a label of its own where the place is no label.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "find": "    by_place && !same\n",
           "replace": "    !same\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "function": "series_label_strays",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "Refuses an end where the table declares one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "find": "Some(_) => !declared,",
           "replace": "Some(_) => declared,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "function": "undeclared_end",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "Admits a point that ends at its own commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "find": "Some(at) => at <= now,",
           "replace": "Some(at) => at < now,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w32_step.rs",
           "function": "born_over",
           "category": "postcondition not satisfied"
         }

@@ -9,7 +9,7 @@ An erase gives a bound back what its rows held, each slice once.
 
 A bound charges a row for every slice of valid time it is visible over. At one instant of valid time that is the share of
 the newest version covering it, or nothing. An erase of some versions refunds the slices those versions are visible over
-before it (`rtdb_typed_engine::judge::settle_erased` over the slices of `Timeline::take`), and leaves each of them covering its
+before it (`rtdb_query::judge::settle_erased` over the slices of `Timeline::take`), and leaves each of them covering its
 slice without an image. So the ledger keeps exactly what the history still shows
 (`an_erase_refunds_exactly_what_it_hides`), whatever erases follow in whatever order
 (`a_run_of_erases_refunds_each_charge_once`), and an erase that reaches a version again gives nothing back

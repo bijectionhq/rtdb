@@ -6,7 +6,7 @@ use rtdb_adapter_feeds::feeds::{AdapterChanges, AdapterChangesRequest, FeedDefin
 use rtdb_adapter_feeds::read_capture::CapturedHead;
 use rtdb_frame_evidence::certificate::Selection;
 use rtdb_domain::cell::CellRange;
-use rtdb_typed_engine::interest::{IndexedChangeWindow, RegistryPin};
+use rtdb_query::interest::{IndexedChangeWindow, RegistryPin};
 use rtdb_typed_model::model::TableName;
 use rtdb_storage_encoding::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;

@@ -1,7 +1,7 @@
 {
   "summary": "Deadline sweeps, rendezvous ranking, geometry charges, head transitions and replay differences.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/judge/removals.rs",
+    "rust/crates/query/src/judge/removals.rs",
     "rust/crates/domain/src/rendezvous.rs",
     "rust/crates/geometry/src/binding.rs",
     "rust/crates/log/src/database_scope/head_acts.rs",
@@ -15,12 +15,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::removals_step::due": "rust/crates/typed-engine/src/judge/removals_step.rs",
-    "proof::removals_step::single_deadline": "rust/crates/typed-engine/src/judge/removals_step.rs",
-    "proof::removals_step::empty_sweep": "rust/crates/typed-engine/src/judge/removals_step.rs",
-    "proof::removals_step::short_sweep": "rust/crates/typed-engine/src/judge/removals_step.rs",
-    "proof::removals_step::pending": "rust/crates/typed-engine/src/judge/removals_step.rs",
-    "proof::removals_step::advance": "rust/crates/typed-engine/src/judge/removals_step.rs",
+    "proof::removals_step::due": "rust/crates/query/src/judge/removals_step.rs",
+    "proof::removals_step::single_deadline": "rust/crates/query/src/judge/removals_step.rs",
+    "proof::removals_step::empty_sweep": "rust/crates/query/src/judge/removals_step.rs",
+    "proof::removals_step::short_sweep": "rust/crates/query/src/judge/removals_step.rs",
+    "proof::removals_step::pending": "rust/crates/query/src/judge/removals_step.rs",
+    "proof::removals_step::advance": "rust/crates/query/src/judge/removals_step.rs",
     "proof::rendezvous_step::common": "rust/crates/domain/src/rendezvous_step.rs",
     "proof::rendezvous_step::byte_order": "rust/crates/domain/src/rendezvous_step.rs",
     "proof::rendezvous_step::length_order": "rust/crates/domain/src/rendezvous_step.rs",
@@ -203,14 +203,14 @@
       "defect": "Excludes deadlines equal to the commit time.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
+          "file": "rust/crates/query/src/judge/removals_step.rs",
           "find": "    deadline <= now\n}",
           "replace": "    deadline < now\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
+          "file": "rust/crates/query/src/judge/removals_step.rs",
           "function": "due",
           "category": "postcondition not satisfied"
         }
@@ -220,14 +220,14 @@
       "defect": "Misses the single-entry sweep.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
+          "file": "rust/crates/query/src/judge/removals_step.rs",
           "find": "    if deadlines.len() == 1 { Some(deadlines[0]) } else { None }\n}",
           "replace": "    None\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
+          "file": "rust/crates/query/src/judge/removals_step.rs",
           "function": "single_deadline",
           "category": "postcondition not satisfied"
         }
@@ -237,14 +237,14 @@
       "defect": "Misses a completed empty sweep.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
+          "file": "rust/crates/query/src/judge/removals_step.rs",
           "find": "    if count == 0 { Some(true) } else { None }\n}",
           "replace": "    None\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
+          "file": "rust/crates/query/src/judge/removals_step.rs",
           "function": "empty_sweep",
           "category": "postcondition not satisfied"
         }
@@ -254,14 +254,14 @@
       "defect": "Inverts the singleton decision.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
+          "file": "rust/crates/query/src/judge/removals_step.rs",
           "find": "Some(end) => Some(due(end, now)),",
           "replace": "Some(end) => Some(!due(end, now)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
+          "file": "rust/crates/query/src/judge/removals_step.rs",
           "function": "short_sweep",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
       "defect": "Runs past the last entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
+          "file": "rust/crates/query/src/judge/removals_step.rs",
           "find": "    next < count\n}",
           "replace": "    next <= count\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
+          "file": "rust/crates/query/src/judge/removals_step.rs",
           "function": "pending",
           "category": "postcondition not satisfied"
         }
@@ -288,14 +288,14 @@
       "defect": "Rechecks the same entry indefinitely.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
+          "file": "rust/crates/query/src/judge/removals_step.rs",
           "find": "    next + 1\n}",
           "replace": "    next\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
+          "file": "rust/crates/query/src/judge/removals_step.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }

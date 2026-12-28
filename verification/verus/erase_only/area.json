@@ -13,8 +13,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::erase_only::every": "rust/crates/typed-engine/src/submit/erase_only.rs",
-    "proof::erase_only::erases_only": "rust/crates/typed-engine/src/submit/erase_only.rs",
+    "proof::erase_only::every": "rust/crates/query/src/submit/erase_only.rs",
+    "proof::erase_only::erases_only": "rust/crates/query/src/submit/erase_only.rs",
     "proof::erasure::any_erase": "rust/crates/adapter-services/src/protocol/native/erasure.rs"
   },
   "controls": {
@@ -22,14 +22,14 @@
       "defect": "Allows empty submissions.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
+          "file": "rust/crates/query/src/submit/erase_only.rs",
           "find": "!ops.is_empty() && every(ops)",
           "replace": "every(ops)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
+          "file": "rust/crates/query/src/submit/erase_only.rs",
           "function": "erases_only",
           "category": "postcondition not satisfied"
         }
@@ -39,14 +39,14 @@
       "defect": "Allows non-erases.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
+          "file": "rust/crates/query/src/submit/erase_only.rs",
           "find": "!ops.is_empty() && every(ops)",
           "replace": "!ops.is_empty()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
+          "file": "rust/crates/query/src/submit/erase_only.rs",
           "function": "erases_only",
           "category": "postcondition not satisfied"
         }
@@ -56,14 +56,14 @@
       "defect": "Reports that every operation erases when the first non-erasure is found.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
+          "file": "rust/crates/query/src/submit/erase_only.rs",
           "find": "return false;",
           "replace": "return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
+          "file": "rust/crates/query/src/submit/erase_only.rs",
           "function": "every",
           "category": "postcondition not satisfied"
         }

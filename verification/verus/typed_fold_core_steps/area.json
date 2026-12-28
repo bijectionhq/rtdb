@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-core/src/erasure/mask.rs",
     "rust/crates/typed-model/src/filter.rs",
-    "rust/crates/typed-engine/src/judge.rs"
+    "rust/crates/query/src/judge.rs"
   ],
   "flags": [
     "--edition",
@@ -45,21 +45,21 @@
     "proof::filter_step::row_matches_predicate": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::erased_address_keyed": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::precedes_position_len_ok": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::decision_step::log_position_advance_ok": "rust/crates/typed-engine/src/judge/decision_step.rs",
-    "proof::decision_step::overlay_table_slices_source": "rust/crates/typed-engine/src/judge/decision_step.rs",
-    "proof::decision_step::overlay_define_clears_rows": "rust/crates/typed-engine/src/judge/decision_step.rs",
-    "proof::decision_step::overlay_searchable_refuses": "rust/crates/typed-engine/src/judge/decision_step.rs",
-    "proof::decision_step::guard_table_admitted": "rust/crates/typed-engine/src/judge/decision_step.rs",
-    "proof::decision_step::int64_column_verdict": "rust/crates/typed-engine/src/judge/decision_step.rs",
-    "proof::decision_step::unique_tuple_admitted": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::log_position_advance_ok": "rust/crates/query/src/judge/decision_step.rs",
+    "proof::decision_step::overlay_table_slices_source": "rust/crates/query/src/judge/decision_step.rs",
+    "proof::decision_step::overlay_define_clears_rows": "rust/crates/query/src/judge/decision_step.rs",
+    "proof::decision_step::overlay_searchable_refuses": "rust/crates/query/src/judge/decision_step.rs",
+    "proof::decision_step::guard_table_admitted": "rust/crates/query/src/judge/decision_step.rs",
+    "proof::decision_step::int64_column_verdict": "rust/crates/query/src/judge/decision_step.rs",
+    "proof::decision_step::unique_tuple_admitted": "rust/crates/query/src/judge/decision_step.rs",
     "proof::bound_step::own_table_of_name": "rust/crates/typed-model/src/bound/bound_step.rs",
-    "proof::decision_step::overlay_replace_reads_prior": "rust/crates/typed-engine/src/judge/decision_step.rs",
-    "proof::decision_step::removal_units_valid": "rust/crates/typed-engine/src/judge/decision_step.rs",
-    "proof::decision_step::folded_expiry_write_included": "rust/crates/typed-engine/src/judge/decision_step.rs",
-    "proof::decision_step::owner_counter_add_valid": "rust/crates/typed-engine/src/judge/decision_step.rs",
-    "proof::decision_step::owner_counter_settle_valid": "rust/crates/typed-engine/src/judge/decision_step.rs",
-    "proof::decision_step::set_global_key_valid": "rust/crates/typed-engine/src/judge/decision_step.rs",
-    "proof::decision_step::retract_args_valid": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::overlay_replace_reads_prior": "rust/crates/query/src/judge/decision_step.rs",
+    "proof::decision_step::removal_units_valid": "rust/crates/query/src/judge/decision_step.rs",
+    "proof::decision_step::folded_expiry_write_included": "rust/crates/query/src/judge/decision_step.rs",
+    "proof::decision_step::owner_counter_add_valid": "rust/crates/query/src/judge/decision_step.rs",
+    "proof::decision_step::owner_counter_settle_valid": "rust/crates/query/src/judge/decision_step.rs",
+    "proof::decision_step::set_global_key_valid": "rust/crates/query/src/judge/decision_step.rs",
+    "proof::decision_step::retract_args_valid": "rust/crates/query/src/judge/decision_step.rs",
     "proof::laws::held_and_applied_share_the_same_prefix": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::left_out_fill_clears_selected_tables": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::projection_modes_partition": "verification/verus/typed_fold_core_steps/laws.rs",
@@ -684,14 +684,14 @@
       "defect": "Admits log position 0 which has no predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "    new_pos >= current_pos && new_pos > 0\n}",
           "replace": "    new_pos >= current_pos\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "log_position_advance_ok",
           "category": "postcondition not satisfied"
         }
@@ -701,14 +701,14 @@
       "defect": "Reads predecessor slices for a freshly dropped/redefined table.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "} else if is_fresh_table {\n        OverlaySliceSource::FreshEmpty",
           "replace": "} else if is_fresh_table {\n        OverlaySliceSource::Predecessor"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "overlay_table_slices_source",
           "category": "postcondition not satisfied"
         }
@@ -718,14 +718,14 @@
       "defect": "Clears buffered overlay rows on an evolving table definition.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "pub fn overlay_define_clears_rows(evolves: bool) -> bool {\n    !evolves\n}",
           "replace": "pub fn overlay_define_clears_rows(evolves: bool) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "overlay_define_clears_rows",
           "category": "postcondition not satisfied"
         }
@@ -735,14 +735,14 @@
       "defect": "Ignores zero-direction vector in a live staged index.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "    staged_zero || active_zero\n}",
           "replace": "    active_zero\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "overlay_searchable_refuses",
           "category": "postcondition not satisfied"
         }
@@ -752,14 +752,14 @@
       "defect": "Admits a guard targeting an internal bound table.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "    !is_instant_series && !is_bound_table\n}",
           "replace": "    !is_instant_series\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "guard_table_admitted",
           "category": "postcondition not satisfied"
         }
@@ -769,14 +769,14 @@
       "defect": "Accepts a non-Int64 column as a counter column.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "} else {\n        ColumnTypeVerdict::CounterType",
           "replace": "} else {\n        ColumnTypeVerdict::Ok"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "int64_column_verdict",
           "category": "postcondition not satisfied"
         }
@@ -786,14 +786,14 @@
       "defect": "Admits tuple with mismatched column and value counts.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "    cols_len == vals_len && all_stored\n}",
           "replace": "    all_stored\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "unique_tuple_admitted",
           "category": "postcondition not satisfied"
         }
@@ -820,14 +820,14 @@
       "defect": "Reads prior slices even when replacing ValidTime::ALWAYS.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "pub fn overlay_replace_reads_prior(valid_is_always: bool) -> bool {\n    !valid_is_always\n}",
           "replace": "pub fn overlay_replace_reads_prior(valid_is_always: bool) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "overlay_replace_reads_prior",
           "category": "postcondition not satisfied"
         }
@@ -837,14 +837,14 @@
       "defect": "Admits removal carrying an empty or overlong unit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "    admitted_row_units && !any_bad_unit\n}",
           "replace": "    admitted_row_units\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "removal_units_valid",
           "category": "postcondition not satisfied"
         }
@@ -854,14 +854,14 @@
       "defect": "Includes non-visible erase in folded expiry rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "FoldWriteKind::Erase => ends_visible,",
           "replace": "FoldWriteKind::Erase => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "folded_expiry_write_included",
           "category": "postcondition not satisfied"
         }
@@ -871,14 +871,14 @@
       "defect": "Admits owner counter add at commit_time == window_end.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "    add_valid && commit_time < window_end\n}",
           "replace": "    add_valid && commit_time <= window_end\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "owner_counter_add_valid",
           "category": "postcondition not satisfied"
         }
@@ -888,14 +888,14 @@
       "defect": "Admits empty SetGlobal key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "    key_len >= 1 && key_len <= max_key_bytes\n}",
           "replace": "    key_len <= max_key_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "set_global_key_valid",
           "category": "postcondition not satisfied"
         }
@@ -905,14 +905,14 @@
       "defect": "Admits Retract on a table without valid time.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "    !instant_series\n        && valid_time\n        && place_len >= 1",
           "replace": "    !instant_series\n        && place_len >= 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "retract_args_valid",
           "category": "postcondition not satisfied"
         }
@@ -922,14 +922,14 @@
       "defect": "Admits a counter settlement alongside other operations.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "find": "    settlement_valid && ops_len == 1\n}",
           "replace": "    settlement_valid && ops_len >= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
           "function": "owner_counter_settle_valid",
           "category": "postcondition not satisfied"
         }

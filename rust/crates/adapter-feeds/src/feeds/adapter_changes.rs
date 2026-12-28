@@ -27,12 +27,11 @@ use rtdb_typed_model::{
     changes::{BeforeImages, CHANGE_WINDOW, Keep, KeyedSelection, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, change_before_images, erase_notice, FeedEnd, WhyEnded, feed_end, keep},
     interest::IndexedSelection, model::ValidTime,
 };
-use rtdb_typed_engine::{
+use rtdb_query::{
     changes::{IntervalErase, IntervalErases, PastRestore},
     interest::{IndexedChangeWindow, RegistryHistory, RegistrySnapshot, indexed_change_window},
-    storage::{FeedSpan, TypedChangeStream, TypedStoragePort},
+    changes::feed::{self, FeedSpan, TypedChangeStream},
 };
-use crate::HostedStorage;
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::{FeedHistory, recorded_position};
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
@@ -548,7 +547,7 @@ impl From<TouchPage> for AdapterChanges {
 }
 
 /// The typed change feed of one table that a hosted database serves from its persisted history.
-pub(crate) struct HostedFeed<'a> {
+struct HostedFeed<'a> {
     /// The head whose line the reader follows.
     home: &'a CapturedHead,
     storage: &'a DatabaseFiles,
@@ -575,7 +574,7 @@ struct OwnerFeed<'a> {
 }
 
 /// The time of the cursor and the version that the page may read through.
-pub(crate) struct ReadWindow { after_time: Timestamp, through: u64 }
+struct ReadWindow { after_time: Timestamp, through: u64 }
 
 impl TypedChangeStream for HostedFeed<'_> {
     type Window = ReadWindow;
@@ -615,7 +614,7 @@ impl TypedChangeStream for HostedFeed<'_> {
 
 impl HostedFeed<'_> {
     async fn read(self) -> Result<AdapterChanges> {
-        Ok(match HostedStorage::changes(self).await? {
+        Ok(match feed::page(self).await? {
             FeedSpan::Covered(page) => page.into(),
             FeedSpan::Restored(past) => past.into(),
             FeedSpan::Expired(ended) => ended.into(),

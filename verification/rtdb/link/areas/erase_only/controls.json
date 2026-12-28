@@ -1,7 +1,7 @@
 [
   {
     "name": "an_empty_request_erases",
-    "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
+    "file": "rust/crates/query/src/submit/erase_only.rs",
     "find": "{ names && erases }",
     "replace": "{ erases }",
     "theorem": "link_erasure"

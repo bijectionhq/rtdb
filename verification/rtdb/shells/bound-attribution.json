@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "submitted ordinals precede skips and exclude maintenance": "(?s)for\\s+\\(mutation,\\s+op\\)\\s+in\\s+ops\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+mutation_starts\\.push\\(\\(op,\\s+writes\\.len\\(\\)\\)\\);.*?let\\s+arm_end\\s+=\\s+writes\\.len\\(\\);\\s+let\\s+folded\\s+=\\s+folded_expiry\\(judged,\\s+&overlay,\\s+&writes\\)\\?;\\s+writes\\.extend\\(folded\\);.*?let\\s+ordered\\s+=\\s+bounds::OrderedWrites\\s+\\{\\s+writes:\\s+writes\\.get\\(\\.\\.arm_end\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?,\\s+mutation_starts:\\s+&mutation_starts,\\s+position,",
@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge/bounds.rs"
+        "rust/crates/query/src/judge/bounds.rs"
       ],
       "require": {
         "initial writes and submitted ordinals partition the bounds plan": "let\\s+first\\s+=\\s+self\\.mutation_starts\\.first\\(\\)\\.map_or\\(self\\.writes\\.len\\(\\),\\s+\\|entry\\|\\s+entry\\.1\\);\\s+let\\s+initial\\s+=\\s+self\\.writes\\.get\\(\\.\\.first\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s+plan\\.record\\(initial,\\s+false,\\s+0\\)\\?;\\s+self\\.seed_if_nonempty\\(&mut\\s+plan,\\s+initial\\)\\?;\\s+for\\s+\\(i,\\s+&\\(op,\\s+start\\)\\)\\s+in\\s+self\\.mutation_starts\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+let\\s+end\\s+=\\s+self\\.mutation_starts\\.get\\(i\\s+\\+\\s+1\\)\\.map_or\\(self\\.writes\\.len\\(\\),\\s+\\|entry\\|\\s+entry\\.1\\);\\s+let\\s+client\\s+=\\s+matches!\\(op,\\s+Mutation::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Mutation::AtomicAdd\\(_\\)\\s+\\|\\s+Mutation::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Mutation::Retract\\s+\\{\\s+\\.\\.\\s+\\}\\);\\s+let\\s+writes\\s+=\\s+self\\.writes\\.get\\(start\\.\\.end\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s+plan\\.record\\(writes,\\s+client,\\s+i\\)\\?;",
@@ -25,7 +25,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/bound/account.rs",
-        "rust/crates/typed-model/src/bound/ledger.rs", "rust/crates/typed-engine/src/bound/ledger.rs"
+        "rust/crates/typed-model/src/bound/ledger.rs", "rust/crates/query/src/bound/ledger.rs"
       ],
       "require": {
         "the parent's account and signed exposure use the verified sums (P11)": "let summed = exposure::granted\\(&self\\.blocks\\);[\\s\\S]*?let net = exposure::net\\(spent, &self\\.credits\\);"

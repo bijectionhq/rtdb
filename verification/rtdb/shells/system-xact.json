@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-engine/src/**/*.rs",
+        "rust/crates/query/src/**/*.rs",
         "rust/crates/typed-model/src/**/*.rs",
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/adapter-api/src/typed/**/*.rs"
@@ -53,7 +53,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/client_write.rs"
+        "rust/crates/query/src/client_write.rs"
       ],
       "require": {
         "a typed mutation checks its table owner and action before admission": "fn typed_may\\(table: &TableName, act: Act\\) -> bool \\{ step::typed_permission\\(owner\\(&table\\.schema, &table\\.name\\), act\\) \\}\\s*fn admits\\(op: &Mutation\\) -> bool \\{\\s*let table = match reach\\(op\\) \\{\\s*Reach::Table\\(table, act\\) => typed_may\\(table, act\\),"

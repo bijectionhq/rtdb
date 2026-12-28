@@ -5,6 +5,17 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod sections;
+mod bound;
+pub mod changes;
+pub mod client_write;
+pub mod erase;
+pub mod interest;
+pub mod judge;
+pub mod submit;
+pub mod witness_expiry;
+use rtdb_domain::liveness;
+#[cfg(test)]
+mod view;
 
 #[cfg(feature = "persisted")]
 use std::sync::Arc;

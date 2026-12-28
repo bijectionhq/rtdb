@@ -2,7 +2,7 @@
   "summary": "Whether any row can meet a condition. Predicate::unmet asks first_refused over the top-level conjuncts of a guard, and is_key for each key that one names. A refused condition selects no row, so its absence guard could never fail. A condition of which a row can meet every conjunct is never refused.",
   "caller_sources": [
     "rust/crates/typed-model/src/filter/operand.rs",
-    "rust/crates/typed-engine/src/judge.rs"
+    "rust/crates/query/src/judge.rs"
   ],
   "flags": [
     "--no-external-by-default"

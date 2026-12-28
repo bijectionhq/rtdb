@@ -280,7 +280,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/interest.rs",
-        "rust/crates/typed-engine/src/interest.rs"
+        "rust/crates/query/src/interest.rs"
       ],
       "require": {
         "positioned membership events read captured data destinations, never the registry place or an empty whole table": "(?s)let rows = positioned\\.then.*?match evidence\\.footprint\\(\\)\\.membership_destinations\\(\\) \\{\\s*Some\\(places\\) => selected\\.at\\(places\\),\\s*None => Some\\(selected\\),.*?Selection::of\\(Predicate \\{ filter, \\.\\.rows \\}, ChangeProjection::Full\\)",

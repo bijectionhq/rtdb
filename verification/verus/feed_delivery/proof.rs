@@ -17,7 +17,7 @@ mod replaced;
 #[path = "../../../rust/crates/typed-model/src/changes/told.rs"]
 mod told;
 
-#[path = "../../../rust/crates/typed-engine/src/changes/coverage.rs"]
+#[path = "../../../rust/crates/query/src/changes/coverage.rs"]
 mod coverage;
 
 #[path = "../../../rust/crates/typed-model/src/changes/scoped_number.rs"]
@@ -40,7 +40,7 @@ pub mod timestamp;
 pub mod position;
 
 extern crate self as rtdb_storage_encoding;
-extern crate self as rtdb_typed_engine;
+extern crate self as rtdb_query;
 extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
 #[path = "../../../rust/crates/typed-model/src/changes/writer_cursor.rs"]

@@ -9,7 +9,7 @@ use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, TotalBound, ValidTime, Value},
     submit::{DeleteValidTime, Instant, BoundContributors, BoundCrossing, AtomicAdd, Capacity, CapacityDisclosure, Mutation, PutRow, Refusal, Submit, Term, UnitVersion, Write},
 };
-use rtdb_typed_engine::judge::Resolution;
+use rtdb_query::judge::Resolution;
 
 use rtdb_domain::scope::DecisionScope;
 
@@ -554,9 +554,9 @@ fn a_put_after_an_erase_at_one_key_is_charged_beside_the_row_the_count_keeps() {
 /// The rows a resolution reads outside a submit.
 struct Stored<'v>(&'v View);
 
-impl rtdb_typed_engine::judge::StoredRows for Stored<'_> {
+impl rtdb_query::judge::StoredRows for Stored<'_> {
     fn versions(&self, table: &TableName, key: &[u8]) -> Result<std::borrow::Cow<'_, [Row]>, Refusal> {
-        rtdb_typed_engine::submit::Predecessor::versions(self.0, table, key)
+        rtdb_query::submit::Predecessor::versions(self.0, table, key)
     }
     fn time(&self) -> i64 { NOW }
 }
@@ -567,13 +567,13 @@ fn an_erase_no_submit_makes_settles_as_an_erase_by_unit_does() {
     let kept = kept_count(5);
     let row = Row { units: [b"unit/subject".to_vec()].into(), ..seat(b"a", 1) };
     let def = &kept.definitions[&seats()];
-    assert_eq!(rtdb_typed_engine::judge::settle_erased(&Stored(&kept), [(def, &row, &BTreeSet::new())]), Ok(Vec::new()));
+    assert_eq!(rtdb_query::judge::settle_erased(&Stored(&kept), [(def, &row, &BTreeSet::new())]), Ok(Vec::new()));
 
     let view = two_owners_for("amount");
     let def = &view.definitions[&seats()];
     let ended = [seat(b"x", 3), seat(b"y", 1)];
     let whole = BTreeSet::new();
-    let writes = rtdb_typed_engine::judge::settle_erased(&Stored(&view), ended.iter().map(|row| (def, row, &whole))).unwrap();
+    let writes = rtdb_query::judge::settle_erased(&Stored(&view), ended.iter().map(|row| (def, row, &whole))).unwrap();
     assert_eq!(moved(&writes).1[&0].spent, 0, "both rows' amounts leave the 4 spent at home");
 }
 
@@ -585,10 +585,10 @@ fn an_erased_row_without_its_amount_leaves_the_bound_charged() {
     let def = &view.definitions[&seats()];
     let (x, y) = (seat(b"x", 0), seat(b"y", 1));
     let (lost, whole) = (BTreeSet::from(["amount".to_owned()]), BTreeSet::from(["note".to_owned()]));
-    let writes = rtdb_typed_engine::judge::settle_erased(&Stored(&view), [(def, &x, &lost), (def, &y, &whole)]).unwrap();
+    let writes = rtdb_query::judge::settle_erased(&Stored(&view), [(def, &x, &lost), (def, &y, &whole)]).unwrap();
     assert_eq!(moved(&writes).1[&0].spent, 3, "the 3 of the first row stay charged");
-    assert_eq!(rtdb_typed_engine::judge::stays_charged(def, &lost).len(), 1);
-    assert!(rtdb_typed_engine::judge::stays_charged(def, &whole).is_empty());
+    assert_eq!(rtdb_query::judge::stays_charged(def, &lost).len(), 1);
+    assert!(rtdb_query::judge::stays_charged(def, &whole).is_empty());
 }
 
 /// The erase of a submit goes over a row that does not tell its amount or its group. No amount is guessed: the bound stays
@@ -1232,7 +1232,7 @@ fn an_erase_ends_the_charge_of_every_slice_it_reaches() {
     let held = committed_over(period(10), vec![during(b"a", 7, 200, 300), during(b"b", 3, 250, 400)]);
     let row = |id: &[u8], amount, from, to| Row { valid: ValidTime { from, to: Some(to) }, ..seat(id, amount) };
     let whole = BTreeSet::new();
-    let writes = rtdb_typed_engine::judge::settle_erased(&Stored(&held), [(&def, &row(b"a", 7, 200, 260), &whole), (&def, &row(b"a", 7, 260, 300), &whole)]).unwrap();
+    let writes = rtdb_query::judge::settle_erased(&Stored(&held), [(&def, &row(b"a", 7, 200, 260), &whole), (&def, &row(b"a", 7, 260, 300), &whole)]).unwrap();
     let mut next = View { rows: held.rows.clone(), definitions: held.definitions.clone(), ..View::default() };
     next.rows.remove(&(seats(), seat(b"a", 0).key()));
     assert_eq!(timeline(&after(next, &writes)), [(250, 3), (400, 0)]);

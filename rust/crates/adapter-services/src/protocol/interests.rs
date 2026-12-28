@@ -45,7 +45,7 @@ use std::{
 };
 
 use rtdb_typed_model::interest::{IndexedSelection, Selection};
-use rtdb_typed_engine::interest::PrefixRows;
+use rtdb_query::interest::PrefixRows;
 use rtdb_typed_model::changes::KeyedSelection;
 use rtdb_budget::memory::MemoryReservation;
 use bijection_effects::WallTime;

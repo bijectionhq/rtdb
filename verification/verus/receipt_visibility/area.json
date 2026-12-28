@@ -73,8 +73,8 @@
     "proof::retained::from_read": "rust/crates/tx/src/transact/receipts/retained.rs",
     "proof::retained::above_floor": "rust/crates/tx/src/transact/receipts/retained.rs",
     "proof::retained::publication": "rust/crates/tx/src/transact/receipts/retained.rs",
-    "proof::judge_step::same_commitment": "rust/crates/typed-engine/src/judge/judge_step.rs",
-    "proof::judge_step::decide_receipt": "rust/crates/typed-engine/src/judge/judge_step.rs",
+    "proof::judge_step::same_commitment": "rust/crates/query/src/judge/judge_step.rs",
+    "proof::judge_step::decide_receipt": "rust/crates/query/src/judge/judge_step.rs",
     "proof::delivery::deliver": "verification/verus/receipt_visibility/delivery.rs",
     "proof::delivery::retry_at": "verification/verus/receipt_visibility/delivery.rs",
     "proof::delivery::read": "verification/verus/receipt_visibility/delivery.rs",
@@ -576,14 +576,14 @@
       "defect": "A receipt answers a request that it did not decide.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
+          "file": "rust/crates/query/src/judge/judge_step.rs",
           "find": "    retained == Some(requested)\n",
           "replace": "    retained.is_some()\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
+          "file": "rust/crates/query/src/judge/judge_step.rs",
           "function": "same_commitment",
           "category": "postcondition not satisfied"
         }

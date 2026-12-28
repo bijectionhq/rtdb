@@ -366,7 +366,7 @@ fn require_fits(body: &rtdb_history::Entry) -> Result<()> {
 }
 
 /// Says of an erase that fits no record that it did nothing and that no setting changes that. A caller would otherwise repeat it.
-/// Only a batch of erases by unit is recorded in parts ([`rtdb_typed_engine::erase::parts`]).
+/// Only a batch of erases by unit is recorded in parts ([`rtdb_query::erase::parts`]).
 fn name_erase(mut refused: rtdb_value::error::Anomaly, erase: &ResolvedTransact) -> rtdb_value::error::Anomaly {
     if refused.code == rtdb_log::errors::RECORD_TOO_LARGE {
         refused.message = Some(format!(

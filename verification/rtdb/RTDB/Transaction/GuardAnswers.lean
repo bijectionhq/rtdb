@@ -27,7 +27,7 @@ A place set that a registry selects is resolved once, at the guard's basis, over
 valid time can select other places at the commit without a write, and no guard judges that. The definition of such a
 registry has no row expiry (`membership_columns`). A caller whose registry has valid time must cover that case itself.
 
-Rust: `rtdb_typed_engine::judge::guard_conflict`, `rtdb_tx` `adapter_resolve::{witness, predecessor}` and
+Rust: `rtdb_query::judge::guard_conflict`, `rtdb_tx` `adapter_resolve::{witness, predecessor}` and
 `DbHead::global_generation_at`. Positions are versions.
 -/
 

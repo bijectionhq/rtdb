@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed-model/src/submit.rs", "rust/crates/typed-engine/src/submit.rs"],
+      "paths": ["rust/crates/typed-model/src/submit.rs", "rust/crates/query/src/submit.rs"],
       "require": {
         "maintenance identities expire within history and at most one minute after the lower bound": "pub fn maintenance_key\\(\\s*lower: Timestamp, history: std::time::Duration, nonce: impl AsRef<\\[u8\\]>,\\s*\\) -> AnomalyResult<RetryIdentity> \\{\\s*let span = history\\.min\\(std::time::Duration::from_secs\\(60\\)\\)\\.as_micros\\(\\) as i64;\\s*RetryIdentity::bounded\\(Timestamp\\(lower\\.0\\.saturating_add\\(span\\)\\), nonce\\)\\s*\\}"
       }

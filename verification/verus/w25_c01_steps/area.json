@@ -5,7 +5,7 @@
     "rust/crates/fold-persisted/src/expiry_entries.rs",
     "rust/crates/fold-persisted/src/history/principal_revocations.rs",
     "rust/crates/typed-memory/src/memory/controls.rs",
-    "rust/crates/typed-engine/src/judge.rs"
+    "rust/crates/query/src/judge.rs"
   ],
   "flags": [
     "--edition",
@@ -50,8 +50,8 @@
     "proof::clock_step::register_of_clock": "rust/crates/typed-memory/src/memory/clock_step.rs",
     "proof::clock_step::may_fire": "rust/crates/typed-memory/src/memory/clock_step.rs",
     "proof::clock_step::published_at": "rust/crates/typed-memory/src/memory/clock_step.rs",
-    "proof::removals::expired_at": "rust/crates/typed-engine/src/judge/removals.rs",
-    "proof::removals::all_due": "rust/crates/typed-engine/src/judge/removals.rs",
+    "proof::removals::expired_at": "rust/crates/query/src/judge/removals.rs",
+    "proof::removals::all_due": "rust/crates/query/src/judge/removals.rs",
     "proof::laws::a_code_names_one_control": "verification/verus/w25_c01_steps/laws.rs",
     "proof::laws::only_the_first_observation_adds_a_row": "verification/verus/w25_c01_steps/laws.rs",
     "proof::laws::no_principal_stands_before_itself": "verification/verus/w25_c01_steps/laws.rs",
@@ -659,14 +659,14 @@
       "defect": "Folds a live row as an expired one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals.rs",
+          "file": "rust/crates/query/src/judge/removals.rs",
           "find": "Some(end) => if end <= now { Some(end) } else { None },",
           "replace": "Some(end) => Some(end),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals.rs",
+          "file": "rust/crates/query/src/judge/removals.rs",
           "function": "expired_at",
           "category": "postcondition not satisfied"
         }
@@ -676,14 +676,14 @@
       "defect": "Takes an entry before its time.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals.rs",
+          "file": "rust/crates/query/src/judge/removals.rs",
           "find": "        if deadlines[next] > now { return false; }",
           "replace": "        if deadlines[next] > now { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/removals.rs",
+          "file": "rust/crates/query/src/judge/removals.rs",
           "function": "all_due",
           "category": "postcondition not satisfied"
         }

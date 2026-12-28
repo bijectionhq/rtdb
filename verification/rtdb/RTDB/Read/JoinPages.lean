@@ -25,9 +25,9 @@ The pages of a spatial join, of a nearest join and of a list of instant series.
   whole read. A stop at a hit that only ties with the edge can lose it (`a_stop_at_a_tie_loses_a_hit`).
 * `a_finished_series`: the samples of every selected series come once, in the order of the series and then of time.
 
-Rust refinement: `rtdb_typed_engine::text::RankedText::take_chunk` and `query::ranked::RankedWindow::beyond_page` for the early stop,
+Rust refinement: `rtdb_query::sections::text::RankedText::take_chunk` and `query::ranked::RankedWindow::beyond_page` for the early stop,
 with Verus area `text_chunk` for how far the hits are ordered; that a selection leaves the least remaining hit first is a
-premise on the standard library. `rtdb_typed_engine::query::SpatialProbe::widen` for the rings, with Verus and link area `leaf_cover` for
+premise on the standard library. `rtdb_query::sections::query::SpatialProbe::widen` for the rings, with Verus and link area `leaf_cover` for
 the leaves that each one seeks and for the test that settles the page; `rtdb_typed_model::read::{join_answer, nearest_answer}`, `query::ranked::RankedPosition` and
 `RankOrder::compare_position`, `read::series::select`. Premises, by reading: the order of positions is strict, since a
 page refuses two hits with one position; each right read is the ranked read of its left row at the cut of the join; and

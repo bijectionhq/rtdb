@@ -8,7 +8,7 @@ pub mod database;
 #[path = "../../../rust/crates/value/src/valid_time.rs"]
 pub mod valid_time;
 
-#[path = "../../../rust/crates/typed-engine/src/judge/judge_step.rs"]
+#[path = "../../../rust/crates/query/src/judge/judge_step.rs"]
 mod production;
 
 #[path = "../../../rust/crates/typed-model/src/filter/instants.rs"]
@@ -16,7 +16,7 @@ mod instants;
 
 mod judge { pub(crate) use crate::production as judge_step; }
 mod filter { pub(crate) use crate::instants; }
-#[path = "../../../rust/crates/typed-engine/src/judge/unchanged.rs"]
+#[path = "../../../rust/crates/query/src/judge/unchanged.rs"]
 mod unchanged;
 
 extern crate self as rtdb_storage_encoding;
@@ -42,7 +42,7 @@ mod window_step;
 mod window;
 #[path = "../../../rust/crates/typed-model/src/submit/erasure.rs"]
 mod erasure;
-#[path = "../../../rust/crates/typed-engine/src/submit/distinct.rs"]
+#[path = "../../../rust/crates/query/src/submit/distinct.rs"]
 mod distinct;
 #[path = "../../../rust/crates/typed-model/src/bound/exposure.rs"]
 mod exposure;
@@ -51,25 +51,25 @@ mod bound { pub(crate) use crate::exposure; }
 mod pool;
 #[path = "../../../rust/crates/typed-model/src/bound/timeline/span.rs"]
 mod span;
-#[path = "../../../rust/crates/typed-engine/src/judge/bounds/prefix.rs"]
+#[path = "../../../rust/crates/query/src/judge/bounds/prefix.rs"]
 mod prefix;
-#[path = "../../../rust/crates/typed-engine/src/judge/unique.rs"]
+#[path = "../../../rust/crates/query/src/judge/unique.rs"]
 mod unique;
-#[path = "../../../rust/crates/typed-engine/src/judge/evidence.rs"]
+#[path = "../../../rust/crates/query/src/judge/evidence.rs"]
 mod evidence;
-#[path = "../../../rust/crates/typed-engine/src/judge/guard_reads.rs"]
+#[path = "../../../rust/crates/query/src/judge/guard_reads.rs"]
 mod guard_reads;
-#[path = "../../../rust/crates/typed-engine/src/judge/unique_read.rs"]
+#[path = "../../../rust/crates/query/src/judge/unique_read.rs"]
 mod unique_read;
-#[path = "../../../rust/crates/typed-engine/src/judge/bounds/debits.rs"]
+#[path = "../../../rust/crates/query/src/judge/bounds/debits.rs"]
 mod debits;
-#[path = "../../../rust/crates/typed-engine/src/judge/bounds/rows.rs"]
+#[path = "../../../rust/crates/query/src/judge/bounds/rows.rs"]
 mod rows;
-#[path = "../../../rust/crates/typed-engine/src/judge/bounds/charges.rs"]
+#[path = "../../../rust/crates/query/src/judge/bounds/charges.rs"]
 mod charges;
-#[path = "../../../rust/crates/typed-engine/src/judge/bounds/shifts.rs"]
+#[path = "../../../rust/crates/query/src/judge/bounds/shifts.rs"]
 mod shifts;
-#[path = "../../../rust/crates/typed-engine/src/judge/bounds/verdict.rs"]
+#[path = "../../../rust/crates/query/src/judge/bounds/verdict.rs"]
 mod verdict;
 mod submit {
     pub(crate) use crate::distinct;

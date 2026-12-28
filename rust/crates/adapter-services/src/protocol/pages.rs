@@ -22,7 +22,7 @@ use rtdb_typed_model::changes::{
     ChangeAction, ChangeGroup, ChangeLimits, FeedEnd, KeyedSelection, LeftOut, Replaced, RowChange,
     WriterChangeCursor, group_limit, owed, retain_latest_rows,
 };
-use rtdb_typed_engine::changes::PastRestore;
+use rtdb_query::changes::PastRestore;
 use rtdb_typed_model::model::{Defined, Row, TableName};
 use rtdb_typed_model::interest::ChangeProjection;
 use rtdb_typed_model::read::TypedAnswer;
@@ -1736,7 +1736,7 @@ mod tests {
 
     #[tokio::test]
     async fn latest_family_rows_share_a_cursor_with_ordinary_interests() {
-        use rtdb_typed_engine::interest::PrefixRows;
+        use rtdb_query::interest::PrefixRows;
         use rtdb_adapter_feeds::feeds::AdapterTouch;
         use rtdb_value::time::Interval;
 

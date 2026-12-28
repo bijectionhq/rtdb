@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-engine/src/submit.rs"
+        "rust/crates/typed-model/src/submit.rs", "rust/crates/query/src/submit.rs"
       ],
       "require": {
         "a receipt key comes from the retry key's own derivation": "retry_key\\.receipt\\(b\"rtdb\\.adapter\\.v1\\.submit\\\\0\",\\s+principal\\)"

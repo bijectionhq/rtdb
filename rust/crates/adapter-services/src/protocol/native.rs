@@ -252,7 +252,7 @@ pub(crate) fn submit_rights(plan: &WritePlan) -> RightSet {
 fn submit_use(plan: &WritePlan) -> WriteUse {
     typed_rights::typed_use(
         erasure::any_erase(&plan.ops),
-        rtdb_typed_engine::submit::erases_only(&plan.ops),
+        rtdb_query::submit::erases_only(&plan.ops),
         plan.guards.is_empty().then(|| tx::reads_rows(&plan.ops)),
     )
 }
@@ -569,7 +569,7 @@ mod tests {
         assert_eq!(incarnation, None);
         assert_eq!(ordered.database_id, log.bytes());
         assert_eq!(ordered.retry_key, RetryIdentity::perpetual([8; 16]).unwrap());
-        assert!(rtdb_typed_engine::submit::erases_only(&ordered.ops));
+        assert!(rtdb_query::submit::erases_only(&ordered.ops));
 
         let oversized = DecodedSubmit::decode(&request, tx::SUBMIT_BATCH.max_bytes as usize + 1, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         assert!(oversized.order.is_none());

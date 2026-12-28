@@ -8,7 +8,7 @@
     "rust/crates/geometry/src/trajectory/simplify.rs",
     "rust/crates/identity/src/network_caps/cell.rs",
     "rust/crates/writer/src/pipeline/fork/boundary.rs",
-    "rust/crates/typed-engine/src/judge/bounds.rs"
+    "rust/crates/query/src/judge/bounds.rs"
   ],
   "flags": [
     "--edition",
@@ -60,18 +60,18 @@
     "proof::boundary_step::reader_floor": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
     "proof::boundary_step::checkpoint_agrees": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
     "proof::boundary_step::cut_covers": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-    "proof::moved::Moved::read": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
-    "proof::moved::Moved::parent": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
-    "proof::moved::Moved::blocks": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
-    "proof::moved::Moved::is_parent_moved": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
-    "proof::moved::Moved::read_parent": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
-    "proof::moved::Moved::read_block": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
-    "proof::moved::Moved::move_parent": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
-    "proof::moved::Moved::move_block": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
-    "proof::moved::Moved::settle_block": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
-    "proof::moved::Moved::written": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
-    "proof::moved::Moved::ended": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
-    "proof::moved::is_same": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::read": "rust/crates/query/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::parent": "rust/crates/query/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::blocks": "rust/crates/query/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::is_parent_moved": "rust/crates/query/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::read_parent": "rust/crates/query/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::read_block": "rust/crates/query/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::move_parent": "rust/crates/query/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::move_block": "rust/crates/query/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::settle_block": "rust/crates/query/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::written": "rust/crates/query/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::ended": "rust/crates/query/src/judge/bounds/moved.rs",
+    "proof::moved::is_same": "rust/crates/query/src/judge/bounds/moved.rs",
     "proof::laws::a_replay_authorizes_nothing_fresh": "verification/verus/w22_c06_steps/laws.rs",
     "proof::laws::a_charge_ignores_the_order_of_guards": "verification/verus/w22_c06_steps/laws.rs",
     "proof::laws::erases_are_never_uncharged": "verification/verus/w22_c06_steps/laws.rs",
@@ -543,14 +543,14 @@
       "defect": "Reads a stored block over the one that the judge moved.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "find": "if !self.blocks.contains_key(&owner) { self.blocks.insert(owner, block); }",
           "replace": "self.blocks.insert(owner, block);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "function": "read_block",
           "category": "postcondition not satisfied"
         }
@@ -560,14 +560,14 @@
       "defect": "Moves a block and does not write it back.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "find": "        self.blocks.insert(owner, block);\n        self.moved.insert(owner);\n",
           "replace": "        self.blocks.insert(owner, block);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "function": "move_block",
           "category": "postcondition not satisfied"
         }
@@ -577,14 +577,14 @@
       "defect": "Takes two blocks with different leases for one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "find": " && a.lease_until == b.lease_until",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "function": "is_same",
           "category": "postcondition not satisfied"
         }
@@ -594,14 +594,14 @@
       "defect": "Settles a changed block and does not write it back.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "find": "        if !stays { self.moved.insert(owner); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "function": "settle_block",
           "category": "postcondition not satisfied"
         }
@@ -611,14 +611,14 @@
       "defect": "Leaves the one listed block behind when its account ends.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "find": "        let mut out = BTreeSet::new();",
           "replace": "        if listed.len() == 1 { return BTreeSet::new(); }\n        let mut out = BTreeSet::new();"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "function": "ended",
           "category": "postcondition not satisfied"
         }
@@ -628,14 +628,14 @@
       "defect": "Writes no moved block back.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "find": "        out\n    }\n\n    /// The owners whose",
           "replace": "        Vec::new()\n    }\n\n    /// The owners whose"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "function": "written",
           "category": "postcondition not satisfied"
         }
@@ -645,14 +645,14 @@
       "defect": "Says of no parent that it moved.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "find": "fn is_parent_moved(&self) -> bool { self.parent_moved }",
           "replace": "fn is_parent_moved(&self) -> bool { false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "function": "is_parent_moved",
           "category": "postcondition not satisfied"
         }
@@ -662,14 +662,14 @@
       "defect": "Gives no parent out.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "find": "{ self.parent.as_ref() }",
           "replace": "{ None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "function": "parent",
           "category": "postcondition not satisfied"
         }
@@ -679,14 +679,14 @@
       "defect": "Reads a stored parent over the one that the judge moved.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "find": "if self.parent.is_none() { self.parent = Some(parent); }",
           "replace": "self.parent = Some(parent);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "function": "read_parent",
           "category": "postcondition not satisfied"
         }
@@ -696,14 +696,14 @@
       "defect": "Moves the parent and does not mark it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "find": "        self.parent_moved = true;\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "function": "move_parent",
           "category": "postcondition not satisfied"
         }
@@ -713,14 +713,14 @@
       "defect": "Marks a parent as moved that was only read.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "find": "Self { parent, parent_moved: false, blocks, moved: BTreeSet::new() }",
           "replace": "Self { parent_moved: parent.is_some(), parent, blocks, moved: BTreeSet::new() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "function": "read",
           "category": "postcondition not satisfied"
         }
@@ -730,14 +730,14 @@
       "defect": "The contract promises a different map from the blocks held.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "find": "out@ == self.held()",
           "replace": "out@ != self.held()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
+          "file": "rust/crates/query/src/judge/bounds/moved.rs",
           "function": "blocks",
           "category": "postcondition not satisfied"
         }

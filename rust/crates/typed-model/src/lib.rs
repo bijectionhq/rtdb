@@ -2,7 +2,7 @@
 //!
 //! A client, a catalog and an index fold name these values and the pure decisions over them.
 //! The planner and shared folds work on disclosed inputs.
-//! `rtdb-typed-engine` judges writes and the query engine evaluates sections.
+//! `rtdb-query` judges writes and evaluates sections.
 //!
 //! The proof harnesses that mount the modules listed under `areas_only` set `typed_area`.
 //! Their contracts use the harness types. Cargo Verus checks the rest of the crate with the full types.

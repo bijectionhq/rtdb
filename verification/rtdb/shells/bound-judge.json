@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-model/src/bound.rs", "rust/crates/typed-engine/src/bound.rs"
+        "rust/crates/typed-model/src/bound.rs", "rust/crates/query/src/bound.rs"
       ],
       "require": {
         "a group's key keeps its table, index and the verified bytes of its typed scope (P11)": "(?s)bound\\.scope\\.iter\\(\\)\\.map\\(\\|name\\|\\s+match\\s+name\\.as_str\\(\\)\\s+\\{\\s+KEY_PREFIX\\s+=>\\s+Value::Binary\\(row\\.key\\.prefix\\.clone\\(\\)\\),\\s+name\\s+=>\\s+row\\.columns\\.get\\(name\\)\\.cloned\\(\\)\\.unwrap_or\\(Value::Null\\),\\s+\\}\\)\\.collect\\(\\).*?Some\\(Self\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+index:\\s+index\\.to_owned\\(\\),\\s+scope:\\s+scope_bytes\\(&scope_values\\(bound,\\s+row\\)\\)\\?\\s+\\}\\).*?scope::bytes\\(values,\\s+&\\|value:\\s+&crate::model::F64\\|\\s+value\\.0\\.to_bits\\(\\)\\)"
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "unique conditions require database read access before counting holders": "if\\s+!admits_tuple\\(&def,\\s+columns,\\s+values\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+let\\s+prefix\\s+=\\s+rtdb_typed_model::seek::ordered_tuple_key\\(place,\\s+values\\)\\.ok_or_else\\(invalid\\)\\?;\\s+overlay\\.view\\.visibility\\.require_read\\(\\)\\.map_err\\(\\|_\\|\\s+Refusal::ConstraintAboveWriter\\)\\?;\\s+let\\s+count\\s+=\\s+if\\s+overlay\\.fresh\\.contains\\(table\\)\\s+\\{\\s+0\\s+\\}\\s+else\\s+\\{\\s+overlay\\.view\\.view\\.unique_holders\\(&UniqueRead\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+projection,\\s+prefix:\\s+prefix\\.clone\\(\\),\\s+time:\\s+Timestamp\\(time\\),\\s+sliced\\s+\\}\\)\\?\\s+\\};\\s+let\\s+once\\s+=\\s+evidence::holds_once\\(count,\\s+changed\\.of_tuple\\(table,\\s+columns,\\s+&prefix\\)\\?\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s+if\\s+!once\\s+\\{\\s+return\\s+Err\\(Refusal::Duplicate\\s+\\{",
@@ -47,11 +47,11 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs",
-        "rust/crates/typed-engine/src/judge/bounds.rs",
-        "rust/crates/typed-model/src/bound.rs", "rust/crates/typed-engine/src/bound.rs",
+        "rust/crates/query/src/judge.rs",
+        "rust/crates/query/src/judge/bounds.rs",
+        "rust/crates/typed-model/src/bound.rs", "rust/crates/query/src/bound.rs",
         "rust/crates/typed-model/src/model.rs",
-        "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-engine/src/submit.rs"
+        "rust/crates/typed-model/src/submit.rs", "rust/crates/query/src/submit.rs"
       ],
       "require": {
         "a write that changes a bounded total is judged against its bound at the commit, in the same batch (SHARD-v2 R59, R45)": "let\\s+ordered\\s+=\\s+bounds::OrderedWrites\\s+\\{\\s+writes:\\s+writes\\.get\\(\\.\\.arm_end\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?,\\s+mutation_starts:\\s+&mutation_starts,\\s+position,\\s+seed:\\s+submit\\.bound_seed\\(\\),\\s+removes_for_good:\\s+submit\\.sweep_entries\\(\\)\\.is_some\\(\\)\\s+\\|\\|\\s+ops\\.iter\\(\\)\\.any\\(\\|op\\|\\s+op\\.answers\\(Ask::Erase\\)\\),\\s+\\};\\s+let\\s+bounded\\s+=\\s+match\\s+bounds::spend\\(judged,\\s+&ordered,\\s+reclaims\\)\\s+\\{\\s+Ok\\(bounds::Spend::Writes\\(bounded\\)\\)\\s+=>\\s+bounded,\\s+Ok\\(bounds::Spend::Refused\\(cause\\)\\)\\s+=>\\s+return\\s+Ok\\(BatchOutcome::Refused\\(cause\\)\\),\\s+Err\\(cause\\)\\s+=>\\s+return\\s+Err\\(cause\\),\\s+\\};\\s+writes\\.extend\\(bounded\\);\\s+Ok\\(BatchOutcome::Writes\\s+\\{\\s+writes,\\s+adds,\\s+erasures,\\s+rows_owed,",
@@ -111,7 +111,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/bound/account.rs",
-        "rust/crates/typed-model/src/bound/ledger.rs", "rust/crates/typed-engine/src/bound/ledger.rs"
+        "rust/crates/typed-model/src/bound/ledger.rs", "rust/crates/query/src/bound/ledger.rs"
       ],
       "require": {
         "the debt-permitted ledger branch settles and lapses headroom after the reclaim (P11, R59)": "match past \\{\\s*PastFull::Refuse => refusal\\(&parent, &block, add\\)\\.map_or\\(Judged::Unrepresentable, Judged::Refused\\),\\s*PastFull::Owe => \\{\\s*if !parent\\.owe\\(owner, &mut block, add\\) \\{ return Judged::Unrepresentable; \\}\\s*others\\.values_mut\\(\\)\\.for_each\\(\\|other\\| other\\.lapse\\(i64::MIN\\)\\);\\s*Judged::Owed \\{ bound: parent, block, others \\}",
@@ -122,8 +122,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/bound.rs", "rust/crates/typed-engine/src/bound.rs",
-        "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-engine/src/submit.rs",
+        "rust/crates/typed-model/src/bound.rs", "rust/crates/query/src/bound.rs",
+        "rust/crates/typed-model/src/submit.rs", "rust/crates/query/src/submit.rs",
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "forbid": {
@@ -141,7 +141,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/bound/ledger.rs", "rust/crates/typed-engine/src/bound/ledger.rs"
+        "rust/crates/typed-model/src/bound/ledger.rs", "rust/crates/query/src/bound/ledger.rs"
       ],
       "require": {
         "Exact settlement lapses only the complete set of native blocks": "(?s)pub fn enter_exact\\(&mut self, blocks: &mut BTreeMap<u64, BlockRow>\\) -> Result<\\(\\), Missing> \\{\\s*let owners: Vec<_> = self\\.owners\\(\\)\\.filter\\(\\|owner\\| !blocks\\.contains_key\\(owner\\)\\)\\.collect\\(\\);\\s*if !owners\\.is_empty\\(\\) \\{\\s*return Err\\(Missing \\{ owners \\}\\);\\s*\\}\\s*for \\(&owner, block\\) in blocks \\{\\s*self\\.fold\\(owner, block\\);\\s*block\\.lapse\\(i64::MIN\\);\\s*\\}\\s*self\\.mode = Mode::Exact;\\s*Ok\\(\\(\\)\\)\\s*\\}"
@@ -167,7 +167,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/client_write.rs"
+        "rust/crates/query/src/client_write.rs"
       ],
       "require": {
         "only the writer's own page seeds a bound, alone in its submission (P11)": "let\\s+page\\s+=\\s+step::maintenance_step\\(\\s+submit\\.sweep_entries\\(\\)\\.is_some\\(\\),\\s+submit\\.bound_reclaim\\(\\)\\.is_some\\(\\),\\s+submit\\.bound_seed\\(\\)\\.is_some\\(\\),\\s+submit\\.index_activation\\(\\)\\.is_some\\(\\),\\s+\\);\\s*if !may_maintain\\(principal == SWEEP_PRINCIPAL, page\\)\\s*&& let Some\\(mutation\\) = submit\\.all_ops\\(\\)\\.position\\(\\|op\\| matches!\\(reach\\(op\\), Reach::Maintenance\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);",

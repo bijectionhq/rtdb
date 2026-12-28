@@ -7,7 +7,7 @@ use super::*;
 use super::{basis_held, live_verdict::{self, Observed, Verdict}, witness_line};
 use rtdb_index_witness::{touch::{Asked, touches}, witness::{KeptCount as KeptSummaryCount, ReadPlaces}};
 use rtdb_typed_model::{changes::{prior_images}, model::ValidTime};
-use rtdb_typed_engine::judge::woken::{self, first_woken};
+use rtdb_query::judge::woken::{self, first_woken};
 use rtdb_fold_core::erasure::{ErasedIids, RowBoundaries};
 use crate::transact::ended_labels::slice;
 
@@ -979,7 +979,7 @@ impl WitnessRead<'_, '_> {
         let mut matcher = witness.footprint().matcher(use_as);
         for (writes, _) in commits.values() { let _ = matcher.commit(writes, |_, _| true); }
         Ok(rows.into_iter().find_map(|(_, row)| {
-            rtdb_typed_engine::witness_expiry::ends_answer(witness.footprint(), &mut matcher, defined, generation, row, latest)
+            rtdb_query::witness_expiry::ends_answer(witness.footprint(), &mut matcher, defined, generation, row, latest)
         }))
     }
 }

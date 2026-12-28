@@ -4,13 +4,13 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_fold_persisted::persisted::ReceiptVersion;
-use rtdb_typed_engine::judge::judge_step::{decide_receipt, ReceiptState, ReceiptStep};
+use rtdb_query::judge::judge_step::{decide_receipt, ReceiptState, ReceiptStep};
 use rtdb_storage_encoding::id::Place;
 use rtdb_domain::retry_identity::same_slot;
 use rtdb_value::timestamp::Timestamp;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_typed_engine::judge::judge_step::agrees;
+use rtdb_query::judge::judge_step::agrees;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

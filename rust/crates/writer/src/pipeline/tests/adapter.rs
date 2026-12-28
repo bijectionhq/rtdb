@@ -3468,7 +3468,7 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
     let pipeline = crate::WriterHandle::new(writer);
 
     let enqueue = |request| {
-        let work = rtdb_typed_engine::submit::SubmitWork::default();
+        let work = rtdb_query::submit::SubmitWork::default();
         let ((write, origin), reply) = queued_submit(epoch, request);
         ((write.with_submit_work(Some(work.clone())), origin), reply, work)
     };

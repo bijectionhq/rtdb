@@ -31,7 +31,7 @@ Live, speculative and sealed point reads carry this maximum even when the row is
 Read preserves the maximum collected before a refusal, in-band or in the typed gRPC status, independently of optional work reporting.
 An empty read set has an explicit zero maximum.
 
-Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-typed-engine`, `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
+Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
 ## Query dependencies
 
@@ -300,23 +300,21 @@ Erasure status uses the writer's erasure grant and recovery certificates use unr
 Only the authenticated pool can label a result released by the directory or erasure writer.
 Row and recovery replies still require their keeper witness at ingress.
 
-## Storage port
+## Section reads and change feeds
 
-`TypedStoragePort` in `rtdb_typed_engine::storage` is the one way from a store to the evaluation of a typed read, the redemption of a recorded count and a change feed page.
-The embedded `MemoryStorage` implements it over retained memory, and the hosted `HostedStorage` in `rtdb-adapter-feeds` implements it over persisted pages.
+The read adapter calls `rtdb_query::sections::batch::evaluate` or `redeem` on its captured sections.
+The feed adapter supplies the history window and events to `rtdb_query::changes::feed::page`.
 A read names its cut, scope, erasures, incarnation, page bound and recording in one `TypedBatch`.
-The port offers each query without families and memberships to `TypedReadView::direct`, where a store may answer from an index or a layout that only it has.
+The evaluator offers each query without families and memberships to `TypedReadView::direct`, where a store may answer from an index or a layout that only it has.
 Every other query of the batch goes to one shared evaluation.
-The port joins both in request order and accounts for the finished queries of a refused batch.
-Persisted pages answer directly from covering indexes and from the columns of the primary order, and embedded memory leaves every query to the shared evaluation.
-Both stores build the Arrow columns of answered rows with `rtdb_typed_model::read::arrow_rows`.
-Only the hosted store also reads the physical encodings of persisted cells, which embedded memory never holds.
+The evaluator joins both in request order and accounts for the finished queries of a refused batch.
+Persisted pages answer directly from covering indexes and from the columns of the primary order.
+The evaluator builds the Arrow columns of answered rows with `rtdb_typed_model::read::arrow_rows`.
 
 A change feed page asks `TypedChangeStream` for its window, then for the events of the window.
 Its page is the events, the cap of a restore that undid the interval of the cursor, or the end of an expired feed.
 A store that meets an erase which no event can tell gives no page, and the port ends that feed in the same way for each store.
 A hosted feed reads one head, the signed receipts of a key range, or one owner of a placed table, and each is a source of the same `HostedFeed`.
-A feed over retained memory never waits, so the synchronous embedded calls take its page at once.
 
 ## Scope and invariants
 
@@ -1655,7 +1653,7 @@ Canceled attempts and other evaluation paths can lack an event.
 The optional replica flag describes the successful service route only when observed.
 Live Changes reads each interest under the scope of its own admitted chain, including after renewal.
 A read of an archive and a sealed range use the request's scope and re-confirm it with the hold before delivering.
-An indexed sealed range runs a registry window through `rtdb_typed_engine::interest::indexed_change_window`, shared by the durable reader and `MemoryDatabase::sealed_indexed_changes`.
+An indexed sealed range runs a registry window through `rtdb_query::interest::indexed_change_window`, shared by the durable reader and `MemoryDatabase::sealed_indexed_changes`.
 At each complete cut it opens the scoped, erasure-masked membership ranges with the same resolver as indexed reads and live interest registration.
 It compares the ordered admitted member stream of every selector and deduplicates the captured row destinations for projection.
 The probe covers at most 64 further complete positions under the request's read admission.
@@ -1679,7 +1677,7 @@ The typed engine owns query planning, scoring, and continuations.
 Rows, counts, and row aggregates whose predicate requires a unit seek the member unit index and hydrate only the named row keys.
 This plan also supplies the erasure dependencies of a recorded answer, including in a batch with a broader query of the same table.
 
-`rtdb-typed-memory` supplies in-memory row histories and signed sections through the section source defined by `rtdb-typed-engine`.
+`rtdb-typed-memory` supplies in-memory row histories and signed sections through the section source defined by `rtdb-query`.
 Each retained table generation maintains an ordered unit-digest to row-key index alongside its histories.
 A unit lookup seeks the digest range and resolves the erasure mask on the named rows at that cut.
 It searches vectors exactly because it has no learned router.
@@ -2064,7 +2062,7 @@ suspended writer uses `suspended_page` with its lower clock bound. A retained
 terminal can only report the frozen fired set. The host enforces the retention
 hold and supplies its writer identity and tickets.
 
-Both execution profiles use `rtdb_typed_engine::pending::PendingScope`. Embedded has
+Embedded has
 one owner, Home. Rows use their row coordinates and must have a live winning put admitted by the reader and
 the family mask. The same selection of visible rows governs `next_deadline_for`.
 A page discloses at most 128 events, defaults to 64 and checks one additional

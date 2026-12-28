@@ -1,7 +1,7 @@
 {
   "summary": "Which registry positions a change read compares, one behind the other, and when a feed has told every commit through the one that ended it. Read, not proved: the capture of a snapshot and the digest that stands for its members.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/interest.rs"
+    "rust/crates/query/src/interest.rs"
   ],
   "flags": [
     "--edition",

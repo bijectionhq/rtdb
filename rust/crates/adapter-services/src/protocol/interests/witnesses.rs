@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_adapter_feeds::read_progress::{FeedActivity, FeedTouch, FeedWatch, WatchChange};
 use bijection_effects::WallTime;
-use rtdb_typed_engine::interest::WitnessInterest;
+use rtdb_query::interest::WitnessInterest;
 use rtdb_storage_encoding::id::Iid;
 use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
 

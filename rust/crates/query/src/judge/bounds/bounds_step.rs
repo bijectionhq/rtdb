@@ -4,7 +4,7 @@
 //! filtering, debit authority checks, exact-reclaim close prechecks, credit-netting
 //! transitions, lease retention, reclamation eligibility, and timeline full-denial detection.
 //!
-//! `verification/verus/w10_qqt_steps` mounts this file and `rust/crates/typed-engine` verifies it in place.
+//! `verification/verus/w10_qqt_steps` mounts this file and `rust/crates/query` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 

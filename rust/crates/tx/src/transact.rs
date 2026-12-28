@@ -74,7 +74,7 @@ mod stated;
 pub(crate) mod decide;
 pub(crate) mod entry;
 mod dated_work;
-use rtdb_typed_engine::erase::dated_work::DatedUnitAdmission;
+use rtdb_query::erase::dated_work::DatedUnitAdmission;
 pub(crate) use entry::has_trust_batch;
 pub use entry::{EntryBatch, Metadata, MetadataSections, is_trust_only_entry, trust_only_entry};
 pub mod db_writer;

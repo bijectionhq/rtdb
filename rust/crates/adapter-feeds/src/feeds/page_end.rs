@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_engine::changes::Reach;
+use rtdb_query::changes::Reach;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

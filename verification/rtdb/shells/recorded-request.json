@@ -118,7 +118,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/query/src/judge.rs"
       ],
       "require": {
         "an arm's closed units are judged before the bounds it spends from": "for\\s+write\\s+in\\s+emitted\\s+\\{[\\s\\S]*?unerased\\(view,\\s+\\&closing,\\s+\\&write,\\s+mutation\\)\\?;[\\s\\S]*?let\\s+bounded\\s+=\\s+match\\s+bounds::spend\\(judged,\\s+\\&ordered,\\s+reclaims\\)\\s+\\{"

@@ -1,6 +1,6 @@
 //! By what a replayed page of a spatial read goes on after its cursor.
 //!
-//! `verification/verus/w40_c04_steps` mounts this file and `rust/crates/typed-engine` verifies it in place.
+//! `verification/verus/w40_c04_steps` mounts this file and `rust/crates/query` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

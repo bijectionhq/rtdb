@@ -4,7 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod judgment_step;
 
-use rtdb_typed_engine::client_write::{self, Admitted};
+use rtdb_query::client_write::{self, Admitted};
 use super::super::AdapterSubmission;
 use rtdb_storage_encoding::coord::HOME_OWNER;
 use super::super::decide::author::Author;

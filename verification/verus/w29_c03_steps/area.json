@@ -1,10 +1,9 @@
 {
-  "summary": "Which transitions a rebuilt writer register takes back, which deadline edits a judge admits, which change of a child a parent starts and how it ends, and which proof of a ranked read a query is refused.",
+  "summary": "Which deadline edits a judge admits, which change of a child a parent starts and how it ends, and which proof of a ranked read a query is refused.",
   "caller_sources": [
     "rust/crates/unit-store/src/lineage.rs",
     "rust/crates/native-api/src/grpc/query.rs",
-    "rust/crates/typed-engine/src/judge.rs",
-    "rust/crates/typed-engine/src/suspension/recovery.rs"
+    "rust/crates/query/src/judge.rs"
   ],
   "flags": [
     "--edition",
@@ -14,8 +13,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::judge_w29_step::operation_ordinal": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
-    "proof::judge_w29_step::moves_unnamed": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
+    "proof::judge_w29_step::operation_ordinal": "rust/crates/query/src/judge/judge_w29_step.rs",
+    "proof::judge_w29_step::moves_unnamed": "rust/crates/query/src/judge/judge_w29_step.rs",
     "proof::lineage_w29_step::asks_founder": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
     "proof::lineage_w29_step::may_link": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
     "proof::lineage_w29_step::is_moot_unlink": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
@@ -34,14 +33,14 @@
       "defect": "A receipt names every operation as the first one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w29_step.rs",
           "find": "Some(ordinal as u32)",
           "replace": "Some(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w29_step.rs",
           "function": "operation_ordinal",
           "category": "postcondition not satisfied"
         }
@@ -51,14 +50,14 @@
       "defect": "An edit that names no event moves a deadline.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w29_step.rs",
           "find": "Some(nil) => nil,",
           "replace": "Some(_) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
+          "file": "rust/crates/query/src/judge/judge_w29_step.rs",
           "function": "moves_unnamed",
           "category": "postcondition not satisfied"
         }

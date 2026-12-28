@@ -36,28 +36,28 @@
   },
   {
     "name": "global_guard_matches_a_different_generation",
-    "file": "rust/crates/typed-engine/src/judge/guard_reads.rs",
+    "file": "rust/crates/query/src/judge/guard_reads.rs",
     "find": "current == Some(expected)",
     "replace": "current != Some(expected)",
     "theorem": "link_generation_holds_spec"
   },
   {
     "name": "registry_uses_the_predecessor",
-    "file": "rust/crates/typed-engine/src/judge/guard_reads.rs",
+    "file": "rust/crates/query/src/judge/guard_reads.rs",
     "find": "Claim::Unchanged { since: basis } => Some(basis)",
     "replace": "Claim::Unchanged { since: basis } => None",
     "theorem": "link_registry_at_spec"
   },
   {
     "name": "registry_at_basis_is_new",
-    "file": "rust/crates/typed-engine/src/judge/evidence.rs",
+    "file": "rust/crates/query/src/judge/evidence.rs",
     "find": "registry matches Some(at) ==> since < at",
     "replace": "registry matches Some(at) ==> since <= at",
     "theorem": "link_is_of_window_spec"
   },
   {
     "name": "old_erase_is_disclosed",
-    "file": "rust/crates/typed-engine/src/judge/evidence.rs",
+    "file": "rust/crates/query/src/judge/evidence.rs",
     "find": "!held_by(since, redacted)",
     "replace": "held_by(since, redacted)",
     "theorem": "link_tells_of_an_erase_spec"
@@ -71,14 +71,14 @@
   },
   {
     "name": "an_expired_row_is_no_change",
-    "file": "rust/crates/typed-engine/src/judge/unchanged.rs",
+    "file": "rust/crates/query/src/judge/unchanged.rs",
     "find": "    &&& !expired\n    &&& !moved\n",
     "replace": "    &&& !moved\n",
     "theorem": "link_saw_nothing"
   },
   {
     "name": "a_change_at_the_next_version_is_passed",
-    "file": "rust/crates/typed-engine/src/judge/unchanged.rs",
+    "file": "rust/crates/query/src/judge/unchanged.rs",
     "find": "at matches Some(change) ==> change <= since",
     "replace": "at matches Some(change) ==> change <= since + 1",
     "theorem": "link_none_after"
@@ -106,14 +106,14 @@
   },
   {
     "name": "a_dead_version_moves_the_answer",
-    "file": "rust/crates/typed-engine/src/judge/unchanged.rs",
+    "file": "rust/crates/query/src/judge/unchanged.rs",
     "find": "Some(instant) => !dead(expires, commit) && crossed(from, to, instant, commit)",
     "replace": "Some(instant) => crossed(from, to, instant, commit)",
     "theorem": "link_moves"
   },
   {
     "name": "a_version_outlives_its_expiry",
-    "file": "rust/crates/typed-engine/src/judge/unchanged.rs",
+    "file": "rust/crates/query/src/judge/unchanged.rs",
     "find": "Some(end) => end <= at, None => false",
     "replace": "Some(end) => end < at, None => false",
     "theorem": "link_dead"
@@ -134,14 +134,14 @@
   },
   {
     "name": "an_unexplained_mask_is_told",
-    "file": "rust/crates/typed-engine/src/judge/row_history.rs",
+    "file": "rust/crates/query/src/judge/row_history.rs",
     "find": "is_put(kind) ==> masks.now == joined(masks.basis, left_later(masks))",
     "replace": "is_put(kind) ==> masks.now == masks.now",
     "theorem": "link_explained"
   },
   {
     "name": "a_version_that_an_edit_wrote_is_of_the_basis",
-    "file": "rust/crates/typed-engine/src/judge/row_history.rs",
+    "file": "rust/crates/query/src/judge/row_history.rs",
     "find": "} else if gone(stored[0].kind, stored[0].masks) || stored[0].at.is_some() {",
     "replace": "} else if gone(stored[0].kind, stored[0].masks) {",
     "theorem": "link_settled"

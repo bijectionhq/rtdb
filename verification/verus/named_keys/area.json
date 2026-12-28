@@ -1,8 +1,8 @@
 {
   "summary": "The orders of the keys by which the commit judge asks: a table by its schema and then its name, a bound by its table, its index and its scope, and an instant of a timeline by its number. Each comparison is the shipped one and its order is proved lawful, so the contracts of told, seen, sweep_page, charges, rows, shifts and fit::index, which ask for a lawful order, hold for the keys that the judge gives them. On an ordered expiry page, the runs cover every entry once and entries for one row belong to one run. The same key laws hold for a time stamp, so `tighter_limit` speaks of the caps of a read, and for the id of a node, which a pool's view compares as text (`lookup_by_node`).",
   "caller_sources": [
-    "rust/crates/typed-engine/src/judge.rs",
-    "rust/crates/typed-engine/src/judge/bounds.rs",
+    "rust/crates/query/src/judge.rs",
+    "rust/crates/query/src/judge/bounds.rs",
     "rust/crates/cell-membership/src/membership.rs",
     "rust/crates/fold-persisted/src/read/capture.rs"
   ],
@@ -10,13 +10,13 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::sweep_page::a_lawful_order_compares_three": "rust/crates/typed-engine/src/judge/sweep_page.rs",
-    "proof::sweep_page::a_row_has_one_run": "rust/crates/typed-engine/src/judge/sweep_page.rs",
-    "proof::sweep_page::distinct_runs": "rust/crates/typed-engine/src/judge/sweep_page.rs",
-    "proof::sweep_page::names_one_row": "rust/crates/typed-engine/src/judge/sweep_page.rs",
-    "proof::sweep_page::not_after": "rust/crates/typed-engine/src/judge/sweep_page.rs",
-    "proof::sweep_page::runs": "rust/crates/typed-engine/src/judge/sweep_page.rs",
-    "proof::sweep_page::runs_follow": "rust/crates/typed-engine/src/judge/sweep_page.rs",
+    "proof::sweep_page::a_lawful_order_compares_three": "rust/crates/query/src/judge/sweep_page.rs",
+    "proof::sweep_page::a_row_has_one_run": "rust/crates/query/src/judge/sweep_page.rs",
+    "proof::sweep_page::distinct_runs": "rust/crates/query/src/judge/sweep_page.rs",
+    "proof::sweep_page::names_one_row": "rust/crates/query/src/judge/sweep_page.rs",
+    "proof::sweep_page::not_after": "rust/crates/query/src/judge/sweep_page.rs",
+    "proof::sweep_page::runs": "rust/crates/query/src/judge/sweep_page.rs",
+    "proof::sweep_page::runs_follow": "rust/crates/query/src/judge/sweep_page.rs",
     "proof::table_name::two_names": "rust/crates/domain/src/typed_tables/table_name.rs",
     "proof::table_name::names_are_ordered": "rust/crates/domain/src/typed_tables/table_name.rs",
     "proof::table_name::TableName::new": "rust/crates/domain/src/typed_tables/table_name.rs",
@@ -54,26 +54,26 @@
       "defect": "A page treats every pair of rows as equal.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/sweep_page.rs",
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
           "find": "matches!(a.cmp(b), Ordering::Equal)",
           "replace": "true"
         }
       ],
       "expect": [
-        { "file": "rust/crates/typed-engine/src/judge/sweep_page.rs", "function": "names_one_row", "category": "postcondition not satisfied" }
+        { "file": "rust/crates/query/src/judge/sweep_page.rs", "function": "names_one_row", "category": "postcondition not satisfied" }
       ]
     },
     "a_sweep_silently_skips_the_page": {
       "defect": "A nonempty page returns no runs.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/sweep_page.rs",
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
           "find": "    found\n}",
           "replace": "    Vec::new()\n}"
         }
       ],
       "expect": [
-        { "file": "rust/crates/typed-engine/src/judge/sweep_page.rs", "function": "runs", "category": "postcondition not satisfied" }
+        { "file": "rust/crates/query/src/judge/sweep_page.rs", "function": "runs", "category": "postcondition not satisfied" }
       ]
     },
     "typed_name_admission": {

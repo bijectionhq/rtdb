@@ -1,7 +1,7 @@
 {
   "summary": "Order and ordinal checks for a guarded mutation list and standalone maintenance pages.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/judge.rs",
+    "rust/crates/query/src/judge.rs",
     "rust/crates/typed-model/src/submit.rs",
     "rust/crates/typed-model/src/submit/envelope.rs",
     "rust/crates/typed-model/src/submit/ordinal.rs"
@@ -10,7 +10,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::arm::mandatory": "rust/crates/typed-engine/src/judge/arm.rs",
+    "proof::arm::mandatory": "rust/crates/query/src/judge/arm.rs",
     "proof::page::is_alone": "rust/crates/typed-model/src/submit/page.rs",
     "proof::page::is_filled": "rust/crates/typed-model/src/submit/page.rs",
     "proof::page::ascends": "rust/crates/typed-model/src/submit/page.rs",
@@ -24,14 +24,14 @@
       "defect": "The first mandatory refusal becomes a duplicate.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/judge/arm.rs",
+          "file": "rust/crates/query/src/judge/arm.rs",
           "find": "Checked::Refused => Together::Refused,",
           "replace": "Checked::Refused => Together::Duplicate,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/judge/arm.rs",
+          "file": "rust/crates/query/src/judge/arm.rs",
           "function": "mandatory",
           "category": "postcondition not satisfied"
         }

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/budget/src/paid.rs",
     "rust/crates/columnar/src/ipc.rs",
-    "rust/crates/typed-engine/src/interest.rs",
+    "rust/crates/query/src/interest.rs",
     "rust/crates/query/src/sections/read.rs",
     "rust/crates/geometry/src/space.rs",
     "rust/crates/host/src/key_births.rs"

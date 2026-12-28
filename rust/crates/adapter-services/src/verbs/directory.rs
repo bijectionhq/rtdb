@@ -209,7 +209,7 @@ pub(crate) fn indexed_sealed_change_page<'a>(
     ).map_err(|_| invalid())?;
     if !directory_step::frontier_fits(
         request.indexed, pin.digest.len(), page.through.as_ref() == Some(cut),
-        at, base, rtdb_typed_engine::interest::INDEXED_CHANGE_WINDOW,
+        at, base, rtdb_query::interest::INDEXED_CHANGE_WINDOW,
     ) || !directory_step::frontier_endpoints(request.after, base, at, request.through)
         || !page.groups.iter().all(|group| directory_step::group_after_base(group.at, base))
         || !page.range_completeness.iter().all(|mark| directory_step::range_outside_skip(request.after, base, mark.complete_through))
@@ -242,7 +242,7 @@ pub(crate) fn sealed_registry_changed(
     if !directory_step::replacement_fits(
         at.database == before.database, follows(at.position, before.position.max(base)),
         directory_step::is_new_pin(cut.time_micros.is_some(), pin.digest.len(), pin.digest == previous.digest),
-        at.position, base, rtdb_typed_engine::interest::INDEXED_CHANGE_WINDOW, request.through,
+        at.position, base, rtdb_query::interest::INDEXED_CHANGE_WINDOW, request.through,
     ) {
         return Err(invalid());
     }

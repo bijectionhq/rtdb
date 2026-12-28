@@ -20,11 +20,3 @@ pub mod read_progress;
 pub mod read_tokens;
 pub mod retained_batches;
 pub mod scope_filter;
-
-/// The persisted store of a hosted database, which serves the storage port of the typed engine.
-pub(crate) struct HostedStorage;
-
-impl rtdb_typed_engine::storage::TypedStoragePort for HostedStorage {
-    type View<'a> = feeds::DurableSections<'a>;
-    type Changes<'a> = feeds::HostedFeed<'a>;
-}

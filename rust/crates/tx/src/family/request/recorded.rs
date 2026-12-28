@@ -113,9 +113,9 @@ impl RecordedSubmission {
         })
     }
 
-    /// Whether everything the submission applied is erasure ([`rtdb_typed_engine::submit::erases_only`]).
+    /// Whether everything the submission applied is erasure ([`rtdb_query::submit::erases_only`]).
     pub(crate) fn erased_only(&self) -> bool {
-        self.answered == Answered::Applied && rtdb_typed_engine::submit::erases_only(&self.submit.ops)
+        self.answered == Answered::Applied && rtdb_query::submit::erases_only(&self.submit.ops)
     }
 
     fn arm(&self) -> proto::RequestArm {

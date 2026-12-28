@@ -4,7 +4,7 @@
 //! admission, residual-range discharge roles, ordered window restriction and
 //! range counting, ordered-page refinement and batch-history coverage checks.
 //!
-//! `verification/verus/w9_typed_mem_steps` mounts this file and `rust/crates/typed-engine` verifies it in place.
+//! `verification/verus/w9_typed_mem_steps` mounts this file and `rust/crates/query` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 

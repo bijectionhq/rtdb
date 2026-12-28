@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-engine/src/changes/events.rs"
+        "rust/crates/query/src/changes/events.rs"
       ],
       "require": {
         "feed event order is commit version followed by the opaque receipt key (SHARD-v2 R61)": "#\\[derive\\(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash\\)\\]\\s*pub struct EventPosition \\{\\s*pub at: Version,\\s*pub key: \\[u8; 32\\],\\s*\\}",

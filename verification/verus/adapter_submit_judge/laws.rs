@@ -1,5 +1,5 @@
 // Pass A `adapter_submit_judge`: laws of the passive submission judge's pure steps
-// (`rust/crates/typed-engine/src/judge/judge_step.rs`). `SubmitJudge::{judge, judge_at}`, `selected`,
+// (`rust/crates/query/src/judge/judge_step.rs`). `SubmitJudge::{judge, judge_at}`, `selected`,
 // `added_expiry`, `guard_conflict`, `HistoryWindow::{bounds, between, judge}` and `table_changes` call these steps, as
 // `shells/{row-expiry,adapter-judge-step,adapter-window}.json` bind. `SubmitJudge::judge` takes its
 // time from the caller's assignment (`SubmitJudge::judge_at`'s closure; the writer's witnessed grant over

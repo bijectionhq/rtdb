@@ -1,9 +1,9 @@
 //! One page of a change feed: its window, its events, and its end where an erase can not be told.
 
-use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
+use std::future::Future;
 
 use rtdb_typed_model::changes::WhyEnded;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 
 /// What follows a cursor. A restore gives the marker to resume after, and an expired feed says where to start again.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,18 +56,38 @@ pub async fn page<S: TypedChangeStream>(mut stream: S) -> Result<Span<S>> {
     }
 }
 
-/// Takes the page of a store that holds its history in memory. No step of such a store waits, so its page is there at once and
-/// a caller that is not async can take it.
-pub fn resident<T>(page: impl Future<Output = Result<T>>) -> Result<T> {
-    match pin!(page).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(page) => page,
-        Poll::Pending => Err(Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, "A feed over memory waited for its page")),
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-#[test]
-fn a_resident_feed_takes_a_ready_page_and_refuses_a_wait() {
-    assert_eq!(resident(std::future::ready(Ok(7))).unwrap(), 7);
-    let error = resident(std::future::pending::<Result<u8>>()).unwrap_err();
-    assert_eq!(error.code, rtdb_value::errors::QUERY_EXECUTION_FAILED);
+    struct History(FeedSpan<Option<u64>, u64, WhyEnded>);
+
+    impl TypedChangeStream for History {
+        type Window = Option<u64>;
+        type Page = u64;
+        type Restored = u64;
+        type Ended = WhyEnded;
+
+        async fn window(&mut self) -> Result<FeedSpan<Self::Window, u64, WhyEnded>> { Ok(self.0) }
+
+        async fn events(&mut self, window: Self::Window) -> Result<Option<u64>> {
+            assert!(matches!(self.0, FeedSpan::Covered(_)));
+            Ok(window)
+        }
+
+        async fn ended(&mut self, why: WhyEnded) -> Result<WhyEnded> {
+            assert_eq!(self.0, FeedSpan::Covered(None));
+            Ok(why)
+        }
+    }
+
+    #[tokio::test]
+    async fn restore_and_expiry_precede_event_reads_and_an_untellable_erase_ends_a_page() {
+        use FeedSpan::{Covered, Expired, Restored};
+        let unread = WhyEnded::Unread { readable: 17 };
+        assert_eq!(page(History(Restored(5))).await.unwrap(), Restored(5));
+        assert_eq!(page(History(Expired(unread))).await.unwrap(), Expired(unread));
+        assert_eq!(page(History(Covered(Some(7)))).await.unwrap(), Covered(7));
+        assert_eq!(page(History(Covered(None))).await.unwrap(), Expired(WhyEnded::Erased));
+    }
 }

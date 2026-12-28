@@ -4,7 +4,7 @@
     "rust/crates/telemetry/src/metrics/step.rs",
     "rust/crates/database/src/held_read.rs",
     "rust/crates/frame-evidence/src/frame_header.rs",
-    "rust/crates/typed-engine/src/bound/ledger.rs",
+    "rust/crates/query/src/bound/ledger.rs",
     "rust/crates/geometry/src/encounters.rs",
     "rust/crates/geometry/src/encounters/geodesic.rs"
   ],

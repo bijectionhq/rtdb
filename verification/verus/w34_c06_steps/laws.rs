@@ -1,6 +1,6 @@
-//! Composition laws for the obligations of derived copies and the visible bytes of lent spans.
+//! Composition laws for the visible bytes of lent spans.
 
-use crate::{gather_w34_step as gather};
+use crate::gather_w34_step as gather;
 use vstd::prelude::*;
 
 verus! {

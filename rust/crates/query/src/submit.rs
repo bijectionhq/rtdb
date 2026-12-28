@@ -3,7 +3,6 @@ mod erase_only;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod distinct;
-pub mod global_changes;
 
 use rtdb_typed_model::{
     filter::Predicate, model::{Defined, Row, TableName},
