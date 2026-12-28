@@ -104,17 +104,17 @@ pub(crate) enum Decision {
 }
 
 impl Engine {
-    pub(crate) fn open(id: [u8; 16], key: Digest, ports: &crate::NodePorts) -> Result<Self> {
-        let effects = rtdb_effects::Effects::new(ports.monotonic.clone(), ports.wall.clone(), ports.entropy.clone(), None);
+    pub(crate) fn open(id: [u8; 16], key: Digest, ports: &rtdb_effects::Effects) -> Result<Self> {
+        let effects = ports.clone();
         let runtime = key_runtime(&effects);
         let rings = memory_keyrings_on(key_lease_time(&runtime), runtime)?;
         let (leaf, _) = MemoryBlobStore::new("embedded").open_with_retirement(
-            ports.monotonic.clone(), ports.entropy.clone(), &StorageRoot::root(),
+            ports.monotonic().clone(), ports.entropy().clone(), &StorageRoot::root(),
         )?;
         let (units, _) = UnitStore::open_provider(&std::env::temp_dir(), leaf, rings, PlaintextTier::Off)?;
         let units = Arc::new(units);
         let memory = MemoryBudget::new(crate::local::MAX_IMAGE_LIMIT);
-        let buffers = Arc::new(BufferPool::new(units.clone(), memory.limit_bytes(), ports.monotonic.clone()));
+        let buffers = Arc::new(BufferPool::new(units.clone(), memory.limit_bytes(), ports.monotonic().clone()));
         let lineage = LineageKeys::derive(&key)?;
         let names = lineage.object_names().clone();
         let database = DatabaseId(id);
@@ -125,7 +125,7 @@ impl Engine {
         let token_key = rtdb_crypto::symmetric::hkdf_sha256::<32>(&id, &key, &[b"rtdb/embedded/read-tokens"]).map_err(|_| invalid())?;
         let keys = Arc::new(LocalKeys(TokenKeyMaterial { generation: 1, key: token_key }));
         let answers = HeldAnswers::new(units.ephemeral_custody(), database.uuid(), names.clone());
-        let tokens = ReadTokens::new(database.uuid(), keys.clone(), units.ephemeral_custody(), ports.entropy.clone(), names);
+        let tokens = ReadTokens::new(database.uuid(), keys.clone(), units.ephemeral_custody(), ports.entropy().clone(), names);
         Ok(Self {
             state: TransactState::new(head, memory), storage: Arc::new(Storage { buffers, keys, answers, tokens }),
             commits: Default::default(), held: Default::default(), checkpoint_floor: Version(0), erases: Default::default(), key: Zeroizing::new(key),

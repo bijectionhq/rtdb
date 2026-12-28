@@ -123,7 +123,7 @@ fn simulated_keeper_outlives_the_runtime_that_created_the_config() {
     let (_disk, simulation) = on(1);
     let outer = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let config = outer.block_on(async { EmbeddedConfig::new([1; 16], [2; 32]) });
-    assert!(config.effects.monotonic.parallel());
+    assert!(config.effects.monotonic().parallel());
     drop(outer);
     let mut database = Standalone::open_memory(&simulation, config.clone()).unwrap();
     database.checkpoint().unwrap();

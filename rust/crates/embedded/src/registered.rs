@@ -10,7 +10,7 @@ use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::{NodePorts, engine::Engine, fold_step, limits_step, local::{decode, encode}, maintenance::{Failure, Maintenance}};
+use crate::{engine::Engine, fold_step, limits_step, local::{decode, encode}, maintenance::{Failure, Maintenance}};
 
 mod registered_step;
 mod registered_w41_step;
@@ -77,7 +77,7 @@ fn uncertain(error: &io::Error) -> Option<Expectation> {
 }
 
 fn engine(id: Id, key: [u8; 32]) -> io::Result<Engine> {
-    Engine::open(id, key, &NodePorts::host()).map_err(io::Error::other)
+    Engine::open(id, key, &rtdb_effects::system::effects()).map_err(io::Error::other)
 }
 
 #[derive(Serialize, Deserialize)]

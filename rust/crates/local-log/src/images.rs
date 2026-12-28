@@ -268,7 +268,6 @@ impl Manifest {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper::NodePorts;
     use logkeeper_primitives::Key32;
 
     use super::*;
@@ -304,12 +303,12 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let medium = Medium::Directory(directory.path().join("log"));
             let client = Client::open(&medium, Key32::new([1; 32]), crate::own_installation(&ID).unwrap(),
-                NodePorts::host(), Opening::Create).unwrap();
+                rtdb_effects::system::effects(), Opening::Create).unwrap();
             Self { client, shelf: Arc::default(), _directory: directory }
         }
 
         fn images(&self, id: [u8; 16]) -> Images {
-            Images::new(self.shelf.clone(), self.client.clone(), id, NodePorts::host().entropy)
+            Images::new(self.shelf.clone(), self.client.clone(), id, rtdb_effects::system::effects().entropy().clone())
         }
     }
 
@@ -337,7 +336,7 @@ mod tests {
         assert_eq!((root.bytes == birth.bytes, found, image.as_slice()), (true, tip, b"the image".as_slice()));
         assert_eq!((root.incarnation, root.payloads), (birth.incarnation, birth.payloads));
         assert_eq!(desk.images([3; 16]).read(&born(&birth)).err().unwrap().kind(), io::ErrorKind::InvalidData);
-        let foreign = Images::new(shelf.clone(), elsewhere.client.clone(), ID, NodePorts::host().entropy);
+        let foreign = Images::new(shelf.clone(), elsewhere.client.clone(), ID, rtdb_effects::system::effects().entropy().clone());
         assert_eq!(foreign.read(&born(&birth)).err().unwrap().kind(), io::ErrorKind::InvalidData);
         assert_ne!(elsewhere.images(ID).write_birth(tip, b"the image").unwrap().incarnation, root.incarnation);
 

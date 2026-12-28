@@ -40,7 +40,7 @@ pub use database::{EmbeddedConfig, Lifetime, OpenError, WhenAbsent};
 pub use inline::{Suspended, run_inline};
 pub use registered::{HostProjection, Linked, Registered, RegisteredOpening};
 pub use scrub::offline::{ScrubFinding, ScrubIssue, ScrubReport, ScrubSeverity, is_store_directory, scrub_directory};
-pub use rtdb_local_log::{ClockReading, InstallationId, NodePorts};
+pub use rtdb_local_log::{ClockReading, InstallationId};
 #[cfg(feature = "sim")]
 pub use rtdb_local_log::{DiskFaults, FaultDisk, Idle, SimDisk, Simulation};
 pub use session::{DriveError, DriveReport, EmbeddedDatabase};

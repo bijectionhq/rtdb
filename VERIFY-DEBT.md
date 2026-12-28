@@ -12850,3 +12850,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] Feed key selection moved to the domain alongside birth identity (source inspection only).
   Verify key defaults, interval endpoints, route selection and the range-change proof at its new mount.
   Recheck the affected authorization and control-plane shell expectations.
+
+### Embedded effects at the local log boundary
+
+Source review only under the implementation-only policy.
+Verify directory create and restart, independent wall and monotonic clock overrides, deterministic simulator entropy and the embedded journal after replacing public Logkeeper node ports with RTDB Effects.

@@ -5,7 +5,7 @@ use rtdb_domain::{scope::{DecisionScope, ScopeFilter}, table_versions::{Observed
 use rtdb_history::{archive, history_pin::{FeedPinRequest, PinRegister, PinTerms}};
 use rtdb_local_log::Directory;
 use rtdb_query::sections::read::{AnswerWitness, ReadRefusal, ReadResult, WorkClock};
-use crate::{NodePorts, engine::{Engine, ReadOptions, inline, invalid}, local::Local};
+use crate::{engine::{Engine, ReadOptions, inline, invalid}, local::Local};
 use rtdb_frame_evidence::decision_log::OpenLog;
 use rtdb_tx::transact::TransactState;
 use rtdb_fold_persisted::{HeadState, history::restore::Restore};
@@ -37,7 +37,7 @@ impl Page {
 impl Model {
     #[allow(clippy::expect_used)]
     pub fn create(id: [u8; 16], key: Digest) -> Self {
-        let db = Engine::open(id, key, &NodePorts::host()).expect("open test database");
+        let db = Engine::open(id, key, &rtdb_effects::system::effects()).expect("open test database");
         let mut model = Self(db, Default::default());
         model.remember();
         model
@@ -182,7 +182,7 @@ pub struct PinTrace {
 
 impl PinTrace {
     pub fn create(path: PathBuf, id: [u8; 16], key: Digest) -> io::Result<Self> {
-        let writer = Local::create(Directory::new(&path), id, key, &NodePorts::host())?;
+        let writer = Local::create(Directory::new(&path), id, key, &rtdb_effects::system::effects())?;
         Ok(Self { writer, path, id, key })
     }
 
@@ -190,7 +190,7 @@ impl PinTrace {
         let Self { writer, path, id, key } = self;
         drop(writer);
         let log = Directory::new(&path).open(id, key)?;
-        let writer = Local::from_log(log, id, key, &NodePorts::host())?;
+        let writer = Local::from_log(log, id, key, &rtdb_effects::system::effects())?;
         Ok(Self { writer, path, id, key })
     }
 

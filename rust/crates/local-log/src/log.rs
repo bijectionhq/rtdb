@@ -9,7 +9,6 @@
 use std::{io, sync::Arc, time::Duration};
 
 use bijection_effects::Entropy;
-use logkeeper::NodePorts;
 use {logkeeper_proto::{
     AppendExpectation, AppendSettlement, Birth, Head, HeadReads as _, Heads as _, NamedCheckpoint, Next, Predecessor,
     Cause as LogRefusal, SealEnvelope, SegmentReads as _, SegmentRef, WriteFailure, Writer,
@@ -137,17 +136,17 @@ pub struct Replayed {
 
 /// Creates the log over `image` at `tip`.
 pub fn create(
-    site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts, tip: Tip, image: &[u8],
+    site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: rtdb_effects::Effects, tip: Tip, image: &[u8],
 ) -> io::Result<Opened> {
     let client = connect(&site, id, key, installation, effects.clone(), Opening::Create)?;
-    let images = Images::new(site.files.clone(), client.clone(), id, effects.entropy.clone());
+    let images = Images::new(site.files.clone(), client.clone(), id, effects.entropy().clone());
     let digest = root_digest(&images.write_birth(tip, image)?.bytes);
     let born = client.run(move |log| async move {
         let log_ref = log_ref(&log, id);
         log.birth(&log_ref, Birth::empty(digest)).await
     })?.map_err(io::Error::other)?;
     let found = Found { version: born.version, segments: Vec::new(), root: Basis::Birth(digest) };
-    let prepared = Prepared::new(client.clone(), images, id, effects.entropy, site, found)?;
+    let prepared = Prepared::new(client.clone(), images, id, effects.entropy().clone(), site, found)?;
     if prepared.log.root_tip != tip { return Err(invalid("the new log is not empty")); }
     let (log, site) = prepared.replay(&mut |_| Err(invalid("the new log is not empty")))?.finish()?;
     site.created()?;
@@ -156,17 +155,17 @@ pub fn create(
 
 /// Finds the root and the segments of an existing log. Nothing is fenced before [`ReplayLog::replay`].
 pub fn open(
-    site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts,
+    site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: rtdb_effects::Effects,
 ) -> io::Result<Prepared> {
     let client = connect(&site, id, key, installation, effects.clone(), Opening::Existing)?;
-    let images = Images::new(site.files.clone(), client.clone(), id, effects.entropy.clone());
+    let images = Images::new(site.files.clone(), client.clone(), id, effects.entropy().clone());
     let log_ref = log_ref(&client.log, id);
     let found = client.run(move |log| async move { survey(&log, &log_ref).await })??;
-    Prepared::new(client, images, id, effects.entropy, site, found)
+    Prepared::new(client, images, id, effects.entropy().clone(), site, found)
 }
 
 fn connect(
-    site: &Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts, opening: Opening,
+    site: &Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: rtdb_effects::Effects, opening: Opening,
 ) -> io::Result<Client> {
     Client::open(&site.medium, Key32::new(*key), installation, effects, opening)
 }
@@ -756,12 +755,12 @@ mod tests {
     }
 
     fn new_log(path: &std::path::Path) -> io::Result<EmbeddedLog> {
-        Ok(create(site::create(path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host(),
+        Ok(create(site::create(path)?, ID, &KEY, own_installation(&ID)?, rtdb_effects::system::effects(),
             Tip::birth(Version(0)), b"birth")?.log)
     }
 
     fn reopen(path: &std::path::Path) -> io::Result<EmbeddedLog> {
-        let prepared = open(site::open(path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?;
+        let prepared = open(site::open(path)?, ID, &KEY, own_installation(&ID)?, rtdb_effects::system::effects())?;
         Ok(prepared.replay(&mut |_| Ok(()))?.finish()?.0)
     }
 
@@ -801,8 +800,8 @@ mod tests {
         let log = new_log(&path)?;
         let segment = log.tenure.as_ref().unwrap().writer.segment().id;
         drop(log);
-        drop(open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?);
-        let prepared = open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?;
+        drop(open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, rtdb_effects::system::effects())?);
+        let prepared = open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, rtdb_effects::system::effects())?;
         assert_eq!(prepared.found.segments.first().unwrap().id, segment);
         Ok(())
     }
@@ -820,9 +819,9 @@ mod tests {
         let (segment, next) = (prior.writer.segment().id, prior.next);
         log.images.write(&log.root, log.tip(), b"abandoned")?;
         drop(log);
-        let rejecting = open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?;
+        let rejecting = open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, rtdb_effects::system::effects())?;
         assert!(rejecting.replay(&mut |_| Err(io::ErrorKind::InvalidData.into())).is_err());
-        let prepared = open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?;
+        let prepared = open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, rtdb_effects::system::effects())?;
         assert_eq!(prepared.site.files.names()?.len(), 4);
         let successor = prepared.found.segments.first().unwrap();
         assert_ne!(successor.id, segment);
@@ -911,7 +910,7 @@ mod tests {
     #[test]
     fn a_simulated_log_reply_excludes_direct_checkpoint_until_delivery() -> io::Result<()> {
         let simulation = crate::Simulation::over(std::sync::Arc::new(crate::FaultDisk::new(1, crate::DiskFaults::NONE)));
-        let mut log = create(simulation.create()?, ID, &KEY, own_installation(&ID)?, NodePorts::host(),
+        let mut log = create(simulation.create()?, ID, &KEY, own_installation(&ID)?, rtdb_effects::system::effects(),
             Tip::birth(Version(0)), b"birth")?.log;
         let (first, second) = (log.answer_guard()?, log.answer_guard()?);
         drop(first);
@@ -920,7 +919,7 @@ mod tests {
         drop(second);
         log.checkpoint(b"held")?;
         drop(log);
-        let prepared = open(simulation.open()?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?;
+        let prepared = open(simulation.open()?, ID, &KEY, own_installation(&ID)?, rtdb_effects::system::effects())?;
         let log = prepared.replay(&mut |_| Ok(()))?.finish()?.0;
         assert_eq!(log.root().1, b"held");
         Ok(())

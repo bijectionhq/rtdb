@@ -6,7 +6,6 @@
 //! each held decision, which an opening computes again after it fixed the end of every earlier segment.
 use std::io;
 
-use crate::NodePorts;
 use rtdb_journal::{
     AnswerGuard, CommitError, Expectation, Held, Journal, Position, RekeyError, Replay, Settlement, Write,
 };
@@ -82,14 +81,14 @@ impl BoundJournal {
         let installation = installation(kind, id);
         let bytes = RootWriter::new(0, image).finish();
         let Opened { log, client } = log::create(
-            site, installation, &key, own_installation(&installation)?, NodePorts::host(), Tip::birth(Version(0)), &bytes,
+            site, installation, &key, own_installation(&installation)?, rtdb_effects::system::effects(), Tip::birth(Version(0)), &bytes,
         )?;
         Ok(Box::new(Self { log, client, installation, root: Root::read(&bytes)?, digests: Vec::new() }))
     }
 
     fn open(kind: Kind, id: [u8; 16], key: [u8; 32], site: Site) -> io::Result<Box<dyn Journal>> {
         let installation = installation(kind, id);
-        let prepared = log::open(site, installation, &key, own_installation(&installation)?, NodePorts::host())?;
+        let prepared = log::open(site, installation, &key, own_installation(&installation)?, rtdb_effects::system::effects())?;
         let client = prepared.client().clone();
         let mut digests = Vec::new();
         let root = {
@@ -349,7 +348,7 @@ mod tests {
         assert_eq!(fs::read(path.join("images").join("survivor"))?, b"first");
         let restarted = site::create(&path)?;
         assert!(fs::read_dir(path.join("images"))?.next().is_none());
-        drop(log::create(restarted, ID, &KEY, own_installation(&ID)?, NodePorts::host(), Tip::birth(Version(0)), b"first")?);
+        drop(log::create(restarted, ID, &KEY, own_installation(&ID)?, rtdb_effects::system::effects(), Tip::birth(Version(0)), b"first")?);
         for kind in kinds {
             assert_eq!(open(&path, kind).err().unwrap().kind(), io::ErrorKind::InvalidData);
         }

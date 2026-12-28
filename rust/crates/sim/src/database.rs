@@ -5,7 +5,7 @@ use bijection_effects::Entropy;
 use parking_lot::Mutex;
 use rtdb_effects::deterministic::{DEFAULT_EPOCH, Seed, SeededEntropy};
 use rtdb_embedded::{
-    DiskFaults, EmbeddedConfig, EmbeddedDatabase, FaultDisk, NodePorts, OpenError, SimDisk as _, Simulation, WhenAbsent,
+    DiskFaults, EmbeddedConfig, EmbeddedDatabase, FaultDisk, OpenError, SimDisk as _, Simulation, WhenAbsent,
 };
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
@@ -217,9 +217,9 @@ impl SimDatabase {
         let clock = Arc::new(SimClock::new());
         let wall = Arc::new(SimWall::new(clock.clone(), config.epoch.0));
         let mut embedded = EmbeddedConfig::new(id, key);
-        embedded.effects = NodePorts {
-            monotonic: clock.clone(), entropy: Arc::new(SeededEntropy::new(seed.component(NODE))), wall: wall.clone(),
-        };
+        embedded.effects = rtdb_effects::Effects::new(
+            clock.clone(), wall.clone(), Arc::new(SeededEntropy::new(seed.component(NODE))), None,
+        );
         let idle = clock.clone();
         let disk = Arc::new(FaultDisk::new(seed.component(DISK).0, DiskFaults::NONE));
         let simulation = Simulation::stepped(disk.clone(), Arc::new(move || idle.step()));

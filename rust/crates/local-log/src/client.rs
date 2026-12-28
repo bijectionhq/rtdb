@@ -6,7 +6,6 @@
 use std::{future::Future, io, sync::{Arc, mpsc}};
 
 use bijection_effects::{Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
-use logkeeper::NodePorts;
 use {logkeeper_proto::Clock as _, logkeeper_contract::{ClusterId, GroupId, GroupRef, OwnerGroup, ScopeId}, logkeeper_primitives::Key32};
 use logkeeper_local::{InstallationId, LocalConfig, LocalError, LocalLog};
 use rtdb_frame_evidence::frame_header::LOCAL_CELL;
@@ -148,11 +147,13 @@ pub(crate) enum Opening { Create, Existing }
 
 impl Client {
     pub(crate) fn open(
-        medium: &Medium, key: Key32, installation: InstallationId, effects: NodePorts, opening: Opening,
+        medium: &Medium, key: Key32, installation: InstallationId, effects: rtdb_effects::Effects, opening: Opening,
     ) -> io::Result<Self> {
         let worker = Arc::new(Worker::for_medium(medium)?);
         let mut config = LocalConfig::new(key, installation, group()?);
-        config.ports = effects;
+        config.ports = logkeeper::NodePorts {
+            monotonic: effects.monotonic().clone(), entropy: effects.entropy().clone(), wall: effects.wall().clone(),
+        };
         let (log, monotonic) = match medium {
             Medium::Directory(path) => {
                 let path = path.clone();

@@ -396,7 +396,9 @@ fn directory_keeper_uses_the_supplied_timeline_even_when_it_has_no_executor() {
     let parent = tempfile::tempdir().unwrap();
     let timeline = std::sync::Arc::new(Clock(rtdb_effects::system::monotonic(), AtomicUsize::new(0)));
     let mut config = EmbeddedConfig::new([1; 16], [2; 32]);
-    config.effects.monotonic = timeline.clone();
+    config.effects = rtdb_effects::Effects::new(
+        timeline.clone(), config.effects.wall().clone(), config.effects.entropy().clone(), config.effects.cpu().cloned(),
+    );
     let database = Standalone::open_local(parent.path().join("db"), config).unwrap();
     assert!(timeline.1.load(Ordering::Relaxed) > 0);
     drop(database);
@@ -408,7 +410,7 @@ fn keeper_work_outlives_the_runtime_that_created_the_config() {
     let path = parent.path().join("db");
     let outer = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let config = outer.block_on(async { EmbeddedConfig::new([1; 16], [2; 32]) });
-    assert!(config.effects.monotonic.parallel());
+    assert!(config.effects.monotonic().parallel());
     drop(outer);
     let mut database = Standalone::open_local(&path, config.clone()).unwrap();
     database.checkpoint().unwrap();

@@ -85,7 +85,6 @@ impl Frame {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper::NodePorts;
     use rtdb_frame_evidence::frame_header::DecisionKind;
 
     use super::*;
@@ -95,7 +94,7 @@ mod tests {
 
     #[test]
     fn a_record_reads_back_at_its_own_place_only() {
-        let entropy = NodePorts::host().entropy;
+        let entropy = rtdb_effects::system::effects().entropy().clone();
         let next = PRIOR.after(DecisionKind::Answers, Version(3)).unwrap();
         let place = LocalPlace::Decision(DecisionKind::Answers);
         let (record, opening) = compose(SEGMENT, Lsn(9), next, place, b"body", entropy.as_ref()).unwrap();
@@ -115,7 +114,7 @@ mod tests {
 
     #[test]
     fn an_opening_names_the_tip_that_its_segment_goes_on_from() {
-        let entropy = NodePorts::host().entropy;
+        let entropy = rtdb_effects::system::effects().entropy().clone();
         let (record, _) =
             compose(SEGMENT, Lsn(1), PRIOR, LocalPlace::Opening, &opening_body(PRIOR), entropy.as_ref()).unwrap();
         let frame = Frame::read(SEGMENT, Lsn(1), &record).unwrap();

@@ -23,7 +23,6 @@ pub mod site;
 use std::{io, path::{Path, PathBuf}};
 
 pub use client::{Client, ClockReading, Stopwatch};
-pub use logkeeper::NodePorts;
 #[cfg(feature = "sim")]
 pub use logkeeper_local::{DiskFaults, FaultDisk, SimDisk};
 pub use logkeeper_local::InstallationId;
@@ -55,13 +54,13 @@ pub fn own_installation(id: &[u8; 16]) -> io::Result<InstallationId> {
 impl CreateLog for Directory {
     fn create(self, id: [u8; 16], key: [u8; 32], tip: Tip, image: &[u8]) -> io::Result<Box<dyn DecisionLog>> {
         let site = site::create(self.path())?;
-        Ok(Box::new(log::create(site, id, &key, own_installation(&id)?, NodePorts::host(), tip, image)?.log))
+        Ok(Box::new(log::create(site, id, &key, own_installation(&id)?, rtdb_effects::system::effects(), tip, image)?.log))
     }
 }
 
 impl OpenLog for Directory {
     fn open(self, id: [u8; 16], key: [u8; 32]) -> io::Result<impl ReplayLog> {
         let site = site::open(self.path())?;
-        log::open(site, id, &key, own_installation(&id)?, NodePorts::host())
+        log::open(site, id, &key, own_installation(&id)?, rtdb_effects::system::effects())
     }
 }

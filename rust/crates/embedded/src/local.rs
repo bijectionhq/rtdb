@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::checkpoint::Image;
 use crate::limits_step;
 use crate::fold_step::{self, Barrier, Constraint, Publication, Stop};
-use crate::{NodePorts, SubmitError, engine::{Decision as Prepared, Engine, Page, ReadOptions, inline, invalid}};
+use crate::{SubmitError, engine::{Decision as Prepared, Engine, Page, ReadOptions, inline, invalid}};
 
 pub(crate) const DEFAULT_IMAGE_LIMIT: usize = 256 << 20;
 pub(crate) const MAX_IMAGE_LIMIT: usize = 1 << 30;
@@ -97,14 +97,14 @@ impl Entry {
 pub(crate) struct Local {
     db: Engine,
     log: Box<dyn DecisionLog>,
-    ports: NodePorts,
+    ports: rtdb_effects::Effects,
     limit: usize,
     answering: Arc<()>,
     stopped: bool,
 }
 
 impl Local {
-    pub fn create(store: impl CreateLog, id: [u8; 16], key: Digest, ports: &NodePorts) -> io::Result<Self> {
+    pub fn create(store: impl CreateLog, id: [u8; 16], key: Digest, ports: &rtdb_effects::Effects) -> io::Result<Self> {
         let db = Engine::open(id, key, ports).map_err(io::Error::other)?;
         let tip = Tip::birth(db.cut().basis.version());
         let image = Image::capture(&db, tip).map_err(io::Error::other)?;
@@ -112,11 +112,11 @@ impl Local {
         Ok(Self::new(db, ports.clone(), log))
     }
 
-    fn new(db: Engine, ports: NodePorts, log: Box<dyn DecisionLog>) -> Self {
+    fn new(db: Engine, ports: rtdb_effects::Effects, log: Box<dyn DecisionLog>) -> Self {
         Self { db, log, ports, limit: DEFAULT_IMAGE_LIMIT, answering: Arc::default(), stopped: false }
     }
 
-    pub fn from_log(log: impl ReplayLog, id: [u8; 16], key: Digest, ports: &NodePorts) -> io::Result<Self> {
+    pub fn from_log(log: impl ReplayLog, id: [u8; 16], key: Digest, ports: &rtdb_effects::Effects) -> io::Result<Self> {
         let mut db = Engine::open(id, key, ports).map_err(io::Error::other)?;
         let (root, bytes) = log.root();
         let image: Image = decode(bytes)?;

@@ -14,7 +14,7 @@ use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
 use rtdb_local_log::{
-    AlreadyOpen, Client, ClockReading, InstallationId, NodePorts, log::{self, Opened}, own_installation, site::{self, Site},
+    AlreadyOpen, Client, ClockReading, InstallationId, log::{self, Opened}, own_installation, site::{self, Site},
 };
 
 use crate::replica;
@@ -51,7 +51,7 @@ pub struct EmbeddedConfig {
     pub image_limit: usize,
     pub when_absent: WhenAbsent,
     /// The host's clocks and randomness.
-    pub effects: NodePorts,
+    pub effects: rtdb_effects::Effects,
 }
 
 impl EmbeddedConfig {
@@ -64,7 +64,7 @@ impl EmbeddedConfig {
     pub fn new(id: [u8; 16], key: [u8; 32]) -> Self {
         Self {
             id, key: Zeroizing::new(key), installation: None, image_limit: DEFAULT_IMAGE_LIMIT, when_absent: WhenAbsent::default(),
-            effects: NodePorts::host(),
+            effects: rtdb_effects::system::effects(),
         }
     }
 
@@ -166,7 +166,7 @@ pub enum Lifetime<T> {
 struct Creating<'a> {
     site: Site,
     installation: InstallationId,
-    effects: NodePorts,
+    effects: rtdb_effects::Effects,
     client: &'a mut Option<Client>,
 }
 
@@ -203,7 +203,7 @@ struct Recipe {
     key: Zeroizing<[u8; 32]>,
     installation: InstallationId,
     image_limit: usize,
-    effects: NodePorts,
+    effects: rtdb_effects::Effects,
 }
 
 enum Place {
@@ -458,7 +458,7 @@ impl Standalone {
     /// Random bytes of the host.
     pub(crate) fn draw<const N: usize>(&self) -> io::Result<[u8; N]> {
         let mut drawn = [0; N];
-        self.recipe.effects.entropy.fill_bytes(&mut drawn).map_err(|error| io::Error::other(format!("{error:?}")))?;
+        self.recipe.effects.entropy().fill_bytes(&mut drawn).map_err(|error| io::Error::other(format!("{error:?}")))?;
         Ok(drawn)
     }
 

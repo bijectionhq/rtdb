@@ -137,7 +137,7 @@ mod tests {
 
         let client = Client::open(
             &site.medium, logkeeper_primitives::Key32::new([7; 32]), crate::own_installation(&[3; 16])?,
-            logkeeper::NodePorts::host(), Opening::Create,
+            rtdb_effects::system::effects(), Opening::Create,
         )?;
         client.close();
         Ok(())

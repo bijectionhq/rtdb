@@ -36,7 +36,9 @@ pub fn config() -> EmbeddedConfig { EmbeddedConfig::new(ID, KEY) }
 
 pub fn at(dial: &Arc<Dial>) -> EmbeddedConfig {
     let mut config = config();
-    config.effects.wall = dial.clone();
+    config.effects = rtdb_effects::Effects::new(
+        config.effects.monotonic().clone(), dial.clone(), config.effects.entropy().clone(), config.effects.cpu().cloned(),
+    );
     config
 }
 

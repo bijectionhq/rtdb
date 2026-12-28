@@ -1,6 +1,6 @@
 use rtdb_local_log::Directory as EmbeddedDirectory;
 use rtdb_conformance::{run, vectors};
-use crate::{NodePorts, engine::Engine, local::Local};
+use crate::{engine::Engine, local::Local};
 use rtdb_adapter_feeds::{feeds::{capture_indexed_interest, read_sealed_registry_window}, read_files::DatabaseFiles};
 use rtdb_frame_evidence::decision_log::OpenLog;
 use rtdb_fold_persisted::sections::HistoryFloorRaised;
@@ -44,7 +44,7 @@ struct Directory {
 impl Directory {
     fn open(&self) -> Result<Local> {
         let log = EmbeddedDirectory::new(self.path.path().join("db")).open([1; 16], [7; 32])?;
-        Ok(Local::from_log(log, [1; 16], [7; 32], &NodePorts::host())?)
+        Ok(Local::from_log(log, [1; 16], [7; 32], &rtdb_effects::system::effects())?)
     }
 
     /// The detached parent is used only for observations. Replace it with
@@ -92,7 +92,7 @@ impl CoreRunner {
 
     pub fn reopening(schedule: Reopen) -> Result<Self> {
         let path = tempfile::tempdir()?;
-        let writer = Local::create(EmbeddedDirectory::new(path.path().join("db")), [1; 16], [7; 32], &NodePorts::host())?;
+        let writer = Local::create(EmbeddedDirectory::new(path.path().join("db")), [1; 16], [7; 32], &rtdb_effects::system::effects())?;
         let directory = Directory { path, schedule };
         let mut runner = Self::new(writer.snapshot()?);
         runner.directory = Some(directory);
@@ -150,7 +150,7 @@ impl CoreRunner {
     }
 
     pub fn isolated() -> Self {
-        Self::new(Engine::open([1; 16], [7; 32], &NodePorts::host()).unwrap())
+        Self::new(Engine::open([1; 16], [7; 32], &rtdb_effects::system::effects()).unwrap())
     }
 }
 
@@ -393,7 +393,7 @@ impl Runner for CoreRunner {
         let parent = &self.parent;
         parent.stamp(Version(at)).await?;
         let source = self.heads.get(&at).ok_or("fork needs the retained parent head")?;
-        let child = Engine::open([2; 16], [8; 32], &NodePorts::host())?;
+        let child = Engine::open([2; 16], [8; 32], &rtdb_effects::system::effects())?;
         self.fork = Some(parent.fork_at(source, child, at)?);
         Ok(())
     }
