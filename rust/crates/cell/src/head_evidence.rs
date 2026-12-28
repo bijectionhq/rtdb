@@ -343,7 +343,7 @@ pub(crate) async fn routed_binding(
         return Ok(Err(unrouted(records, cell, db, named.name.as_deref()).await?));
     };
     let (pool, route_generation) = (route.value.pool, route.value.generation);
-    if !covers(&pool, &rtdb_log::feed_key::at_birth(&named.feed_key, db.0))? { return Ok(Err(BindingRefusal::Unauthorized)); }
+    if !covers(&pool, &rtdb_domain::feed_key::at_birth(&named.feed_key, db.0))? { return Ok(Err(BindingRefusal::Unauthorized)); }
     if let Some(name) = named.name.as_deref()
         && let Some(refusal) = name_refusal(records, cell, db, &pool, name).await?
     {

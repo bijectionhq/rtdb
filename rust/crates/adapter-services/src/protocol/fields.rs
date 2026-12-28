@@ -281,7 +281,7 @@ pub const MAX_HEADS: usize = 1024;
 pub(crate) fn feed_interval(interval: &proto::FeedKeyInterval) -> bool {
     step::interval_fits(
         interval.start.len(), interval.end.as_ref().map(|end| end.len()),
-        interval.end.as_ref().is_none_or(|end| *end > interval.start), rtdb_log::feed_key::MAX_FEED_KEY,
+        interval.end.as_ref().is_none_or(|end| *end > interval.start), rtdb_domain::birth::MAX_FEED_KEY,
     )
 }
 
@@ -293,14 +293,14 @@ pub(crate) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) 
     require(feed_component(pool), "adapter pool feed requires a pool name")?;
     require(!intervals.is_empty(), "invalid adapter pool feed intervals")?;
     require_at_most(
-        intervals.len(), rtdb_log::feed_key::MAX_FEED_INTERVALS, proto::refusal::LimitKind::FeedIntervals,
+        intervals.len(), rtdb_domain::feed_key::MAX_FEED_INTERVALS, proto::refusal::LimitKind::FeedIntervals,
         "invalid adapter pool feed intervals",
     )?;
     let mut seen = BTreeSet::new();
     for interval in intervals {
         require_at_most(
             step::longest_key(interval.start.len(), interval.end.as_ref().map(|end| end.len())),
-            rtdb_log::feed_key::MAX_FEED_KEY, proto::refusal::LimitKind::FeedKeyBytes,
+            rtdb_domain::birth::MAX_FEED_KEY, proto::refusal::LimitKind::FeedKeyBytes,
             "invalid adapter pool feed intervals",
         )?;
         require(
@@ -315,7 +315,7 @@ pub(crate) fn pool_watch_position(
     pool: &str, position: &proto::PoolWatchPosition,
 ) -> Result<Option<rtdb_pool_feed::FeedPosition>, Status> {
     require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
-    require(shape_step::one_to(position.intervals.len(), rtdb_log::feed_key::MAX_FEED_INTERVALS)
+    require(shape_step::one_to(position.intervals.len(), rtdb_domain::feed_key::MAX_FEED_INTERVALS)
         && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
     if position.feed_position.is_empty() {
         return Ok(None);

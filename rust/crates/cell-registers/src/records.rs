@@ -1763,7 +1763,7 @@ fn prepare_named_record(entropy: &dyn bijection_effects::Entropy, db: Db, record
     if records_step::needs_drawn_seed(record.statement.is_some(), record.audience_seed.is_some()) {
         record.audience_seed = Some(drawn_seed(entropy)?);
     }
-    if !records_step::feed_key_within_limit(record.feed_key.len(), rtdb_log::feed_key::MAX_FEED_KEY) {
+    if !records_step::feed_key_within_limit(record.feed_key.len(), rtdb_domain::birth::MAX_FEED_KEY) {
         return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The feed key is too long"));
     }
     Ok(record)

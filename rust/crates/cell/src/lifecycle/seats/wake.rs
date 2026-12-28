@@ -363,7 +363,7 @@ impl Seats {
         let named = self.records.named(&self.cell, db).await?;
         let provided = named.map(|named| named.value.feed_key).unwrap_or_default();
         let opened = Opened {
-            feed_key: rtdb_log::feed_key::at_birth(&provided, db.0),
+            feed_key: rtdb_domain::feed_key::at_birth(&provided, db.0),
             rolled: seating_step::has_tail(won.tail.len()),
         };
         database.read_fresh(self.fresh.of(db)).await?;

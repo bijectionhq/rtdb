@@ -281,7 +281,7 @@ async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificate
 async fn the_feed_of_a_node_tells_what_the_keepers_of_its_pool_committed() {
     use rtdb_cell_registers::records::{NamedRecord, RouteClaim};
     use rtdb_pool_feed::{CommitWait, FeedPageEnd, FeedSelection};
-    use rtdb_log::feed_key::FeedInterval;
+    use rtdb_domain::feed_key::FeedInterval;
     use rtdb_store::register::{Cell, Db};
 
     let (logs, _) = keeper_logs().await;

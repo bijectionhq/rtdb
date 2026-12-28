@@ -103,7 +103,7 @@ impl OwnerAuthority {
         if !capability.pool_ceiling().admits(&home) {
             return Err(Reason::Forbidden(Empty {}));
         }
-        let birth_key = rtdb_log::feed_key::at_birth(&self.binding.feed_key, self.binding.database.uuid());
+        let birth_key = rtdb_domain::feed_key::at_birth(&self.binding.feed_key, self.binding.database.uuid());
         capability.authorize_database(owner_pool, self.database().0, &birth_key,
             &rtdb_domain::tenant::KeyGrants::NONE, RightSet::only(Right::Read), now)
             .map_err(|error| refusal(&error))
@@ -464,7 +464,7 @@ mod tests {
     }
 
     fn coverage(database: uuid::Uuid) -> Coverage {
-        Coverage::Database { id: *database.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], database) }
+        Coverage::Database { id: *database.as_bytes(), birth_key: rtdb_domain::feed_key::at_birth(&[], database) }
     }
 
     fn roots(pool: PoolName, signer: &PoolSigner) -> Arc<PolicyCache> {

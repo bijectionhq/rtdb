@@ -7,15 +7,14 @@ use uuid::Uuid;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod selection;
 
-pub use rtdb_domain::birth::FeedKey;
-pub use selection::MAX_FEED_KEY;
+use crate::birth::MAX_FEED_KEY;
 
-const _: () = assert!(MAX_FEED_KEY == rtdb_domain::birth::MAX_FEED_KEY);
+const _: () = assert!(MAX_FEED_KEY == selection::MAX_FEED_KEY);
 
 pub const MAX_FEED_INTERVALS: usize = 16;
 
 pub fn at_birth(provided: &[u8], database: Uuid) -> Vec<u8> {
-    rtdb_domain::birth::feed_key(provided, database.as_bytes()).to_vec()
+    crate::birth::feed_key(provided, database.as_bytes()).to_vec()
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]

@@ -17,7 +17,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::future::{join_all, try_join_all};
 use {rtdb_log::physical::{Cause, CommitPage, MAX_COMMITS, ReadResult}, rtdb_log::physical::{KeeperId, Lsn, SegmentId}};
-use rtdb_log::{feed_key::FeedInterval, log_address};
+use rtdb_domain::feed_key::FeedInterval;
+use rtdb_log::log_address;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 

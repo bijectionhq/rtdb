@@ -12,6 +12,7 @@ pub mod stale_work;
 pub mod audience_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod birth;
+pub mod feed_key;
 pub mod cell;
 pub mod cell_account;
 pub mod claim;

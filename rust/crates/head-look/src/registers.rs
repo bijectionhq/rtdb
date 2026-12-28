@@ -105,7 +105,7 @@ fn unread(error: &RegisterError) -> String {
 mod tests {
     use super::*;
     use crate::{Looked, HeadReport, report, told_end::NamedPlace};
-    use rtdb_log::feed_key::FeedKey;
+    use rtdb_domain::birth::FeedKey;
     use rtdb_storage_encoding::coord::DatabaseId;
 
     fn asked(n: u128) -> AskedHead { AskedHead::new("cell", "domain", DatabaseId(n.to_be_bytes())).unwrap() }

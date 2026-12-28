@@ -5,7 +5,7 @@ use crate::protocol::decode::cell::DecodedWatchPosition;
 use crate::protocol::{errors::unusable_cursor, renewed::RENEWAL_PATIENCE};
 use crate::protocol::{Outcome, Subscription, watch_bytes_refusal, watch_subscription_refusal};
 use rtdb_pool_feed::{COMMIT_WAIT, HEAD_READ_PERIOD, HeadReads};
-use rtdb_log::feed_key::MAX_FEED_KEY;
+use rtdb_domain::birth::MAX_FEED_KEY;
 
 use super::*;
 use super::head_reads::HeadRead;

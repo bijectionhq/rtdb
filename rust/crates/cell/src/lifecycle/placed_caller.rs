@@ -111,7 +111,7 @@ impl LifecycleDesk {
         let (verb, database, name) = match order {
             PlacedOrder::Create { database, feed_key, name } => (
                 AccessVerb::Create,
-                capability.covers_database(database.0.into_bytes(), &rtdb_log::feed_key::at_birth(feed_key, database.0)),
+                capability.covers_database(database.0.into_bytes(), &rtdb_domain::feed_key::at_birth(feed_key, database.0)),
                 Some(name),
             ),
         };

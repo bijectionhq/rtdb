@@ -138,7 +138,7 @@ impl EndedAccess {
 
 impl EndedDatabase {
     pub fn of(db: Db, birth: &NamedRecord, end: DatabaseEnd, at: EndedAt, access: EndedAccess) -> Self {
-        let birth_key = rtdb_log::feed_key::at_birth(&birth.feed_key, db.0);
+        let birth_key = rtdb_domain::feed_key::at_birth(&birth.feed_key, db.0);
         Self {
             birth_key: birth_key_digest(db, &birth_key), forked_from: birth.fork_source.as_ref().map(|source| source.parent), end,
             at: Some(at), access: Some(access),
@@ -151,7 +151,7 @@ impl EndedDatabase {
         if !ended_w42_step::dropped_child(matches!(self.end, DatabaseEnd::Dropped), self.forked_from == Some(parent)) {
             return false;
         }
-        let same_birth = self.was_born_with(db, &rtdb_log::feed_key::at_birth(feed_key, db.0));
+        let same_birth = self.was_born_with(db, &rtdb_domain::feed_key::at_birth(feed_key, db.0));
         let access = self.access.as_ref().map(|access| (&access.pool == pool, matches!(access.audience, EndedAudience::Closed)));
         ended_w42_step::hidden_birth(same_birth, access)
     }

@@ -10,7 +10,7 @@ use rtdb_domain::placement::DbRef;
 
 use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
 
-use crate::feed_key::FeedKey;
+use rtdb_domain::birth::FeedKey;
 
 /// The memo of the end that stands for a database which was never born. No End of a born database carries it.
 pub(crate) const UNBORN_MEMO: &[u8] = b"rtdb/retired-unborn";

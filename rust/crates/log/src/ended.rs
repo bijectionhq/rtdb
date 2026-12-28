@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn an_unborn_end_requires_the_expected_retirement_receipt() {
-        use crate::feed_key::FeedKey;
+        use rtdb_domain::birth::FeedKey;
 
         let db = Uuid::from_u128(1);
         let request = RetireUnborn {

@@ -500,7 +500,7 @@ class ProtocolsShellTests(ShellCase):
              "if named.access.is_hidden() || !admits(&named.access) { return Ok(None); }",
              "if named.access.is_hidden() { return Ok(None); }"),
             ("a move disclosure checks tenant membership before reading departure evidence",
-             "if !covers(&route.value.pool, &rtdb_log::feed_key::at_birth(&named.birth.feed_key, database))? { return Ok(None); }", ""),
+             "if !covers(&route.value.pool, &rtdb_domain::feed_key::at_birth(&named.birth.feed_key, database))? { return Ok(None); }", ""),
         ):
             self.check_rejected_replacements("cell-published-audience", law, original, (mutant,))
 

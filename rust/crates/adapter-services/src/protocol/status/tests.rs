@@ -673,7 +673,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         assert_eq!(decoded.reason(), Some(expected));
     };
 
-    let max_intervals = rtdb_log::feed_key::MAX_FEED_INTERVALS;
+    let max_intervals = rtdb_domain::feed_key::MAX_FEED_INTERVALS;
     assert_refusal(
         fields::pool_feed_scope(
             "pool",
@@ -692,7 +692,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         }),
     );
 
-    let max_feed_key = rtdb_log::feed_key::MAX_FEED_KEY;
+    let max_feed_key = rtdb_domain::birth::MAX_FEED_KEY;
     assert_refusal(
         fields::pool_feed_scope(
             "pool",

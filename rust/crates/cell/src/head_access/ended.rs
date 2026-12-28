@@ -322,7 +322,7 @@ impl HeadAccess {
         let (same_birth, audience, through) = match (&named, &kept) {
             (Some(named), _) => {
                 let admitted = ended_step::is_admitted(named.access.is_hidden(), named.access.admits(member));
-                (rtdb_log::feed_key::at_birth(&named.birth.feed_key, db.0) == birth_key,
+                (rtdb_domain::feed_key::at_birth(&named.birth.feed_key, db.0) == birth_key,
                     if admitted { AudienceRead::Admits } else { AudienceRead::Refuses },
                     self.read_through(records, db, &named.birth).await?.or(kept_pool))
             }

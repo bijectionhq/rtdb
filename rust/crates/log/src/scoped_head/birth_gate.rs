@@ -386,7 +386,7 @@ mod tests {
                 let db = log_ref(&child);
                 let head = HeadRecord { log_ref: db.clone(), ..cold() };
                 let order = RetireUnborn {
-                    child: child.clone(), feed_key: crate::feed_key::FeedKey::new(vec![7]).unwrap(), reservation: [1; 32], decision: [2; 32],
+                    child: child.clone(), feed_key: rtdb_domain::birth::FeedKey::new(vec![7]).unwrap(), reservation: [1; 32], decision: [2; 32],
                 };
                 if id == 44 {
                     let receipt = order.clone().receipt();

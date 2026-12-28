@@ -68247,8 +68247,8 @@
         "rtdb_log::ends::SettledEnd::end": "rust/crates/log/src/ends.rs",
         "rtdb_log::ends::SettledEnd::segment": "rust/crates/log/src/ends.rs",
         "rtdb_log::ends::SettledEnd::settled": "rust/crates/log/src/ends.rs",
-        "rtdb_log::feed_key::selection::own": "rust/crates/log/src/feed_key/selection.rs",
-        "rtdb_log::feed_key::selection::valid": "rust/crates/log/src/feed_key/selection.rs",
+        "rtdb_domain::feed_key::selection::own": "rust/crates/domain/src/feed_key/selection.rs",
+        "rtdb_domain::feed_key::selection::valid": "rust/crates/domain/src/feed_key/selection.rs",
         "rtdb_log::fresh::fresh_step::committed_cut": "rust/crates/log/src/fresh_step.rs",
         "rtdb_log::fresh::fresh_step::settled_cut": "rust/crates/log/src/fresh_step.rs",
         "rtdb_log::fresh::fresh_step::upgrade_probe": "rust/crates/log/src/fresh_step.rs",
@@ -69272,8 +69272,8 @@
           "replace": "same_cut\n}"
         },
         "feed_accepts_reversed_intervals": {
-          "function": "rtdb_log::feed_key::selection::valid",
-          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "function": "rtdb_domain::feed_key::selection::valid",
+          "file": "rust/crates/domain/src/feed_key/selection.rs",
           "find": "    bounds.is_proper()",
           "replace": "    true"
         },
@@ -69654,8 +69654,8 @@
           "replace": "    commit <= at\n"
         },
         "lose_the_stop_of_an_owned_interval": {
-          "function": "rtdb_log::feed_key::selection::own",
-          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "function": "rtdb_domain::feed_key::selection::own",
+          "file": "rust/crates/domain/src/feed_key/selection.rs",
           "find": "            Some(copy)\n        }",
           "replace": "            None\n        }"
         },

@@ -11,7 +11,8 @@ use rtdb_cell_registers::records::{
     Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef,
 };
 use rtdb_seal_history::HistoryStart;
-use rtdb_log::{feed_key::FeedInterval, writer_seal::WriterSeal};
+use rtdb_domain::feed_key::FeedInterval;
+use rtdb_log::writer_seal::WriterSeal;
 use rtdb_pool_feed::FeedPosition;
 use rtdb_storage_encoding::coord::{DatabaseId, TerminalCut, Version};
 use rtdb_value::error::Anomaly;
@@ -113,11 +114,11 @@ impl TryFrom<proto::DatabaseEndRequest> for DecodedDatabaseEnd {
 
     fn try_from(request: proto::DatabaseEndRequest) -> Result<Self, Status> {
         let database = decode_database_id(&request.database_id)?;
-        let bound = rtdb_log::feed_key::MAX_FEED_KEY;
+        let bound = rtdb_domain::birth::MAX_FEED_KEY;
         require_at_most(request.birth_key.len(), bound, proto::refusal::LimitKind::FeedKeyBytes, "the birth key is too long")?;
         let challenge = <[u8; 32]>::try_from(request.challenge.as_ref())
             .map_err(|_| invalid_request_status("The challenge of a question for the end of a database has 32 bytes"))?;
-        Ok(Self { database, birth_key: rtdb_log::feed_key::at_birth(&request.birth_key, database.uuid()), challenge })
+        Ok(Self { database, birth_key: rtdb_domain::feed_key::at_birth(&request.birth_key, database.uuid()), challenge })
     }
 }
 
@@ -634,8 +635,8 @@ mod tests {
         for length in [0, 31, 33] {
             assert_eq!(decode(Vec::new(), length).unwrap_err().code(), tonic::Code::InvalidArgument);
         }
-        assert!(decode(vec![0; rtdb_log::feed_key::MAX_FEED_KEY], 32).is_ok());
-        decode(vec![0; rtdb_log::feed_key::MAX_FEED_KEY + 1], 32).unwrap_err();
+        assert!(decode(vec![0; rtdb_domain::birth::MAX_FEED_KEY], 32).is_ok());
+        decode(vec![0; rtdb_domain::birth::MAX_FEED_KEY + 1], 32).unwrap_err();
     }
 
     #[test]

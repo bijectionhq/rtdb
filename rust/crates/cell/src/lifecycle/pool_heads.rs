@@ -34,7 +34,7 @@ use rtdb_effects::plan::{drive, lent};
 use rtdb_erase_ledger::failed_read::FailedRead;
 use rtdb_reclaim::kernel_step::drop_writer_step;
 use rtdb_log::ended::{HeadEnd, head_end};
-use rtdb_log::feed_key::FeedKey;
+use rtdb_domain::birth::FeedKey;
 use rtdb_log::head_annex::{Control, ControlKind, HeadAnnex};
 use rtdb_log::refusal::{HeadRefusal, Ruling, is_retired_unborn};
 use rtdb_log::scoped_head::HeadObservation;
@@ -1549,7 +1549,7 @@ impl PoolHeads {
         self.records.named(&self.cell, db).await?
             .and_then(|named| pool_heads_step::named_retirement_key(named.value.feed_key))
             .and_then(FeedKey::new)
-            .or_else(|| FeedKey::new(rtdb_log::feed_key::at_birth(b"rtdb-abandoned-birth", db.0)))
+            .or_else(|| FeedKey::new(rtdb_domain::feed_key::at_birth(b"rtdb-abandoned-birth", db.0)))
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::FEED_KEY, "The abandoned birth has no valid retirement feed key"))
     }
 

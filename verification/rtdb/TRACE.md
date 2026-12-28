@@ -1488,7 +1488,7 @@ The table says what is registered. A run record says what passed.
 | [`query_work_admission`](../verus/query_work_admission/area.json) | 19 | 23 | `rust/crates/adapter-api/src/typed/work/work_step.rs` |
 | [`quiet_values`](../verus/quiet_values/area.json) | 2 | 2 | `rust/crates/typed-model/src/summary_witness/quiet.rs` |
 | [`raised_time`](../verus/raised_time/area.json) | 2 | 2 | `rust/crates/cell-registers/src/records/raise_step.rs` |
-| [`range_change`](../verus/range_change/area.json) | 17 | 11 | `rust/crates/adapter-feeds/src/feeds/range_change.rs`, `rust/crates/domain/src/birth.rs`, `rust/crates/log/src/feed_key/selection.rs` |
+| [`range_change`](../verus/range_change/area.json) | 17 | 11 | `rust/crates/adapter-feeds/src/feeds/range_change.rs`, `rust/crates/domain/src/birth.rs`, `rust/crates/domain/src/feed_key/selection.rs` |
 | [`range_cut`](../verus/range_cut/area.json) | 3 | 2 | `rust/crates/storage-encoding/src/index_key/cut.rs` |
 | [`read_ahead`](../verus/read_ahead/area.json) | 7 | 7 | `rust/crates/fold-persisted/src/persisted/read_ahead.rs` |
 | [`read_basis`](../verus/read_basis/area.json) | 19 | 10 | `rust/crates/adapter-services/src/protocol/read_step.rs` |

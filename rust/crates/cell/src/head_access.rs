@@ -399,7 +399,7 @@ impl HeadAccess {
         let (Some(named), Some(through)) = (named, through) else {
             return self.disposed_end(&records, db, member, covers, named_key).await;
         };
-        let birth_key = rtdb_log::feed_key::at_birth(&named.birth.feed_key, database);
+        let birth_key = rtdb_domain::feed_key::at_birth(&named.birth.feed_key, database);
         self.headed_end(&records, db, birth_key, through, covers).await
     }
 
@@ -448,7 +448,7 @@ impl HeadAccess {
     ) -> Result<std::result::Result<(Vec<u8>, DatabaseRoute), BindingRefusal>> {
         let told = head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), admits, may_read, covers).await?;
         Ok(self.judged(Db(database), told).await?.map(|binding| {
-            let birth_key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
+            let birth_key = rtdb_domain::feed_key::at_birth(&binding.feed_key, database);
             (birth_key, DatabaseRoute { pool: binding.pool, generation: binding.route_generation })
         }))
     }
@@ -904,7 +904,7 @@ impl HeadAccess {
 
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
         let named = self.registers.control_records().named(&self.cell, Db(database)).await?;
-        Ok(named.map(|record| rtdb_log::feed_key::at_birth(&record.value.feed_key, database)))
+        Ok(named.map(|record| rtdb_domain::feed_key::at_birth(&record.value.feed_key, database)))
     }
 
     /// `database` and the key it was born with, if its audience admits `member`.
@@ -913,7 +913,7 @@ impl HeadAccess {
     ) -> Result<Option<(AdmittedDatabase, Vec<u8>)>> {
         let binding = self.registers.control_records().binding(&self.cell, Db(database)).await?;
         Ok(binding.filter(|binding| binding.access.admits(member))
-            .map(|binding| (AdmittedDatabase::admitted(database), rtdb_log::feed_key::at_birth(&binding.birth.feed_key, database))))
+            .map(|binding| (AdmittedDatabase::admitted(database), rtdb_domain::feed_key::at_birth(&binding.birth.feed_key, database))))
     }
 
     /// Reopens the current live keeper head after directory coverage has been checked. An ended head answers how it ended.
@@ -970,7 +970,7 @@ impl HeadAccess {
         let Some(route) = records.read_route(&self.cell, db).await? else { return Ok(None); };
         // The database came back, or its next move out of `source` is not published yet.
         if route.value.pool == source { return Ok(None); }
-        if !covers(&route.value.pool, &rtdb_log::feed_key::at_birth(&named.birth.feed_key, database))? { return Ok(None); }
+        if !covers(&route.value.pool, &rtdb_domain::feed_key::at_birth(&named.birth.feed_key, database))? { return Ok(None); }
         let log = self.logs.of(&route.value.pool).await?.database(database);
         self.moved_departure_from_log(&records, &source, db, &log).await
     }

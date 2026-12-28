@@ -12,7 +12,7 @@ use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_history::succession::{Owed, Succession};
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
-use rtdb_log::feed_key::{FeedKey, at_birth};
+use rtdb_domain::{birth::FeedKey, feed_key::at_birth};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_log::writer_seal::WriterSeal;

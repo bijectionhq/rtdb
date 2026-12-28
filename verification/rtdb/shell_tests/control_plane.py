@@ -236,7 +236,7 @@ class ControlPlaneShellTests(ShellCase):
              "Some(original) if original.database() == database && feed_key",
              "Some(original) if feed_key"),
             ("existing birth beats the proposed birth and CAS conflict reads the winner",
-             "birth.feed_key == rtdb_log::feed_key::at_birth(&binding.birth.feed_key, birth.database.0)",
+             "birth.feed_key == rtdb_domain::feed_key::at_birth(&binding.birth.feed_key, birth.database.0)",
              "birth.feed_key == binding.birth.feed_key"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
@@ -635,7 +635,7 @@ class ControlPlaneShellTests(ShellCase):
              "self.recorded_source(capability, child, parent_db, req.cut, &req.feed_key)",
              "self.recorded_source(capability, child, parent_db, req.cut, &[])"),
             ("recorded fork recovery binds the parent cut and birth key and rejects a different reservation pool",
-             "record.value.feed_key == rtdb_log::feed_key::at_birth(feed_key, child.0)", "true"),
+             "record.value.feed_key == rtdb_domain::feed_key::at_birth(feed_key, child.0)", "true"),
             ("recorded fork recovery binds the parent cut and birth key and rejects a different reservation pool",
              "if record.value.fork_reservation_pool.as_ref().is_some_and(|pool| pool != &self.pool) {", "if false {"),
             ("a hosted discard checks its parent and the source of the child before the desk",

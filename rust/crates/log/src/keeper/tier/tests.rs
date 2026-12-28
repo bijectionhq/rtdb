@@ -1689,7 +1689,8 @@ async fn a_never_run_zone_denies_the_client_hint_read() {
 
 #[tokio::test]
 async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
-    use crate::{feed_key::FeedKey, unborn::{RetireUnborn, RetireUnbornOutcome}};
+    use rtdb_domain::birth::FeedKey;
+    use crate::unborn::{RetireUnborn, RetireUnbornOutcome};
     use logkeeper_proto::Birth;
     let cell = cell_named("cell");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster(&cell)).unwrap();

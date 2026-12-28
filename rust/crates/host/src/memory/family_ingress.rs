@@ -209,7 +209,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     );
     let now = media.effects.wall().now();
     let grant = move |database: Db, rights: RightSet, access: Access| assignment_chain(&signer, holder, Coverage::Database {
-        id: *database.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], database.0),
+        id: *database.0.as_bytes(), birth_key: rtdb_domain::feed_key::at_birth(&[], database.0),
     }, rights, access, now);
     let result = exercise(FamilyIngress { authorization: OWNER, channel, root_id, local_id, writer, grant: Box::new(grant) }).await;
     drop(root);

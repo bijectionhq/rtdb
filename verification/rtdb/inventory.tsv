@@ -2324,6 +2324,8 @@ rust/crates/domain/src/cut_selection.rs	slot_end	verus	keep	r-w2-fold	Shared inp
 rust/crates/domain/src/cut_selection.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
 rust/crates/domain/src/endpoint_step.rs	w16_c03_steps	verus	keep	r-w1-core	Member endpoint syntax, listener admission and advertised addresses (w16_c03_steps)	design	active
 rust/crates/domain/src/endpoint_step.rs	w44_a03_steps	verus	keep	r-w1-core	W44-A03: Member socket family, dialable IPv6 advertisements and name fallback. (w44_a03_steps)	inferred	active
+rust/crates/domain/src/feed_key.rs	range_change	verus	keep	r-w1-core	Feed key selection and interval admission over the same key bounds used to route changes	design	active
+rust/crates/domain/src/feed_key/selection.rs	range_change	verus	keep	r-w1-core	Admitted feed intervals are proper with both endpoints in bounds. Copying an overlap preserves its exact endpoints and shared keys.	design	active
 rust/crates/domain/src/lapse.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/domain/src/lapse.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/domain/src/lapse.rs	w19_c02_steps	verus	keep	r-w1-core	W19-C02: Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks. (w19_c02_steps)	inferred	active
@@ -5920,8 +5922,6 @@ rust/crates/log/src/ends.rs	restore_spans	verus	keep	r-w2-fold	The fresh head an
 rust/crates/log/src/ends.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
 rust/crates/log/src/ends.rs	segment_boundary	verus	keep	r-w2-fold	The fresh head and the settled end that only the log forms, each with its segment (FreshEnd, SettledEnd)	design	active
 rust/crates/log/src/ends.rs	system_time	verus	keep	r-w2-fold	The fresh head and the settled end that only the log forms, each with its segment (FreshEnd, SettledEnd)	design	active
-rust/crates/log/src/feed_key.rs	range_change	verus	keep	r-w1-core	Feed key selection and interval admission over the same key bounds used to route changes	design	active
-rust/crates/log/src/feed_key/selection.rs	range_change	verus	keep	r-w1-core	Admitted feed intervals are proper with both endpoints in bounds. Copying an overlap preserves its exact endpoints and shared keys.	design	active
 rust/crates/log/src/fresh.rs	w22_c15_steps	verus	keep	r-w1-core	W22-C15: Record opening, witness coverage, fresh cuts, statement batches, requested dues and grouped expiry admissions. (w22_c15_steps)	inferred	active
 rust/crates/log/src/fresh/joining.rs	fresh_cut	verus	keep	r-w4-query	RTDB.Read.Fresh (CoversAcks): FRESH-CUT-3, a fresh read shares a round only while nobody has sent it	design	active
 rust/crates/log/src/fresh_step.rs	w22_c15_steps	verus	keep	r-w1-core	W22-C15: Record opening, witness coverage, fresh cuts, statement batches, requested dues and grouped expiry admissions. (w22_c15_steps)	design	active

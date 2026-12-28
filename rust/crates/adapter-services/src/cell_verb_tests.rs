@@ -38,7 +38,7 @@ async fn floor_access_grants_no_heads_or_sealed_changes() {
         let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         fixture.born(db, &image.root).await.unwrap();
     }
-    let birth_key = rtdb_log::feed_key::at_birth(&[], allowed.0);
+    let birth_key = rtdb_domain::feed_key::at_birth(&[], allowed.0);
     let coverage = Coverage::Database { id: *allowed.0.as_bytes(), birth_key };
     let rights = RightSet::only(Right::ReadFootprint);
     let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
@@ -437,7 +437,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     // database hears nothing.
     let issue = route_feed_roles(&fixture, registers).await;
     let over = |id: Uuid| issue(
-        rtdb_auth::Coverage::Database { id: id.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], id) },
+        rtdb_auth::Coverage::Database { id: id.into_bytes(), birth_key: rtdb_domain::feed_key::at_birth(&[], id) },
         RightSet::only(Right::Read),
     );
     let capable = fixture.heads.clone().bind(over(db.0), None);

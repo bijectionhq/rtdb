@@ -537,7 +537,7 @@ impl CommitSource for LogkeeperLogs {
             return Ok(Some(feed_key));
         }
         let Some(born) = self.records.named(&self.own_cell(), Db(db)).await? else { return Ok(None) };
-        let feed_key = Bytes::from(rtdb_log::feed_key::at_birth(&born.value.feed_key, db));
+        let feed_key = Bytes::from(rtdb_domain::feed_key::at_birth(&born.value.feed_key, db));
         self.commits.keep_feed_key(db, feed_key.clone());
         Ok(Some(feed_key))
     }

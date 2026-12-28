@@ -109,7 +109,7 @@ impl ReceiptBirth {
     pub fn anchor(&self) -> rtdb_storage_encoding::id::Place { self.anchor }
 
     fn valid(&self) -> bool {
-        step::names_a_feed(self.database.0.is_nil(), self.feed_key.len(), rtdb_log::feed_key::MAX_FEED_KEY)
+        step::names_a_feed(self.database.0.is_nil(), self.feed_key.len(), rtdb_domain::birth::MAX_FEED_KEY)
     }
 }
 
@@ -806,7 +806,7 @@ impl ControlRecords {
             let binding = self.binding(cell, birth.database).await?.ok_or_else(not_admitted)?;
             if !step::may_bind(
                 birth.valid(),
-                birth.feed_key == rtdb_log::feed_key::at_birth(&binding.birth.feed_key, birth.database.0),
+                birth.feed_key == rtdb_domain::feed_key::at_birth(&binding.birth.feed_key, birth.database.0),
                 binding.access.admits(owner.actor.member_in(&realm)),
             ) {
                 return Err(not_admitted());

@@ -1406,7 +1406,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     let first = fixture.bind("first", 61).await;
     fixture.bind("second", 62).await;
     let issue = route_feed_roles(&fixture, store).await;
-    let first_key = rtdb_log::feed_key::at_birth(&[], first.0);
+    let first_key = rtdb_domain::feed_key::at_birth(&[], first.0);
     let refused = [
         issue(Coverage::Cell, RightSet::only(Right::ReadFootprint)),
         issue(Coverage::KeyRanges { ranges: vec![KeyRange::bounded(Vec::new(), vec![0xff; 32]).unwrap()] }, RightSet::only(Right::Read)),
@@ -1899,7 +1899,7 @@ async fn a_grant_that_does_not_cover_a_database_hears_of_it_as_of_an_unknown_id(
     let issue = route_feed_roles(&fixture, store).await;
     let read = RightSet::only(Right::Read);
     let over = |db: Db| Coverage::Database {
-        id: db.0.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0),
+        id: db.0.into_bytes(), birth_key: rtdb_domain::feed_key::at_birth(&[], db.0),
     };
     let (known, unknown) = (DatabaseId(orders.0.into_bytes()), DatabaseId([0x77; 16]));
     let unauthorized = [(); 3].map(|()| Reason::Unauthorized(Default::default()));
@@ -1938,7 +1938,7 @@ async fn a_grant_hears_the_incarnation_of_its_own_database_under_the_published_n
     let other = fixture.create("other", 122).await;
     let issue = route_feed_roles(&fixture, store).await;
     let over = |db: Db| Arc::clone(&fixture.heads).bind(issue(Coverage::Database {
-        id: db.0.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0),
+        id: db.0.into_bytes(), birth_key: rtdb_domain::feed_key::at_birth(&[], db.0),
     }, RightSet::only(Right::Read)), None);
     // The answer goes through the check of the reply, as on the wire.
     let ask = async |bound: &BoundHeads, database_id: Bytes, name: &str| {
@@ -2333,7 +2333,7 @@ async fn floors_never_cross_database_access_boundaries() {
         }
         let issue = route_feed_roles(&fixture, store).await;
         let database = |db: Db| Coverage::Database {
-            id: *db.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0),
+            id: *db.0.as_bytes(), birth_key: rtdb_domain::feed_key::at_birth(&[], db.0),
         };
         for (asked, coverage, answers) in [
             (own, Coverage::Cell, true),

@@ -137,7 +137,7 @@ impl rtdb_pool_feed::CommitSource for NamedCommits {
 
     async fn feed_key(&self, db: Uuid) -> Result<Option<Bytes>> {
         let named = self.pool().1.named(&Cell::new("cell"), Db(db)).await?;
-        Ok(named.map(|record| rtdb_log::feed_key::at_birth(&record.value.feed_key, db).into()))
+        Ok(named.map(|record| rtdb_domain::feed_key::at_birth(&record.value.feed_key, db).into()))
     }
 
     async fn databases(&self, after: Option<Uuid>, limit: usize) -> Result<rtdb_pool_feed::DatabasePage> {

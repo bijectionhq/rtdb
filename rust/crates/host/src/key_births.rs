@@ -56,7 +56,7 @@ impl ControlKeyBirths {
         &self, principal: &Principal, database: Db, anchor: Option<&Anchor>,
     ) -> Result<ReceiptBirth> {
         let named = self.records.named(&self.cell, database).await?.ok_or_else(unknown)?;
-        let feed = rtdb_log::feed_key::at_birth(&named.value.feed_key, database.0);
+        let feed = rtdb_domain::feed_key::at_birth(&named.value.feed_key, database.0);
         // The principal's stable actor alone fixes the namespace, so a binding made under another grant, label set or
         // credential of the same actor names this one.
         let namespace = principal.receipt_owner();
@@ -88,7 +88,7 @@ impl ControlKeyBirths {
     async fn disclosure(&self, principal: &Principal, birth: &ReceiptBirth) -> Result<ScopeFilter> {
         let db = birth.database();
         let binding = self.records.binding(&self.cell, db).await?.ok_or_else(unknown)?;
-        let feed = rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0);
+        let feed = rtdb_domain::feed_key::at_birth(&binding.birth.feed_key, db.0);
         let same_birth = births_step::same_bytes(birth.feed_key(), &feed);
         if !births_step::may_tell(binding.access.admits(principal.tenant_member()), same_birth) { return Err(unknown()); }
         if let Some(capability) = principal.role_session() {
@@ -112,7 +112,7 @@ impl ControlKeyBirths {
         if let Some(capability) = principal.role_session() {
             let permit = capability.authorize_database(
                 self.log.scope.pool.name.as_str(), successor.0.into_bytes(),
-                &rtdb_log::feed_key::at_birth(&binding.birth.feed_key, successor.0), binding.access.explicit_ceilings(),
+                &rtdb_domain::feed_key::at_birth(&binding.birth.feed_key, successor.0), binding.access.explicit_ceilings(),
                 RightSet::only(Right::Write), self.wall.now(),
             )?;
             if permit.reader_scope() != scope { return Err(unknown()); }
@@ -214,7 +214,7 @@ impl ControlKeyBirths {
         let original = self.bound(principal, key).await?;
         let db = Db(Uuid::from_bytes(database));
         let named = self.records.named(&self.cell, db).await?.ok_or_else(unknown)?;
-        let feed = rtdb_log::feed_key::at_birth(&named.value.feed_key, db.0);
+        let feed = rtdb_domain::feed_key::at_birth(&named.value.feed_key, db.0);
         let origin = origin(original.as_ref(), db, Some(&feed));
         if let (KeyOrigin::Current, Some(birth)) = (origin, &original) {
             let place = match anchor {

@@ -21,7 +21,7 @@ impl FootprintGrant<'_> {
         match self {
             Self::Capability { watch, .. } => {
                 let capability = renewed.role_session().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
-                let key = rtdb_log::feed_key::at_birth(&binding.feed_key, binding.database.uuid());
+                let key = rtdb_domain::feed_key::at_birth(&binding.feed_key, binding.database.uuid());
                 let (sampled, now) = (watch.monotonic.now(), watch.wall.now());
                 capability.authorize_footprint(&binding.pool, *binding.database.uuid().as_bytes(), &key, now)
                     .and_then(|permit| permit.check_page(sampled, now))

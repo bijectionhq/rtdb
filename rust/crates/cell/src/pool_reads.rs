@@ -121,7 +121,7 @@ impl PoolReads {
         let records = self.registers.control_records();
         let route = self.route_elsewhere(db).await?;
         let Some(binding) = records.binding(&self.cell, db).await? else { return Ok(not_bound()) };
-        let birth_key = rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0);
+        let birth_key = rtdb_domain::feed_key::at_birth(&binding.birth.feed_key, db.0);
         let covered = capability.map(|capability| self.covers(capability, DatabaseId::from(db.0), &birth_key));
         if !may_hear(binding.access.is_hidden(), binding.access.admits(user), covered) {
             return Ok(not_bound());
@@ -181,7 +181,7 @@ impl PoolReads {
         let db = Db(db_id.uuid());
         let named = self.registers.control_records().named(&self.cell, db).await?
             .ok_or_else(not_bound)?;
-        Ok(rtdb_log::feed_key::at_birth(&named.value.feed_key, db_id.uuid()))
+        Ok(rtdb_domain::feed_key::at_birth(&named.value.feed_key, db_id.uuid()))
     }
 
     /// The followed handle a bounded pool read of `db_id` (`_read`) is served from: one replica per database, shared

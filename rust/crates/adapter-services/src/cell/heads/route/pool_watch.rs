@@ -21,7 +21,8 @@ use rtdb_pool_feed::{
     Claim, FeedChange, FeedChangeKind, FeedPageEnd, FeedPollError, FeedPosition, FeedSelection, HeadSweeps, PoolFeed, PoolFeedVerifier, SealStep, WatchTime,
 };
 use bijection_effects::{Monotonic, WallClock};
-use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadProjection};
+use rtdb_domain::feed_key::FeedInterval;
+use rtdb_log::scoped_head::HeadProjection;
 use rtdb_frame_evidence::{frame_header::FrameCoordinates, writer_evidence::VerifiedSeal};
 use rtdb_trust::acl::{AccessTarget};
 use rtdb_trust::session::DatabaseSession;

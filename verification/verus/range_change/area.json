@@ -1,7 +1,7 @@
 {
   "summary": "What a feed page tells of a requested range. `requested` gives the keys of the range to the proved bounds, so a range that the page passes over holds no key. `RowErase` lets each erase be told once: by the history of its row, or by the range where no version shows the key any more. `tells_series` names the series of an edit only where no erase took its sample or its key. Premise by reading: `collect_touches` takes `named` from the histories that `project_row_touches` reads, and calls these functions for each range, erase and edit.",
   "caller_sources": [
-    "rust/crates/log/src/feed_key.rs",
+    "rust/crates/domain/src/feed_key.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
   ],
   "flags": [
@@ -12,8 +12,8 @@
     "proof::birth::FeedKey::into_bytes": "rust/crates/domain/src/birth.rs",
     "proof::birth::FeedKey::new": "rust/crates/domain/src/birth.rs",
     "proof::birth::feed_key": "rust/crates/domain/src/birth.rs",
-    "proof::selection::valid": "rust/crates/log/src/feed_key/selection.rs",
-    "proof::selection::own": "rust/crates/log/src/feed_key/selection.rs",
+    "proof::selection::valid": "rust/crates/domain/src/feed_key/selection.rs",
+    "proof::selection::own": "rust/crates/domain/src/feed_key/selection.rs",
     "proof::laws::owned_overlap": "verification/verus/range_change/laws.rs",
     "proof::laws::birth_is_stable": "verification/verus/range_change/laws.rs",
     "proof::laws::overlap_is_exact": "verification/verus/range_change/laws.rs",
@@ -31,14 +31,14 @@
       "defect": "A finite intersection becomes unbounded on return.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "file": "rust/crates/domain/src/feed_key/selection.rs",
           "find": "            Some(copy)\n        }",
           "replace": "            None\n        }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "file": "rust/crates/domain/src/feed_key/selection.rs",
           "function": "own",
           "category": "postcondition not satisfied"
         }
@@ -82,14 +82,14 @@
       "defect": "An upper endpoint at exactly the byte limit is refused.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "file": "rust/crates/domain/src/feed_key/selection.rs",
           "find": "if high.len() > MAX_FEED_KEY",
           "replace": "if high.len() >= MAX_FEED_KEY"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "file": "rust/crates/domain/src/feed_key/selection.rs",
           "function": "valid",
           "category": "postcondition not satisfied"
         }

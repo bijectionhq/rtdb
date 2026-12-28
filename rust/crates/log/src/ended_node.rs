@@ -101,7 +101,7 @@ impl EndedNodeLogs {
     /// Makes the birth of the log impossible: its head key is taken for good. `false` where the birth came first.
     pub async fn spend(&self) -> Result<bool> {
         let child = self.database().clone();
-        let feed_key = crate::feed_key::FeedKey::new(crate::feed_key::at_birth(&[], child.db))
+        let feed_key = rtdb_domain::birth::FeedKey::new(rtdb_domain::feed_key::at_birth(&[], child.db))
             .ok_or_else(|| crate::log_error(Cause::Exhausted))?;
         let named = |domain: &[u8]| -> [u8; 32] { Sha256::digest(domain).into() };
         let order = RetireUnborn {

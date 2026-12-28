@@ -95,7 +95,7 @@ impl SeatKeeper {
     }
 
     async fn seat(&self, won: Won) -> Result<Arc<Seated>> {
-        let feed_key = rtdb_log::feed_key::at_birth(&[], self.storage.database);
+        let feed_key = rtdb_domain::feed_key::at_birth(&[], self.storage.database);
         let writer = Arc::new(self.storage.opener.writer_database(self.storage.database).await?);
         writer.open_writer_with_grant(won, SeatGrant::default()).await?;
         let Role::Writer(WriterEpoch(epoch)) = writer.status().role else { return Err(rtdb_log::no_writer()) };

@@ -332,7 +332,7 @@ impl SimPgServer {
         let serving = Arc::new(Attachment::new(
             rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
                 .with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)
-                .with_capability_scope("pool".to_owned(), rtdb_log::feed_key::at_birth(&[], DB_ID)),
+                .with_capability_scope("pool".to_owned(), rtdb_domain::feed_key::at_birth(&[], DB_ID)),
         ));
         let auth = Authenticator::open(
             AuthConfig::InsecureLocalRoot,
@@ -1347,7 +1347,7 @@ impl SimGrpcServer {
         let serving = Arc::new(Attachment::new(
             rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
                 .with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)
-                .with_capability_scope("pool".to_owned(), rtdb_log::feed_key::at_birth(&[], DB_ID)),
+                .with_capability_scope("pool".to_owned(), rtdb_domain::feed_key::at_birth(&[], DB_ID)),
         ));
         let auth = Authenticator::open(
             AuthConfig::UserList {

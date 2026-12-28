@@ -12846,3 +12846,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] Unit-store fork fences take RTDB positions (source inspection only).
   Verify restart, acknowledgement, rewind, lease settlement and the eraser's stream bounds in unit-store and writer.
   Check the resolved unit-store dependency set against the lockfile.
+
+- [ ] Feed key selection moved to the domain alongside birth identity (source inspection only).
+  Verify key defaults, interval endpoints, route selection and the range-change proof at its new mount.
+  Recheck the affected authorization and control-plane shell expectations.
