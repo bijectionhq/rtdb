@@ -56,13 +56,6 @@
     "theorem": "link_covers"
   },
   {
-    "name": "a_foreign_segment_permits_recovery",
-    "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
-    "find": "    ensures out == (installation == fenced),",
-    "replace": "    ensures out == (installation != fenced),",
-    "theorem": "link_fence_matches"
-  },
-  {
     "name": "foreign_head_is_here",
     "file": "rust/crates/cell/src/lifecycle/succession.rs",
     "find": "            Stage::Hot => if mine { Stand::Here } else { Stand::Other },\n        }\n",

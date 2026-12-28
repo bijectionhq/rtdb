@@ -14,10 +14,10 @@
     "theorem": "link_archive_page_spec"
   },
   {
-    "name": "a_twin_extent_covers_another_segment",
+    "name": "a_shorter_pack_covers_the_extent",
     "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
-    "find": "out == (first == a && last == b && segment == id)",
-    "replace": "out == (first == a && last == b)",
+    "find": "out == (first == a && last == b)",
+    "replace": "out == (first == a)",
     "theorem": "link_same_pack"
   },
   {

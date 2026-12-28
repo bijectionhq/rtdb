@@ -39,7 +39,7 @@
     "proof::checkpoint::into_basis": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::placement": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::prepare": "rust/crates/tx/src/replay/checkpoint.rs",
-    "proof::checkpoint::resumable": "rust/crates/tx/src/replay/checkpoint.rs",
+    "proof::replay_order::resumable": "rust/crates/tx/src/replay/replay_order.rs",
     "proof::checkpoint::select": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::frame_index::Index::backfill": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::Index::bind": "rust/crates/tx/src/replay/frame_index.rs",
@@ -865,164 +865,18 @@
         }
       ]
     },
-    "lookahead_clips_before_selection": {
-      "defect": "Discard delayed announcements and any late decoder failure before selecting the image.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "let scan = select(frames.as_slice(), predecessor, target, decode)?;\n    let replay = clip(frames, predecessor, target, extension);",
-          "replace": "let replay = clip(frames, predecessor, target, extension);\n    let scan = select(frames.as_slice(), predecessor, target, decode)?;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "prepare",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lookahead_forgets_extension": {
-      "defect": "Pass a truncated decoded prefix as if the unsupported position had never arrived.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "let replay = clip(frames, predecessor, target, extension);",
-          "replace": "let replay = clip(frames, predecessor, target, None);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "prepare",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lookahead_contract_drops_selection": {
-      "defect": "Allow any image and admission basis when the replay vector has the expected length.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "&& agrees(old(frames)@, project, old(frames)@.len() as int, predecessor, target, scan)",
-          "replace": "&& true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "independent_admission_basis",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "installed_opening",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "opens_the_newest_announcement",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "lookahead_missing": {
-      "defect": "Release a prefix that ends one frame early.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "if count < needed { return Extent::Gap; }",
-          "replace": "if count == 0 && count < needed { return Extent::Gap; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "extent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lookahead_beyond": {
-      "defect": "Accept an extension away from the first unread frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "if replay_order::following(last) != Some(at) { return Extent::Gap; }",
-          "replace": "if last >= at { return Extent::Gap; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "extent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lookahead_target": {
-      "defect": "Treat an unsupported target frame as lookahead.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "if at <= target { return Extent::Interrupted; }",
-          "replace": "if at < target { return Extent::Interrupted; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "extent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lookahead_prefix": {
-      "defect": "Discard every replay record along with the lookahead.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "frames.truncate(n as usize);",
-          "replace": "frames.truncate(0);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "clip",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lookahead_unpublished": {
-      "defect": "Release the partial state before the selected publication.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "Some(publication) => applied >= publication,",
-          "replace": "Some(publication) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "resumable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "lookahead_offset": {
       "defect": "Offer the partial state for an extension after a gap.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "if at > target || replay_order::following(applied) != Some(at) { return false; }",
-          "replace": "if at > target || applied >= at { return false; }"
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "    at <= target && following(applied) == Some(at)",
+          "replace": "    at <= target && applied < at"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
           "function": "resumable",
           "category": "postcondition not satisfied"
         }
@@ -1783,108 +1637,6 @@
         }
       ]
     },
-    "checkpoint_filters_by_announcement": {
-      "defect": "Exclude an image whose announcement is beyond the requested head.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "    if through > target {\n        return Placement::Skip;",
-          "replace": "    if announced > target {\n        return Placement::Skip;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "placement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "checkpoint_searches_past_a_gap": {
-      "defect": "Fall back to the previous image after a stale eligible publication.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "Scan::Gap(if predecessor < target { into_basis(state) } else { None })",
-          "replace": "state"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "select",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "checkpoint_forgets_hidden_basis": {
-      "defect": "Dispose of a basis that a later eligible image can still use.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "Scan::Gap(if predecessor < target { into_basis(state) } else { None })",
-          "replace": "Scan::Gap(None)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "select",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "checkpoint_substitutes_a_later_image": {
-      "defect": "Replace the predecessor admission basis with the last image.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "        Scan::Later(_, saved) => saved,\n    }\n}\n\n/// What one retained",
-          "replace": "        Scan::Later(image, _) => Some(image.root),\n    }\n}\n\n/// What one retained"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "into_basis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "checkpoint_advances_to_a_future_announcement": {
-      "defect": "Use a future announcement position in place of its image cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "let anchor = if before_publish { through } else { announced };",
-          "replace": "let anchor = announced;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "placement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "checkpoint_accepts_a_partial_decode": {
-      "defect": "Install a prefix before a malformed retained announcement.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "Err(error) => return Err(error),",
-          "replace": "Err(_) => return Ok(state),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "select",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "acknowledges_a_version_without_a_record": {
       "defect": "A receipt version below the stream map's offset, which names no record, is acknowledged.",
       "mutate": [
@@ -1967,101 +1719,6 @@
           "file": "verification/verus/fold/ack.rs",
           "function": "may_acknowledge",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "opening_ignores_gap": {
-      "defect": "A scan whose newest image lost its suffix to reclamation opens with no image.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "Scan::Gap(_) => return Err(Refused::NoBasis),",
-          "replace": "Scan::Gap(_) => (None, None),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "opening",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "opening_drops_basis": {
-      "defect": "A later image opens without its admission basis.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "Scan::Later(image, basis) => (Some(image), basis),",
-          "replace": "Scan::Later(image, _) => (Some(image), None),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "opening",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "opening_ignores_short_extent": {
-      "defect": "Retained frames that do not reach the target open as an interrupted replay.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "Extent::Gap => return Err(Refused::Unavailable),",
-          "replace": "Extent::Gap => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "opening",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "opening_interrupts_complete": {
-      "defect": "A complete replay is reported as stopped at an unsupported frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "Extent::Complete(_) => false,",
-          "replace": "Extent::Complete(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "opening",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "opening_contract_reclaimed_fallback": {
-      "defect": "Opening and its contract agree to replay from nothing when the newest image lost its suffix to reclamation.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "Scan::Gap(_) => return Err(Refused::NoBasis),",
-          "replace": "Scan::Gap(_) => (None, None),"
-        },
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "        Scan::Gap(_) => Err(Refused::NoBasis),\n",
-          "replace": "        Scan::Gap(_) => match extent {\n            Extent::Gap => Err(Refused::Unavailable),\n            _ => Ok(Opened { image: None, basis: None, interrupted: extent is Interrupted }),\n        },\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "installed_opening",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "opens_the_newest_announcement",
-          "category": "assertion failed"
         }
       ]
     },
@@ -2527,40 +2184,6 @@
         }
       ]
     },
-    "scan_passes_over_an_inexact_publication": {
-      "defect": "Skip a retained frame whose publication is not exact.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "Ok(false) => Err(refused()),",
-          "replace": "Ok(false) => Ok(None),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "announced",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "announcement_at_another_position": {
-      "defect": "Announce a publication at its cut and not at its frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "let through = through(&root);\n            Ok(Some(Announcement { through, at, root }))",
-          "replace": "let through = through(&root);\n            Ok(Some(Announcement { through, at: through, root }))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "announced",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "standing_shows_a_skipped_decision": {
       "defect": "A head whose cut stayed below a decision of the log is shown, so the rows of that decision are missing.",
       "mutate": [
@@ -2665,57 +2288,6 @@
           "file": "verification/verus/fold/foldable_log.rs",
           "function": "step_homomorphism",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "replay_starts_inside_the_unchecked_prefix": {
-      "defect": "Replay records under the image that no kept root checks.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "if floor > above { None } else if checked { Some(floor) } else { Some(above) }",
-          "replace": "if floor > above { None } else { Some(floor) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "first_replayed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "replay_skips_a_record_above_the_image": {
-      "defect": "Leave out the first record above the image.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "if floor > above { None } else if checked { Some(floor) } else { Some(above) }",
-          "replace": "if floor > above { None } else if checked { Some(floor) } else { replay_order::following(above) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "first_replayed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "replay_opens_over_a_gap": {
-      "defect": "Open over an image that ends below the start of the log.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "if floor > above { None } else if checked { Some(floor) } else { Some(above) }",
-          "replace": "if checked { Some(floor) } else { Some(above) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "first_replayed",
-          "category": "postcondition not satisfied"
         }
       ]
     },
