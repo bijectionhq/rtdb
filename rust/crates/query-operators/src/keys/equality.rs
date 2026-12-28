@@ -1,6 +1,6 @@
 use std::{borrow::Cow, hash::{Hash, Hasher}};
 
-use rtdb_value::{decimal_float::decimal_bytes_to_f64, error::Result, gather::{Gather, gather}, list_value::ListView, order::{DecimalCoeff, OrderKey, TimePlace}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
+use {rtdb_storage_encoding::{decimal_float::decimal_bytes_to_f64, gather::{Gather, gather}, list_value::ListView, order::{DecimalCoeff, OrderKey, TimePlace}, uri::UriParts, value::Value, zone::ZoneId}, rtdb_value::{error::Result, scalar_order::Numeral}};
 
 use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member, interval_hash}, number_word::NumberWord}};
 #[cfg(test)]
@@ -58,8 +58,8 @@ const TEMPORAL_HASH: u32 = 0x7e3a_11c5;
 /// `same_sql_group(a, b)` implies `group.value(a) == group.value(b)`, and `sql_eq(a, b) == Some(true)` implies the same of
 /// `join`. A leaf hashes only what its equality reads: a number its [`NumberWord`] (verified area `equal_keys`, so `=`
 /// across numbers never splits a bucket), with one zero and one NaN, and a text, keyword, binary or UUID its bytes alone, whatever its type. A date or
-/// a time hashes its normal form (`Time.hash_of_same`), and so does a URI (`rtdb_value::uri::UriForm`). The members of a set, a map or a struct are summed,
-/// because equality sorts them first (`unordered_of_tied`, Verus `member_hash` and `rtdb_value::gather`).
+/// a time hashes its normal form (`Time.hash_of_same`), and so does a URI (`rtdb_storage_encoding::uri::UriForm`). The members of a set, a map or a struct are summed,
+/// because equality sorts them first (`unordered_of_tied`, Verus `member_hash` and `rtdb_storage_encoding::gather`).
 #[derive(Clone, Copy)]
 pub struct KeyHash { zone: Option<ZoneId>, purpose: KeyPurpose }
 
@@ -79,7 +79,7 @@ impl KeyHash {
     pub fn scalar(self, key: ScalarKey<'_>) -> u32 { self.key(&key.order_key()) }
 
     /// The hash of a key without members.
-    /// It reads only the key's [`Word`](rtdb_value::order::Word), and equal keys have one word
+    /// It reads only the key's [`Word`](rtdb_storage_encoding::order::Word), and equal keys have one word
     /// (verified `order::key_word::equal_heads_have_one_word`), because the one zone of this hash places every date and time
     /// of a table (`OrderKey::from_day`, `OrderKey::from_timestamp`) and [`nearest`] reads only the value of a number. A URI
     /// can be written in more ways than one and is read by its normal form.
@@ -260,33 +260,33 @@ mod uri_equality_tests {
 #[cfg(test)]
 mod equality_allocation_tests {
     use super::*;
-    use rtdb_value::logical::LogicalType;
+    use rtdb_storage_encoding::logical::LogicalType;
 
     #[test]
     fn packed_temporal_lists_share_the_hash_of_equivalent_scalar_lists() {
-        let ty = LogicalType::Scalar(rtdb_value::logical::ScalarType::DateDay);
+        let ty = LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::DateDay);
         let field = std::sync::Arc::new(rtdb_columnar::to_field("item", &ty).unwrap());
         let array = std::sync::Arc::new(arrow_array::Date32Array::from(vec![1]));
-        let packed = Value::List(rtdb_value::list_value::ListValue::from_scalar_arrow(field, array).unwrap().unwrap());
+        let packed = Value::List(rtdb_storage_encoding::list_value::ListValue::from_scalar_arrow(field, array).unwrap().unwrap());
         let packed = [packed];
         let scalar = [Value::list(vec![Value::DateDay(1)])];
-        assert!(matches!(packed[0].list_view(), Some(rtdb_value::list_value::ListView::Scalars(_))));
+        assert!(matches!(packed[0].list_view(), Some(rtdb_storage_encoding::list_value::ListView::Scalars(_))));
         assert_eq!(group_hash(&packed, "UTC"), group_hash(&scalar, "UTC"));
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         assert!(rows_equal(&packed, &scalar, "UTC", &memory).unwrap());
     }
 
-    fn timestamp(value: i64, unit: rtdb_value::logical::TimeUnit, timezone: Option<&str>) -> Value {
+    fn timestamp(value: i64, unit: rtdb_storage_encoding::logical::TimeUnit, timezone: Option<&str>) -> Value {
         Value::timestamp(value, unit, timezone.map(str::to_owned)).unwrap()
     }
 
     fn wrapped(value: Value) -> Value {
-        Value::Struct(rtdb_value::ordered::StructFields::from([("at".to_owned(), Value::list(vec![value])), ("n".to_owned(), Value::I64(1))]))
+        Value::Struct(rtdb_storage_encoding::ordered::StructFields::from([("at".to_owned(), Value::list(vec![value])), ("n".to_owned(), Value::I64(1))]))
     }
 
     #[test]
     fn nested_date_times_equal_under_the_session_zone_share_a_hash() {
-        use rtdb_value::logical::TimeUnit::{Microsecond, Millisecond};
+        use rtdb_storage_encoding::logical::TimeUnit::{Microsecond, Millisecond};
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let micros = [wrapped(timestamp(86_400_000_000, Microsecond, None))];
         let equal = [
@@ -307,7 +307,7 @@ mod equality_allocation_tests {
 
     #[test]
     fn sets_and_maps_of_date_times_hash_by_their_members_in_any_order() {
-        use rtdb_value::logical::TimeUnit::{Microsecond, Millisecond};
+        use rtdb_storage_encoding::logical::TimeUnit::{Microsecond, Millisecond};
         let at = |seconds: i64| timestamp(seconds * 1_000_000, Microsecond, None);
         let set = Value::Set(vec![at(1), at(2), Value::DateDay(3)]);
         let reordered = Value::Set(vec![Value::DateDay(3), timestamp(2_000, Millisecond, None), at(1)]);
@@ -315,7 +315,7 @@ mod equality_allocation_tests {
         let structs = |first: bool| {
             let fields = [("at".to_owned(), at(1)), ("n".to_owned(), Value::I64(1))];
             let fields = if first { fields } else { let [a, b] = fields; [b, a] };
-            Value::Set(vec![Value::Struct(rtdb_value::ordered::StructFields::from(fields))])
+            Value::Set(vec![Value::Struct(rtdb_storage_encoding::ordered::StructFields::from(fields))])
         };
         assert_eq!(group_hash(&[structs(true)], "UTC"), group_hash(&[structs(false)], "UTC"));
         let map = |entries: Vec<(Value, Value)>| Value::Map { entries, sorted: false };
@@ -332,7 +332,7 @@ mod equality_allocation_tests {
     #[test]
     fn distinct_nested_date_times_spread_across_hashes() {
         let hashes: std::collections::HashSet<u32> = (0..1_000i64)
-            .map(|second| group_hash(&[wrapped(timestamp(second * 1_000_000, rtdb_value::logical::TimeUnit::Microsecond, None))], "UTC"))
+            .map(|second| group_hash(&[wrapped(timestamp(second * 1_000_000, rtdb_storage_encoding::logical::TimeUnit::Microsecond, None))], "UTC"))
             .collect();
         assert!(hashes.len() > 990, "{} distinct hashes", hashes.len());
     }
@@ -341,7 +341,7 @@ mod equality_allocation_tests {
 #[cfg(test)]
 mod join_hash_tests {
     use super::*;
-    use rtdb_value::{logical::TimeUnit::{Microsecond, Millisecond, Nanosecond, Second}, ordered::StructFields};
+    use rtdb_storage_encoding::{logical::TimeUnit::{Microsecond, Millisecond, Nanosecond, Second}, ordered::StructFields};
 
     #[test]
     fn a_wide_count_keeps_its_low_sign_and_an_interval_keeps_all_three_hashes() {
@@ -393,7 +393,7 @@ mod join_hash_tests {
             let fields = [("a".to_owned(), Value::F64(0.0)), ("b".to_owned(), Value::I64(1))];
             Value::Struct(if reversed { let [a, b] = fields; StructFields::from([b, a]) } else { StructFields::from(fields) })
         };
-        let decimal = |unscaled: i128, scale| Value::Decimal(rtdb_value::decimal_text::DecimalValue {
+        let decimal = |unscaled: i128, scale| Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue {
             unscaled: unscaled.to_be_bytes().to_vec(), precision: 38, scale, bit_width: 128,
         });
         let mut values = vec![
@@ -414,9 +414,9 @@ mod join_hash_tests {
             Value::Uri("http://example.test/%ab".into()), Value::Uri("HTTP://EXAMPLE.test/%AB".into()),
             Value::U32(4_000_000_000), Value::I64(4_000_000_000), Value::U64(1 << 63), Value::F64((1_u64 << 63) as f64),
             decimal(0, 3), decimal(4_000_000_000_000, 3), decimal(1 << 53, 0), decimal(((1 << 53) + 1) * 10, 1),
-            Value::Utf8("k".into()), Value::Binary(b"k".to_vec()), Value::Keyword(rtdb_value::id::Keyword::from_name("k")), Value::FixedSizeBinary(b"k".to_vec()),
+            Value::Utf8("k".into()), Value::Binary(b"k".to_vec()), Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name("k")), Value::FixedSizeBinary(b"k".to_vec()),
             Value::Uuid([7; 16]), Value::Binary(vec![7; 16]), Value::Oid(0), Value::RegClass(0),
-            Value::TimestampTzRange(rtdb_value::period_relation::Period::new(Some(1), Some(2)).unwrap()), Value::TimestampTzRange(rtdb_value::period_relation::Period::new(Some(1), Some(2)).unwrap()),
+            Value::TimestampTzRange(rtdb_storage_encoding::period_relation::Period::new(Some(1), Some(2)).unwrap()), Value::TimestampTzRange(rtdb_storage_encoding::period_relation::Period::new(Some(1), Some(2)).unwrap()),
             Value::Time { value: 1, unit: Second, bit_width: 32 }, Value::Time { value: 1_000_000, unit: Microsecond, bit_width: 64 },
             Value::Duration { value: 1_835_899_331_714_642, unit: Microsecond }, Value::Duration { value: 1_835_899_331_714_642_000, unit: Nanosecond },
             Value::IntervalMonthDayNano { months: 0, days: 1, nanoseconds: 0 },
@@ -463,6 +463,6 @@ mod word_step;
 #[test]
 fn interval_components_keep_their_order_and_signs() {
     use word_step::{HashInput, hash_input_step};
-    use rtdb_value::order::Word;
+    use rtdb_storage_encoding::order::Word;
     assert!(matches!(hash_input_step(Word::Three(-3, 5, 7)), HashInput::Three(-3, 5, 7)));
 }

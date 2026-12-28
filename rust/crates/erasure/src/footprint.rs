@@ -12,7 +12,13 @@ use rtdb_catalog::proto::publication;
 use rtdb_storage_encoding::object::published_object_key;
 use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Result}, id::TableRef}, rtdb_storage_encoding::object::ObjectName, rtdb_storage_encoding::coord::SpaceId};
+use {
+    rtdb_storage_encoding::coord::Version,
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_storage_encoding::object::ObjectName,
+    rtdb_storage_encoding::coord::SpaceId,
+};
 
 use rtdb_fold_persisted::sketch::SketchCatalog;
 use rtdb_fold_core::erasure::ErasedSubjects;

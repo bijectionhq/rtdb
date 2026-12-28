@@ -6,7 +6,7 @@
 //! predicates evaluate through [`ScalarExpr`](super::tuple_expr::ScalarExpr) and propagate checked arithmetic or cast errors.
 use super::tuple_expr::{Kind, MAX_EXPR_DEPTH, ScalarError, ScalarExpr, compare_truth, connective::Connective, is_comparable_scalar};
 use crate::{errors::INVALID_PREDICATE, filter::Compare, model::{MAX_FILTER_TERMS, Value}};
-use rtdb_value::{error::{Anomaly, Result}, truth};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_scalar::truth};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod predicate_step;

@@ -74,7 +74,7 @@ impl CursorCut {
 fn names_database(next: CursorCut, database: Option<&[u8]>) -> bool {
     let Some(asked) = database else { return true; };
     let id = next.cut().database_id();
-    matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Equal)
+    matches!(rtdb_scalar::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Equal)
 }
 
 /// Takes a further cursor into the batch only if it agrees with the request and all preceding cursors.

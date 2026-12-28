@@ -16,7 +16,7 @@ mod series_step;
 mod funded_step;
 #[path = "../../../rust/crates/blob/src/spaces_step.rs"]
 mod spaces_step;
-#[path = "../../../rust/crates/value/src/list_value_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/list_value_step.rs"]
 mod list_value_step;
 
 mod laws;

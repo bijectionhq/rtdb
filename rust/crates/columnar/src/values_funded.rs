@@ -15,15 +15,14 @@ use rtdb_budget::{
     credit::{Credit, FundedVec, try_funded_vec_with_capacity, try_push},
     memory::{MemoryBudget, MemoryReservation},
 };
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     calendar::{CalendarDate, DateUnit},
     calendar_value::CalendarValue,
-    error::{Anomaly, Result},
     list_value::{ListValue, ListView},
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
     ordered::StructFields,
     value::Value,
-};
+}, rtdb_value::error::{Anomaly, Result}};
 
 use crate::{
     FundedAllocation, FundedBinaryBuilder, FundedBitmapBuilder, FundedBooleanBuilder,
@@ -502,7 +501,7 @@ fn build_binary(values: &[impl Borrow<Value>], credit: &Credit) -> Result<Funded
 fn require_uris(values: &[impl Borrow<Value>]) -> Result<()> {
     for value in values.iter().map(Borrow::borrow) {
         if let Value::Uri(text) = value {
-            rtdb_value::uri::UriParts::parse(text)?;
+            rtdb_storage_encoding::uri::UriParts::parse(text)?;
         }
     }
     Ok(())
@@ -535,8 +534,8 @@ where
     T::Native: Send + Sync + std::panic::RefUnwindSafe + 'static,
 {
     let data_type = T::TYPE_CONSTRUCTOR(
-        rtdb_value::decimal_arrow::decimal_storage_precision(precision),
-        rtdb_value::decimal_arrow::decimal_storage_scale(scale),
+        rtdb_storage_encoding::decimal_arrow::decimal_storage_precision(precision),
+        rtdb_storage_encoding::decimal_arrow::decimal_storage_scale(scale),
     );
     let (array, owners) = builder.with_data_type(data_type).finish_primitive()?;
     if check_precision

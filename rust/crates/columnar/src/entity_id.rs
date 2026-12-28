@@ -1,6 +1,11 @@
 use arrow_array::Array;
 use arrow_schema::Field;
-use {rtdb_storage_encoding::id::Iid, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Handle, Keyword}, logical::{LogicalType, ScalarType}}, rtdb_storage_encoding::id::HandleIids};
+use {
+    rtdb_storage_encoding::id::Iid,
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::{id::{EntityId, Handle, Keyword}, logical::{LogicalType, ScalarType}},
+    rtdb_storage_encoding::id::HandleIids,
+};
 
 use crate::{from_field, raw_cell::{self, Raw}};
 
@@ -235,7 +240,7 @@ mod tests {
 
     #[test]
     fn rebuilding_arrow_identity_cells_preserves_typed_ids_in_row_order() -> Result<()> {
-        use rtdb_value::value::Value;
+        use rtdb_storage_encoding::value::Value;
 
         let uuid = [0xf3; 16];
         let values = [
@@ -288,7 +293,7 @@ mod tests {
 
     #[test]
     fn entity_ids_borrow_from_sliced_runs_with_raw_and_execution_semantics() {
-        use rtdb_value::{logical::RunEndWidth, value::Value};
+        use rtdb_storage_encoding::{logical::RunEndWidth, value::Value};
 
         for value in [Value::U64(u64::MAX), Value::Utf8("東京".into())] {
             let logical = LogicalType::RunEndEncoded {

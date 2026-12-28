@@ -177,7 +177,7 @@ fn mapped_output(relation: &Arc<Relation>, f: &mut impl FnMut(Expr) -> Result<Ex
 mod tests {
     use super::*;
     use crate::{BinaryOp, ColumnId, Field, JoinKind, Schema};
-    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+    use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value};
 
     fn field(id: u32) -> Field {
         Field { id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64).maybe() }

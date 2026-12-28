@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, OrdinalityScope, Relation, RelationNode, Schema};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_value::{error::Result, timestamp::Timestamp}};
 use tokio_util::sync::CancellationToken;
 use {
     crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, execution::Execution, operators::build_columns},
@@ -554,7 +554,7 @@ async fn packed_list_slice_keeps_parent_backing_charged_after_reader_drop() {
     let parent = Float32Array::from(vec![-0.0; 16_384]);
     let parent_capacity = parent.get_buffer_memory_size();
     let parent_address = parent.values().inner().data_ptr().as_ptr() as usize;
-    let expression = Expr::Literal(Value::List(rtdb_value::list_value::ListValue::from_f32(parent)));
+    let expression = Expr::Literal(Value::List(rtdb_storage_encoding::list_value::ListValue::from_f32(parent)));
     let mut reader = execution.open_list(expression, None).await.unwrap();
     let page = reader.next_batch().await.unwrap().unwrap();
     assert_eq!(page.len, 3);

@@ -204,7 +204,7 @@ impl<A> QueryCapture<A> {
     }
 
     /// The clock floor of a held read: its cut's system time.
-    pub fn clock_floor(&self) -> Option<rtdb_value::instant_text::Instant> {
+    pub fn clock_floor(&self) -> Option<rtdb_storage_encoding::instant_text::Instant> {
         match self {
             Self::Log(db_log) => db_log.read.cut().recorded_time.map(Into::into),
             Self::Transaction(_) => None,

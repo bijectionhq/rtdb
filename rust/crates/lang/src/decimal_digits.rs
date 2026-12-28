@@ -6,16 +6,16 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::decimal_row::{Signed, settled};
-use rtdb_value::decimal_shape::DecimalShape;
-use rtdb_value::wide::{Wide, of, raised, times_plus};
+use rtdb_scalar::decimal_row::{Signed, settled};
+use rtdb_scalar::decimal_shape::DecimalShape;
+use rtdb_scalar::wide::{Wide, of, raised, times_plus};
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::decimal_row::{a_nearest_quotient, a_sign_goes_out, holds, nearest, signed, size, spelled};
+use rtdb_scalar::decimal_row::{a_nearest_quotient, a_sign_goes_out, holds, nearest, signed, size, spelled};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::wide::{places_rise, room, up, value};
+use rtdb_scalar::wide::{places_rise, room, up, value};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{limbs::low_is_below_its_place, tens::{tens, tens_rise}};
+use rtdb_scalar::{limbs::low_is_below_its_place, tens::{tens, tens_rise}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

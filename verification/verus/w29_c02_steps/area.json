@@ -4,7 +4,7 @@
     "rust/crates/history/src/feed_coverage.rs",
     "rust/crates/pg-codec/src/output.rs",
     "rust/crates/typed-memory/src/memory/purge.rs",
-    "rust/crates/value/src/scalar_list.rs"
+    "rust/crates/storage-encoding/src/scalar_list.rs"
   ],
   "flags": [
     "--edition",
@@ -21,7 +21,7 @@
     "proof::feed_coverage_step::tenth": "rust/crates/history/src/feed_coverage_step.rs",
     "proof::feed_coverage_step::rotation_slot": "rust/crates/history/src/feed_coverage_step.rs",
     "proof::feed_coverage_step::sweep_place": "rust/crates/history/src/feed_coverage_step.rs",
-    "proof::scalar_list_w29_step::time_array": "rust/crates/value/src/scalar_list_w29_step.rs",
+    "proof::scalar_list_w29_step::time_array": "rust/crates/storage-encoding/src/scalar_list_w29_step.rs",
     "proof::purge_w29_step::member_agrees": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
     "proof::purge_w29_step::owes_receipt": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
     "proof::purge_w29_step::names_each_once": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
@@ -164,14 +164,14 @@
       "defect": "Reads 64 bits of microseconds as nanoseconds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scalar_list_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/scalar_list_w29_step.rs",
           "find": "(true, Precision::Microsecond) => Some(TimeArray::Micros64)",
           "replace": "(true, Precision::Microsecond) => Some(TimeArray::Nanos64)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scalar_list_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/scalar_list_w29_step.rs",
           "function": "time_array",
           "category": "postcondition not satisfied"
         }

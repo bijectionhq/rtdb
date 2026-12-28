@@ -19,13 +19,14 @@ use rtdb_query::DatabaseSnapshot;
 use rtdb_tx::transact::Declaration;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::{coord::{Cut as Basis, TimedCut as Cut, Version}, position::{TransactionKey, TxId}};
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     id::{EntityId, TableRef},
     ordered::StructFields,
+    value::Value,
+}, rtdb_value::{
     time::Interval,
     timestamp::Timestamp,
-    value::Value,
-};
+}};
 
 /// A fresh in-memory unit store: sealed units on a memory leaf, written under a genesis-tagged publication.
 pub fn memory_store() -> Arc<UnitStore> {

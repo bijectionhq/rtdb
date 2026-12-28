@@ -275,13 +275,13 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
     let tainted = active.clone().taint(Version(14)).unwrap();
     let retired = tainted.clone().retire(Version(15)).unwrap();
     let other_table = RouterGeneration::staged(RouterScope {
-        table: rtdb_value::id::TableRef::new("app", format!("{}_other", key.table.table)),
+        table: rtdb_storage_encoding::id::TableRef::new("app", format!("{}_other", key.table.table)),
         projection: key.identity, table_generation: key.generation, place: b"here".to_vec(),
     }, Version(9)).activate(Version(11), coverage).unwrap();
     let (lo, hi) = generation_bounds(&key.table).unwrap();
     for (generation, wanted) in [(tainted.clone(), true), (retired.clone(), true), (other_table, false)] {
         let cells = generation_cells(&generation).unwrap();
-        let Some(rtdb_value::value::Value::Utf8(id)) = cells.get("_id") else { panic!("router key"); };
+        let Some(rtdb_storage_encoding::value::Value::Utf8(id)) = cells.get("_id") else { panic!("router key"); };
         assert_eq!(lo.as_slice() <= id.as_bytes() && id.as_bytes() < hi.as_slice(), wanted);
     }
     let old_or_unrelated = [
@@ -303,7 +303,7 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
         let mut cells = generation_cells(&staged(place, projection)).unwrap();
         cells.remove("phase");
         cells.remove("version");
-        if calibrated { cells.insert("calibration".into(), rtdb_value::value::Value::Binary(vec![1])); }
+        if calibrated { cells.insert("calibration".into(), rtdb_storage_encoding::value::Value::Binary(vec![1])); }
         let mut event = event(version, staged(place, projection));
         event.position = Some(rtdb_storage_encoding::time::EventPosition { transaction: rtdb_storage_encoding::position::TxId(version), ordinal: 0 });
         event.operation = StoredOperation::Put(cells);
@@ -990,7 +990,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
     use rtdb_typed_model::filter::{Column, Compare, Filter};
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_storage_encoding::coord::{DatabaseId, SpaceId};
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
 
     const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x00000000000040008000000000000009).as_bytes());
     const LATER: i64 = 1 << 40;

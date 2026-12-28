@@ -16,7 +16,7 @@ use rtdb_tx::typed::derive::{RoutedDerivation, TypedDerivation, registry_definit
 use rtdb_typed_model::{index_projection::{maintained_keys, router_target, section_keys}, model::{Defined, TableName}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod typed_projections_step;

@@ -1,13 +1,12 @@
 use std::sync::Arc;
 use rtdb_plan::{ColumnId, Field, PatchDateTime, PatchEndpoint, Relation, RelationNode, Schema};
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     calendar::CivilDate,
     instant_text::Instant,
     logical::{LogicalType as L, ScalarType as S, TimeUnit as U},
-    timestamp::Timestamp,
     value::Value as V,
     zone::ZoneId,
-};
+}, rtdb_value::timestamp::Timestamp};
 
 fn instant_type() -> L {
     L::Scalar(S::Timestamp { unit: U::Microsecond, timezone: Some("UTC".into()) })

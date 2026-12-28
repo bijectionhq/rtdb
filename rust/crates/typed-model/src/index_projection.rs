@@ -3,6 +3,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod projection_step;
 
+use crate::model::IndexValue;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::{

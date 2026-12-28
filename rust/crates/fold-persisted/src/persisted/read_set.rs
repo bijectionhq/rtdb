@@ -15,7 +15,9 @@ use rtdb_storage_encoding::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batch_pos, batches_table, receipts_table};
 use {
-    rtdb_storage_encoding::id::Iid, rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, id::{EntityId, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_storage_encoding::id::Iid,
+    rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::{EntityId, TableRef, TypedRange}, ordered::StructFields, value::Value},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_fold_core::erasure::dependency::Dependencies;

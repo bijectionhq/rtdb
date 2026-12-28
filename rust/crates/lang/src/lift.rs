@@ -5,7 +5,7 @@
 //! `rtdb-columnar`'s execution reader and builder without per-function special cases.
 
 use rtdb_columnar::ChargedColumn;
-use rtdb_value::{error::Result, logical::LogicalType, value::Value};
+use {rtdb_value::error::Result, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
 use crate::context::EvalContext;
 use crate::kernel::{ColumnFn, Operand};

@@ -10,7 +10,7 @@ mod zone_map_step;
 mod admission_step;
 #[path = "../../../rust/crates/columnar/src/documents/batch_step.rs"]
 mod batch_step;
-#[path = "../../../rust/crates/value/src/order/order_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/order_step.rs"]
 mod order_step;
 #[path = "../../../rust/crates/fold-persisted/src/meta/fold_meta_step.rs"]
 mod fold_meta_step;

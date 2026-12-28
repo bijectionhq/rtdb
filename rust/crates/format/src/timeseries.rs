@@ -19,7 +19,7 @@ use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use rtdb_value::packed_bits::PackedBits;
+use rtdb_scalar::packed_bits::PackedBits;
 use crate::packed_cells::PackedCells;
 
 use crate::page_facts::{facts_of_known, flags_of};
@@ -270,11 +270,11 @@ impl VersionedRetractions {
             return Err(invalid("VersionedRetractions delta count exceeds limit"));
         }
         if !series_step::retraction_base_needs_bitmap(self.base.is_empty()) {
-            rtdb_value::varint::append(out, 0);
+            rtdb_scalar::varint::append(out, 0);
         } else {
             encode_roaring(&self.base, out)?;
         }
-        rtdb_value::varint::append(out, self.deltas().len() as u64);
+        rtdb_scalar::varint::append(out, self.deltas().len() as u64);
         for (ver, bm) in self.deltas() {
             encode_delta(*ver, bm, out)?;
         }
@@ -673,7 +673,7 @@ mod tests {
     fn a_declared_retraction_size_is_held_to_its_limit_and_to_the_bytes_at_hand() {
         let refusal = |numbers: &[u64]| {
             let mut bytes = Vec::new();
-            for &number in numbers { rtdb_value::varint::append(&mut bytes, number); }
+            for &number in numbers { rtdb_scalar::varint::append(&mut bytes, number); }
             VersionedRetractions::decode_exact(&bytes).unwrap_err().message.unwrap_or_default()
         };
         assert!(refusal(&[0, MAX_DELTAS + 1]).contains("exceeds limit"));

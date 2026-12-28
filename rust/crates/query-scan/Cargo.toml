@@ -25,18 +25,20 @@ verus = [
     "rtdb-schema-vocab/verus",
     "rtdb-unit-store/verus",
     "rtdb-storage-encoding/verus",
+    "rtdb-scalar/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-scalar.workspace = true
 rtdb-format-keys.workspace = true
 rtdb-buggify.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-domain.workspace = true
 rtdb-schema-vocab.workspace = true
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 arrow-data.workspace = true
 tokio-util.workspace = true
 arrow-buffer.workspace = true

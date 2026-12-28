@@ -1,5 +1,5 @@
 use rtdb_storage_encoding::time::EventHeader;
-use rtdb_value::{time::Interval, logical::{ListKind, LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use {rtdb_value::{time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType}, ordered::StructFields, value::Value}};
 use rtdb_format::event::{EncodedEvent, PageEvent, PutColumn, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, build_event_batch_with_recency, copy_encoded_batch_with_recency, copy_event_batch_with_recency, copy_compaction_batch};
 use rtdb_ipc::write_file;
@@ -38,7 +38,7 @@ fn page_events_encode_to_the_bytes_their_decoded_events_encode_to() {
 
 #[test]
 fn flat_columns_copied_from_several_pages_encode_to_the_bytes_their_decoded_events_encode_to() {
-    use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit};
+    use rtdb_storage_encoding::{decimal_text::DecimalValue, logical::TimeUnit};
     let scalar = LogicalType::Scalar;
     let timestamp = ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
     let decimal = ScalarType::Decimal { precision: 10, scale: 2, bit_width: 128 };

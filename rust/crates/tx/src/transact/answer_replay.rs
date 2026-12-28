@@ -171,7 +171,7 @@ mod tests {
         let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
         masks.close_units([[7; 32]], Timestamp(15));
         assert!(cached(&head.with_lineage_erasures(Arc::new(masks)), time).is_err());
-        let table = rtdb_value::id::TableRef::new("app", "items");
+        let table = rtdb_storage_encoding::id::TableRef::new("app", "items");
         let meta = head.meta.define(table, rtdb_fold_persisted::meta::BranchTable::default(), Timestamp::MIN).unwrap();
         assert!(cached(&head.with_meta(Arc::new(meta)), time).is_err());
     }

@@ -8,15 +8,16 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_schema_vocab::index_declaration::IndexDeclaration;
 use rtdb_storage_encoding::coord::TimedCut as Cut;
-use rtdb_value::{
+use {rtdb_value::{
     error::Result,
+    time::Interval,
+    timestamp::Timestamp,
+}, rtdb_storage_encoding::{
     id::{EntityId, TableRef},
     logical::{LogicalType, ScalarType},
     ordered::StructFields,
-    time::Interval,
-    timestamp::Timestamp,
     value::Value,
-};
+}};
 
 use super::db_writer::DbHead;
 use super::index_change::{self, Change};

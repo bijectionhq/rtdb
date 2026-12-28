@@ -10,13 +10,14 @@ use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_storage_encoding::{coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version}, id::Iid, record_reader::RecordReader};
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Result},
+    timestamp::Timestamp,
+}, rtdb_storage_encoding::{
     id::TableRef,
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
     ordered::{OrderedSet, StructFields},
-    timestamp::Timestamp,
-};
+}};
 
 use crate::{
     meta::{BranchTable, Carried, CountRange, Defined, GroupedCount, HistoryAccess, IndexDefinition, Map},
@@ -30,7 +31,7 @@ use crate::{
     scoped_hold::{ExpiresAt, HoldFloor, PublicationAddress, ScopedHold, WrittenAt},
     sections::{FlushCut, Punctured, RootPublish, catalog::head_wire, fields::{read_maybe, write_maybe}},
 };
-use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::needed::{counted, whole}};
+use {rtdb_domain::scope::ScopeTagColumn, rtdb_storage_encoding::needed::{counted, whole}};
 
 use rtdb_history::history_pin::HistoryPinState;
 
@@ -1328,7 +1329,7 @@ pub(super) fn listed<T>(count: Option<u64>, list: Vec<T>, name: &'static str) ->
 pub(super) fn malformed(error: prost::DecodeError) -> Anomaly { invalid(error.to_string()) }
 
 /// Bytes that are not the message of the section that names them.
-pub(super) fn unread(error: rtdb_value::proto_field::FieldError) -> Anomaly { invalid(format!("A section does not decode: {error}")) }
+pub(super) fn unread(error: rtdb_storage_encoding::proto_field::FieldError) -> Anomaly { invalid(format!("A section does not decode: {error}")) }
 
 pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::FOLD_INVALID_SNAPSHOT, message)

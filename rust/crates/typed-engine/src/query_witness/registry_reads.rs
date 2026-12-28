@@ -10,7 +10,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 use std::cmp::Ordering;
 
 /// One part of a registry: the table and the place that hold its rows, the family whose members they name, and the keys.

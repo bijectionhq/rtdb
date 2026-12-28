@@ -55,10 +55,10 @@ pub mod series_resample {
 }
 
 pub use rtdb_domain::{scope, table_versions, typed_tables};
-pub use {rtdb_storage_encoding::hash::Digest, rtdb_value::key_range::KeyRange};
+pub use {rtdb_storage_encoding::hash::Digest, rtdb_storage_encoding::key_range::KeyRange};
 pub use rtdb_typed_model::submit::{EraseScope, Mutation, Submit};
 pub use rtdb_value::error::ErrorClass;
-pub use {rtdb_storage_encoding::coord::{DatabaseId, LogId, Version}, rtdb_value::{error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
+pub use {rtdb_storage_encoding::coord::LogId, rtdb_value::{database::{DatabaseId, Version}, error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
 #[cfg(feature = "arrow")]
 pub use analytics::{AnalyticalReader, ArrowPage, ArrowScan, Fetched, read_arrow_stream};

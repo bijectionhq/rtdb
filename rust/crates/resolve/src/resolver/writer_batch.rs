@@ -1,5 +1,5 @@
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_fold_persisted::live::TransactionBuffer;

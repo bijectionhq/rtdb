@@ -2,7 +2,7 @@
 
 use rtdb_value::error::public;
 use {rtdb_storage_encoding::coord::TimedCut as Cut, rtdb_domain::scope::DecisionScope};
-use rtdb_value::walks;
+use rtdb_storage_encoding::walks;
 use super::candidate_step::{self, LabelledPutGate, PlacementTransition, SingleScopeAction, VisibilityDeclareAction};
 use super::db_writer::{DbHead, Reads, Version, visible};
 use super::keyed_row::PlacedWrite;
@@ -1266,7 +1266,7 @@ fn validate_column(name: &str) -> Result<()> {
 }
 
 fn validate_label_column(schema: &rtdb_fold_persisted::history::TableSchema, visibility: &ScopeTagColumn) -> Result<()> {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     validate_column(&visibility.column)?;
     let columns = schema.columns();
@@ -1320,7 +1320,7 @@ fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Resu
 #[test]
 fn a_put_refuses_a_lifetime_no_read_can_judge() {
     let expires = |value| StructFields::from([(rtdb_typed_model::model::EXPIRES.into(), value)]);
-    let timestamp = Value::instant(7, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
+    let timestamp = Value::instant(7, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC");
     validate_cells(&BranchTable::default(), &expires(timestamp)).unwrap();
     let error = validate_cells(&BranchTable::default(), &expires(Value::I64(7))).unwrap_err();
     assert_eq!(error.code, rtdb_fold_persisted::errors::RESERVED_FIELD);
@@ -1474,7 +1474,7 @@ fn range_counts_use_the_selected_instant_and_include_the_limit() {
 
 #[test]
 fn declared_numeric_index_counts_present_values_without_accepting_byte_bounds() {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
     use rtdb_fold_persisted::persisted::{CountRange as CountKey, ReadKey};
 
     let index = IndexDefinition { name: "by_score".into(), column: "score".into(), additional_columns: vec![] };

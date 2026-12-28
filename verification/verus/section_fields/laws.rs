@@ -1,6 +1,6 @@
 //! What was written reads back, so no two sections share their bytes.
 
-use rtdb_value::proto_field::lemma_bytes_read;
+use crate::proto_field::lemma_bytes_read;
 use vstd::{prelude::*, utf8::{encode_utf8, encode_utf8_decode_utf8}};
 
 use crate::{
@@ -58,7 +58,7 @@ fn left_out<A: Field + Copy>(held: Option<A>) {
 }
 
 fn text<F: Fn(&[u8]) -> Option<String>>(name: &str, decode: F)
-    requires rtdb_value::submessage::utf8(decode),
+    requires crate::submessage::utf8(decode),
 {
     let bytes = write_text(name);
     let read = read_text(bytes.as_slice(), decode);

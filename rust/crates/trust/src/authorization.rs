@@ -55,7 +55,7 @@ pub struct MemberPageTarget {
 /// The coverage of one cell directory page. Deadline discovery filters individual births
 /// and may return an empty page with a continuation even under a single-database grant.
 pub enum DirectoryRead<'a> {
-    Feed { pool: &'a str, ranges: &'a [rtdb_value::key_range::KeyRange] },
+    Feed { pool: &'a str, ranges: &'a [rtdb_storage_encoding::key_range::KeyRange] },
     Route { pool: &'a PoolName, id: [u8; 16], birth_key: &'a [u8] },
     Journal,
 }

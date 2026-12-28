@@ -1,7 +1,7 @@
 //! Lifecycle receipt identity, admission, and recorded settlement.
 
 use crate::standing::ReceiptKey;
-use rtdb_value::ordered_hex::{hex_bytes, parse_hex_bytes};
+use rtdb_storage_encoding::ordered_hex::{hex_bytes, parse_hex_bytes};
 use super::*;
 
 /// Checked evidence for the original completion of a Resume.

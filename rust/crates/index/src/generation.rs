@@ -5,7 +5,7 @@
 //! [`super::lifecycle::SectionCoverage::complete`] admits the coverage at its decision cut.
 
 use rtdb_storage_encoding::{coord::Version, id::Iid};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

@@ -1,14 +1,13 @@
 use super::{col_err, nth_type};
 
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     id::Keyword,
     logical::{LogicalType, ScalarType},
     numeric::integer,
     order::OrderKey,
     uri::UriParts,
     value::Value,
-};
+}};
 
 use crate::collection_step;
 use crate::context::EvalContext;
@@ -21,7 +20,7 @@ fn is_null(v: &Value) -> bool {
 #[cfg(test)]
 #[test]
 fn nth_preserves_nested_elements_and_checks_null_before_invalid_operands() {
-    use rtdb_value::logical::ListKind;
+    use rtdb_storage_encoding::logical::ListKind;
     let text = LogicalType::Scalar(ScalarType::Utf8);
     let nested = LogicalType::List { kind: ListKind::List, element: Box::new(text.clone()) };
     let list = LogicalType::List { kind: ListKind::List, element: Box::new(nested.clone()) };

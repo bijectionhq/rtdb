@@ -1,7 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
-#[path = "../../../rust/crates/value/src/sequence.rs"]
+extern crate self as rtdb_storage_encoding;
+
+#[path = "../../../rust/crates/storage-encoding/src/sequence.rs"]
 pub mod sequence;
 
 #[path = "../../../rust/crates/columnar/src/run_ends.rs"]

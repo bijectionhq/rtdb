@@ -150,13 +150,14 @@ fn rows_of(batch: &RecordBatch) -> Result<[u8; 32]> {
 mod tests {
     use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, parquet::write_parquet_pages};
     use rtdb_storage_encoding::{id::Iid, time::EventOp};
-    use rtdb_value::{
+    use {rtdb_storage_encoding::{
         logical::{LogicalType, ScalarType},
         ordered::StructFields,
+        value::Value,
+}, rtdb_value::{
         time::Interval,
         timestamp::Timestamp,
-        value::Value,
-    };
+}};
 
     use super::*;
 

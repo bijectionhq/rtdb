@@ -1,16 +1,15 @@
 use super::{time_err, clock_unit, fraction_digits, second_type, epoch_type, bin_stride_type};
 
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     bin_start::bin_start,
     calendar::{CivilDate, CivilDateTime, DateUnit, age::{Age, Apart, age}},
     cut_tick::{Cut, cut_tick},
     decimal_text::DecimalValue,
-    error::{Anomaly, Result},
     logical::{LogicalType, ScalarType, TimeUnit},
     numeric::integer,
     value::Value,
     zone::ZoneId,
-};
+}, rtdb_value::error::{Anomaly, Result}};
 
 use crate::calendar_fields::{Moment, TemporalField, age_start, decade_of, field_named, field_of, quarter_start};
 use crate::context::EvalContext;
@@ -531,7 +530,7 @@ pub(super) fn eval_range_bins(args: &[Value], ctx: &EvalContext<'_>) -> Result<V
         return Err(time_err("RANGE_BINS requires an origin at a whole microsecond"));
     }
     let origin = temporal_step::range_bins_origin_micros(origin_nanos).ok_or_else(overflow)?;
-    rtdb_value::list_value::ListValue::time_bins(from, to, stride, origin).map(Value::List)
+    rtdb_storage_encoding::list_value::ListValue::time_bins(from, to, stride, origin).map(Value::List)
 }
 
 pub(super) fn eval_epoch_nanos_be(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -557,7 +556,7 @@ pub(super) fn eval_at_time_zone(args: &[Value], ctx: &EvalContext<'_>) -> Result
         }
         _ => return Err(time_err("AT TIME ZONE requires a timestamp operand")),
     };
-    let zctx = crate::context::EvalContext { timezone: rtdb_value::zone::ZoneId::parse(z)?, ..*ctx };
+    let zctx = crate::context::EvalContext { timezone: rtdb_storage_encoding::zone::ZoneId::parse(z)?, ..*ctx };
     crate::CastPlan::plan(&ts.logical_type(), &target)?.apply_value(ts, &zctx)
 }
 
@@ -571,7 +570,7 @@ fn a_bin_is_exact_to_the_nanosecond_whatever_the_unit_of_its_source() {
         budget: &budget,
         allocation: &allocation,
         cancellation: &crate::NeverCancelled,
-        statement_instant: crate::StatementInstant::pinned(rtdb_value::instant_text::Instant::new(0, 0).unwrap()),
+        statement_instant: crate::StatementInstant::pinned(rtdb_storage_encoding::instant_text::Instant::new(0, 0).unwrap()),
         timezone: ZoneId::utc(),
         entropy: None,
         names: &crate::EmptyCatalogNames,

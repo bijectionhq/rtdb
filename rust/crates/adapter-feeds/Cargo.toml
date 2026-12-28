@@ -30,10 +30,12 @@ verus = [
     "rtdb-typed-engine/verus",
     "rtdb-typed-model/verus",
     "rtdb-storage-encoding/verus",
+    "rtdb-scalar/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-scalar.workspace = true
 rtdb-format-keys.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
@@ -68,8 +70,8 @@ rtdb-tx-contract.workspace = true
 rtdb-typed-engine.workspace = true
 rtdb-typed-model = { workspace = true, features = ["arrow"] }
 rtdb-unit-store = { workspace = true, features = ["arrow"] }
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 rtdb-writer.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

@@ -2,7 +2,7 @@ use crate::node_walk::ChildInputs;
 use crate::relation_step::{self, ApplyKindTag, ApplySchemaMode};
 use crate::{ColumnId, Expr, Field, Schema, TableBinding};
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -131,7 +131,7 @@ impl NamedExpr {
 
 pub fn unnest_element_type(ty: &LogicalType) -> LogicalType {
     let types = ty.legs().into_iter().filter_map(|ty| match ty {
-        LogicalType::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::Set | rtdb_value::logical::ListKind::FixedSizeList(_), element } => Some(*element),
+        LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List | rtdb_storage_encoding::logical::ListKind::Set | rtdb_storage_encoding::logical::ListKind::FixedSizeList(_), element } => Some(*element),
         _ => None,
     }).collect::<Vec<_>>();
     if types.is_empty() { LogicalType::Null } else { LogicalType::join_all(&types) }

@@ -12,7 +12,7 @@ use crate::row_runs::RowRuns;
 use crate::row_window::{repeated_rows, row_below, rows_below};
 use crate::union_legs::{LegMap, LegPicks, only_one};
 use crate::unnest_runs::{UnnestPiece, UnnestRuns};
-use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType}, value::Value}, rtdb_value::{error::Result, timestamp::Timestamp}};
 
 use crate::{
     BatchWork, PackedFloatColumn, PredicateSelection, ProbeRuns, ProbeRunSpans, apply, batch_step,
@@ -1014,7 +1014,7 @@ pub fn ordinal_column_by(len: usize, name: &str, context: &dyn BatchWork, mut or
     }
     let array = Arc::new(arrow_array::Int64Array::from(values));
     let field = Arc::new(ArrowField::new(name, DataType::Int64, false));
-    let logical = Some(LogicalType::Scalar(rtdb_value::logical::ScalarType::I64));
+    let logical = Some(LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64));
     Ok((Column::Arrow { array, field, logical }, reservation))
 }
 
@@ -1248,7 +1248,7 @@ pub fn flat_copy_bytes(field: &ArrowField, array: &dyn Array, row: usize) -> Res
 /// A temporal column as microsecond UTC timestamps; an upper bound at the end of time reads as null.
 pub fn times(name: &str, times: impl Iterator<Item = Timestamp>, upper: bool) -> Column {
     let array = arrow_array::TimestampMicrosecondArray::from_iter(times.map(|time| (!(upper && time == Timestamp::MAX)).then_some(time.0))).with_timezone("UTC");
-    let logical = LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+    let logical = LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Timestamp { unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
     Column::Arrow { array: Arc::new(array), field: Arc::new(ArrowField::new(name, DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("UTC".into())), upper)),
         logical: Some(if upper { logical.maybe() } else { logical }) }
 }
@@ -1451,7 +1451,7 @@ pub fn fragment_column(array: ArrayRef, field: Arc<ArrowField>, logical: Option<
 
 /// The scalar a column's cells read as, where its logical type is one scalar, nullable or not: a nullable column's
 /// cells read as its scalar's or as null, so the kernels treat the two alike.
-pub fn plain_scalar(logical: &LogicalType) -> Option<&rtdb_value::logical::ScalarType> {
+pub fn plain_scalar(logical: &LogicalType) -> Option<&rtdb_storage_encoding::logical::ScalarType> {
     match logical {
         LogicalType::Scalar(scalar) => Some(scalar),
         LogicalType::Maybe(inner) => match inner.as_ref() { LogicalType::Scalar(scalar) => Some(scalar), _ => None },
@@ -1460,8 +1460,8 @@ pub fn plain_scalar(logical: &LogicalType) -> Option<&rtdb_value::logical::Scala
 }
 
 /// Scalars whose cells survive a copy through their own Arrow layout unchanged, with no admission or validation on the way.
-pub fn copyable(scalar: &rtdb_value::logical::ScalarType) -> bool {
-    use rtdb_value::logical::ScalarType as S;
+pub fn copyable(scalar: &rtdb_storage_encoding::logical::ScalarType) -> bool {
+    use rtdb_storage_encoding::logical::ScalarType as S;
     matches!(scalar, S::Bool | S::I8 | S::I16 | S::I32 | S::I64 | S::F32 | S::F64 | S::Utf8 | S::Binary | S::Uuid | S::U8 | S::U16 | S::U32 | S::U64 | S::FixedSizeBinary(_) | S::Timestamp { .. })
 }
 
@@ -1904,7 +1904,7 @@ fn exact_nested_result_leg(logical: &LogicalType, source: &ArrowField, target: &
 fn plain_result_children(logical: &LogicalType) -> bool {
     match logical {
         LogicalType::Scalar(scalar) => copyable(scalar) && !matches!(scalar,
-            rtdb_value::logical::ScalarType::U8 | rtdb_value::logical::ScalarType::U16 | rtdb_value::logical::ScalarType::U32 | rtdb_value::logical::ScalarType::U64),
+            rtdb_storage_encoding::logical::ScalarType::U8 | rtdb_storage_encoding::logical::ScalarType::U16 | rtdb_storage_encoding::logical::ScalarType::U32 | rtdb_storage_encoding::logical::ScalarType::U64),
         LogicalType::Null => true,
         LogicalType::Maybe(inner) => plain_result_children(inner),
         LogicalType::Struct(fields) => fields.values().all(plain_result_children),
@@ -2007,8 +2007,8 @@ fn conform_scalar_array(array: &ArrayRef, scalar: &ScalarType, expected: &Scalar
 
 fn conform_union_array(
     array: &ArrayRef,
-    legs: &rtdb_value::ordered::OrderedSet<LogicalType>,
-    expected: &rtdb_value::ordered::OrderedSet<LogicalType>,
+    legs: &rtdb_storage_encoding::ordered::OrderedSet<LogicalType>,
+    expected: &rtdb_storage_encoding::ordered::OrderedSet<LogicalType>,
     field: &ArrowField,
 ) -> Option<ArrayRef> {
     let kept = legs.iter().all(|leg| match leg {
@@ -2020,8 +2020,8 @@ fn conform_union_array(
 }
 
 fn conform_struct_array(
-    array: &ArrayRef, children: &rtdb_value::ordered::StructFields<LogicalType>,
-    expected: &rtdb_value::ordered::StructFields<LogicalType>, field: &ArrowField,
+    array: &ArrayRef, children: &rtdb_storage_encoding::ordered::StructFields<LogicalType>,
+    expected: &rtdb_storage_encoding::ordered::StructFields<LogicalType>, field: &ArrowField,
 ) -> Option<ArrayRef> {
     let (DataType::Struct(fields), Some(structs)) = (field.data_type(), array.as_any().downcast_ref::<StructArray>()) else { return None };
     if !batch_step::conform_struct_widths_match(structs.num_columns(), fields.len(), children.len(), expected.len()) { return None; }

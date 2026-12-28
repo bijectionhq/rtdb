@@ -1,5 +1,5 @@
 
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::read_value;
@@ -11,7 +11,7 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext,
 use rtdb_sql::{PrepareOptions};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::position::{TransactionKey, TxId};
-use rtdb_value::{time::Interval, error::Result, id::TableRef, timestamp::Timestamp, value::Value};
+use {rtdb_value::{time::Interval, error::Result, timestamp::Timestamp}, rtdb_storage_encoding::{id::TableRef, value::Value}};
 use tokio_util::sync::CancellationToken;
 
 fn context(transaction_scoped: bool) -> Arc<QueryContext> {
@@ -142,7 +142,7 @@ async fn qualification_survives_grouping_join_period_and_correlated_lateral_scop
     assert_eq!(query("SELECT xtdb.public.foo.v, (SELECT archive.public.foo.v FROM archive.public.foo WHERE archive.public.foo._id=xtdb.public.foo._id) FROM public.foo").await.unwrap(), [vec![Value::I64(10), Value::I64(20)]]);
     assert_eq!(query("SELECT d.v FROM public.foo f, LATERAL (SELECT xtdb.public.f.v) AS d").await.unwrap(), [vec![Value::I64(10)]]);
     assert_eq!(query("SELECT public.foo.v, ROW_NUMBER() OVER (PARTITION BY public.foo.v ORDER BY xtdb.public.foo._id) AS n FROM public.foo").await.unwrap(), [vec![Value::I64(10), Value::I64(1)]]);
-    assert_eq!(query("SELECT public.foo._valid_time, xtdb.public.foo._system_time FROM public.foo").await.unwrap(), [vec![Value::TimestampTzRange(rtdb_value::period_relation::Period::new(None, None).unwrap()), Value::TimestampTzRange(rtdb_value::period_relation::Period::new(Some(100), None).unwrap())]]);
+    assert_eq!(query("SELECT public.foo._valid_time, xtdb.public.foo._system_time FROM public.foo").await.unwrap(), [vec![Value::TimestampTzRange(rtdb_storage_encoding::period_relation::Period::new(None, None).unwrap()), Value::TimestampTzRange(rtdb_storage_encoding::period_relation::Period::new(Some(100), None).unwrap())]]);
     for sql in [
         "SELECT d.v FROM public.foo f, (SELECT xtdb.public.f.v) AS d",
         "SELECT public.foo._valid_time FROM public.foo AS f",

@@ -15,7 +15,7 @@ mod judgment_step;
 mod receipt_step;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs"]
 mod files_step;
-#[path = "../../../rust/crates/value/src/pg_type/pg_type_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/pg_type/pg_type_step.rs"]
 mod pg_type_step;
 
 mod laws;

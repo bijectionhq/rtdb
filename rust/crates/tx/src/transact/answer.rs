@@ -5,7 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::{failed_guards, recorded};
-use rtdb_value::{submessage, varint};
+use {rtdb_storage_encoding::submessage, rtdb_scalar::varint};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

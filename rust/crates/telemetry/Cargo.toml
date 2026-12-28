@@ -21,10 +21,12 @@ verus = [
     "rtdb-net/verus",
     "rtdb-observe/verus",
     "rtdb-outbound/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-storage-encoding.workspace = true
 bijection-effects.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }

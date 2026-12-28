@@ -1,5 +1,5 @@
 use rtdb_columnar::EntityIdRef;
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 #[test]
 fn a_borrowed_identity_keys_to_the_iid_of_its_owned_identity() {

@@ -202,7 +202,7 @@ mod tests {
     use rtdb_reclaim::BirthReference;
 
     use rtdb_storage_encoding::coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version};
-    use rtdb_value::{calendar::CivilDate, id::TableRef, timestamp::Timestamp};
+    use {rtdb_storage_encoding::{calendar::CivilDate, id::TableRef}, rtdb_value::timestamp::Timestamp};
 
     use super::*;
 

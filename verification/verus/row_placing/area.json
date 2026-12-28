@@ -1,7 +1,7 @@
 {
   "summary": "Which value places a row, and whether a write keys it. A home table takes none, a table placed by _id takes the row's id, and any other table takes the value that the write holds in its column and refuses a write without one. A delete or erase by _id alone of a table that another column places is refused before anything is noted. A delete or an erase goes to the place that it names, else to where the decision keyed the row. Link area row_placing proves the rules equal to Lean RTDB.Writer.PlacedKeys.rowIid and keyPlaced and PlacedDelete.keyPlacedDelete. Tables whose places are taken under one name put one locality value at one place.",
   "caller_sources": [
-    "rust/crates/value/src/id.rs",
+    "rust/crates/storage-encoding/src/id.rs",
     "rust/crates/fold-persisted/src/live/transaction/placement.rs",
     "rust/crates/tx/src/transact/candidate.rs"
   ],

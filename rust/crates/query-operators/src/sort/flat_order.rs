@@ -13,13 +13,17 @@ use arrow_array::types::{Float32Type, Float64Type, Int32Type};
 use arrow_array::{Array, FixedSizeBinaryArray};
 use arrow_buffer::NullBuffer;
 use rtdb_columnar::Column;
-use rtdb_value::{
-    float_order::f64_key,
-    key_order,
-    lex_native,
-    logical::LogicalType,
-    order::TotalF64,
-    truth::Order,
+use {
+    rtdb_value::{
+        float_order::f64_key,
+        lex_native,
+    },
+    rtdb_scalar::truth::Order,
+    rtdb_scalar::key_order,
+    rtdb_storage_encoding::{
+        logical::LogicalType,
+        order::TotalF64,
+    },
 };
 
 use crate::flat_keys::{KeyCell, KeyColumn, KeyKind, flat, words};
@@ -113,7 +117,7 @@ impl<'a> SortColumn<'a> {
     #[inline]
     #[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of its page.")]
     pub(super) fn word(self, row: usize) -> Option<u64> {
-        use rtdb_value::signed_word::signed_order;
+        use rtdb_storage_encoding::signed_word::signed_order;
         let present = |nulls: Option<&NullBuffer>| flat_order_step::present(nulls.map(|nulls| nulls.is_valid(row)));
         match self {
             Self::Key(column) => key_word(column.cell(row)),
@@ -149,7 +153,7 @@ fn fixed_bytes(array: &FixedSizeBinaryArray, row: usize) -> Option<&[u8]> {
 fn key_word(cell: KeyCell<'_>) -> Option<u64> {
     match cell {
         KeyCell::Null => None,
-        KeyCell::I64(value) => Some(rtdb_value::signed_word::signed_order(value)),
+        KeyCell::I64(value) => Some(rtdb_storage_encoding::signed_word::signed_order(value)),
         KeyCell::Bool(value) => Some(flat_order_step::boolean_word(value)),
         KeyCell::Bytes(bytes) => Some(first_word(bytes)),
     }
@@ -164,7 +168,7 @@ fn first_word(bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::logical::{ScalarType, TimeUnit};
+    use rtdb_storage_encoding::logical::{ScalarType, TimeUnit};
 
     #[test]
     fn sort_admission_preserves_scalar_width_and_instant_resolution() {

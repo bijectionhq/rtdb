@@ -5,12 +5,11 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::*;
 use rtdb_sql_syntax::ast;
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     id::TableRef,
     logical::LogicalType,
     value::Value,
-};
+}};
 
 use crate::PrepareOptions;
 use crate::bind_step;
@@ -62,7 +61,7 @@ pub(crate) fn clock_timestamp_literal(expression: &ast::Expr) -> Result<Option<S
     else {
         return Ok(None);
     };
-    rtdb_value::sql_time::parse_sql_timestamp_instant(value, "UTC").map_err(|failure| {
+    rtdb_storage_encoding::sql_time::parse_sql_timestamp_instant(value, "UTC").map_err(|failure| {
         error(format!(
             "Cannot parse timestamp: {value} - failed with message {}",
             failure.message.as_deref().unwrap_or("null")
@@ -907,7 +906,7 @@ fn bind_primary_key(
     match bind_step::primary_key_step(key, valid, id_only, declared.contains("_id"), covers) {
         PrimaryKey::NativeId => Ok(Vec::new()),
         PrimaryKey::Derived(key) => {
-            columns.push(("_id".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8)));
+            columns.push(("_id".into(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Utf8)));
             Ok(key)
         }
         PrimaryKey::InvalidColumns => Err(error("PRIMARY KEY requires distinct declared columns")),

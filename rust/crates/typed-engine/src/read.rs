@@ -23,6 +23,7 @@
 //! a point read of a key written many times costs its visible valid-time timeline, one version for a table without
 //! valid time, not its retained history.
 
+use rtdb_typed_model::model::ColumnRules;
 use rtdb_typed_model::{
     filter::{
         Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, PartitionSelection, Predicate,
@@ -54,7 +55,7 @@ use rtdb_storage_encoding::{
     index_key::{split_ordered_component_cow, KeyRange, KeyRanges},
     row_key::{row_key, split_key},
 };
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 use rtdb_domain::scope::{RowAccess, ScopeFilter};
 use sha2::{Digest, Sha256};
 
@@ -758,7 +759,7 @@ fn registry_columns<'a>(def: &'a TableDef, generation: u64, membership: &Members
 
 fn registry_row(row: &Row, membership: &MembershipRange, access: RowAccess, visibility: Option<&str>) -> bool {
     row.key.prefix == membership.place
-        && membership.valid.is_none_or(|window| rtdb_typed_model::filter::instants::overlaps(
+        && membership.valid.is_none_or(|window| rtdb_value::valid_time::overlaps(
             row.valid.from, row.valid.to, window.from, Some(window.to),
         ))
         && access.is_allowed()
@@ -775,7 +776,7 @@ fn take_projection(projected: &mut ProjectedKeys, membership: &MembershipRange) 
     use std::ops::Bound::{Excluded, Included};
     let mut members = BTreeSet::new();
     let (lo, hi) = &membership.range;
-    let bounds = rtdb_value::key_bounds::KeyBounds { low: lo, high: Some(hi) };
+    let bounds = rtdb_scalar::key_bounds::KeyBounds { low: lo, high: Some(hi) };
     if bounds.is_proper() {
         let selected = projected.extract_if((Included(lo), Excluded(hi)), |_, member| {
             rtdb_typed_model::filter::byte_match::bytes_begin(member, &membership.family)

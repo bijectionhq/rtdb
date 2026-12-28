@@ -7,7 +7,7 @@ use rtdb_fold_persisted::{head::HeadState, live::{StagedWrite, row_iid, sql_plac
 use rtdb_index::projection::VersionId;
 use rtdb_text_epochs::epochs::SourceErase;
 use rtdb_storage_encoding::{coord::TimedCut, id::{Iid, PlacementClass}};
-use rtdb_value::{error::Result, id::{EntityId, TableRef}, timestamp::Timestamp};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::{EntityId, TableRef}};
 
 use crate::{errors::invalid_record, record_effect::Effect};
 

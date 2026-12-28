@@ -94,7 +94,7 @@ async fn semantic_pages(runtime: Arc<rtdb_query_operators::EmittedRelation>, exe
     Ok(SemanticPages { batches, memory })
 }
 
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use super::*;
 use std::ops::Range;
 
@@ -112,7 +112,7 @@ use rtdb_blob::probe::Probe;
 use rtdb_unit_store::{memory::MemoryUnits, unit_store::UnitStore};
 use rtdb_format::trie::TrieConfig;
 use rtdb_storage_encoding::position::{TransactionKey, TxId};
-use rtdb_value::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}};
+use rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}};
 use tokio_util::sync::CancellationToken;
 
 
@@ -955,7 +955,7 @@ async fn spatial_iid_nomination_admits_wide_pages_and_refuses_over_limit_before_
         ("v".into(), LogicalType::Scalar(ScalarType::Utf8)),
     ]);
     let pages = [&events[..1], &events[1..]].map(|events| {
-        build_event_batch(events, Some(fields.clone()), Some(rtdb_value::logical::RunEndWidth::I32)).unwrap()
+        build_event_batch(events, Some(fields.clone()), Some(rtdb_storage_encoding::logical::RunEndWidth::I32)).unwrap()
     });
     let data = write_file(pages[0].schema_ref(), &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let store = rtdb_unit_store::memory::writer();
@@ -1380,7 +1380,7 @@ async fn a_point_read_resolves_a_trie_without_table_history_from_its_selected_pa
     let (mut scan, mut execution, memory) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic())));
     let analysis = crate::analysis::AnalysisNode::scan_for_test("xtdb", "public.docs", false, &memory);
     execution.analysis = Some(Arc::clone(&analysis));
-    let at = |micros| TemporalFilter::At(Expr::Literal(Value::instant(micros, rtdb_value::logical::TimeUnit::Microsecond, "UTC")));
+    let at = |micros| TemporalFilter::At(Expr::Literal(Value::instant(micros, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC")));
     (scan.valid_time, scan.system_time) = (at(150), at(150));
     scan.access.restrict([events[1].iid].into());
     let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
@@ -1626,7 +1626,7 @@ async fn a_point_read_of_128_rows_opens_one_page_of_the_row_with_ten_thousand_ve
     let values = |batch: &rtdb_columnar::ColumnBatch| (0..batch.len).map(|row| batch.columns[0].value(row).unwrap()).collect::<Vec<_>>();
     let mut points = values(&gatherer.gather_point_rows(&scan, &rows, &visibility, None).await.unwrap());
     let (mut whole, execution, _) = descriptor_scan(snapshot.clone(), table, storage.clone());
-    let at = Expr::Literal(Value::instant(100, rtdb_value::logical::TimeUnit::Microsecond, "UTC"));
+    let at = Expr::Literal(Value::instant(100, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC"));
     (whole.valid_time, whole.system_time) = (TemporalFilter::At(at.clone()), TemporalFilter::At(at));
     let mut cursor = ScanCursor::open(whole, execution, None).await.unwrap();
     let mut scanned = Vec::new();
@@ -2082,7 +2082,7 @@ async fn equijoin_spill_replays_arrow_partitions_in_the_original_order() {
 async fn vector_payloads_keep_their_arrow_children_through_join_and_sort_spills() {
     use arrow_array::{Float32Array, Float64Array};
     use rtdb_plan::{BinaryOp, JoinKind, Relation, RelationNode, SortExpr};
-    use rtdb_value::logical::ListKind;
+    use rtdb_storage_encoding::logical::ListKind;
 
     let nan32 = f32::from_bits(0x7fc0_2357);
     let nan64 = f64::from_bits(0x7ff8_0000_0000_4321);

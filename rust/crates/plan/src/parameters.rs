@@ -12,11 +12,10 @@
 mod parameter_step;
 use parameter_step::{Input, Slot, bind_value, bound_value, covers_slots, parameter_number};
 
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     logical::LogicalType,
     value::Value,
-};
+}};
 use serde::{Deserialize, Serialize};
 
 /// Zero-based index of a bound statement parameter (`$1` / `?` -> `ParameterIndex(0)`).

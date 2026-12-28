@@ -24,7 +24,7 @@ use rtdb_fold_persisted::{
 use rtdb_history::{Entry, Section, SectionFamily};
 use rtdb_format::event::DecisionBinding;
 use rtdb_storage_encoding::coord::{HOME_OWNER, Version};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod entry_step;

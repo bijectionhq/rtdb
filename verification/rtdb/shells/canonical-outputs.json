@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/value/src/canonical_size.rs"],
+      "paths": ["rust/crates/storage-encoding/src/canonical_size.rs"],
       "require": {
         "failed measurements report the canonical size refusal": "fn overflow\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::CANONICAL_SIZE_OVERFLOW, \"[^\"]*\"\\)\\s*\\}",
         "the depth decision propagates its refusal": "fn child_depth\\(depth: usize\\) -> Result<usize> \\{\\s*size_step::child_depth\\(depth\\)\\.ok_or_else\\(overflow\\)\\s*\\}",

@@ -338,7 +338,7 @@ async fn pause_in_doubt() {
 }
 
 fn tx_key(receipt: &Receipt) -> AfterApply<TransactionKey> {
-    receipt.basis.version().transaction_key(receipt.system_time)
+    rtdb_storage_encoding::position::TransactionKey::from_version(receipt.basis.version(), receipt.system_time)
         .ok_or_else(|| Anomaly::from_code(crate::errors::SESSION_OUTCOME, "A receipt's position exceeds a transaction id").into())
 }
 

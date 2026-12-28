@@ -18,10 +18,10 @@
         "rust/crates/read-tiers/src/disk_cache.rs",
         "rust/crates/typed-model/src/erase/binding.rs", "rust/crates/typed-engine/src/erase/binding.rs",
         "rust/crates/unit-store/src/unit_store.rs",
-        "rust/crates/value/src/list_value.rs",
-        "rust/crates/value/src/numeric_list.rs",
-        "rust/crates/value/src/numeric_list/packed.rs",
-        "rust/crates/value/src/scalar_list.rs"
+        "rust/crates/storage-encoding/src/list_value.rs",
+        "rust/crates/storage-encoding/src/numeric_list.rs",
+        "rust/crates/storage-encoding/src/numeric_list/packed.rs",
+        "rust/crates/storage-encoding/src/scalar_list.rs"
       ],
       "forbid": {
         "an unread thing is not told as absent": "\\.ok\\(\\)\\s*\\.flatten\\(\\)(?!\\s*\\.ok_or)"

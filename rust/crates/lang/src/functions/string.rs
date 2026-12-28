@@ -19,7 +19,7 @@ use execution::{
 };
 #[cfg(feature = "eval")]
 use crate::text_kernel::TextFn;
-use rtdb_value::logical::{LogicalType, ScalarType};
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::kernel::Kernel;
 use crate::volatility::Volatility;

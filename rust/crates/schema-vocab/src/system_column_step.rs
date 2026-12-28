@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::logical::{ScalarType, TimeUnit};
+use rtdb_storage_encoding::logical::{ScalarType, TimeUnit};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

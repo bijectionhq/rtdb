@@ -28,7 +28,12 @@ use rtdb_index::section::IndexDelta;
 use rtdb_fold_persisted::expiry_entries::RowAddress;
 use rtdb_index::read_token::TokenPayload;
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
-use {rtdb_storage_encoding::{coord::TimedCut, id::Iid, time::EventOp, key_id::KeyId}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, value::Value as Stored}, rtdb_domain::scope::{RowAccess, ScopeTagColumn}};
+use {
+    rtdb_storage_encoding::{coord::TimedCut, id::Iid, time::EventOp, key_id::KeyId},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::TableRef, value::Value as Stored},
+    rtdb_domain::scope::{RowAccess, ScopeTagColumn},
+};
 
 use crate::text_name_step::{Correction, Said, Unheld, forgets, unheld_correction};
 use crate::text_place_step::{self, Held, PlaceStep, Written, fits};
@@ -99,7 +104,7 @@ impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
 }
 
 /// The image of a stored put of `defined`'s table.
-fn image(defined: &Defined, event: &StoredEvent, cells: &rtdb_value::ordered::StructFields<Stored>) -> Result<Image> {
+fn image(defined: &Defined, event: &StoredEvent, cells: &rtdb_storage_encoding::ordered::StructFields<Stored>) -> Result<Image> {
     let Some(Stored::Binary(key)) = cells.get(ID) else {
         return Err(Anomaly::from_code(crate::errors::STORED_ROW, format!("A row of {} has no binary _id", defined.def.table)));
     };
@@ -121,7 +126,7 @@ fn columnar_image(defined: &Defined, event: &EventRef<'_>) -> Result<Image> {
 /// before the table's `generation` belongs to an earlier table, and nothing before an erase stays.
 fn classify_history_event<'e>(
     table: &TableRef, generation: u64, event: &'e StoredEvent, erasures: &LineageErasures,
-) -> (AssertedEventAction, Option<&'e rtdb_value::ordered::StructFields<Stored>>, bool) {
+) -> (AssertedEventAction, Option<&'e rtdb_storage_encoding::ordered::StructFields<Stored>>, bool) {
     let erases = matches!(event.operation, StoredOperation::Erase);
     let slot = erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal());
     let (stored_put, predates_gen) = match &event.operation {
@@ -1892,7 +1897,7 @@ mod tests {
         let mut base_meta = (**base.meta).clone();
         base_meta.install_text_epochs(key.clone(), b"home".to_vec(), checkpoint);
         let base = base.with_meta(Arc::new(base_meta));
-        let definition = event(2, 1, StoredOperation::Put(rtdb_value::ordered::StructFields::from([
+        let definition = event(2, 1, StoredOperation::Put(rtdb_storage_encoding::ordered::StructFields::from([
             (cells::DEFINITION_CELL.into(), cells::encode_definition(&defined)?),
         ])));
         let histories = Histories { definition: definition.clone(), previous: Some(previous.clone()) };
@@ -1983,7 +1988,7 @@ mod tests {
         let StoredOperation::Put(stored) = put(1, 3, &image).operation else { unreachable!() };
         buf.put_byte_key(table.clone(), stored, Interval::ALL)?;
         let write = buf.stage()?;
-        let definition = event(2, 1, StoredOperation::Put(rtdb_value::ordered::StructFields::from([
+        let definition = event(2, 1, StoredOperation::Put(rtdb_storage_encoding::ordered::StructFields::from([
             (cells::DEFINITION_CELL.into(), cells::encode_definition(&defined)?),
         ])));
         let mut decided = base.meta.advance(now)?;
@@ -2657,7 +2662,7 @@ mod tests {
     #[test]
     fn a_tied_registry_delete_supersedes_the_put_by_version() {
         let defined = parts();
-        let mut row = rtdb_value::ordered::StructFields::new();
+        let mut row = rtdb_storage_encoding::ordered::StructFields::new();
         row.insert(cells::DEFINITION_CELL.to_owned(), cells::encode_definition(&defined).unwrap());
         let mut earlier = event(1, 1, StoredOperation::Put(row));
         earlier.position.as_mut().unwrap().ordinal = 2;
@@ -2672,7 +2677,7 @@ mod tests {
     fn the_registry_s_newest_put_of_each_row_is_its_definition() {
         let defined = parts();
         let stored = cells::encode_definition(&defined).unwrap();
-        let mut registry_row = rtdb_value::ordered::StructFields::new();
+        let mut registry_row = rtdb_storage_encoding::ordered::StructFields::new();
         registry_row.insert(cells::DEFINITION_CELL.to_owned(), stored);
         let events = vec![event(9, 1, StoredOperation::Put(registry_row)), event(8, 1, StoredOperation::DELETE)];
         let batch = test_page(&events);

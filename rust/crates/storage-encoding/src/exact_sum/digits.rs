@@ -14,7 +14,7 @@ use super::{
     state::place_is_a_power,
 };
 #[cfg(verus_keep_ghost)]
-use rtdb_value::limbs::{base, low, place};
+use rtdb_scalar::limbs::{base, low, place};
 
 #[cfg(verus_keep_ghost)]
 verus! {

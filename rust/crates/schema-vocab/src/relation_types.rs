@@ -1,4 +1,4 @@
-use rtdb_value::{logical::LogicalType, ordered::StructFields, value::Value};
+use rtdb_storage_encoding::{logical::LogicalType, ordered::StructFields, value::Value};
 
 #[path = "relation_types_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -73,7 +73,7 @@ pub fn add_declarations(
 
 #[test]
 fn declarations_preserve_new_encodings_and_join_existing_types_in_order() {
-    use rtdb_value::logical::{RunEndWidth, ScalarType};
+    use rtdb_storage_encoding::logical::{RunEndWidth, ScalarType};
 
     let first = LogicalType::Scalar(ScalarType::I64);
     let next = LogicalType::Scalar(ScalarType::Utf8);

@@ -28,7 +28,7 @@ use rtdb_storage_encoding::object::PhysicalObjectName;
 
 use rtdb_budget::prefetch::prefetch_read_l1;
 use rtdb_ipc::{arrow_tail::footer_in, block_header, file_block};
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves that nothing here panics.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

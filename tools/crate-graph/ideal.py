@@ -174,7 +174,7 @@ CLIENT_MODULE_REASON = 'The public client declares requests and answers. The dat
 MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate that holds the evidence names it.'
 # What the `rtdb` binary takes: the process that a document names, the acts of an operator and the policies, each behind the crate
 # that owns it. Deployment handles Control's wire contract and produces the operator report.
-CLI_USES = {'deploy', 'deploy-config', 'effects', 'host', 'iam', 'value'}
+CLI_USES = {'deploy', 'deploy-config', 'effects', 'host', 'iam', 'storage-encoding', 'value'}
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
 SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'storage-encoding', 'typed-model', 'value'}
@@ -374,7 +374,7 @@ def permits(src_crate, dst_crate, kind):
     if src == 'value':
         return kind == 'normal' and dst in {'codec-derive', 'scalar'}
     if src == 'storage-encoding':
-        return kind == 'normal' and dst == 'value'
+        return kind == 'normal' and dst in {'scalar', 'value'}
     if src == 'scalar':
         return False  # Another repository links it alone, so it takes no crate of this one, for tests as well.
     if dst == 'ffi-core':
@@ -846,16 +846,13 @@ def check_conformance_manifest(manifest):
 
 def check_value_surface(source):
     """Keep engine modules and the answer limit out of the public value crate, even without a new edge."""
-    internal = {
-        'algebra', 'aligned', 'budget', 'cbor_record', 'container_bytes', 'coord', 'counter', 'demand',
-        'domain_hash', 'exact_sum', 'format_tag', 'hash', 'hashing', 'hll', 'iid_order', 'index_key',
-        'key_id', 'keyed', 'keyed_index', 'near_list', 'object', 'order_time', 'page', 'page_layout',
-        'page_merge', 'percentile', 'place', 'place_step', 'position', 'reach', 'record_reader',
-        'row_key', 'rows', 'schema', 'scratch', 'span_walk', 'stretch', 'tag_marks', 'tally',
-        'tighter_limit', 'valid_coverage', 'zone_label', 'MAX_ANSWER_ROWS',
+    wire_modules = {
+        'canonical', 'codec', 'database', 'ending', 'epoch_timestamp', 'error', 'errors', 'foreign', 'framing',
+        'interval_step', 'lawful_keys', 'model', 'outcome', 'record_field', 'time', 'timestamp', 'timestamp_order',
+        'valid_time',
     }
     declarations = re.findall(r'\b(?:mod|const)\s+(?:r#)?(\w+)', cg.blank(source))
-    return [f'rtdb-value declares internal {name}' for name in sorted(internal.intersection(declarations))]
+    return [f'rtdb-value declares internal {name}' for name in sorted(set(declarations) - wire_modules)]
 
 
 def resolved_metadata():

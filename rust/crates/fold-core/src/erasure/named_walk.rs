@@ -10,7 +10,7 @@
 use rtdb_storage_encoding::{id::Iid, keyed::Ascending};
 use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
-use {rtdb_storage_encoding::keyed::{Ordered, Shown, between}, rtdb_value::byte_order_keys::{byte_order, two_byte_strings}};
+use {rtdb_storage_encoding::keyed::{Ordered, Shown, between}, rtdb_scalar::byte_order_keys::{byte_order, two_byte_strings}};
 #[cfg(verus_keep_ghost)]
 use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]

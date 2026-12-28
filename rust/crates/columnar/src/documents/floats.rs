@@ -9,7 +9,7 @@ use arrow_array::{Array, ArrayRef, UnionArray, cast::AsArray};
 use arrow_buffer::{NullBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_budget::{allocation::allocation_overflow as overflow, memory::{MemoryBudget, MemoryReservation}};
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::LogicalType};
 
 use crate::{ArrowCell, memory::sole_charge, union_legs::LegPicks};
 

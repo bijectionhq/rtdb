@@ -1,9 +1,9 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::{any::Any, borrow::Cow};
 
-use rtdb_value::byte_sum::ByteSum;
+use rtdb_storage_encoding::byte_sum::ByteSum;
 use crate::snapshot::hold::SnapshotMemos;
 use crate::snapshot::{ShownRows, TableDrops};
 use crate::snapshot::read_caps::{check_time, Change, OutOfHistory, ReadCaps};
@@ -11,7 +11,8 @@ use crate::snapshot::snapshot_step;
 
 use {
     rtdb_storage_encoding::{id::{StatsSeed, TableIids}, coord::Version, position::{TransactionKey, same_tx_basis}},
-    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef, timestamp::Timestamp},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::{logical::LogicalType, id::TableRef},
     rtdb_keys::lineage::LineageKeys,
 };
 
@@ -217,7 +218,7 @@ impl Snapshot {
 
     /// The iid `table` keys the row `id` under, whose put carries `document`: see [`crate::live::row_iid`].
     pub fn row_iid(
-        &self, table: &TableRef, id: &rtdb_value::id::EntityId, document: Option<&StructFields<rtdb_value::value::Value>>,
+        &self, table: &TableRef, id: &rtdb_storage_encoding::id::EntityId, document: Option<&StructFields<rtdb_storage_encoding::value::Value>>,
     ) -> Result<rtdb_storage_encoding::id::Iid> {
         crate::live::row_iid(self.lineage_keys(), table, self.placement(table), id, document)
     }
@@ -1062,7 +1063,7 @@ fn with_staged_coalesced_matches_sequential_staging() {
     use crate::live::{IndexBatch, TableWrite};
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_storage_encoding::{id::Iid, position::TxId};
-    use rtdb_value::{logical::ScalarType, time::Interval, value::Value};
+    use {rtdb_storage_encoding::{logical::ScalarType, value::Value}, rtdb_value::time::Interval};
 
     let memory = rtdb_budget::memory::MemoryBudget::new(8 << 20);
     let table = TableRef::new("app", "items");

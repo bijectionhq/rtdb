@@ -7,11 +7,10 @@ use rtdb_columnar::FundedBatch;
 use rtdb_eval::{Program, parameters::BoundParameters};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
 use rtdb_columnar::{Column, ColumnBatch, SelectedColumn};
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
-    timestamp::Timestamp,
     value::Value,
-};
+}, rtdb_value::timestamp::Timestamp};
 
 use super::{admitted_predicate_selection, fixture_context};
 use crate::expression_execution::{ExpressionExecution, OuterRows};
@@ -41,7 +40,7 @@ fn between(field: &Field, low: Expr, high: Expr) -> Expr {
         low: Box::new(low),
         high: Box::new(high),
         symmetric: false,
-        order: rtdb_value::order::PredicateOrder::Shared,
+        order: rtdb_storage_encoding::order::PredicateOrder::Shared,
     }
 }
 

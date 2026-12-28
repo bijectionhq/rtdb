@@ -1,7 +1,7 @@
 //! The dedicated turn has a single ordered, canonical encoding.
 //! Every field, including a zero predecessor and an empty footprint, is present.
 
-use rtdb_value::proto_field::{FieldError, end, put_bytes, put_number, put_signed, take_bytes, take_fixed, take_number, take_signed};
+use rtdb_storage_encoding::proto_field::{FieldError, end, put_bytes, put_number, put_signed, take_bytes, take_fixed, take_number, take_signed};
 
 use crate::log_record::{invalid, record_step::positive_turn_field, reservation::{ReservationEvent, ReservationRecord}};
 

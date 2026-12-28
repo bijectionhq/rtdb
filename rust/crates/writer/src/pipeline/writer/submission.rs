@@ -1354,7 +1354,7 @@ fn scan_receipt_range(
     min_pos: u64,
     durable_pos: u64,
     generation: SpeculativeGeneration,
-    receipts_table: &rtdb_value::id::TableRef,
+    receipts_table: &rtdb_storage_encoding::id::TableRef,
 ) -> Option<(Examined, std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>)> {
     let (written, staged) = pipeline.staged_since(SnapshotMark { generation, position: min_pos })?;
     let mut unsafe_pos = 0u64;

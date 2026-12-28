@@ -7,7 +7,7 @@
     "rust/crates/ipc/src/admission.rs",
     "rust/crates/ipc/src/nulls.rs",
     "rust/crates/columnar/src/documents/batch.rs",
-    "rust/crates/value/src/order.rs",
+    "rust/crates/storage-encoding/src/order.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
   ],
@@ -88,19 +88,19 @@
     "proof::fold_meta_step::register_limit_exceeded": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
     "proof::fold_meta_step::same_erase_history_check": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
     "proof::fold_meta_step::sighting_decision": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
-    "proof::order_step::arrow_cell_is_null": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::cross_family_bytes": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::day_uses_utc_fast_path": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::decimal_bytes_empty": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::extremum_needs_zeros": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::is_negative_zero_f16": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::is_negative_zero_f32": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::is_negative_zero_f64": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::predicate_pair_has_null": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::row_in_array_bounds": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::timestamp_needs_calendar_check": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::ts_range_len_valid": "rust/crates/value/src/order/order_step.rs",
-    "proof::order_step::union_child_row": "rust/crates/value/src/order/order_step.rs",
+    "proof::order_step::arrow_cell_is_null": "rust/crates/storage-encoding/src/order/order_step.rs",
+    "proof::order_step::cross_family_bytes": "rust/crates/storage-encoding/src/order/order_step.rs",
+    "proof::order_step::day_uses_utc_fast_path": "rust/crates/storage-encoding/src/order/order_step.rs",
+    "proof::order_step::decimal_bytes_empty": "rust/crates/storage-encoding/src/order/order_step.rs",
+    "proof::order_step::extremum_needs_zeros": "rust/crates/storage-encoding/src/order/order_step.rs",
+    "proof::order_step::is_negative_zero_f16": "rust/crates/storage-encoding/src/order/order_step.rs",
+    "proof::order_step::is_negative_zero_f32": "rust/crates/storage-encoding/src/order/order_step.rs",
+    "proof::order_step::is_negative_zero_f64": "rust/crates/storage-encoding/src/order/order_step.rs",
+    "proof::order_step::predicate_pair_has_null": "rust/crates/storage-encoding/src/order/order_step.rs",
+    "proof::order_step::row_in_array_bounds": "rust/crates/storage-encoding/src/order/order_step.rs",
+    "proof::order_step::timestamp_needs_calendar_check": "rust/crates/storage-encoding/src/order/order_step.rs",
+    "proof::order_step::ts_range_len_valid": "rust/crates/storage-encoding/src/order/order_step.rs",
+    "proof::order_step::union_child_row": "rust/crates/storage-encoding/src/order/order_step.rs",
     "proof::reader_step::effective_seek_query_mode": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::feed_probe_required": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::open_history_missing_entry": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
@@ -1268,14 +1268,14 @@
       "defect": "Fails to treat null cell of typed array as OrderKey::Null.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    is_null || is_null_type\n}",
           "replace": "    is_null && is_null_type\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "arrow_cell_is_null",
           "category": "postcondition not satisfied"
         }
@@ -1285,14 +1285,14 @@
       "defect": "Inverts cross-family byte comparison check.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    left_rank != right_rank\n}",
           "replace": "    left_rank == right_rank\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "cross_family_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1302,14 +1302,14 @@
       "defect": "Inverts UTC fast-path gate in from_day.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    is_utc\n}",
           "replace": "    !is_utc\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "day_uses_utc_fast_path",
           "category": "postcondition not satisfied"
         }
@@ -1319,14 +1319,14 @@
       "defect": "Inverts empty decimal coefficient bytes check.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    len == 0\n}",
           "replace": "    len != 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "decimal_bytes_empty",
           "category": "postcondition not satisfied"
         }
@@ -1336,14 +1336,14 @@
       "defect": "Inverts extremum tie-breaking gate.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    is_equal\n}",
           "replace": "    !is_equal\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "extremum_needs_zeros",
           "category": "postcondition not satisfied"
         }
@@ -1353,14 +1353,14 @@
       "defect": "Treats +0.0 as -0.0 for f16.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    bits == 0x8000\n}",
           "replace": "    bits == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "is_negative_zero_f16",
           "category": "postcondition not satisfied"
         }
@@ -1370,14 +1370,14 @@
       "defect": "Treats +0.0 as -0.0 for f32.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    bits == 0x8000_0000\n}",
           "replace": "    bits == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "is_negative_zero_f32",
           "category": "postcondition not satisfied"
         }
@@ -1387,14 +1387,14 @@
       "defect": "Treats +0.0 as -0.0 for f64.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    bits == 0x8000_0000_0000_0000\n}",
           "replace": "    bits == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "is_negative_zero_f64",
           "category": "postcondition not satisfied"
         }
@@ -1404,14 +1404,14 @@
       "defect": "Misses one-sided null operand in predicate order.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    left_null || right_null\n}",
           "replace": "    left_null && right_null\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "predicate_pair_has_null",
           "category": "postcondition not satisfied"
         }
@@ -1421,14 +1421,14 @@
       "defect": "Accepts out-of-bounds row == array_len.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    row < array_len\n}",
           "replace": "    row <= array_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "row_in_array_bounds",
           "category": "postcondition not satisfied"
         }
@@ -1438,14 +1438,14 @@
       "defect": "Checks civil calendar on zoned instants instead of local timestamps.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    !zoned\n}",
           "replace": "    zoned\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "timestamp_needs_calendar_check",
           "category": "postcondition not satisfied"
         }
@@ -1455,14 +1455,14 @@
       "defect": "Accepts TimestampTzRange with more than two endpoints.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    len == 2\n}",
           "replace": "    len >= 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "ts_range_len_valid",
           "category": "postcondition not satisfied"
         }
@@ -1472,14 +1472,14 @@
       "defect": "Uses row instead of value_offset for dense union.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "find": "    if is_dense {\n        value_offset\n    } else {\n        row\n    }",
           "replace": "    if is_dense {\n        row\n    } else {\n        value_offset\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/order_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/order_step.rs",
           "function": "union_child_row",
           "category": "postcondition not satisfied"
         }

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/frame-evidence/src/historical_cut.rs",
     "rust/crates/session/src/statement_settings.rs",
-    "rust/crates/value/src/decimal_float.rs"
+    "rust/crates/storage-encoding/src/decimal_float.rs"
   ],
   "flags": [
     "--edition",
@@ -24,7 +24,7 @@
     "proof::statement_settings_w35_step::is_stated": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
     "proof::statement_settings_w35_step::clock_pin": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
     "proof::statement_settings_w35_step::token_request": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
-    "proof::decimal_float_w35_step::rounding": "rust/crates/value/src/decimal_float_w35_step.rs",
+    "proof::decimal_float_w35_step::rounding": "rust/crates/storage-encoding/src/decimal_float_w35_step.rs",
     "proof::laws::one_frame_answers_for_one_version": "verification/verus/w35_c08_steps/laws.rs",
     "proof::laws::an_issued_restore_opens_its_segment": "verification/verus/w35_c08_steps/laws.rs",
     "proof::laws::a_birth_is_no_issued_restore": "verification/verus/w35_c08_steps/laws.rs",
@@ -225,14 +225,14 @@
       "defect": "Divides a magnitude that rounds to zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_float_w35_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_w35_step.rs",
           "find": "    } else if underflows {\n        Rounding::Vanishing\n",
           "replace": "    } else if underflows {\n        Rounding::Quotient\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_float_w35_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_w35_step.rs",
           "function": "rounding",
           "category": "postcondition not satisfied"
         }

@@ -4,10 +4,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{submessage, varint};
+use {rtdb_storage_encoding::submessage, rtdb_scalar::varint};
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::sequence::{exact_word, word};
+use rtdb_storage_encoding::sequence::{exact_word, word};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

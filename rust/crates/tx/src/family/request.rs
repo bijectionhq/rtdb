@@ -29,7 +29,7 @@ use {
 use prost::Message as _;
 use rtdb_domain::claim::evidence::Claim;
 use rtdb_storage_encoding::id::Place;
-use rtdb_value::{error::{Anomaly, Result}, ordered::StructFields, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::ordered::StructFields};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_tx_contract::proto;
@@ -599,7 +599,7 @@ impl GuardedWrite {
 mod tests {
     use super::*;
     use rtdb_tx_contract::{receipt::Receipt, transaction_api::settlement::Outcome};
-    use {rtdb_domain::{retry_identity::RetryIdentity}, rtdb_storage_encoding::coord::Cut, rtdb_value::{id::{EntityId, TableRef}, value::Value}};
+    use {rtdb_domain::{retry_identity::RetryIdentity}, rtdb_storage_encoding::coord::Cut, rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value}};
 
     #[test]
     fn a_request_holds_exactly_the_nesting_its_decoder_reads() {

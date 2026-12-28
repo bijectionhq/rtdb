@@ -11,7 +11,7 @@ use std::cmp::Ordering;
 
 use rtdb_value::lex_native;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::byte_order_keys::byte_order;
+use rtdb_scalar::byte_order_keys::byte_order;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

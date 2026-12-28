@@ -5,7 +5,7 @@ use rtdb_plan::{
     NamedExpr, QualifiedTable, Relation, RelationNode, Schema, TableStatistics, UnaryOp,
     decorrelate, order_with_statistics,
 };
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_value::error::Result};
 
 fn prepare(relation: Arc<Relation>) -> Result<Arc<Relation>> {
     rtdb_plan::prepare(relation, true)
@@ -325,7 +325,7 @@ fn an_order_on_texts_and_keywords_stays_beneath_the_grouping() {
     let names = LogicalType::from_legs([scalar(ScalarType::Utf8), scalar(ScalarType::Keyword)]);
     let numbers = LogicalType::from_legs([scalar(ScalarType::I64), scalar(ScalarType::F64)]);
     let text = |text: &str| Expr::Literal(Value::Utf8(text.into()));
-    let keyword = Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::from_name("é")));
+    let keyword = Expr::Literal(Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name("é")));
     for (data_type, rows, bound, op, kept) in [
         (names.clone(), vec![vec![text("é")], vec![keyword.clone()]], text("a"), BinaryOp::Lt, 1),
         (names, vec![vec![text("é")], vec![keyword]], text("é"), BinaryOp::Eq, 0),
@@ -446,7 +446,7 @@ fn relations_without_estimates_keep_the_written_order() {
     let [a, b, c] = [0, 1, 2].map(|id| integer(id, &format!("c{id}")));
     let scan = |field: &Field| {
         use rtdb_plan::{QualifiedTable, Scan, TableBinding, TemporalFilter};
-        let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_value::id::TableRef::new("public", "docs") }, None, [(field.name.clone(), field.data_type.clone())].into_iter().collect());
+        let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_storage_encoding::id::TableRef::new("public", "docs") }, None, [(field.name.clone(), field.data_type.clone())].into_iter().collect());
         Arc::new(Relation::scan(Scan { table, columns: vec![field.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
             clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false, }).unwrap())
     };

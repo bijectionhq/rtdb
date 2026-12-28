@@ -1,6 +1,6 @@
 #![allow(unexpected_cfgs)]
 
-use crate::coord::Version;
+use rtdb_value::database::Version;
 use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -37,28 +37,28 @@ pub fn same_tx_basis(left: Option<TransactionKey>, right: Option<TransactionKey>
     }
 }
 
-impl Version {
+impl TxId {
     /// Transaction ids have a signed representation. The largest positive
     /// id is addressable, and its successor has no transaction id.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == if self.0 <= i64::MAX { Some(TxId(self.0 as i64)) } else { None },
+        out == if version.0 <= i64::MAX { Some(TxId(version.0 as i64)) } else { None },
     ))]
-    pub fn tx_id(self) -> Option<TxId> {
-        if self.0 > i64::MAX as u64 { return None; }
-        Some(TxId(self.0 as i64))
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == if self.0 <= i64::MAX {
-            Some(TransactionKey { tx_id: TxId(self.0 as i64), system_time })
-        } else { None },
-    ))]
-    pub fn transaction_key(self, system_time: Timestamp) -> Option<TransactionKey> {
-        Some(TransactionKey { tx_id: self.tx_id()?, system_time })
+    pub fn from_version(version: Version) -> Option<TxId> {
+        if version.0 > i64::MAX as u64 { return None; }
+        Some(TxId(version.0 as i64))
     }
 }
 
 impl TransactionKey {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if version.0 <= i64::MAX {
+            Some(TransactionKey { tx_id: TxId(version.0 as i64), system_time })
+        } else { None },
+    ))]
+    pub fn from_version(version: Version, system_time: Timestamp) -> Option<TransactionKey> {
+        Some(TransactionKey { tx_id: TxId::from_version(version)?, system_time })
+    }
+
     /// A signed position before the log has no database version.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == if self.tx_id.0 < 0 { None } else { Some(Version(self.tx_id.0 as u64)) },
@@ -103,11 +103,11 @@ mod tests {
             for id in [0, 1, i64::MAX] {
                 let key = TransactionKey { tx_id: TxId(id), system_time: time };
                 let version = Version(id as u64);
-                assert_eq!(version.transaction_key(time), Some(key));
+                assert_eq!(TransactionKey::from_version(version, time), Some(key));
                 assert_eq!(key.version(), Some(version));
             }
             for version in [Version(i64::MAX as u64 + 1), Version(u64::MAX)] {
-                assert_eq!(version.transaction_key(time), None);
+                assert_eq!(TransactionKey::from_version(version, time), None);
             }
             for id in [i64::MIN, -1] {
                 assert_eq!(TransactionKey { tx_id: TxId(id), system_time: time }.version(), None);

@@ -7,7 +7,7 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext,
 use rtdb_sql::{PrepareOptions};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::value::Value as V};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {

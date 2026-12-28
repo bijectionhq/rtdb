@@ -4,7 +4,7 @@ use arrow_schema::{DataType, Field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{Column, ColumnBatch, EXTENSION_NAME_KEY};
 use rtdb_plan::{WindowInputOrder, WindowKeyLayout};
-use rtdb_value::logical::LogicalType;
+use rtdb_storage_encoding::logical::LogicalType;
 use super::window_step::{LogicalKey, PhysicalKey, admits_layout};
 
 pub struct InputOrder {
@@ -57,7 +57,7 @@ fn admits_field(key: WindowKeyLayout, array: &DataType, field: &Field, logical: 
 }
 
 fn arrow_layout(data_type: &DataType) -> Option<WindowKeyLayout> {
-    layout_step::arrow_step(rtdb_value::column_type::ColumnKind::of(data_type)?)
+    layout_step::arrow_step(rtdb_storage_encoding::column_type::ColumnKind::of(data_type)?)
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -67,7 +67,7 @@ mod layout_step;
 #[test]
 fn timestamp_order_requires_the_same_tick_and_zone_presence_in_every_source() {
     use arrow_schema::TimeUnit as ArrowTimeUnit;
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
     let ty = DataType::Timestamp(ArrowTimeUnit::Microsecond, Some("UTC".into()));
     let field = Field::new("ts", ty.clone(), false);
     let key = WindowKeyLayout::Timestamp(TimeUnit::Microsecond, true);

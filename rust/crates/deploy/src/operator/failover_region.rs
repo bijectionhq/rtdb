@@ -1,7 +1,7 @@
 //! Orders about a lost cell and the reports returned by replacement Control.
 
 use rtdb_effects::Effects;
-use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::ordered_hex::hex_bytes};
 use rtdb_wire::admin::v1::{self as proto, failed_over_database, failover_region_reply::Outcome, failover_region_request};
 use serde_json::{Value, json};
 

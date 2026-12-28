@@ -109,7 +109,7 @@ impl BatchCursor for BatchProject {
 mod remaining_tests {
     use super::*;
     use rtdb_storage_encoding::order::OrderBound;
-    use rtdb_value::order::{Direction, OrderKey};
+    use rtdb_storage_encoding::order::{Direction, OrderKey};
 
     struct BoundedInput(Option<OrderBound>);
 

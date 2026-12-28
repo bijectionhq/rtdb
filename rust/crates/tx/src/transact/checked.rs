@@ -224,7 +224,7 @@ fn check_row_addresses(position: u64, tx: &ResolvedTransact) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use rtdb_typed_model::model::UNITS;
-    use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, time::Interval, value::Value};
+    use {rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
     use super::*;
 

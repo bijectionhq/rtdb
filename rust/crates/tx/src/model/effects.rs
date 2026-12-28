@@ -4,7 +4,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::id::{EntityId, TableRef};
+use rtdb_storage_encoding::id::{EntityId, TableRef};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

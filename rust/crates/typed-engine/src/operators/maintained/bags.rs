@@ -10,9 +10,9 @@
 use rtdb_typed_model::maintained::{counts::counted, Refusal};
 use std::collections::BTreeMap;
 
-use rtdb_value::lookup;
+use rtdb_scalar::lookup;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{comparison::{comparison, same}, lookup::stands};
+use rtdb_scalar::{comparison::{comparison, same}, lookup::stands};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::btree::*};
 

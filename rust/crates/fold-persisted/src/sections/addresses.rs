@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use prost::Message;
 use rtdb_storage_encoding::{coord::Version, id::Iid, rows::climbs, schema::{Schema, SchemaId}};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 use rtdb_domain::cell::Cell;
 
 use crate::{proto, schemas::{ROW_ADDRESSES_ID, ROW_ADDRESSES_NAME}};

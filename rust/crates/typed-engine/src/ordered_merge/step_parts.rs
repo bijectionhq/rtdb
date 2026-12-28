@@ -8,7 +8,7 @@
 use crate::ordered_merge::{ordered_position, page::{after, through}};
 use std::cmp::Ordering;
 
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 
 use super::observed::{copied, OrderedRun};
 #[cfg(verus_keep_ghost)]

@@ -15,7 +15,7 @@ use rtdb_columnar::{
     FundedMapBuilder, FundedStringBuilder, FundedUInt32Builder,
 };
 use rtdb_session::StatementRead;
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 use tonic::{Response, Status};
 
 use crate::service::{Call, Output, Service};
@@ -429,7 +429,7 @@ impl Service {
 }
 
 fn encode_table_schema<'a, S: AsRef<str> + 'a>(
-    columns: impl IntoIterator<Item = (S, &'a rtdb_value::logical::LogicalType)>,
+    columns: impl IntoIterator<Item = (S, &'a rtdb_storage_encoding::logical::LogicalType)>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Bytes, Status> {
     let fields = columns
@@ -443,7 +443,7 @@ fn encode_table_schema<'a, S: AsRef<str> + 'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
     #[test]
     fn table_schema_ipc_patches_extended_decimals_without_internal_metadata() {

@@ -7,7 +7,7 @@ use arrow_array::{Array, ArrayRef, StructArray, cast::AsArray};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::{OrderedSet, StructFields}, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::LogicalType, ordered::{OrderedSet, StructFields}, value::Value}};
 
 use super::{canonical, canonical_float_field, compatible_float_cell, copy_float_cells, float_field};
 use crate::memory::sole_charge;

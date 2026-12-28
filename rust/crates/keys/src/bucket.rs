@@ -36,7 +36,7 @@ use parking_lot::Mutex;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_seal::{Binding, KeySource};
-use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result, Retry}, ordered_hex::hex_bytes};
+use {rtdb_value::error::{Anomaly, BusyKind, Kind, Result, Retry}, rtdb_storage_encoding::ordered_hex::hex_bytes};
 
 use crate::{key_state::KeyState, keystore::{KeyPosture, Keystore, WrapContext}, keyrings::leases::{Held, KeyReads, LeaseUse, Leases, UNLEASED}, lease_run};
 

@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{decimal20, ordered_hex::fixed};
+use {rtdb_scalar::decimal20, rtdb_storage_encoding::ordered_hex::fixed};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::decimal20::{digits, number, spelled};
+use rtdb_scalar::decimal20::{digits, number, spelled};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 

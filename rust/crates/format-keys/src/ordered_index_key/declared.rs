@@ -1,7 +1,7 @@
 //! The comparison family of a stored SQL scalar.
 
 use super::family::Family;
-use rtdb_value::logical::{ScalarType as S, TimeUnit};
+use rtdb_storage_encoding::logical::{ScalarType as S, TimeUnit};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

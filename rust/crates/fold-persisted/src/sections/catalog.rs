@@ -240,7 +240,7 @@ impl Schema for SketchesDropped {
 }
 
 /// Bytes that are not the message of the section that names them.
-fn unread(error: rtdb_value::proto_field::FieldError) -> Anomaly { invalid(format!("A section does not decode: {error}")) }
+fn unread(error: rtdb_storage_encoding::proto_field::FieldError) -> Anomaly { invalid(format!("A section does not decode: {error}")) }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_SECTION, message)

@@ -3,7 +3,9 @@
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/field.rs"]
+extern crate self as rtdb_scalar;
+
+#[path = "../../../rust/crates/storage-encoding/src/field.rs"]
 mod field;
 #[path = "../../../rust/crates/storage-encoding/src/tag_marks.rs"]
 mod tag_marks;

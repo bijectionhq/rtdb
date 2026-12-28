@@ -2,7 +2,9 @@
 
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
-#[path = "../../../rust/crates/value/src/sequence.rs"]
+extern crate self as rtdb_scalar;
+
+#[path = "../../../rust/crates/storage-encoding/src/sequence.rs"]
 pub mod sequence;
 extern crate self as rtdb_history;
 
@@ -40,7 +42,7 @@ mod canonical;
 #[path = "../../../rust/crates/scalar/src/varint.rs"]
 pub mod varint;
 
-#[path = "../../../rust/crates/value/src/submessage.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/submessage.rs"]
 pub mod submessage;
 
 #[path = "../../../rust/crates/storage-encoding/src/schema/frame.rs"]

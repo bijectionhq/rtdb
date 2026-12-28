@@ -26,7 +26,7 @@ impl DatabaseMaintenance<'_> {
         self.0.writes.applied_head().await
     }
 
-    pub async fn instant_block_counts(&self, table: &rtdb_value::id::TableRef) -> Result<(rtdb_storage_encoding::coord::Version, usize, usize)> {
+    pub async fn instant_block_counts(&self, table: &rtdb_storage_encoding::id::TableRef) -> Result<(rtdb_storage_encoding::coord::Version, usize, usize)> {
         self.0.writes.instant_block_counts(table).await
     }
 

@@ -8,25 +8,16 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use rtdb_value::valid_time::shown;
+use rtdb_value::valid_time::contains;
+#[cfg(test)]
+use rtdb_value::valid_time::overlaps;
+#[cfg(verus_keep_ghost)]
+use rtdb_value::valid_time::meets;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-/// `[from, to)` holds the instant `at`. Lean `RTDB.Transaction.GuardAnswers.shown`.
-// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.shown
-// lean-link: valid_selection
-pub open spec fn shown(from: i64, to: Option<i64>, at: i64) -> bool {
-    &&& from <= at
-    &&& to matches Some(end) ==> at < end
-}
-
-/// `[from, to)` and `[since, until)` each start before the other ends. Lean `GuardAnswers.meets`.
-// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.meets
-// lean-link: valid_selection
-pub open spec fn meets(from: i64, to: Option<i64>, since: i64, until: Option<i64>) -> bool {
-    &&& to matches Some(end) ==> since < end
-    &&& until matches Some(end) ==> from < end
-}
-
 /// A window that ends at `until` reaches past the commit. Lean `GuardAnswers.reaches`.
 // lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.reaches
 pub open spec fn reaches(until: Option<i64>, commit: i64) -> bool { until matches Some(end) ==> commit < end }
@@ -47,29 +38,6 @@ pub proof fn held_versions_meet(from: i64, to: Option<i64>, present: i64, commit
     ensures meets(from, to, present, until),
 {
 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == shown(from, to, at),
-))]
-pub fn contains(from: i64, to: Option<i64>, at: i64) -> bool {
-    from <= at && match to {
-        Some(end) => at < end,
-        None => true,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == meets(from, to, since, until),
-))]
-pub fn overlaps(from: i64, to: Option<i64>, since: i64, until: Option<i64>) -> bool {
-    (match to {
-        Some(end) => since < end,
-        None => true,
-    }) && match until {
-        Some(end) => from < end,
-        None => true,
-    }
 }
 
 /// The end of the window from `present` through `commit`. A commit ordered before the present gets no end: the window then

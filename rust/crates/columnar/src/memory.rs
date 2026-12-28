@@ -107,14 +107,14 @@ impl ChargedColumn {
 pub struct StoredVector {
     pub column: ChargedColumn,
     pub field: Arc<arrow_schema::Field>,
-    pub logical: Option<rtdb_value::logical::LogicalType>,
+    pub logical: Option<rtdb_storage_encoding::logical::LogicalType>,
 }
 
 impl StoredVector {
     pub fn new(
         column: ChargedColumn,
         field: Arc<arrow_schema::Field>,
-        logical: Option<rtdb_value::logical::LogicalType>,
+        logical: Option<rtdb_storage_encoding::logical::LogicalType>,
     ) -> Self {
         Self { column, field, logical }
     }
@@ -122,7 +122,7 @@ impl StoredVector {
     pub fn shared(
         array: ArrayRef,
         field: Arc<arrow_schema::Field>,
-        logical: Option<rtdb_value::logical::LogicalType>,
+        logical: Option<rtdb_storage_encoding::logical::LogicalType>,
     ) -> Self {
         Self::new(ChargedColumn::shared(array), field, logical)
     }
@@ -130,7 +130,7 @@ impl StoredVector {
     pub fn built(
         array: ArrayRef,
         field: Arc<arrow_schema::Field>,
-        logical: Option<rtdb_value::logical::LogicalType>,
+        logical: Option<rtdb_storage_encoding::logical::LogicalType>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         Ok(Self::new(ChargedColumn::built(array, memory)?, field, logical))
@@ -138,7 +138,7 @@ impl StoredVector {
 
     pub fn array(&self) -> &ArrayRef { self.column.array() }
     pub fn field(&self) -> &Arc<arrow_schema::Field> { &self.field }
-    pub fn logical(&self) -> Option<&rtdb_value::logical::LogicalType> { self.logical.as_ref() }
+    pub fn logical(&self) -> Option<&rtdb_storage_encoding::logical::LogicalType> { self.logical.as_ref() }
     pub fn charge(&self) -> Option<&Arc<MemoryReservation>> { self.column.charge() }
     pub fn len(&self) -> usize { self.column.len() }
     pub fn is_empty(&self) -> bool { self.column.is_empty() }
@@ -167,7 +167,7 @@ mod charged_column_tests {
     use super::*;
     use arrow_array::Int64Array;
     use arrow_schema::{DataType, Field};
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
     #[test]
     fn charged_column_built_charges_memory_and_releases_on_drop() {

@@ -1,6 +1,6 @@
 use arrow_array::StringArray;
 use rtdb_columnar::{build_array, copy_array, read_value, to_field};
-use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
+use rtdb_storage_encoding::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
 #[test]
 fn uri_object_and_stored_cell_boundaries_reject_invalid_uri_spellings() {

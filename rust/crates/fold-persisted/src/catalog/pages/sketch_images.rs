@@ -7,7 +7,11 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_storage_encoding::object::{ObjectName, ObjectRef, ObjectSpace}};
+use {
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_storage_encoding::object::{ObjectName, ObjectRef, ObjectSpace},
+};
 use serde::{Deserialize, Serialize};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

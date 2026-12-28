@@ -12,10 +12,10 @@ use crate::model::TableName;
 #[cfg(verus_keep_ghost)]
 use crate::model::table_name::{name_order, names_are_ordered, one_name, table_name_specs, two_names};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{
-    byte_order_keys::{byte_order, byte_strings_are_ordered, byte_strings_compare_lexicographically, two_byte_strings},
-    lawful_keys::lawful_through,
-    text_order::{text_order, texts_are_ordered, texts_compare_by_their_bytes, two_texts},
+use {
+    rtdb_scalar::byte_order_keys::{byte_order, byte_strings_are_ordered, byte_strings_compare_lexicographically, two_byte_strings},
+    rtdb_value::lawful_keys::lawful_through,
+    rtdb_scalar::text_order::{text_order, texts_are_ordered, texts_compare_by_their_bytes, two_texts},
 };
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{group_laws_cmp, obeys_cmp, obeys_cmp_partial_ord}, prelude::*, std_specs::cmp as orders};

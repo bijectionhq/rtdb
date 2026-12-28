@@ -2,7 +2,7 @@
   "summary": "Pure decisions of archived birth evidence, units that end in a tagged digest and the negative zeros of a value.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/evidence.rs",
-    "rust/crates/value/src/order.rs",
+    "rust/crates/storage-encoding/src/order.rs",
     "rust/crates/storage-encoding/src/key_id.rs"
   ],
   "flags": [
@@ -13,8 +13,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::zeros::list": "rust/crates/value/src/order/zeros.rs",
-    "proof::zeros::by_zeros": "rust/crates/value/src/order/zeros.rs",
+    "proof::zeros::list": "rust/crates/storage-encoding/src/order/zeros.rs",
+    "proof::zeros::by_zeros": "rust/crates/storage-encoding/src/order/zeros.rs",
     "proof::evidence_step::admitted": "rust/crates/fold-persisted/src/history/evidence_step.rs",
     "proof::evidence_step::opened": "rust/crates/fold-persisted/src/history/evidence_step.rs",
     "proof::laws::a_failed_proof_never_reads_as_no_birth": "verification/verus/w28_c01_steps/laws.rs",
@@ -27,14 +27,14 @@
       "defect": "Lists a negative zero as one without a sign.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/zeros.rs",
+          "file": "rust/crates/storage-encoding/src/order/zeros.rs",
           "find": "out.push(*negative);",
           "replace": "if *negative { out.push(false); return; }\n            out.push(*negative);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/zeros.rs",
+          "file": "rust/crates/storage-encoding/src/order/zeros.rs",
           "function": "list",
           "category": "postcondition not satisfied"
         }
@@ -44,14 +44,14 @@
       "defect": "Compares the zeros of the left value with themselves.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/zeros.rs",
+          "file": "rust/crates/storage-encoding/src/order/zeros.rs",
           "find": "one.as_slice(), other.as_slice())",
           "replace": "one.as_slice(), one.as_slice())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/zeros.rs",
+          "file": "rust/crates/storage-encoding/src/order/zeros.rs",
           "function": "by_zeros",
           "category": "postcondition not satisfied"
         }

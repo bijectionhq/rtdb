@@ -7,11 +7,11 @@ use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Arr
 use rtdb_columnar::ArrowCell;
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidHashSet};
 use rtdb_format::{SelectionWalk, bloom::BloomFilter, selection_meets};
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use rtdb_plan::{ColumnId, Expr, Field, Relation, Schema, pushdown::{FilterCarry, join_key_bound, probe_scan, visit_join_keys}};
 use rtdb_columnar::EntityIdRef;
 use rtdb_storage_encoding::id::{Iid, StatsSeed, TableIids};
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_value::error::Result};
 use {rtdb_columnar::{Column, ColumnBatch}, crate::{keys::{BloomKey, direct_bloom_hashes}}, crate::invalid};
 use rtdb_columnar::nonnull;
 use {rtdb_columnar::BatchWork, crate::ScalarKey};
@@ -541,7 +541,7 @@ fn decimal_hash_value(column: &Column, row: usize, seed: StatsSeed, scope: &rtdb
     scope.reserve(column.bound(row)?)?;
     let width = usize::from(bit_width / 8);
     let Some(stored) = bytes.len().checked_sub(width).and_then(|start| bytes.get(start..)) else { return Ok(None) };
-    let key = ScalarKey::Float(rtdb_value::decimal_float::decimal_bytes_to_f64(stored, scale));
+    let key = ScalarKey::Float(rtdb_storage_encoding::decimal_float::decimal_bytes_to_f64(stored, scale));
     Ok(Some(key.bloom_hashes(seed)))
 }
 
@@ -561,12 +561,12 @@ mod tests {
     use rtdb_format::metadata::LeafColumns;
     use rtdb_columnar::gather::{GatherCustody, gather_rows};
     use rtdb_storage_encoding::id::TableIids;
-    use rtdb_value::{id::EntityId, ordered::StructFields};
+    use rtdb_storage_encoding::{id::EntityId, ordered::StructFields};
 
     fn seed() -> StatsSeed { rtdb_keys::memory::stats_seed() }
     fn seeded() -> SeededBloom { SeededBloom { seed: seed(), filter: BloomFilter::default() } }
 
-    fn probe_iids() -> TableIids { rtdb_keys::memory::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")) }
+    fn probe_iids() -> TableIids { rtdb_keys::memory::lineage_keys().table(&rtdb_storage_encoding::id::TableRef::new("public", "docs")) }
     use std::sync::Arc;
 
     #[test]
@@ -728,7 +728,7 @@ mod tests {
         assert!(filters.needs_entity_iid_proof(schema.fields()));
         assert!(filters.sorted_iid_probe(schema.fields(), false, Iid::MIN).is_none());
         let candidates = filters.iid_filter(schema.fields(), true).unwrap();
-        assert_eq!(candidates, &[probe_iids().of(&EntityId::Keyword(rtdb_value::id::Keyword::from_name(spelling.as_str())))]);
+        assert_eq!(candidates, &[probe_iids().of(&EntityId::Keyword(rtdb_storage_encoding::id::Keyword::from_name(spelling.as_str())))]);
     }
 
     #[test]

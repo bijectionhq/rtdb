@@ -1,7 +1,7 @@
 use std::{fmt, num::NonZeroU32, str::FromStr};
 
 use rtdb_schema_vocab::index_declaration::KindId;
-use rtdb_value::{error::{Anomaly, Result}, ordered_hex};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::ordered_hex};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

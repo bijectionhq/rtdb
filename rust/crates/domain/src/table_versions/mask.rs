@@ -4,9 +4,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lawful_keys::{one_table, tables_are_ordered};
+use rtdb_storage_encoding::identity_order::{one_table, tables_are_ordered};
 use std::collections::BTreeSet;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::btree::*};

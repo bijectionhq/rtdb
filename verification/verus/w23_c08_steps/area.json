@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for decimal annotations and digits, text statistics updates and peer cache requests.",
   "caller_sources": [
-    "rust/crates/value/src/decimal_arrow.rs",
+    "rust/crates/storage-encoding/src/decimal_arrow.rs",
     "rust/crates/fold-persisted/src/sections/text_writes.rs",
     "rust/crates/read-tiers/src/peer_cache.rs"
   ],
@@ -13,16 +13,16 @@
     "silent"
   ],
   "required_functions": {
-    "proof::decimal_arrow_step::is_stray": "rust/crates/value/src/decimal_arrow_step.rs",
-    "proof::decimal_arrow_step::fits_precision": "rust/crates/value/src/decimal_arrow_step.rs",
-    "proof::decimal_arrow_step::fits_scale": "rust/crates/value/src/decimal_arrow_step.rs",
-    "proof::decimal_arrow_step::is_canonical": "rust/crates/value/src/decimal_arrow_step.rs",
-    "proof::decimal_arrow_step::settles": "rust/crates/value/src/decimal_arrow_step.rs",
-    "proof::decimal_arrow_step::carries": "rust/crates/value/src/decimal_arrow_step.rs",
-    "proof::decimal_arrow_step::place_before": "rust/crates/value/src/decimal_arrow_step.rs",
-    "proof::decimal_arrow_step::split_digit": "rust/crates/value/src/decimal_arrow_step.rs",
-    "proof::decimal_arrow_step::ends_chunk": "rust/crates/value/src/decimal_arrow_step.rs",
-    "proof::decimal_arrow_step::spell_chunk": "rust/crates/value/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::is_stray": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::fits_precision": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::fits_scale": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::is_canonical": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::settles": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::carries": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::place_before": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::split_digit": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::ends_chunk": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::spell_chunk": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
     "proof::laws::one_digit_before_a_suffix": "verification/verus/w23_c08_steps/laws.rs",
     "proof::text_writes_step::admits_cut": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
     "proof::text_writes_step::has_evidence": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
@@ -56,14 +56,14 @@
       "defect": "Lets a scale stand on a field that stores no decimal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "find": "    !storage && (precision || scale)\n}",
           "replace": "    !storage && precision\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "function": "is_stray",
           "category": "postcondition not satisfied"
         }
@@ -73,14 +73,14 @@
       "defect": "Takes a negative precision for one that the carrier holds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "find": "    0 <= value && value <= 255\n",
           "replace": "    value <= 255\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "function": "fits_precision",
           "category": "postcondition not satisfied"
         }
@@ -90,14 +90,14 @@
       "defect": "Takes a scale above the carrier's range for one that it holds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "find": "    -128 <= value && value <= 127\n",
           "replace": "    -128 <= value && value <= 128\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "function": "fits_scale",
           "category": "postcondition not satisfied"
         }
@@ -107,14 +107,14 @@
       "defect": "Admits a leading zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "find": "text[at] >= 49 && text[at] <= 57\n",
           "replace": "text[at] >= 48 && text[at] <= 57\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "function": "is_canonical",
           "category": "postcondition not satisfied"
         }
@@ -124,14 +124,14 @@
       "defect": "Admits an annotation beside a carrier that holds another value.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "find": "    !narrow && stored == 1 && canonical\n}\n\n/// Whether a field stores",
           "replace": "    !narrow && canonical\n}\n\n/// Whether a field stores"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "function": "settles",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "Leaves the width out of the comparison.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "find": "p == precision && s == scale && width == bit_width",
           "replace": "p == precision && s == scale"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "function": "carries",
           "category": "postcondition not satisfied"
         }
@@ -158,14 +158,14 @@
       "defect": "Writes one digit over another.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "find": "{ None } else { Some(at - 1) }",
           "replace": "{ None } else { Some(at) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "function": "place_before",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
       "defect": "Writes a digit by its value and not in ASCII.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "find": "(48 + (chunk % 10) as u8, chunk / 10)",
           "replace": "((chunk % 10) as u8, chunk / 10)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "function": "split_digit",
           "category": "postcondition not satisfied"
         }
@@ -190,13 +190,13 @@
     },
     "w23_c08_decimal_arrow_lost_digit": {
       "defect": "Writes zero instead of the next digit of the magnitude.",
-      "mutate": [{"file":"rust/crates/value/src/decimal_arrow_step.rs","find":"digits[at] = digit;","replace":"digits[at] = 48;"}],
-      "expect": [{"file":"rust/crates/value/src/decimal_arrow_step.rs","function":"spell_chunk","category":"assertion failed"}]
+      "mutate": [{"file":"rust/crates/storage-encoding/src/decimal_arrow_step.rs","find":"digits[at] = digit;","replace":"digits[at] = 48;"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/decimal_arrow_step.rs","function":"spell_chunk","category":"assertion failed"}]
     },
     "w23_c08_decimal_arrow_skipped_position": {
       "defect": "Returns the old boundary after writing the last digit.",
-      "mutate": [{"file":"rust/crates/value/src/decimal_arrow_step.rs","find":"if ends_chunk(rest, last, end - at) { return Some(at); }","replace":"if ends_chunk(rest, last, end - at) { return Some(start); }"}],
-      "expect": [{"file":"rust/crates/value/src/decimal_arrow_step.rs","function":"spell_chunk","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/storage-encoding/src/decimal_arrow_step.rs","find":"if ends_chunk(rest, last, end - at) { return Some(at); }","replace":"if ends_chunk(rest, last, end - at) { return Some(start); }"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/decimal_arrow_step.rs","function":"spell_chunk","category":"postcondition not satisfied"}]
     },
     "w23_c08_decimal_arrow_leading_padding": {
       "defect": "Treats the leading digit as a padded inner chunk.",
@@ -207,14 +207,14 @@
       "defect": "Drops the zeros in front of an inner chunk.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "find": "written: usize) -> bool {\n    chunk == 0 && (last || written == 18)\n",
           "replace": "written: usize) -> bool {\n    chunk == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
           "function": "ends_chunk",
           "category": "postcondition not satisfied"
         }

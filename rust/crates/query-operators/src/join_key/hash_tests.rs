@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use crate::keys::{KeyWork, NullEquality};
 use rtdb_columnar::{BatchWork, ColumnBatch};
-use rtdb_value::{error::Result, value::Value};
+use {rtdb_value::error::Result, rtdb_storage_encoding::value::Value};
 
 struct HashWork(Arc<MemoryBudget>);
 
@@ -19,7 +19,7 @@ impl KeyWork for HashWork {
 #[test]
 fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
     use {rtdb_columnar::Column, crate::{keys::{KeyHash, Key}}, super::hash_join_row};
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
 
     let work = HashWork(MemoryBudget::new(1 << 27));
     let context = &work;

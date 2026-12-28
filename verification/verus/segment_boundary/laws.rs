@@ -481,8 +481,8 @@ pub fn transfer(writer: BatchClock, reader: BatchClock, end: Lsn) {
 // The signed id and the version line are partial inverses. This also
 // characterizes equality between a pending write and a receipt's key.
 pub fn transaction_key(version: Version, time: Timestamp, pending: TransactionKey) {
-    let id = version.tx_id();
-    let key = version.transaction_key(time);
+    let id = TxId::from_version(version);
+    let key = TransactionKey::from_version(version, time);
     let back = pending.version();
     assert((id is Some) == (version.0 <= i64::MAX));
     assert((key is Some) == (id is Some));
@@ -495,7 +495,7 @@ pub fn transaction_key(version: Version, time: Timestamp, pending: TransactionKe
         assert(k.system_time == time);
     }
     if let Some(v) = back {
-        let restored = v.transaction_key(pending.system_time);
+        let restored = TransactionKey::from_version(v, pending.system_time);
         assert(restored == Some(pending));
     }
 }
@@ -504,8 +504,8 @@ pub fn transaction_key(version: Version, time: Timestamp, pending: TransactionKe
 // The selected logical end replays to the exact tail key. At a second
 // installation this key is already absorbed, even at equal timestamps.
 pub fn installed_tail(frontier: Version, at: Timestamp, next: Version, time: Timestamp, end: Lsn) {
-    let opened = frontier.transaction_key(at);
-    let tail = next.transaction_key(time);
+    let opened = TransactionKey::from_version(frontier, at);
+    let tail = TransactionKey::from_version(next, time);
     assert((opened is Some && tail is Some) == (frontier.0 <= i64::MAX && next.0 <= i64::MAX));
     let (Some(first), Some(key)) = (opened, tail) else { return };
     let clock = crate::boundary::opened(Some(first));
@@ -520,7 +520,7 @@ pub fn installed_tail(frontier: Version, at: Timestamp, next: Version, time: Tim
     assert(written == Some(next));
     let read = applied.select().replay(written);
     assert(read == Some(Some(key)));
-    let rebuilt = written.unwrap().transaction_key(time);
+    let rebuilt = TransactionKey::from_version(written.unwrap(), time);
     let reopened = crate::boundary::opened(rebuilt);
     let latest = reopened.latest();
     let absorbed = reopened.select().replay(None);

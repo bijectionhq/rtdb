@@ -1,7 +1,7 @@
 {
   "summary": "The sort order's decisions over keys: keys of different families order by family rank, absent keys sort first or last as the direction asks, and present keys reverse for DESC.",
   "caller_sources": [
-    "rust/crates/value/src/order.rs",
+    "rust/crates/storage-encoding/src/order.rs",
     "rust/crates/lang/src/functions/comparison.rs",
     "rust/crates/lang/src/functions/comparison/execution.rs"
   ],

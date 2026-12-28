@@ -26,7 +26,11 @@ use rtdb_pgwire::ServerConfig;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_session::serving::Attachment;
 use rtdb_tx::transact::{Cell, Effects, GuardedWrite, Row, RowEffect};
-use {rtdb_value::{error::{OutcomeEffect, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
+use {
+    rtdb_value::{error::{OutcomeEffect, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value},
+    rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity},
+};
 use rtdb_writer::WriterHandle;
 use support::{Client, DATABASE, Front, Running, cstring, error_fields, tags};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

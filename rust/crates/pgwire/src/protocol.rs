@@ -13,7 +13,7 @@ mod row_codec;
 use row_codec::{DataRow, decode_transit_argument, write_cell};
 
 use rtdb_pg_codec::{CellEncoder, Format, SessionEnvironment};
-use rtdb_value::pg_type::PgType;
+use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_session::{connection::{ControlKind, SessionControl}};
 use rtdb_session::connection::ControlArguments;
 use rtdb_session::BoundSqlArguments;
@@ -21,7 +21,7 @@ use rtdb_session::StatementOptions;
 use rtdb_session::StatementTime;
 use rtdb_session::sql_preparation::{PreparedSessionControl as PreparedControl, SqlPreparedBody};
 use rtdb_session::statement_batch::{BatchCommand, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementToPrepare};
-use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, logical::LogicalType, value::Value};
+use {rtdb_value::{ending::WriteState, error::{Anomaly, Result}}, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 use tokio::io::AsyncWrite;
 use tokio_util::sync::CancellationToken;
 use crate::{
@@ -557,7 +557,7 @@ impl ProtocolSession {
                     if length == -1 {
                         let ty = prepared.oids.get(index).and_then(|oid| PgType::from_oid(*oid))
                             .filter(|ty| matches!(ty, PgType::Float4s | PgType::Float8s))
-                            .and_then(PgType::logical_type).map(rtdb_value::logical::LogicalType::maybe).unwrap_or(rtdb_value::logical::LogicalType::Null);
+                            .and_then(PgType::logical_type).map(rtdb_storage_encoding::logical::LogicalType::maybe).unwrap_or(rtdb_storage_encoding::logical::LogicalType::Null);
                         let field = rtdb_columnar::to_field(&name, &ty)?;
                         columns.push(arrow_array::new_null_array(field.data_type(), 1));
                         fields.push(field);
@@ -1548,7 +1548,7 @@ mod tests {
     #[test]
     fn result_layout_reuses_equal_schemas_under_a_full_budget() {
         use arrow_schema::{DataType, Field, Schema};
-        use rtdb_value::logical::ScalarType;
+        use rtdb_storage_encoding::logical::ScalarType;
 
         let schema = Arc::new(Schema::new(vec![
             Field::new("n", DataType::Int64, false),
@@ -1578,7 +1578,7 @@ mod tests {
     #[test]
     fn result_layout_replaces_changed_metadata_and_validates_new_fields() {
         use arrow_schema::Schema;
-        use rtdb_value::logical::ScalarType;
+        use rtdb_storage_encoding::logical::ScalarType;
 
         let decimal = |scale| LogicalType::Scalar(ScalarType::Decimal { precision: 12, scale, bit_width: 128 });
         let field = |scale| rtdb_columnar::to_field("n", &decimal(scale)).unwrap();
@@ -1609,7 +1609,7 @@ mod tests {
 
     #[test]
     fn postgres_arrow_cells_match_the_value_codec_in_both_formats() {
-        use rtdb_value::logical::{LogicalType, ScalarType, TimeUnit};
+        use rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit};
 
         let environment = SessionEnvironment::default();
         let memory = MemoryBudget::new(1 << 20);
@@ -1624,8 +1624,8 @@ mod tests {
             (PgType::Interval, Value::IntervalMonthDayMicro { months: 13, days: -2, nanoseconds: 456_000 }),
             (PgType::Interval, Value::IntervalMonthDayNano { months: -13, days: 2, nanoseconds: -456_789 }),
             (PgType::Duration, Value::Duration { value: -123456789, unit: TimeUnit::Nanosecond }),
-            (PgType::TsTzRange, Value::TimestampTzRange(rtdb_value::period_relation::Period::new(None, Some(-1001)).unwrap())),
-            (PgType::TsTzRange, Value::TimestampTzRange(rtdb_value::period_relation::Period::new(Some(1234567), None).unwrap())),
+            (PgType::TsTzRange, Value::TimestampTzRange(rtdb_storage_encoding::period_relation::Period::new(None, Some(-1001)).unwrap())),
+            (PgType::TsTzRange, Value::TimestampTzRange(rtdb_storage_encoding::period_relation::Period::new(Some(1234567), None).unwrap())),
             (PgType::Oid, Value::Oid(-1)),
             (PgType::RegClass, Value::RegClass(-2)),
             (PgType::RegProc, Value::RegProc(3)),
@@ -1675,7 +1675,7 @@ mod tests {
 
     #[test]
     fn integer_cells_outside_the_declared_width_are_refused_not_wrapped() {
-        use rtdb_value::logical::{LogicalType, ScalarType};
+        use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
         let environment = SessionEnvironment::default();
         let memory = MemoryBudget::new(1 << 20);
@@ -1741,7 +1741,7 @@ mod tests {
             } else {
                 bytes[bytes.len() - usize::from(width / 8)..].to_vec()
             };
-            let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(unscaled, 8, scale, width).unwrap());
+            let value = Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(unscaled, 8, scale, width).unwrap());
             let logical = value.logical_type().maybe();
             let field = rtdb_columnar::to_field("numeric", &logical).unwrap();
             let array = rtdb_columnar::copy_array(&logical, &[value.clone(), Value::Null]).unwrap();
@@ -1777,7 +1777,7 @@ mod tests {
             (-4101, 256, "rtdb/memory-budget-exceeded"),
             (-4101, 8192 + 256, "rtdb/memory-budget-exceeded"),
         ] {
-            let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(3i128.to_be_bytes().to_vec(), 8, scale, 128).unwrap());
+            let value = Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(3i128.to_be_bytes().to_vec(), 8, scale, 128).unwrap());
             let logical = value.logical_type();
             let field = rtdb_columnar::to_field("numeric", &logical).unwrap();
             let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&value)).unwrap();
@@ -1798,15 +1798,15 @@ mod tests {
     #[test]
     fn postgres_json_arrow_cells_write_into_the_reserved_row() {
         let text = "\"\n\0\\é".repeat(4_000);
-        let value = Value::Struct(rtdb_value::ordered::StructFields::from([
+        let value = Value::Struct(rtdb_storage_encoding::ordered::StructFields::from([
             ("typed".into(), Value::list(vec![
                 Value::Bool(true),
                 Value::U64(u64::MAX),
                 Value::F32(-0.0),
                 Value::F64(5e-9),
-                Value::Keyword(rtdb_value::id::Keyword::from_name("x/y")),
-                Value::Time { value: 123, unit: rtdb_value::logical::TimeUnit::Nanosecond, bit_width: 64 },
-                Value::instant(-1001, rtdb_value::logical::TimeUnit::Nanosecond, "Europe/London"),
+                Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name("x/y")),
+                Value::Time { value: 123, unit: rtdb_storage_encoding::logical::TimeUnit::Nanosecond, bit_width: 64 },
+                Value::instant(-1001, rtdb_storage_encoding::logical::TimeUnit::Nanosecond, "Europe/London"),
                 Value::Uuid([3; 16]),
                 Value::Null,
             ])),
@@ -1864,7 +1864,7 @@ mod tests {
         let values = arrow_array::BinaryArray::from(vec![input.as_slice()]);
         let field = arrow_schema::Field::new("b", arrow_schema::DataType::Binary, false);
         let mut output = DataRow::new(&memory).unwrap();
-        let logical = LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary);
+        let logical = LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary);
         let env = SessionEnvironment::default();
         let encoder = CellEncoder::new(PgType::Bytes, Format::Text, &logical, &env);
         write_cell(&encoder, ArrowCell { field: &field, array: &values, row: 0 }, &memory, &mut output).unwrap();

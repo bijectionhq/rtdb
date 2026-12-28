@@ -17,9 +17,9 @@ use bytes::Bytes;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::arguments::{ParameterTypes, validate_argument_columns};
-use rtdb_value::logical::LogicalType;
+use rtdb_storage_encoding::logical::LogicalType;
 #[cfg(test)]
-use rtdb_value::value::Value;
+use rtdb_storage_encoding::value::Value;
 use tokio::sync::OnceCell;
 use tonic::Status;
 #[cfg(test)]
@@ -242,7 +242,7 @@ mod tests {
     use super::*;
     use arrow_array::Int64Array;
     use rtdb_columnar::{from_field, read_value};
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
     use rtdb_tx_contract::values::SqlArguments;
     use arrow_schema::Field;
 
@@ -449,7 +449,7 @@ mod tests {
         drop(bound);
 
         assert!(memory.used_bytes() > 0);
-        assert_eq!(args.types(), &[LogicalType::Scalar(rtdb_value::logical::ScalarType::I64)]);
+        assert_eq!(args.types(), &[LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64)]);
         assert_eq!(args.row_count(), 0);
         drop(args);
         assert_eq!(memory.used_bytes(), 0);
@@ -460,7 +460,7 @@ mod tests {
         let child_names = (0..16).map(|index| format!("field_{}_{index}", "x".repeat(512))).collect::<Vec<_>>();
         let children = child_names.iter().map(|name| Field::new(name.as_str(), DataType::Int64, false)).collect::<Vec<_>>();
         let schema = Arc::new(Schema::new(vec![Field::new("arg", DataType::Struct(children.into()), false)]));
-        let expected = LogicalType::Struct(child_names.iter().map(|name| (name.clone(), LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))).collect());
+        let expected = LogicalType::Struct(child_names.iter().map(|name| (name.clone(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64))).collect());
         let batch = RecordBatch::new_empty(Arc::clone(&schema));
         let bound = schema_bound(&schema).unwrap();
 
@@ -533,7 +533,7 @@ mod tests {
     #[tokio::test]
     async fn ticket_arguments_reject_an_unreadable_value_after_the_first_row() {
         let memory = MemoryBudget::new(1 << 20);
-        let field = rtdb_columnar::to_field("arg", &LogicalType::Scalar(rtdb_value::logical::ScalarType::Uri)).unwrap();
+        let field = rtdb_columnar::to_field("arg", &LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Uri)).unwrap();
         let batch = RecordBatch::try_new(
             Arc::new(Schema::new(vec![field])),
             vec![Arc::new(arrow_array::StringArray::from(vec!["https://xtdb.com", "bad uri"]))],
@@ -560,7 +560,7 @@ mod tests {
         drop(obstruction);
 
         let types = bound.query_types(&memory).await.unwrap();
-        assert_eq!(types, &[LogicalType::Scalar(rtdb_value::logical::ScalarType::I64).maybe()]);
+        assert_eq!(types, &[LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64).maybe()]);
         let obstruction = memory.reserve(memory.available_bytes()).unwrap();
         assert_eq!(bound.validated_query_types(&memory).await.unwrap(), types);
         drop(obstruction);
@@ -897,8 +897,8 @@ mod tests {
     fn flight_schema_batches_and_parameters_preserve_signed_decimal_parameters() {
         for (precision, scale) in [(3, i32::MIN), (3, -129), (3, 128), (3, i32::MAX), (i32::MIN, 0), (-1, i32::MIN), (0, i32::MAX), (256, 1), (i32::MAX, i32::MAX)] {
             let memory = MemoryBudget::new(16 * 1024 * 1024);
-            let ty = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Decimal { precision, scale, bit_width: 128 });
-            let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new((-123i128).to_be_bytes().to_vec(), precision, scale, 128).unwrap());
+            let ty = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Decimal { precision, scale, bit_width: 128 });
+            let value = Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new((-123i128).to_be_bytes().to_vec(), precision, scale, 128).unwrap());
             let schema = Arc::new(Schema::new(vec![rtdb_columnar::to_field("value", &ty).unwrap()]));
             let batch = RecordBatch::try_new(schema.clone(), vec![rtdb_columnar::copy_array(&ty, std::slice::from_ref(&value)).unwrap()]).unwrap();
             let header = schema_data(&schema, &memory).unwrap();
@@ -906,8 +906,8 @@ mod tests {
             let field = message.header_as_schema().unwrap().fields().unwrap().get(0);
             assert_eq!(field.type_as_decimal().unwrap().scale(), scale);
             assert_eq!(field.type_as_decimal().unwrap().precision(), precision);
-            assert!(field.custom_metadata().is_none_or(|entries| entries.iter().all(|entry| entry.key() != Some(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY))));
-            assert!(field.custom_metadata().is_none_or(|entries| entries.iter().all(|entry| entry.key() != Some(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY))));
+            assert!(field.custom_metadata().is_none_or(|entries| entries.iter().all(|entry| entry.key() != Some(rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY))));
+            assert!(field.custom_metadata().is_none_or(|entries| entries.iter().all(|entry| entry.key() != Some(rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY))));
             let bytes = schema_message(&schema, &memory).unwrap();
             assert_eq!(from_field(rtdb_ipc::read_schema_message(&bytes).unwrap().field(0)).unwrap(), ty);
             drop(bytes);
@@ -924,7 +924,7 @@ mod tests {
     #[test]
     fn flight_encoder_rejects_a_different_full_scale_before_allocating_output() {
         let memory = MemoryBudget::new(1 << 20);
-        let schema = |scale| Schema::new(vec![rtdb_columnar::to_field("value", &rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Decimal { precision: 3, scale, bit_width: 128 })).unwrap()]);
+        let schema = |scale| Schema::new(vec![rtdb_columnar::to_field("value", &rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Decimal { precision: 3, scale, bit_width: 128 })).unwrap()]);
         let mut encoder = Encoder::new(&schema(129), &memory).unwrap();
         let before = memory.used_bytes();
         assert!(encoder.batch(&RecordBatch::new_empty(Arc::new(schema(130))), &memory).is_err());

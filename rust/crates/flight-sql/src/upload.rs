@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_columnar::{FundedBatch, arguments::{ARGUMENT_ROWS, require_one_row}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::{IngestDocuments, PreparedSql, PutDocuments, UploadedSqlArguments, session::Session};
-use rtdb_value::{ending::WriteState, error::Anomaly, id::TableRef};
+use {rtdb_value::{ending::WriteState, error::Anomaly}, rtdb_storage_encoding::id::TableRef};
 use tonic::{Response, Status, Streaming};
 use rtdb_grpc_flight::unsupported;
 use rtdb_grpc::status::{after_committed_rows, cancelled, invalid, with_write};

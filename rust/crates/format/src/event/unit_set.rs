@@ -9,13 +9,13 @@ use std::cmp::Ordering;
 
 use rtdb_value::lex_native::compare;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{big_endian, lex::before};
+use {rtdb_value::big_endian, rtdb_scalar::lex::before};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::field::prefixed_field;
+use rtdb_storage_encoding::field::prefixed_field;
 
 #[cfg(verus_keep_ghost)]
 verus! {

@@ -141,7 +141,7 @@ mod tests {
     use rtdb_query::MemoryDatabase;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_storage_encoding::{coord::TimedCut, position::{TransactionKey, TxId}};
-    use rtdb_value::{id::TableRef, ordered::StructFields, time::Interval, value::Value};
+    use {rtdb_storage_encoding::{id::TableRef, ordered::StructFields, value::Value}, rtdb_value::time::Interval};
     use std::sync::Arc;
 
     fn keyring() -> SessionStateKeyring {

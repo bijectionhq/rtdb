@@ -10,9 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-ipc/verus", "rtdb-value/verus", "rtdb-wire/verus"]
+verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-ipc/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-wire/verus"]
 
 [dependencies]
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-flight.workspace = true
@@ -22,7 +23,7 @@ rtdb-arrow-ipc = { workspace = true, features = ["lz4", "zstd"] }
 rtdb-budget.workspace = true
 rtdb-columnar.workspace = true
 rtdb-ipc.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
 tokio.workspace = true
 tonic = "=0.14.5"

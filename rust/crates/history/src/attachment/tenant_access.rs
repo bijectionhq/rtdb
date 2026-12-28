@@ -12,9 +12,9 @@ use crate::lineage::Audience;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(tag = "state", rename_all = "snake_case", deny_unknown_fields))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum TenantAccess {
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deserialize_with = "rtdb_value::bare_variant::alone"))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone"))]
     Hidden,
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deserialize_with = "rtdb_value::bare_variant::alone"))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone"))]
     Open,
     Restricted {
         identities: DatabaseAudience,

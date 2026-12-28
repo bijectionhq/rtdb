@@ -37,17 +37,17 @@
     "proof::flat_key::FlatKey::order_key": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
     "proof::laws::a_flat_key_answers_as_its_order_key": "verification/verus/flat_key/laws.rs",
     "proof::laws::the_short_way_is_the_long_way": "verification/verus/flat_key/laws.rs",
-    "proof::node::KeyNode::count": "rust/crates/value/src/order/node.rs",
-    "proof::node::KeyNode::member": "rust/crates/value/src/order/node.rs",
-    "proof::node::decide": "rust/crates/value/src/order/node.rs",
-    "proof::node::equal": "rust/crates/value/src/order/node.rs",
-    "proof::node::same_bytes": "rust/crates/value/src/order/node.rs",
-    "proof::node::kinds": "rust/crates/value/src/order/node.rs",
-    "proof::key::OrderKey::word": "rust/crates/value/src/order/key_word.rs",
-    "proof::key_word::equal_heads_have_one_word": "rust/crates/value/src/order/key_word.rs",
-    "proof::gather::gather": "rust/crates/value/src/gather.rs",
-    "proof::gather::equal_values_gather_the_same": "rust/crates/value/src/gather.rs",
-    "proof::gather::a_sum_forgets_the_order": "rust/crates/value/src/gather.rs"
+    "proof::node::KeyNode::count": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::KeyNode::member": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::decide": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::equal": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::same_bytes": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::node::kinds": "rust/crates/storage-encoding/src/order/node.rs",
+    "proof::key::OrderKey::word": "rust/crates/storage-encoding/src/order/key_word.rs",
+    "proof::key_word::equal_heads_have_one_word": "rust/crates/storage-encoding/src/order/key_word.rs",
+    "proof::gather::gather": "rust/crates/storage-encoding/src/gather.rs",
+    "proof::gather::equal_values_gather_the_same": "rust/crates/storage-encoding/src/gather.rs",
+    "proof::gather::a_sum_forgets_the_order": "rust/crates/storage-encoding/src/gather.rs"
   },
   "controls": {
     "interval_hash_swaps_months_and_days": {
@@ -288,14 +288,14 @@
       "defect": "Hides the second member of a map entry or struct field.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node.rs",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
           "find": "Self::Entry(_) | Self::Field(_) => 2,",
           "replace": "Self::Entry(_) | Self::Field(_) => 1,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node.rs",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
           "function": "count",
           "category": "postcondition not satisfied"
         }
@@ -305,14 +305,14 @@
       "defect": "Reads the map key again in place of its value.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node.rs",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
           "find": "Self::Key(if at == 0 { &entry.0 } else { &entry.1 })",
           "replace": "Self::Key(&entry.0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node.rs",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
           "function": "member",
           "category": "postcondition not satisfied"
         }
@@ -322,14 +322,14 @@
       "defect": "Reverses the residual comparison of two key heads.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node.rs",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
           "find": "_ => Some(rest(a, b)),",
           "replace": "_ => Some(rest(b, a)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node.rs",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
           "function": "decide",
           "category": "postcondition not satisfied"
         }
@@ -339,14 +339,14 @@
       "defect": "Reverses the supplied comparison before evaluating equality.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node.rs",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
           "find": "_ => Some(truth::compared(Relation::Eq, Some(place(a, b)))),",
           "replace": "_ => Some(truth::compared(Relation::Eq, Some(place(b, a)))),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node.rs",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
           "function": "equal",
           "category": "postcondition not satisfied"
         }
@@ -356,14 +356,14 @@
       "defect": "Compares a nonempty name with itself instead of the other name.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node.rs",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
           "find": "matches!(bytes(left, right), Order::Equal)",
           "replace": "{ let _ = right; matches!(bytes(left, left), Order::Equal) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node.rs",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
           "function": "same_bytes",
           "category": "postcondition not satisfied"
         }
@@ -373,14 +373,14 @@
       "defect": "Compares map entries in encounter order instead of allowing permutations.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node.rs",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
           "find": "(OrderKey::Map(_), OrderKey::Map(_)) => Kinds::InAnyOrder,",
           "replace": "(OrderKey::Map(_), OrderKey::Map(_)) => Kinds::InOrder,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node.rs",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
           "function": "kinds",
           "category": "postcondition not satisfied"
         }
@@ -390,14 +390,14 @@
       "defect": "Leaves the sign bit of a negative zero in the numeric hash input.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/key_word.rs",
+          "file": "rust/crates/storage-encoding/src/order/key_word.rs",
           "find": "Word::Number(numeric(nearest(self))),",
           "replace": "Word::Number(nearest(self)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/key_word.rs",
+          "file": "rust/crates/storage-encoding/src/order/key_word.rs",
           "function": "word",
           "category": "postcondition not satisfied"
         }
@@ -407,14 +407,14 @@
       "defect": "Collapses a missing key into a number.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/key_word.rs",
+          "file": "rust/crates/storage-encoding/src/order/key_word.rs",
           "find": "            Self::Null => Word::Absent,",
           "replace": "            Self::Null => Word::Number(0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/key_word.rs",
+          "file": "rust/crates/storage-encoding/src/order/key_word.rs",
           "function": "word",
           "category": "postcondition not satisfied"
         }
@@ -424,14 +424,14 @@
       "defect": "Demands identical URI spellings even for normalized equality.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/key_word.rs",
+          "file": "rust/crates/storage-encoding/src/order/key_word.rs",
           "find": "read_of(round, a) == read_of(round, b) || (a is Uri && b is Uri),",
           "replace": "read_of(round, a) == read_of(round, b),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/key_word.rs",
+          "file": "rust/crates/storage-encoding/src/order/key_word.rs",
           "function": "equal_heads_have_one_word",
           "category": "postcondition not satisfied"
         }
@@ -441,14 +441,14 @@
       "defect": "Discards all contributions to an unordered hash.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/gather.rs",
+          "file": "rust/crates/storage-encoding/src/gather.rs",
           "find": "        Ok(Gather::Sum) => false,",
           "replace": "        Ok(Gather::Sum) => return Ok(0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/gather.rs",
+          "file": "rust/crates/storage-encoding/src/gather.rs",
           "function": "gather",
           "category": "postcondition not satisfied"
         }
@@ -458,14 +458,14 @@
       "defect": "Lets equal leaves contribute distinct hash values.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/gather.rs",
+          "file": "rust/crates/storage-encoding/src/gather.rs",
           "find": "Some(Some(true)) => (by.says)(a) == (by.says)(b) && (by.says)(a) is Leaf,",
           "replace": "Some(Some(true)) => (by.says)(a) is Leaf && (by.says)(b) is Leaf,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/gather.rs",
+          "file": "rust/crates/storage-encoding/src/gather.rs",
           "function": "equal_values_gather_the_same",
           "category": "postcondition not satisfied"
         }
@@ -475,14 +475,14 @@
       "defect": "Applies the permutation law to an ordered fold.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/gather.rs",
+          "file": "rust/crates/storage-encoding/src/gather.rs",
           "find": "(by.says)(a.head) is Sum, (by.says)(b.head) is Sum,",
           "replace": "(by.says)(a.head) is Sum, (by.says)(b.head) is Fold,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/gather.rs",
+          "file": "rust/crates/storage-encoding/src/gather.rs",
           "function": "a_sum_forgets_the_order",
           "category": "postcondition not satisfied"
         }

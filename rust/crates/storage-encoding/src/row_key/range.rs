@@ -8,7 +8,7 @@ use super::{key::{row_key_into, split_key}, row_key_step};
 use crate::index_key::successor;
 use std::collections::BTreeSet;
 #[cfg(verus_keep_ghost)]
-use {crate::index_key::{below_successor, extends, extension_is_not_before, successor_spec}, rtdb_value::{byte_order_keys::byte_strings_are_ordered, lex}};
+use {crate::index_key::{below_successor, extends, extension_is_not_before, successor_spec}, rtdb_scalar::{byte_order_keys::byte_strings_are_ordered, lex}};
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_deep_eq}, prelude::*, std_specs::btree::*, view::DeepView};
 

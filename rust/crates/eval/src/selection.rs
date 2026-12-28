@@ -5,7 +5,7 @@
 //! evaluated.
 
 use rtdb_lang::Volatility;
-use rtdb_value::{logical::LogicalType, order::PredicateOrder};
+use rtdb_storage_encoding::{logical::LogicalType, order::PredicateOrder};
 
 use crate::{program::ProgramNode, row_mask::RowMask};
 use selection_step as step;

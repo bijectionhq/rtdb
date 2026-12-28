@@ -4,6 +4,8 @@
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
 #[path = "../../../rust/crates/scalar/src/lookup.rs"]

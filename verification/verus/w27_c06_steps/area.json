@@ -2,7 +2,7 @@
   "summary": "Pure decisions for OTLP requests, resolved clock readings, recorded page overlays, probe orders, due failure series and table versions.",
   "caller_sources": [
     "rust/crates/telemetry/src/metric_export/otlp/mod.rs",
-    "rust/crates/value/src/order/placed.rs",
+    "rust/crates/storage-encoding/src/order/placed.rs",
     "rust/crates/catalog/src/page_view.rs",
     "rust/crates/format/src/probe.rs",
     "rust/crates/host/src/meters/due_failures.rs",
@@ -34,12 +34,12 @@
     "proof::batch_step::deadline_seconds": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
     "proof::batch_step::second_nanos": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
     "proof::batch_step::unit_label": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
-    "proof::placed::placed_step::resolved_second": "rust/crates/value/src/order/placed/placed_step.rs",
-    "proof::placed::placed_step::first_moment": "rust/crates/value/src/order/placed/placed_step.rs",
-    "proof::placed::local": "rust/crates/value/src/order/placed.rs",
-    "proof::placed::timestamp": "rust/crates/value/src/order/placed.rs",
-    "proof::placed::midnight": "rust/crates/value/src/order/placed.rs",
-    "proof::placed::utc_day": "rust/crates/value/src/order/placed.rs",
+    "proof::placed::placed_step::resolved_second": "rust/crates/storage-encoding/src/order/placed/placed_step.rs",
+    "proof::placed::placed_step::first_moment": "rust/crates/storage-encoding/src/order/placed/placed_step.rs",
+    "proof::placed::local": "rust/crates/storage-encoding/src/order/placed.rs",
+    "proof::placed::timestamp": "rust/crates/storage-encoding/src/order/placed.rs",
+    "proof::placed::midnight": "rust/crates/storage-encoding/src/order/placed.rs",
+    "proof::placed::utc_day": "rust/crates/storage-encoding/src/order/placed.rs",
     "proof::page_view_step::coordinates": "rust/crates/catalog/src/page_view/page_view_step.rs",
     "proof::page_view_step::recorded": "rust/crates/catalog/src/page_view/page_view_step.rs",
     "proof::page_view_step::names_twice": "rust/crates/catalog/src/page_view/page_view_step.rs",
@@ -136,14 +136,14 @@
       "defect": "Answers the reading where no second holds the result.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/placed/placed_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/placed/placed_step.rs",
           "find": "if shown < i64::MIN + offset { None }",
           "replace": "if shown < i64::MIN + offset { Some(shown) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/placed/placed_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/placed/placed_step.rs",
           "function": "resolved_second",
           "category": "postcondition not satisfied"
         }
@@ -153,14 +153,14 @@
       "defect": "A day whose midnight was skipped starts at the midnight.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/placed/placed_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/placed/placed_step.rs",
           "find": "        Some(change) => change,\n",
           "replace": "        Some(_) => midnight,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/placed/placed_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/placed/placed_step.rs",
           "function": "first_moment",
           "category": "postcondition not satisfied"
         }
@@ -170,14 +170,14 @@
       "defect": "A reading is shown as the instant that it resolves to.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/placed.rs",
+          "file": "rust/crates/storage-encoding/src/order/placed.rs",
           "find": "    Ok(local)\n",
           "replace": "    Ok(LocalTime { reading: local.instant, instant: local.instant, skipped_at: local.skipped_at })\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/placed.rs",
+          "file": "rust/crates/storage-encoding/src/order/placed.rs",
           "function": "local",
           "category": "postcondition not satisfied"
         }
@@ -187,14 +187,14 @@
       "defect": "A local timestamp is an instant.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/placed.rs",
+          "file": "rust/crates/storage-encoding/src/order/placed.rs",
           "find": "    if zoned { return",
           "replace": "    if !zoned { return"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/placed.rs",
+          "file": "rust/crates/storage-encoding/src/order/placed.rs",
           "function": "timestamp",
           "category": "postcondition not satisfied"
         }
@@ -204,14 +204,14 @@
       "defect": "A day is its first instant.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/placed.rs",
+          "file": "rust/crates/storage-encoding/src/order/placed.rs",
           "find": "    Ok(OrderKey::Local(day))",
           "replace": "    Ok(OrderKey::Instant(first))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/placed.rs",
+          "file": "rust/crates/storage-encoding/src/order/placed.rs",
           "function": "midnight",
           "category": "postcondition not satisfied"
         }
@@ -221,14 +221,14 @@
       "defect": "A day is the next one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/placed.rs",
+          "file": "rust/crates/storage-encoding/src/order/placed.rs",
           "find": "{ OrderKey::Day(day) }",
           "replace": "{ OrderKey::Day(if day < i64::MAX { day + 1 } else { 0 }) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/placed.rs",
+          "file": "rust/crates/storage-encoding/src/order/placed.rs",
           "function": "utc_day",
           "category": "postcondition not satisfied"
         }

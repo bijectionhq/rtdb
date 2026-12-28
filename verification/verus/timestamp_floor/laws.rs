@@ -1,4 +1,4 @@
-// The microsecond that holds a tick (`rtdb_value::logical::TimeUnit::timestamp_micros`).
+// The microsecond that holds a tick (`crate::logical::TimeUnit::timestamp_micros`).
 use crate::time_unit::*;
 use vstd::prelude::*;
 

@@ -166,7 +166,7 @@ mod tests {
     use arrow_array::{cast::AsArray, types::TimestampMicrosecondType};
     use arrow_buffer::Buffer;
     use rtdb_storage_encoding::{time::EventPosition, id::Iid, position::TxId};
-    use rtdb_value::{time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
+    use {rtdb_value::{time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value}};
 
     use crate::{event::{PutText, StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::ArrowFile};
     use rtdb_ipc::inspect_file;

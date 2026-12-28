@@ -5,7 +5,7 @@ use rtdb_format_keys::{
     table_keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey},
     table_keys_step,
 };
-use rtdb_value::{error::{Anomaly, Result}, ordered_hex::invalid_storage_key};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::ordered_hex::invalid_storage_key};
 
 macro_rules! named_by_artefact_id {
     ($($record:ty),*) => {$(

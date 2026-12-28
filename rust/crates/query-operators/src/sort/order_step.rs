@@ -5,7 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 use std::cmp::Ordering;
-use rtdb_value::logical::ScalarType;
+use rtdb_storage_encoding::logical::ScalarType;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -53,7 +53,7 @@ pub(crate) open spec fn joined(legs: Legs, class: LegClass) -> Legs {
     out is Inexact <==> ((*ty) is F16 || (*ty) is F32 || (*ty) is F64 || (*ty) is Decimal),
 ))]
 pub(crate) fn scalar_class(ty: &ScalarType) -> LegClass {
-    use rtdb_value::logical::ScalarType as S;
+    use rtdb_storage_encoding::logical::ScalarType as S;
     match ty {
         S::Interval(_) | S::IntervalMonthDayMicro | S::Uri => LegClass::Refusing,
         S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 => LegClass::Exact,

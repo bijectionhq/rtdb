@@ -7,8 +7,8 @@
     "rust/crates/fold-persisted/src/catalog/pages/tables.rs",
     "rust/crates/index/src/projection.rs",
     "rust/crates/index/src/router.rs",
-    "rust/crates/value/src/numeric_list.rs",
-    "rust/crates/value/src/numeric_list/packed.rs",
+    "rust/crates/storage-encoding/src/numeric_list.rs",
+    "rust/crates/storage-encoding/src/numeric_list/packed.rs",
     "rust/crates/columnar/src/cell.rs",
     "rust/crates/columnar/src/text.rs",
     "rust/crates/format/src/parquet/read.rs"
@@ -30,18 +30,18 @@
     "proof::cell_step::span_selection_bounds": "rust/crates/columnar/src/cell_step.rs",
     "proof::cell_step::struct_field_payload_bytes": "rust/crates/columnar/src/cell_step.rs",
     "proof::cell_step::timestamp_payload_bytes": "rust/crates/columnar/src/cell_step.rs",
-    "proof::numeric_list_step::builder_offset_i32": "rust/crates/value/src/numeric_list_step.rs",
-    "proof::numeric_list_step::decimal_suffix_start": "rust/crates/value/src/numeric_list_step.rs",
-    "proof::numeric_list_step::decimal_unscaled_len_valid": "rust/crates/value/src/numeric_list_step.rs",
-    "proof::numeric_list_step::extend_sign_fill_byte": "rust/crates/value/src/numeric_list_step.rs",
-    "proof::numeric_list_step::leg_can_be_added": "rust/crates/value/src/numeric_list_step.rs",
-    "proof::numeric_list_step::leg_tag_i8": "rust/crates/value/src/numeric_list_step.rs",
-    "proof::numeric_list_step::nullable_pair_data_leg": "rust/crates/value/src/numeric_list_step.rs",
-    "proof::numeric_list_step::scalar_observed_flags": "rust/crates/value/src/numeric_list_step.rs",
-    "proof::numeric_list_step::span_bounds_valid": "rust/crates/value/src/numeric_list_step.rs",
-    "proof::numeric_list_step::span_index_in_bounds": "rust/crates/value/src/numeric_list_step.rs",
-    "proof::numeric_list_step::span_slice_range": "rust/crates/value/src/numeric_list_step.rs",
-    "proof::numeric_list_step::union_scan_done": "rust/crates/value/src/numeric_list_step.rs",
+    "proof::numeric_list_step::builder_offset_i32": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::decimal_suffix_start": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::decimal_unscaled_len_valid": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::extend_sign_fill_byte": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::leg_can_be_added": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::leg_tag_i8": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::nullable_pair_data_leg": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::scalar_observed_flags": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::span_bounds_valid": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::span_index_in_bounds": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::span_slice_range": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::union_scan_done": "rust/crates/storage-encoding/src/numeric_list_step.rs",
     "proof::projection_step::binary_code_bit": "rust/crates/index/src/projection_step.rs",
     "proof::projection_step::cell_path_len_u8": "rust/crates/index/src/projection_step.rs",
     "proof::projection_step::decimal_sum_valid": "rust/crates/index/src/projection_step.rs",
@@ -353,14 +353,14 @@
       "defect": "Skips checking decimal unscaled coefficient byte length.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "find": "    (bit_width == 32 || bit_width == 64 || bit_width == 128 || bit_width == 256)\n        && unscaled_len == (bit_width / 8) as usize",
           "replace": "    (bit_width == 32 || bit_width == 64 || bit_width == 128 || bit_width == 256)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "function": "decimal_unscaled_len_valid",
           "category": "postcondition not satisfied"
         }
@@ -370,14 +370,14 @@
       "defect": "Returns wrong suffix start offset for 64-bit decimal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "find": "        64 => Some(24),",
           "replace": "        64 => Some(28),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "function": "decimal_suffix_start",
           "category": "postcondition not satisfied"
         }
@@ -387,14 +387,14 @@
       "defect": "Permits adding a dense union leg at i8::MAX.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "find": "    current_legs < i8::MAX as usize\n}",
           "replace": "    current_legs <= i8::MAX as usize\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "function": "leg_can_be_added",
           "category": "postcondition not satisfied"
         }
@@ -404,14 +404,14 @@
       "defect": "Rejects valid dense union tag i8::MAX.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "find": "    if leg <= i8::MAX as usize {\n        Some(leg as i8)",
           "replace": "    if leg < i8::MAX as usize {\n        Some(leg as i8)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "function": "leg_tag_i8",
           "category": "postcondition not satisfied"
         }
@@ -421,14 +421,14 @@
       "defect": "Reports non-null values present in an all-null array.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "find": "    (null_count < array_len, null_count > 0)\n}",
           "replace": "    (null_count <= array_len, null_count > 0)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "function": "scalar_observed_flags",
           "category": "postcondition not satisfied"
         }
@@ -438,14 +438,14 @@
       "defect": "Rejects valid dense union offset i32::MAX.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "find": "    if len <= i32::MAX as usize {\n        Some(len as i32)",
           "replace": "    if len < i32::MAX as usize {\n        Some(len as i32)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "function": "builder_offset_i32",
           "category": "postcondition not satisfied"
         }
@@ -455,14 +455,14 @@
       "defect": "Selects the null leg instead of the data leg in a nullable pair.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "find": "    1 - null_leg\n}",
           "replace": "    null_leg\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "function": "nullable_pair_data_leg",
           "category": "postcondition not satisfied"
         }
@@ -472,14 +472,14 @@
       "defect": "Sign-extends positive decimal coefficients with 0xff.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "find": "    if leading_byte < 128 {\n        0\n    } else {\n        255\n    }",
           "replace": "    if leading_byte < 128 {\n        255\n    } else {\n        0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "function": "extend_sign_fill_byte",
           "category": "postcondition not satisfied"
         }
@@ -489,14 +489,14 @@
       "defect": "Rejects valid empty numeric span.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "find": "    types_eq && is_numeric_input && start <= end && end <= array_len\n}",
           "replace": "    types_eq && is_numeric_input && start < end && end <= array_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "function": "span_bounds_valid",
           "category": "postcondition not satisfied"
         }
@@ -506,14 +506,14 @@
       "defect": "Admits out-of-bounds index equal to span length.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "find": "    index < range_len\n}",
           "replace": "    index <= range_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "function": "span_index_in_bounds",
           "category": "postcondition not satisfied"
         }
@@ -523,14 +523,14 @@
       "defect": "Ignores slice offset when computing sub-span start.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "find": "    let new_start = match range_start.checked_add(offset) {",
           "replace": "    let new_start = match range_start.checked_add(0) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "function": "span_slice_range",
           "category": "postcondition not satisfied"
         }
@@ -540,14 +540,14 @@
       "defect": "Stops scanning dense union before seeing nulls or remaining legs.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "find": "    remaining == 0 && absent\n}",
           "replace": "    remaining == 0 || absent\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric_list_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
           "function": "union_scan_done",
           "category": "postcondition not satisfied"
         }

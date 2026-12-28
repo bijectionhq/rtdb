@@ -9,7 +9,7 @@
 
 use crate::id::Iid;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::byte_order_keys::{byte_order, byte_strings_compare_lexicographically, lawful_by};
+use rtdb_scalar::byte_order_keys::{byte_order, byte_strings_compare_lexicographically, lawful_by};
 use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use vstd::{

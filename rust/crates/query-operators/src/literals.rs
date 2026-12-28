@@ -4,7 +4,7 @@ use arrow_schema::{DataType, Field};
 use async_trait::async_trait;
 use rtdb_plan::{Expr, PhysicalNode, PhysicalOperator, Schema};
 use rtdb_columnar::BatchWork;
-use rtdb_value::{logical::LogicalType, error::Result, value::Value};
+use {rtdb_storage_encoding::{logical::LogicalType, value::Value}, rtdb_value::error::Result};
 
 use crate::{
     batch_shape::replay_page,

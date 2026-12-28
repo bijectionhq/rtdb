@@ -7,10 +7,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::column_type::{ColumnKind, ColumnTree, EndWidth, IntervalUnit, KeyWidth, TimeUnit};
+use rtdb_storage_encoding::column_type::{ColumnKind, ColumnTree, EndWidth, IntervalUnit, KeyWidth, TimeUnit};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-use rtdb_value::{big_endian, field::put};
+use {rtdb_value::big_endian, rtdb_storage_encoding::field::put};
 
 #[cfg(verus_keep_ghost)]
 verus! {

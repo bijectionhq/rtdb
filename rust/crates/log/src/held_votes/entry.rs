@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{big_endian, field};
+use {rtdb_value::big_endian, rtdb_storage_encoding::field};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -19,11 +19,11 @@ async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values()
     use rtdb_query_operators::EmittedRelation;
     use arrow_array::RecordBatch;
     use rtdb_columnar::{FundedBatch, build_array, execution_type, to_field};
-    use rtdb_value::id::{EntityId, Keyword};
+    use rtdb_storage_encoding::id::{EntityId, Keyword};
 
     let mut binder = rtdb_plan::Binder::default();
-    let row = binder.field("i", None, rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64)).unwrap();
-    let data_type = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary).maybe();
+    let row = binder.field("i", None, rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64)).unwrap();
+    let data_type = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary).maybe();
     let field = binder.field("sort_key", None, data_type.clone()).unwrap();
     let input = Arc::new(rtdb_plan::Relation::new(
         Schema::new(vec![row]).unwrap(),
@@ -31,7 +31,7 @@ async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values()
     ).unwrap());
     let Expr::Call { dispatch, args, .. } = Expr::call(
         rtdb_plan::ScalarId::EntitySortKey,
-        vec![Expr::Parameter { index: 0, data_type: rtdb_value::logical::LogicalType::Null }],
+        vec![Expr::Parameter { index: 0, data_type: rtdb_storage_encoding::logical::LogicalType::Null }],
     ).unwrap() else { unreachable!() };
     let expression = Expr::Call { dispatch, args, return_type: data_type };
     let relation = Arc::new(input.project(vec![rtdb_plan::NamedExpr { field, expr: expression }]).unwrap());
@@ -106,7 +106,7 @@ async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values()
 #[tokio::test]
 async fn offset_cannot_hide_a_scalar_refusal_on_the_first_sorted_row() {
     use rtdb_plan::{BinaryOp, SortExpr};
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     let context = execution().context;
     let mut binder = rtdb_plan::Binder::default();
@@ -133,7 +133,7 @@ async fn offset_cannot_hide_a_scalar_refusal_on_the_first_sorted_row() {
 #[tokio::test]
 async fn selecting_a_copy_cannot_hide_a_sibling_division_by_zero() {
     use rtdb_plan::BinaryOp;
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     let mut binder = rtdb_plan::Binder::default();
     let ty = LogicalType::Scalar(ScalarType::I64);

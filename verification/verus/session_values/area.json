@@ -42,7 +42,7 @@
     "proof::phase::TxnState::status": "rust/crates/session/src/session/state/phase.rs",
     "proof::phase::TxnState::is_read_only": "rust/crates/session/src/session/state/phase.rs",
     "proof::phase::TxnState::is_read_write": "rust/crates/session/src/session/state/phase.rs",
-    "proof::instant::Instant::at_or_before": "rust/crates/value/src/instant_text/instant.rs",
+    "proof::instant::Instant::at_or_before": "rust/crates/storage-encoding/src/instant_text/instant.rs",
     "proof::applied::head_covers": "rust/crates/session/src/session/state/applied.rs",
     "proof::named::same_database": "rust/crates/session/src/snapshot_token/named.rs",
     "proof::named::is_named": "rust/crates/session/src/snapshot_token/named.rs",
@@ -367,14 +367,14 @@
       "defect": "A reader that asks for a time within a microsecond is answered from before it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/instant.rs",
           "find": "(self.seconds as i128) * 1_000_000_000 + (self.nanos as i128)",
           "replace": "(self.seconds as i128) * 1_000_000_000"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/instant.rs",
           "function": "at_or_before",
           "category": "postcondition not satisfied"
         }

@@ -4,7 +4,7 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
-use rtdb_value::varint;
+use rtdb_scalar::varint;
 
 pub enum RecoveryTarget {
     Local,

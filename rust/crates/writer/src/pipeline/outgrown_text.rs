@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_tx::text_room::{TextPlaces, outgrown};
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 use super::WriterCore;
 

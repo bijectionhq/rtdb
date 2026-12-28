@@ -61,7 +61,7 @@ impl SealPreparations {
     }
 
     fn get(&self, predecessor: HeadVersion, digest: Digest32) -> Option<&[u8]> {
-        self.drafts.get(&predecessor.0)?.get(&rtdb_value::ordered_hex::hex_bytes(&digest)).map(Vec::as_slice)
+        self.drafts.get(&predecessor.0)?.get(&rtdb_storage_encoding::ordered_hex::hex_bytes(&digest)).map(Vec::as_slice)
     }
 }
 
@@ -170,7 +170,7 @@ impl ScopedHeadRegisters {
                 HeadVersion(preparations_step::published_version(last_seal.0).ok_or_else(malformed)?)
             }
         };
-        let digest = rtdb_value::ordered_hex::hex_bytes(&digest);
+        let digest = rtdb_storage_encoding::ordered_hex::hex_bytes(&digest);
         self.update_preparations(db, |records| {
             let retired = records.retire(published);
             if !draft_step::may_prepare(records.retired_before, predecessor.0) { return Err(RegisterError::Lost); }

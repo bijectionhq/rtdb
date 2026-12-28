@@ -9,6 +9,12 @@ extern crate self as rtdb_value;
 mod positions;
 pub use positions::Lsn;
 
+extern crate self as rtdb_storage_encoding;
+#[path = "../../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 
@@ -22,8 +28,8 @@ mod line;
 mod cut;
 
 pub mod coord {
-    pub use crate::cut::DatabaseId;
-    pub use crate::line::{Lsn, Version};
+    pub use crate::database::DatabaseId;
+    pub use crate::line::Lsn, database::Version;
 }
 
 #[path = "../../../../rust/crates/history/src/basis/interval.rs"]

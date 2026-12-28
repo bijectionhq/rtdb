@@ -255,11 +255,11 @@ impl SqlPrepareSyntax {
 }
 
 fn command_size(len: usize) -> Result<usize> {
-    rtdb_value::byte_sum::ByteSum::of(len).plus(256).bytes_or(batch_size)
+    rtdb_storage_encoding::byte_sum::ByteSum::of(len).plus(256).bytes_or(batch_size)
 }
 
 fn boundary_lexical_bytes(source: &str) -> Option<usize> {
-    rtdb_value::byte_sum::ByteSum::of(source.len()).times(4).plus(256).get()
+    rtdb_storage_encoding::byte_sum::ByteSum::of(source.len()).times(4).plus(256).get()
 }
 
 /// Lexes the complete input and classifies its nonempty ranges.

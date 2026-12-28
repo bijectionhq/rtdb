@@ -11,10 +11,10 @@ use arrow_buffer::Buffer;
 use arrow_buffer::{BooleanBuffer, NullBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, FieldRef, Fields, Schema, UnionFields, ffi::{FFI_ArrowSchema, Flags}};
-use {rtdb_value::decimal_arrow::DecimalParameters, rtdb_columnar::{DeclaredBatch, FundedBatch}};
+use {rtdb_storage_encoding::decimal_arrow::DecimalParameters, rtdb_columnar::{DeclaredBatch, FundedBatch}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 #[cfg(feature = "ephemeral")]
-use {arrow_array::{RecordBatch, RecordBatchOptions, make_array}, rtdb_columnar::{FundedColumn, to_field}, rtdb_value::logical::LogicalType};
+use {arrow_array::{RecordBatch, RecordBatchOptions, make_array}, rtdb_columnar::{FundedColumn, to_field}, rtdb_storage_encoding::logical::LogicalType};
 #[cfg(feature = "ephemeral")]
 use rtdb_session::{ReadableSqlArgumentSchema, Schema as SqlSchema, UploadedSqlArguments};
 use rtdb_value::error::{Anomaly, Result};
@@ -108,7 +108,7 @@ fn prepare_export_schema<'a>(
 
     fn field(original: &FieldRef, annotations: &mut Vec<ExportAnnotation>) -> Result<Option<FieldRef>> {
         let updated_type = data_type(original.data_type(), annotations)?;
-        let strip = if let Some(parameters) = rtdb_value::decimal_arrow::decimal_field_parameters(original)? {
+        let strip = if let Some(parameters) = rtdb_storage_encoding::decimal_arrow::decimal_field_parameters(original)? {
             annotations.push(ExportAnnotation::Decimal(parameters));
             decimal_needs_extended_format(parameters)
         } else { false };
@@ -116,8 +116,8 @@ fn prepare_export_schema<'a>(
         let mut updated = original.as_ref().clone();
         if let Some(data_type) = updated_type { updated.set_data_type(data_type); }
         if strip {
-            updated.metadata_mut().remove(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY);
-            updated.metadata_mut().remove(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY);
+            updated.metadata_mut().remove(rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY);
+            updated.metadata_mut().remove(rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY);
         }
         Ok(Some(Arc::new(updated)))
     }
@@ -683,9 +683,9 @@ unsafe fn import_foreign_schema(schema: &FFI_ArrowSchema) -> Result<Schema> {
     let mut decimals = decimals.into_iter();
     let mut dictionary_order = dictionary_order.into_iter();
     let imported = rtdb_columnar::map_schema_fields(&imported, |mut field| {
-        if needs_carrier && rtdb_value::decimal_arrow::decimal_parameters(field.data_type()).is_some() {
+        if needs_carrier && rtdb_storage_encoding::decimal_arrow::decimal_parameters(field.data_type()).is_some() {
             let parameters = decimals.next().ok_or_else(|| super::invalid("Decimal C schema traversal disagrees with native schema"))?;
-            field = rtdb_value::decimal_arrow::with_decimal_parameters(field, parameters)?;
+            field = rtdb_storage_encoding::decimal_arrow::with_decimal_parameters(field, parameters)?;
         }
         if field.dict_is_ordered().is_some() {
             let ordered = dictionary_order.next().ok_or_else(|| super::invalid("Dictionary C schema traversal disagrees with native schema"))?;
@@ -784,8 +784,8 @@ fn foreign_carrier(schema: &FFI_ArrowSchema, decimals: &mut Vec<DecimalParameter
     let format = match decimal_format(schema.format())? {
         Some(parameters) => {
             decimals.push(parameters);
-            let precision = rtdb_value::decimal_arrow::decimal_storage_precision(parameters.precision);
-            let scale = rtdb_value::decimal_arrow::decimal_storage_scale(parameters.scale);
+            let precision = rtdb_storage_encoding::decimal_arrow::decimal_storage_precision(parameters.precision);
+            let scale = rtdb_storage_encoding::decimal_arrow::decimal_storage_scale(parameters.scale);
             if parameters.bit_width == 128 { format!("d:{precision},{scale}") }
             else { format!("d:{precision},{scale},{}", parameters.bit_width) }
         }
@@ -798,7 +798,7 @@ fn foreign_carrier(schema: &FFI_ArrowSchema, decimals: &mut Vec<DecimalParameter
     if let Some(flags) = schema.flags() { carrier = carrier.with_flags(flags).map_err(arrow_error)?; }
     Ok(carrier)
 }
-fn reserved_decimal_key(key: &str) -> bool { matches!(key, rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY | rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY) }
+fn reserved_decimal_key(key: &str) -> bool { matches!(key, rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY | rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY) }
 pub(crate) fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly { Anomaly::from_code(crate::errors::ARROW, error.to_string()) }
 
 #[cfg(test)]
@@ -814,7 +814,7 @@ fn c_schema_projection_borrows_ordinary_schemas_and_shares_unedited_fields() {
     assert!(matches!(projected, Cow::Borrowed(schema) if std::ptr::eq(schema, &ordinary)));
 
     let dict_type = DataType::Dictionary(Box::new(DataType::Int8), Box::new(DataType::Decimal256(1, 1)));
-    let dictionary = rtdb_value::decimal_arrow::with_decimal_parameters(
+    let dictionary = rtdb_storage_encoding::decimal_arrow::with_decimal_parameters(
         Field::new("dictionary", dict_type, true).with_dict_is_ordered(true)
             .with_metadata([("units", "EUR")]),
         DecimalParameters { precision: 256, scale: -129, bit_width: 256 },
@@ -852,7 +852,7 @@ fn c_schema_import_preserves_dictionary_ordering() {
     let memory = MemoryBudget::new(1 << 20);
     let unordered = Field::new_dictionary("unordered", DataType::Int8, DataType::Utf8, false);
     let text = Field::new_dictionary("ordered", DataType::Int8, DataType::Utf8, true).with_dict_is_ordered(true);
-    let decimal = rtdb_value::decimal_arrow::with_decimal_parameters(
+    let decimal = rtdb_storage_encoding::decimal_arrow::with_decimal_parameters(
         Field::new_dictionary("ordered", DataType::Int8, DataType::Decimal256(1, 1), true).with_dict_is_ordered(true),
         DecimalParameters { precision: 300, scale: -129, bit_width: 256 },
     ).unwrap();
@@ -878,7 +878,7 @@ fn c_schema_import_preserves_dictionary_ordering() {
 fn c_schema_preserves_nested_map_key_ordering() {
     use arrow_schema::Field;
 
-    let value = rtdb_value::decimal_arrow::with_decimal_parameters(
+    let value = rtdb_storage_encoding::decimal_arrow::with_decimal_parameters(
         Field::new("value", DataType::Decimal128(1, 1), true),
         DecimalParameters { precision: 300, scale: -129, bit_width: 128 },
     ).unwrap();
@@ -908,7 +908,7 @@ fn c_schema_export_rejects_reserved_decimal_annotations_on_non_decimal_fields() 
 
     let memory = MemoryBudget::new(1 << 20);
     let child = Field::new("item", DataType::Int64, false).with_metadata([
-        (rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, "-129"),
+        (rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, "-129"),
     ]);
     let schema = Schema::new(vec![Field::new_list("values", child, false)]);
     assert_eq!(export_schema(&schema, &memory).unwrap_err().code.name, "rtdb/decimal-metadata");

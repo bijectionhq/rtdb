@@ -12,7 +12,8 @@ use rtdb_columnar::{ArrowCell, Cells, Raw};
 use {
     rtdb_budget::{allocation::AllocationScope, memory::{MemoryBudget, MemoryReservation}},
     rtdb_storage_encoding::id::StatsSeed,
-    rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, order::OrderKey, gather::{Gather, gather}, tree::agree, value::Value, zone::ZoneId},
+    rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, order::OrderKey, gather::{Gather, gather}, tree::agree, value::Value, zone::ZoneId},
+    rtdb_value::error::Result,
 };
 
 use rtdb_columnar::{Column, ColumnBatch, FloatVector, nonnull};
@@ -237,7 +238,7 @@ fn lists_equal(left: &ListReader<'_>, right: &ListReader<'_>, nulls: NullEqualit
         (ListNode::Cell(a, i), ListNode::Cell(b, j)) => {
             let (left, right) = (a.read_cell(*i), b.read_cell(*j));
             let absent = |key: &ScalarKey<'_>| matches!(key, ScalarKey::Null);
-            Some(match rtdb_value::truth::absent_equality(nulls, absent(&left), absent(&right)) {
+            Some(match rtdb_scalar::truth::absent_equality(nulls, absent(&left), absent(&right)) {
                 Some(decided) => decided,
                 None => left.equal(right),
             })
@@ -314,7 +315,7 @@ impl<'a> DirectKey<'a> {
         if !cell.has_scalar_storage(scalar) { return None; }
         match TimestampKey::read_raw_cell(cell.array, cell.row)? {
             Some(Raw::Count32(days)) => Some(Self::Date(i64::from(days))),
-            Some(Raw::Count64(millis)) => Some(Self::Date(millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))),
+            Some(Raw::Count64(millis)) => Some(Self::Date(millis.div_euclid(rtdb_storage_encoding::calendar::MILLIS_PER_DAY))),
             _ => None,
         }
     }
@@ -359,7 +360,7 @@ impl<'a> DirectKey<'a> {
     }
 
     fn equal(self, right: Self, nulls: NullEquality) -> Option<Option<bool>> {
-        if let Some(equal) = rtdb_value::truth::absent_equality(nulls, self.is_null(), right.is_null()) {
+        if let Some(equal) = rtdb_scalar::truth::absent_equality(nulls, self.is_null(), right.is_null()) {
             return Some(equal);
         }
         match (self, right) {
@@ -417,7 +418,7 @@ pub fn direct_bloom_hashes(column: &Column, row: usize, seed: StatsSeed) -> Opti
     let key = DirectKey::read_with_temporals(column, row, true)?;
     let scalar = match key { DirectKey::Scalar(scalar) => Some(scalar), _ => None };
     let retain_iid_limit = matches!(key, DirectKey::ScalarList(_) | DirectKey::Timestamp(_) | DirectKey::Date(_));
-    let hashes = (key.clone().stored_hash(rtdb_columnar::xxhash32, seed.bloom.0), key.stored_hash(rtdb_value::murmur3::murmur3_32, seed.bloom.1));
+    let hashes = (key.clone().stored_hash(rtdb_columnar::xxhash32, seed.bloom.0), key.stored_hash(rtdb_scalar::murmur3::murmur3_32, seed.bloom.1));
     Some(BloomKey { hashes, scalar, retain_iid_limit })
 }
 
@@ -536,7 +537,7 @@ impl<'a> Key<'a> {
         let l = match l { Some(value) => Cow::Borrowed(value), None => Cow::Owned(self.read_value(index)?) };
         let r = match r { Some(value) => Cow::Borrowed(value), None => Cow::Owned(right.read_value(index)?) };
         let absent = |value: &Value| matches!(value, Value::Null | Value::Undefined);
-        if let Some(equal) = rtdb_value::truth::absent_equality(nulls, absent(l.as_ref()), absent(r.as_ref())) { return Ok(equal); }
+        if let Some(equal) = rtdb_scalar::truth::absent_equality(nulls, absent(l.as_ref()), absent(r.as_ref())) { return Ok(equal); }
         compare_with_scope(&l, &r, nulls, context, scope)
     }
 
@@ -1505,7 +1506,7 @@ mod tests {
         for value in [
             Value::Null, Value::F32(-0.0), Value::I64((1 << 53) + 1), Value::Uri("HTTP://EXAMPLE.test/%ab".into()),
             Value::list(vec![Value::F64(-0.0), Value::Null]), Value::list(vec![Value::I64(1), Value::I64(2)]),
-            Value::DateDay(20_000), Value::DateMilli(20_000 * rtdb_value::calendar::MILLIS_PER_DAY + 5),
+            Value::DateDay(20_000), Value::DateMilli(20_000 * rtdb_storage_encoding::calendar::MILLIS_PER_DAY + 5),
             timestamp(1_772_955_000, TimeUnit::Second, None), timestamp(i64::MAX, TimeUnit::Second, None),
             timestamp(1_835_899_331_714_642_000, TimeUnit::Nanosecond, Some("UTC")),
         ] {
@@ -1756,7 +1757,7 @@ mod tests {
             Value::F32(1.5), Value::F64(-2.25), Value::Utf8("text".into()), Value::Binary(vec![1, 2, 3]),
             Value::FixedSizeBinary(vec![4; 8]), Value::Uuid([7; 16]), Value::Oid(5), Value::Uri("http://example.com/a".into()),
             Value::list(vec![Value::F64(1.0), Value::Null, Value::F64(2.5)]), Value::list(vec![Value::I64(1), Value::I64(2)]),
-            Value::DateDay(19_000), Value::instant(1_700_000_000_000_000, rtdb_value::logical::TimeUnit::Microsecond, "UTC"),
+            Value::DateDay(19_000), Value::instant(1_700_000_000_000_000, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC"),
         ];
         for value in values {
             let logical = value.logical_type();
@@ -1822,7 +1823,7 @@ mod tests {
         let Column::Arrow { array, field, logical } = &plain.columns[0] else { unreachable!() };
         for (annotation, value) in [
             (rtdb_columnar::EXTENSION_NAME_KEY, "unknown"),
-            (rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, "1000"),
+            (rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, "1000"),
         ] {
             let metadata = HashMap::from([(annotation.into(), value.into())]);
             let invalid = (**field).clone().with_metadata(metadata.clone());
@@ -1900,7 +1901,7 @@ mod tests {
     fn date_keys_share_hashes_and_compare_by_the_containing_day() {
         let context = context();
         let days = [Value::DateDay(-1), Value::DateDay(i32::MAX)];
-        let millis = [Value::DateMilli(-1), Value::DateMilli(i64::from(i32::MAX) * rtdb_value::calendar::MILLIS_PER_DAY)];
+        let millis = [Value::DateMilli(-1), Value::DateMilli(i64::from(i32::MAX) * rtdb_storage_encoding::calendar::MILLIS_PER_DAY)];
         let page = |values: &[Value]| {
             let logical = values[0].logical_type();
             let array = rtdb_columnar::copy_array(&logical, values).unwrap();
@@ -1939,7 +1940,7 @@ mod tests {
     #[test]
     fn generic_row_key_releases_its_scratch() {
         let context = context();
-        let mut fields = rtdb_value::ordered::StructFields::new();
+        let mut fields = rtdb_storage_encoding::ordered::StructFields::new();
         fields.insert("text".into(), Value::Utf8("payload".repeat(4096)));
         let value = Value::Struct(fields);
         let (col, lease) = rtdb_columnar::pack_evaluated_column(std::slice::from_ref(&value), &context.memory).unwrap();
@@ -1956,10 +1957,10 @@ mod tests {
 
     #[test]
     fn projected_row_key_admits_calendar_objects_on_an_owned_copy() {
-        use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
+        use rtdb_storage_encoding::calendar::{CalendarDate, CivilDate, DateUnit};
 
         let context = context();
-        let mut fields = rtdb_value::ordered::StructFields::new();
+        let mut fields = rtdb_storage_encoding::ordered::StructFields::new();
         fields.insert("day".into(), Value::Date(CalendarDate::new(CivilDate::from_epoch_day(7).unwrap(), DateUnit::Day)));
         let (col, lease) = rtdb_columnar::pack_evaluated_column(&[Value::Struct(fields)], &context.memory).unwrap();
         let page = ColumnBatch::settled(vec![col], 1, lease).unwrap();
@@ -2250,7 +2251,7 @@ mod tests {
     #[test]
     fn direct_key_candidates_preserve_scalar_uri_preflight_on_hash_collisions() {
         use arrow_array::BinaryArray;
-        use rtdb_value::value::Value;
+        use rtdb_storage_encoding::value::Value;
 
         let context = context();
         let n = 1_i64 << 55;
@@ -2285,7 +2286,7 @@ mod tests {
 
     #[test]
     fn composite_keys_decode_only_the_column_that_needs_scalar_semantics() {
-        use rtdb_value::logical::{LogicalType, ScalarType};
+        use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
         let context = context();
         let vector = |value| Value::list(vec![value]);
@@ -2322,7 +2323,7 @@ mod tests {
     fn selected_uri_alias_keys_borrow_the_text_and_meet_by_uri_equality() {
         use arrow_array::{Array, UnionArray};
         use arrow_schema::UnionFields;
-        use rtdb_value::logical::{LogicalType, ScalarType};
+        use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
         let context = context();
         let uri = LogicalType::Scalar(ScalarType::Uri);

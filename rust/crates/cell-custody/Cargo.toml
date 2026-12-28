@@ -31,6 +31,7 @@ verus = ["bijection-object-store/verus",
     "rtdb-log/verus",
     "rtdb-store/verus",
     "rtdb-crypto/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 

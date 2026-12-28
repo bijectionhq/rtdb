@@ -11,9 +11,13 @@ use std::cmp::Ordering;
 
 use super::SectionKey;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{
-    byte_order_keys::{arrays_are_ordered, byte_order, byte_strings_compare_lexicographically, two_byte_strings},
-    id::TableRef, lawful_keys::{lawful_through, one_table, table_order, tables_are_ordered}, text_order::two_texts,
+use {
+    rtdb_scalar::byte_order_keys::{arrays_are_ordered, byte_order, byte_strings_compare_lexicographically, two_byte_strings},
+    rtdb_value::lawful_keys::lawful_through,
+    rtdb_storage_encoding::{
+        id::TableRef, identity_order::{one_table, table_order, tables_are_ordered},
+    },
+    rtdb_scalar::text_order::two_texts,
 };
 #[cfg(verus_keep_ghost)]
 use vstd::{
@@ -132,7 +136,7 @@ impl Ord for SectionKey {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-    use rtdb_value::id::TableRef;
+    use rtdb_storage_encoding::id::TableRef;
 
     #[test]
     fn a_section_compares_by_table_identity_and_generation() {

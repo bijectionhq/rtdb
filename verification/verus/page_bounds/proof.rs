@@ -10,6 +10,8 @@ pub mod id {
     pub struct Iid(pub [u8; 16]);
 }
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 
@@ -31,7 +33,7 @@ pub mod float_bits;
 #[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 pub mod scalar_order;
 
-#[path = "../../../rust/crates/value/src/flat_truth.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/flat_truth.rs"]
 pub mod flat_truth;
 
 #[path = "../../../rust/crates/storage-encoding/src/algebra/cut.rs"]

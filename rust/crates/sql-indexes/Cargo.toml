@@ -22,10 +22,12 @@ verus = [
     "rtdb-schema-vocab/verus",
     "rtdb-text/verus",
     "rtdb-storage-encoding/verus",
+    "rtdb-scalar/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-scalar.workspace = true
 rtdb-buggify.workspace = true
 async-trait.workspace = true
 futures.workspace = true
@@ -37,8 +39,8 @@ rtdb-lang = { workspace = true, optional = true, features = ["eval"] }
 rtdb-plan.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-text.workspace = true
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["owned"] }
+rtdb-storage-encoding = { workspace = true, features = ["owned"] }
+rtdb-value.workspace = true
 
 [dev-dependencies]
 rtdb-sql-indexes = { path = ".", features = ["eval"] }

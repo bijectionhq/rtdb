@@ -403,7 +403,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     /// The next page of the hosted feed after `after`, as the adapter turns it into changes for its client.
     async fn hosted_changes(&self, defined: &Definitions, after: u64, scope: &ScopeFilter) -> Followed {
         use rtdb_storage_encoding::row_key::{row_prefix_range, split_key};
-        use rtdb_value::{ordered::StructFields, time::Interval, value::Value as Cell};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value as Cell}, rtdb_value::time::Interval};
 
         let selection = followed_place();
         let request = AdapterChangesRequest {

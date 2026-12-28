@@ -1,6 +1,6 @@
 //! The order of stored keys is SQL's order of the values, so a key range answers a comparison of SQL.
 //!
-//! `OrderKey::cmp` and `OrderKey::sql_cmp` (`rust/crates/value/src/order.rs`) compare two values of one family by the
+//! `OrderKey::cmp` and `OrderKey::sql_cmp` (`rust/crates/storage-encoding/src/order.rs`) compare two values of one family by the
 //! functions that `sql_order`, `float_sql_order` and `instant_sql_order` call here, and an index stores the same values as
 //! `Scalar`s (`rust/crates/format-keys/src/ordered_index_key.rs`).
 

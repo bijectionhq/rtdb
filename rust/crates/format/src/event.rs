@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 use arrow_array::{Array, BinaryArray, StructArray};
 use arrow_schema::{DataType, Field};
 use rtdb_budget::memory::MemoryBudget;
@@ -12,15 +12,16 @@ use rtdb_storage_encoding::{
     schema::{Schema, SchemaId},
     time::{EventHeader, EventOp, EventOrigin, EventPosition},
 };
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Result},
+    time::Interval,
+    timestamp::Timestamp,
+}, rtdb_storage_encoding::{
     id::TableRef,
     logical::LogicalType,
     ordered::StructFields,
-    time::Interval,
-    timestamp::Timestamp,
     value::Value,
-};
+}};
 
 pub use crate::batch::event_columns::{
     DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD,

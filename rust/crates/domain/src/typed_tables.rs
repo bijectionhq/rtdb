@@ -3,7 +3,7 @@
 //! A layer below the typed model reads these names from a stored page or a catalog entry, where it holds no definition.
 
 use rtdb_storage_encoding::key_id::UNITS;
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod declared_name;

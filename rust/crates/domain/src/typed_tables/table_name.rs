@@ -9,11 +9,11 @@
 use std::cmp::Ordering;
 
 use super::table_names;
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{lawful_keys::lawful_through, text_order::{text_order, texts_are_ordered, texts_compare_by_their_bytes, two_texts}};
+use {rtdb_value::lawful_keys::lawful_through, rtdb_scalar::text_order::{text_order, texts_are_ordered, texts_compare_by_their_bytes, two_texts}};
 #[cfg(verus_keep_ghost)]
 use vstd::{
     laws_cmp::{group_laws_cmp, obeys_cmp}, prelude::*,

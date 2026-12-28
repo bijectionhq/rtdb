@@ -33,7 +33,8 @@ use rtdb_typed_model::changes::{
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches, recorded_position};
 use {
     rtdb_storage_encoding::{id::Iid, time::NewestEvent, coord::{Cut as Basis, Version}},
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value},
     rtdb_budget::memory::MemoryBudget,
 };
 use tokio::time::Instant;
@@ -314,7 +315,7 @@ fn a_change_row_shows_no_image_of_a_row_expired_at_its_batch() {
     let id = EntityId::Integer(2);
     let put = |title: &str, expires: i64| StoredOperation::Put(StructFields::from([
         ("title".into(), Value::Utf8(title.into())),
-        ("_expires".into(), Value::instant(expires, rtdb_value::logical::TimeUnit::Microsecond, "UTC")),
+        ("_expires".into(), Value::instant(expires, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC")),
     ]));
     let event = |system_from: i64, operation| StoredEvent {
         position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(system_from),

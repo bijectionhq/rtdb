@@ -160,7 +160,7 @@ fn receipt_origins_have_one_encoding_and_cannot_be_replaced() -> Result<()> {
             repeated.extend_from_slice(&extra);
             assert!(super::outcome::receipt_of(&repeated).is_err());
         }
-        let (_, after) = rtdb_value::submessage::split(answer, 34).unwrap();
+        let (_, after) = rtdb_storage_encoding::submessage::split(answer, 34).unwrap();
         assert_eq!(after[0], 48);
         for marker in [0, 1, 2] {
             let mut flagged = expected.clone();

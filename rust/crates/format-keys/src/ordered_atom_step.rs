@@ -4,9 +4,9 @@
 
 use super::{family::Family, step};
 use rtdb_storage_encoding::index_key::{OrderedField, Scalar as KeyScalar, WideField};
-use rtdb_value::{ordered_hex::fixed as hex, record_field::fixed};
+use {rtdb_storage_encoding::ordered_hex::fixed as hex, rtdb_value::record_field::fixed};
 #[cfg(verus_keep_ghost)]
-use {rtdb_value::decimal_order::ten_to, vstd::{prelude::*, utf8::encode_utf8}};
+use {rtdb_scalar::decimal_order::ten_to, vstd::{prelude::*, utf8::encode_utf8}};
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

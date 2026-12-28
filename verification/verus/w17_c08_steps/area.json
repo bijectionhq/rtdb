@@ -4,7 +4,7 @@
     "rust/crates/adapter-api/src/typed/changes.rs",
     "rust/crates/adapter-feeds/src/read_tokens.rs",
     "rust/crates/typed-engine/src/filter/cells.rs",
-    "rust/crates/value/src/calendar.rs",
+    "rust/crates/storage-encoding/src/calendar.rs",
     "rust/crates/format/src/trie/memory.rs",
     "rust/crates/lang/src/functions/search.rs",
     "rust/crates/lang/src/functions/search/execution.rs"
@@ -45,24 +45,24 @@
     "proof::cells_step::is_settled": "rust/crates/typed-engine/src/filter/cells/cells_step.rs",
     "proof::cells_step::member_span": "rust/crates/typed-engine/src/filter/cells/cells_step.rs",
     "proof::cells_step::arrow_scale": "rust/crates/typed-engine/src/filter/cells/cells_step.rs",
-    "proof::calendar_step::sign_of": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::all_digits": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::all_zeros": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::is_year": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::number_of": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::signed_year": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::form_of": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::is_fraction": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::read_fraction": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::fraction_nanos": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::is_clock": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::clock_nanos": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::within_second": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::day_nanos": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::second_at": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::nano_at": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::epoch_second_at": "rust/crates/value/src/calendar/calendar_step.rs",
-    "proof::calendar_step::epoch_nanos_at": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::sign_of": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::all_digits": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::all_zeros": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::is_year": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::number_of": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::signed_year": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::form_of": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::is_fraction": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::read_fraction": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::fraction_nanos": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::is_clock": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::clock_nanos": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::within_second": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::day_nanos": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::second_at": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::nano_at": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::epoch_second_at": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
+    "proof::calendar_step::epoch_nanos_at": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
     "proof::memory_step::limits_stand": "rust/crates/format/src/trie/memory/memory_step.rs",
     "proof::memory_step::rows_held": "rust/crates/format/src/trie/memory/memory_step.rs",
     "proof::memory_step::holds_none": "rust/crates/format/src/trie/memory/memory_step.rs",
@@ -503,14 +503,14 @@
       "defect": "Reads a year before zero as one after it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "else if byte == 45 { Sign::Minus }",
           "replace": "else if byte == 45 { Sign::Unsigned }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "sign_of",
           "category": "postcondition not satisfied"
         }
@@ -520,14 +520,14 @@
       "defect": "Takes a letter for a digit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "bytes[next] < 48 || bytes[next] > 57",
           "replace": "bytes[next] < 48"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "all_digits",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -537,14 +537,14 @@
       "defect": "Takes any digits for zeros.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "        if bytes[next] != 48 {\n            return false;",
           "replace": "        if bytes[next] != 48 {\n            return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "all_zeros",
           "category": "postcondition not satisfied"
         }
@@ -554,14 +554,14 @@
       "defect": "Gives one year two spellings.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "Sign::Plus => 4 < digits && digits <= 10,",
           "replace": "Sign::Plus => 4 <= digits && digits <= 10,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "is_year",
           "category": "postcondition not satisfied"
         }
@@ -571,14 +571,14 @@
       "defect": "Forgets the digits that it read.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "    value\n}\n\n/// The year that a sign",
           "replace": "    0\n}\n\n/// The year that a sign"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "number_of",
           "category": "postcondition not satisfied"
         }
@@ -588,14 +588,14 @@
       "defect": "Reads each year as the year zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "<= 2_147_483_647 { Some(year as i32) }",
           "replace": "<= 2_147_483_647 { Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "signed_year",
           "category": "postcondition not satisfied"
         }
@@ -605,14 +605,14 @@
       "defect": "Writes a year before zero without its sign.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "        YearForm::BeforeZero\n",
           "replace": "        YearForm::Plain\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "form_of",
           "category": "postcondition not satisfied"
         }
@@ -620,21 +620,21 @@
     },
     "leading_zeroes_lose_their_places": {
       "defect": "The clock treats the significant digits as nanoseconds regardless of their width.",
-      "mutate": [{"file":"rust/crates/value/src/calendar/calendar_step.rs","find":"Some(fraction_nanos(number_of(digits), digits.len()) as u32)","replace":"Some(number_of(digits) as u32)"}],
-      "expect": [{"file":"rust/crates/value/src/calendar/calendar_step.rs","function":"read_fraction","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/calendar_step.rs","find":"Some(fraction_nanos(number_of(digits), digits.len()) as u32)","replace":"Some(number_of(digits) as u32)"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/calendar_step.rs","function":"read_fraction","category":"postcondition not satisfied"}]
     },
     "w17_c08_calendar_is_fraction": {
       "defect": "Takes letters for a fraction of a second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "    digits.len() <= 9 && all_digits(digits)\n",
           "replace": "    digits.len() <= 9\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "is_fraction",
           "category": "postcondition not satisfied"
         }
@@ -644,14 +644,14 @@
       "defect": "Reads milliseconds as microseconds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "        3 => number * 1_000_000,\n",
           "replace": "        3 => number * 1_000,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "fraction_nanos",
           "category": "postcondition not satisfied"
         }
@@ -661,14 +661,14 @@
       "defect": "Takes a leap second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "hour <= 23 && minute <= 59 && second <= 59",
           "replace": "hour <= 23 && minute <= 59 && second <= 60"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "is_clock",
           "category": "postcondition not satisfied"
         }
@@ -678,14 +678,14 @@
       "defect": "Drops the fraction of the second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": " as u64 * 1_000_000_000 + nanos",
           "replace": " as u64 * 1_000_000_000"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "clock_nanos",
           "category": "postcondition not satisfied"
         }
@@ -695,14 +695,14 @@
       "defect": "Takes a whole second for a part of one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "    nanos < 1_000_000_000\n",
           "replace": "    nanos <= 1_000_000_000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "within_second",
           "category": "postcondition not satisfied"
         }
@@ -712,14 +712,14 @@
       "defect": "Drops the part of the second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "second * 1_000_000_000 + nanos as u64",
           "replace": "second * 1_000_000_000"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "day_nanos",
           "category": "postcondition not satisfied"
         }
@@ -729,14 +729,14 @@
       "defect": "Tells the minute for the second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "(nano_of_day / 1_000_000_000) as u32",
           "replace": "(nano_of_day / 60_000_000_000) as u32"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "second_at",
           "category": "postcondition not satisfied"
         }
@@ -746,14 +746,14 @@
       "defect": "Drops the milliseconds of a reading.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "(nano_of_day % 1_000_000_000) as u32",
           "replace": "(nano_of_day % 1_000_000) as u32"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "nano_at",
           "category": "postcondition not satisfied"
         }
@@ -763,14 +763,14 @@
       "defect": "Tells each instant as the midnight before it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "    day * 86_400 + second as i64\n",
           "replace": "    day * 86_400\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "epoch_second_at",
           "category": "postcondition not satisfied"
         }
@@ -780,14 +780,14 @@
       "defect": "Drops the part of the second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "find": "second as i128 * 1_000_000_000 + nano as i128",
           "replace": "second as i128 * 1_000_000_000"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/calendar_step.rs",
           "function": "epoch_nanos_at",
           "category": "postcondition not satisfied"
         }

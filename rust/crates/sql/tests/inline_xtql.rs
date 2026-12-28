@@ -5,7 +5,7 @@ use rtdb_plan::{Dml, Relation, RelationNode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions, parse_syntax_in};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::value::Value as V};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -50,7 +50,7 @@ async fn group_by_test_vec_agg_keeps_empty_global_vector_and_null_elements() {
 fn xtql_vec_agg_metadata_is_nonnullable_and_does_not_invent_a_distinct_factory() {
     let context = context();
     let Statement::Query(relation) = prepare("XTQL $$(-> (rel [{:a 1}] [a]) (aggregate {:result (vec-agg a)}))$$", &context.catalog, &PrepareOptions::default()).unwrap().statement else { panic!("Expected query") };
-    assert_eq!(relation.schema().fields()[0].data_type, rtdb_value::logical::LogicalType::list(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64)));
+    assert_eq!(relation.schema().fields()[0].data_type, rtdb_storage_encoding::logical::LogicalType::list(rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64)));
     assert!(prepare("XTQL $$(-> (rel [{:a 1}] [a]) (aggregate {:result (vec-agg-distinct a)}))$$", &context.catalog, &PrepareOptions::default()).is_err());
 }
 

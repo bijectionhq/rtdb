@@ -10,9 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-index/verus", "rtdb-text/verus", "rtdb-text-epochs/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-domain/verus"]
+verus = ["rtdb-index/verus", "rtdb-text/verus", "rtdb-text-epochs/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-domain/verus"]
 
 [dependencies]
+rtdb-scalar.workspace = true
 bincode.workspace = true
 rtdb-domain.workspace = true
 rtdb-index.workspace = true

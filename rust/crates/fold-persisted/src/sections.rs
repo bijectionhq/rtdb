@@ -28,7 +28,7 @@ use prost::Message;
 use sections_step::{EntryGap, PinGap, Together};
 use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_storage_encoding::coord::Version;
-use rtdb_value::{error::{Anomaly, Result}, proto_field::FieldError, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::proto_field::FieldError};
 
 use crate::{
     proto,

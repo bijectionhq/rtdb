@@ -77,7 +77,7 @@ pub(crate) struct PreResolved {
 }
 
 impl PreResolved {
-    pub(crate) fn tables(&self) -> &[rtdb_value::id::TableRef] { self.append.tables() }
+    pub(crate) fn tables(&self) -> &[rtdb_storage_encoding::id::TableRef] { self.append.tables() }
 
     pub(crate) fn admission_bytes(&self, request: &GuardedWrite) -> Option<u64> {
         self.append.admission_bytes(request)
@@ -950,7 +950,7 @@ mod tests {
     use rtdb_tx::{decide::WriteContext, request::PublicationRequest, transact::{CatalogEffect, Decision, Declaration, Effects, Lookup,
         RowEffect, Window}};
     use rtdb_tx_contract::transaction_api::TIMED_TRANSACT;
-    use rtdb_value::id::{EntityId, TableRef};
+    use rtdb_storage_encoding::id::{EntityId, TableRef};
 
     use super::*;
 
@@ -1095,7 +1095,7 @@ mod tests {
 
     fn literal_put(key: u8, id: u8) -> GuardedWrite {
         use rtdb_tx::transact::{Cell, Row};
-        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
         GuardedWrite {
             then: Effects::rows(vec![RowEffect::Put {
@@ -1284,7 +1284,7 @@ mod tests {
 
     fn multi_row_put(key: u8, start_id: i64, count: usize, relative_valid: bool, extra_col_every_other: bool) -> GuardedWrite {
         use rtdb_tx::transact::{Cell, Row};
-        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
         let valid = if relative_valid {
             Some(rtdb_tx_contract::valid_time::ValidTime::new(

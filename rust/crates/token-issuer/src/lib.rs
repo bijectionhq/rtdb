@@ -525,7 +525,7 @@ mod tests {
     async fn a_derived_read_token_refuses_tampering_and_a_foreign_database() {
         use rtdb_index::{section::{ContributorDigest, SectionKey, WideSummary}, total::Overflow};
         use rtdb_index_witness::witness::{DerivedFootprint, TotalWitness};
-        use {rtdb_storage_encoding::{coord::TimedCut, index_key::{ordered_component, prefix_range}}, rtdb_value::id::TableRef, rtdb_domain::scope::ScopeFilter};
+        use {rtdb_storage_encoding::{coord::TimedCut, index_key::{ordered_component, prefix_range}}, rtdb_storage_encoding::id::TableRef, rtdb_domain::scope::ScopeFilter};
 
         let database = Uuid::from_u128(42);
         let kms = service().await;

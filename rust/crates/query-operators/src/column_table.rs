@@ -21,7 +21,7 @@ use rtdb_columnar::{
     BatchWork, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, gather_list_pages,
     retain_list_spans,
 };
-use rtdb_value::{error::Result, logical::LogicalType};
+use {rtdb_value::error::Result, rtdb_storage_encoding::logical::LogicalType};
 
 use crate::{expression_execution::ExpressionExecution, invalid, single_batch};
 

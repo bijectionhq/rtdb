@@ -620,7 +620,7 @@ mod tests {
 
     fn put_row(id: i64) -> rtdb_tx::transact::GuardedWrite {
         use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
-        use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+        use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
         GuardedWrite {
             adapter: None,
             request_digest: None,

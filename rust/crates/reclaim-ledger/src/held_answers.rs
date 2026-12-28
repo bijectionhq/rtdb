@@ -67,7 +67,7 @@ fn witness_usable(position: u64, floor: u64, found: bool) -> bool {
 /// The cut that a listed name writes before its first slash.
 fn listed_cut(name: &str) -> Option<u64> {
     let end = held_answers_step::cut_end(name.as_bytes())?;
-    rtdb_value::ordered_hex::parse_u64_hex16(name.get(..end)?)
+    rtdb_storage_encoding::ordered_hex::parse_u64_hex16(name.get(..end)?)
 }
 
 /// A database's read witnesses, in ephemeral custody. It holds no durable write: the floor it is judged at is raised by

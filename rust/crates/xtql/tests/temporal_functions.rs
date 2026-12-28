@@ -3,7 +3,7 @@ mod common;
 use std::collections::BTreeSet;
 use common::evaluate_async;
 use rtdb_plan::{Catalog,QualifiedTable,RelationNode,Statement,TableBinding};
-use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, error::Result, value::Value as V};
+use {rtdb_storage_encoding::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, value::Value as V}, rtdb_value::error::Result};
 use rtdb_xtql::{CompileOptions};
 
 struct Empty;
@@ -87,7 +87,7 @@ fn xtql_temporal_fields_keep_case_and_literal_requirements() {
 async fn xtql_clock_uses_the_exact_execution_instant() {
     let Statement::Query(relation) = compile("(-> (rel [{}] []) (return {:v (current-timestamp 9)}))",&Empty,&CompileOptions::default()).unwrap().statement else { panic!() };
     let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
-    let env = common::TestEnv::utc().with_instant(rtdb_value::instant_text::Instant::new(0,999).unwrap());
+    let env = common::TestEnv::utc().with_instant(rtdb_storage_encoding::instant_text::Instant::new(0,999).unwrap());
     assert_eq!(evaluate_async(&expressions[0].expr,input.schema(),&[],&env.eval()).await.unwrap(),V::instant(999, U::Nanosecond, "UTC"));
 }
 

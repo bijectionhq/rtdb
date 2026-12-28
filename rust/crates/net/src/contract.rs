@@ -35,7 +35,7 @@ fn short_writes_resume_at_the_first_unwritten_byte() {
 
 #[tokio::test]
 async fn stated_frames_preserve_every_room_and_leave_the_following_frame() {
-    use rtdb_value::stated::FIRST_ROOM;
+    use rtdb_storage_encoding::stated::FIRST_ROOM;
     use std::io::ErrorKind;
 
     let len = 2 * FIRST_ROOM + 1;

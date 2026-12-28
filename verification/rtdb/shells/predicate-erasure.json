@@ -57,7 +57,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/id/entity.rs"
+        "rust/crates/storage-encoding/src/id/entity.rs"
       ],
       "require": {
         "typed endpoints must have the same variant": "if !start\\.is_of_type\\(end\\) \\{ return Err\\(RangeFault::TwoTypes\\); \\}"

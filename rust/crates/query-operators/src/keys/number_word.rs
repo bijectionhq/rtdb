@@ -6,7 +6,7 @@
 //! second zero or a second NaN. Verus area `equal_keys`.
 //!
 //! An unsigned integer above `i64` and a decimal come as the double nearest to their value. Trusted: that rounding
-//! (`as f64`, `rtdb_value::decimal_float`) reads only the value, so two decimals of one value at two scales give one
+//! (`as f64`, `rtdb_storage_encoding::decimal_float`) reads only the value, so two decimals of one value at two scales give one
 //! double, and it gives the double itself where the value is one.
 
 #![allow(unexpected_cfgs)]

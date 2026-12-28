@@ -1,8 +1,8 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_pg_codec::{CellEncoder, Format, SessionEnvironment, decode, encode, encode_value, read_text};
-use rtdb_value::pg_type::PgType;
-use rtdb_value::{logical::TimeUnit, value::Value};
+use rtdb_storage_encoding::pg_type::PgType;
+use rtdb_storage_encoding::{logical::TimeUnit, value::Value};
 
 fn output(ty: PgType, format: Format, value: &Value) -> Vec<u8> { encode_value(ty, format, value, &SessionEnvironment::default()).unwrap() }
 
@@ -32,7 +32,7 @@ fn numeric_base_10000_matches_pinned_numeric_bin_including_negative_zero_sign() 
         assert_eq!(output(PgType::Numeric, Format::Binary, &value), expected, "{text}");
         let decoded = decode(PgType::Numeric, Format::Binary, &expected, &MemoryBudget::new(1 << 20)).unwrap();
         let (Value::Decimal(value), Value::Decimal(decoded)) = (&value, decoded.value()) else { panic!("decimal values") };
-        let decimal = |value: &rtdb_value::decimal_text::DecimalValue| {
+        let decimal = |value: &rtdb_storage_encoding::decimal_text::DecimalValue| {
             bigdecimal::BigDecimal::new(num_bigint::BigInt::from_signed_bytes_be(&value.unscaled), i64::from(value.scale))
         };
         assert_eq!(decimal(value), decimal(decoded), "{text}");
@@ -182,23 +182,23 @@ fn local_time_date_only_timestamps_and_region_offsets_follow_sql_timestamp_parse
 
 #[test]
 fn protocol_calendar_values_cover_wide_dates_and_future_region_rules() {
-    let day = rtdb_value::calendar::CivilDate::from_ymd(280_000,7,1).unwrap().epoch_day();
+    let day = rtdb_storage_encoding::calendar::CivilDate::from_ymd(280_000,7,1).unwrap().epoch_day();
     let value = read_text(1184,"280000-07-01T00:00[Europe/Paris]").unwrap();
     assert_eq!(value,Value::instant(day * 86_400_000_000 - 7_200_000_000, TimeUnit::Microsecond, "Europe/Paris"));
     assert_eq!(output(PgType::TimestampTz,Format::Text,&value),b"+280000-07-01 00:00:00+02:00");
     for days in [i32::MIN,i32::MAX] {
-        let text = rtdb_value::calendar::CivilDate::from_epoch_day(i64::from(days)).unwrap().to_string();
+        let text = rtdb_storage_encoding::calendar::CivilDate::from_epoch_day(i64::from(days)).unwrap().to_string();
         assert_eq!(output(PgType::Date,Format::Text,&Value::DateDay(days)),text.as_bytes());
         assert_eq!(read_text(1082,&text).unwrap(),Value::DateDay(days));
     }
-    let date = rtdb_value::calendar::CivilDate::from_ymd(999_999_999,1,1).unwrap();
+    let date = rtdb_storage_encoding::calendar::CivilDate::from_ymd(999_999_999,1,1).unwrap();
     let mut value = read_text(1082,&date.to_string()).unwrap();
-    assert_eq!(value,Value::calendar_date(date,rtdb_value::calendar::DateUnit::Day));
+    assert_eq!(value,Value::calendar_date(date,rtdb_storage_encoding::calendar::DateUnit::Day));
     assert!(encode_value(PgType::Date,Format::Text,&value,&SessionEnvironment::default()).is_err());
     let error = rtdb_columnar::admit_execution_value(&mut value).unwrap_err();
     assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
     assert_eq!(error.code.name, "rtdb.value/date-out-of-range");
-    assert_eq!(value,Value::calendar_date(date,rtdb_value::calendar::DateUnit::Day));
+    assert_eq!(value,Value::calendar_date(date,rtdb_storage_encoding::calendar::DateUnit::Day));
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn cell_encoder_streams_primitives_and_nulls_without_fallback_duplication() {
     let memory = MemoryBudget::new(1 << 20);
     let env = SessionEnvironment::default();
     let values = [Value::I64(42), Value::Null];
-    let logical = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64).maybe();
+    let logical = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64).maybe();
     let field = rtdb_columnar::to_field("n", &logical).unwrap();
     let array = rtdb_columnar::copy_array(&logical, &values).unwrap();
     let encoder = CellEncoder::new(PgType::Int8, Format::Text, &logical, &env);
@@ -293,7 +293,7 @@ fn malformed_arrays_and_unbounded_interval_exponents_are_rejected() {
 
 #[test]
 fn uuid_columns_use_the_pg_uuid_type_with_hyphenated_lowercase_text_and_raw_binary() {
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
     let bytes = [0x9f, 0x8e, 0x7d, 0x6c, 0x5b, 0x4a, 0x39, 0x28, 0x17, 0x06, 0xf5, 0xe4, 0xd3, 0xc2, 0xb1, 0xa0];
     let ty = PgType::from_logical(&LogicalType::Scalar(ScalarType::Uuid)).unwrap();
     assert_eq!(ty, PgType::Uuid);
@@ -313,7 +313,7 @@ fn uuid_columns_use_the_pg_uuid_type_with_hyphenated_lowercase_text_and_raw_bina
 
 #[test]
 fn fixed_size_binary_columns_are_bytea_with_lowercase_hex_text_and_raw_binary() {
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
     let ty = PgType::from_logical(&LogicalType::Scalar(ScalarType::FixedSizeBinary(4))).unwrap();
     assert_eq!(ty, PgType::Bytes);
     assert_eq!(ty.descriptor().oid, 17);

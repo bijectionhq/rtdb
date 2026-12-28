@@ -21,7 +21,7 @@ use rtdb_tx_contract::identity::TxKey;
 use rtdb_storage_encoding::coord::{SpeculativeGeneration, TimedCut as Cut};
 use rtdb_value::error::Result;
 use rtdb_storage_encoding::id::{Iid, Place};
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 use kept_run::KeptRun;
 use window_step::window_verdict;
@@ -279,7 +279,12 @@ mod tests {
     };
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_unit_store::cache::BufferPool;
-    use {rtdb_storage_encoding::{coord::{Cut as Basis, SpaceId}, id::PlacementClass, position::{TransactionKey, TxId}, time::EventPosition}, rtdb_value::{id::EntityId, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
+    use {
+        rtdb_storage_encoding::{coord::{Cut as Basis, SpaceId}, id::PlacementClass, position::{TransactionKey, TxId}, time::EventPosition},
+        rtdb_storage_encoding::{id::EntityId, ordered::StructFields, value::Value},
+        rtdb_value::{time::Interval, timestamp::Timestamp},
+        rtdb_domain::retry_identity::RetryIdentity,
+    };
 
     fn docs_table() -> TableRef {
         TableRef::new("public", "docs")

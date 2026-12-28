@@ -18,11 +18,10 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use bijection_object_store::{Bucket, Condition, RegisterError};
 use rtdb_crypto::cbor::{Reader, Writer};
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Result},
-    ordered_hex::hex_bytes,
     timestamp::Timestamp,
-};
+}, rtdb_storage_encoding::ordered_hex::hex_bytes};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 

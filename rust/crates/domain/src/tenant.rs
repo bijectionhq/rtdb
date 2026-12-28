@@ -21,12 +21,13 @@ use tenant_step as step;
 pub(crate) use tenant_step::{PROVENANCE_VERSION, position_stands, recordable};
 
 use rtdb_storage_encoding::hashing::Hashing;
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
     framing::Framing,
+}, rtdb_storage_encoding::{
     ordered_hex::hex_bytes,
     uri::UriParts,
-};
+}};
 
 pub const INVALID_TENANT_SELECTOR: Code = Code::new(
     "rtdb.value/tenant-selector", Kind::Incorrect(IncorrectKind::Invalid),

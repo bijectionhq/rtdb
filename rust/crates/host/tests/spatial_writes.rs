@@ -10,7 +10,7 @@ use rtdb_session::node_runtime::NodeServices;
 use rtdb_session::session::{AccessSettings, AutonomousTxOptions, ReadWriteSettings, Session, TransactionSettings};
 use rtdb_tx_contract::values::{SqlArguments, TxOp};
 use rtdb_tx::transact::{CatalogEffect, Declaration, SideIndexDeclaration};
-use rtdb_value::{error::Result, id::TableRef, ordered::StructFields, value::Value};
+use {rtdb_value::error::Result, rtdb_storage_encoding::{id::TableRef, ordered::StructFields, value::Value}};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -227,7 +227,7 @@ async fn spatial_reads_seek_compacted_and_live_postings_with_any_subset_of_decla
     ]).await;
     assert_eq!(ids(session.query_sql(filtered, args()).await.unwrap()).await, [3]);
     assert_eq!(read(&mut session, &format!("{select} AND district = 'b'")).await, [1, 2]);
-    placed.delete("rtdb", "areas", vec![rtdb_value::id::EntityId::Integer(2)], None).await;
+    placed.delete("rtdb", "areas", vec![rtdb_storage_encoding::id::EntityId::Integer(2)], None).await;
     assert_eq!(read(&mut session, &select).await, [1, 3]);
     let history = format!("SELECT DISTINCT _id FROM areas FOR ALL SYSTEM_TIME WHERE {met} AND band = 1");
     assert_eq!(read(&mut session, &history).await, [1]);

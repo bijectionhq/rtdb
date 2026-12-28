@@ -1,11 +1,11 @@
 use rtdb_value::error::public;
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtdb_format::bloom::{BloomFilter, hashes};
 use rtdb_format::metadata::{LeafColumns, MetadataFile, MetadataNode};
-use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_value::timestamp::Timestamp};
 
 #[test]
 fn bloom_matches_portable_roaring_without_run_containers() {
@@ -56,7 +56,7 @@ fn imported_metadata_rewrites_raw_decimal_cells_without_declared_precision_valid
     for precision in [-1, 1, 256, i32::MAX] {
         let mut columns = columns();
         let Value::Struct(column) = &mut columns[0] else { panic!("Expected column metadata") };
-        column.insert("decimal-value".into(), Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(123i128.to_be_bytes().to_vec(), precision, i32::MAX, 128).unwrap()));
+        column.insert("decimal-value".into(), Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(123i128.to_be_bytes().to_vec(), precision, i32::MAX, 128).unwrap()));
         let original = MetadataFile::from_nodes(vec![MetadataNode::Leaf { data_page_index: 0, columns: LeafColumns::new(columns) }], false).unwrap();
         let bytes = original.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let loaded = MetadataFile::read(bytes.clone().into()).unwrap();

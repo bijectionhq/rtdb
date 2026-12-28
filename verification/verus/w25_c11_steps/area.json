@@ -6,7 +6,7 @@
     "rust/crates/host/src/local_listener.rs",
     "rust/crates/query/src/index_source/range_scan.rs",
     "rust/crates/scalar/src/ordered_hex.rs",
-    "rust/crates/value/src/ordered_hex.rs",
+    "rust/crates/storage-encoding/src/ordered_hex.rs",
     "rust/crates/adapter-services/src/protocol/renewed.rs"
   ],
   "flags": [

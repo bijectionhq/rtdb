@@ -3,7 +3,7 @@ use rtdb_budget::memory::MemoryBudget;
 
 use std::sync::Arc;
 use rtdb_query_operators::RuntimeSchema;
-use rtdb_value::{error::Result, logical::LogicalType, value::Value};
+use {rtdb_value::error::Result, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 use crate::{QueryContext, invalid};
 use rtdb_query_operators::expression_execution::{ExpressionExecution, OuterInput, OuterRows};
 use rtdb_eval::parameters::{ArrowBinding, OverlayValue, ParameterTypes};
@@ -247,7 +247,7 @@ impl Execution {
 
 /// Whether a leg of a type is a list, a set or a list of a fixed size.
 fn is_list(leg: &LogicalType) -> bool {
-    use rtdb_value::logical::ListKind;
+    use rtdb_storage_encoding::logical::ListKind;
     matches!(leg.unencoded(), LogicalType::List { kind: ListKind::List | ListKind::Set | ListKind::FixedSizeList(_), .. })
 }
 
@@ -270,7 +270,7 @@ mod apply_argument_tests {
     use arrow_array::{Int64Array, RecordBatch};
     use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
     use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     fn execution() -> Execution {
         let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);

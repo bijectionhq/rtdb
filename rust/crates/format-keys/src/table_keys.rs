@@ -3,12 +3,13 @@
 use std::{fmt, str::FromStr};
 
 use rtdb_storage_encoding::coord::Version;
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     calendar::CivilDate,
-    error::{Anomaly, Result},
     ordered_hex::invalid_storage_key,
+}, rtdb_value::{
+    error::{Anomaly, Result},
     timestamp::Timestamp,
-};
+}};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -446,7 +447,7 @@ impl FromStr for TrieKey {
 
 #[cfg(test)]
 mod catalog_retirement_tests {
-    use rtdb_value::ordered_hex::lex_hex;
+    use rtdb_storage_encoding::ordered_hex::lex_hex;
 
     use super::*;
 

@@ -7,7 +7,7 @@ use crate::alike::{compared, number, one_key_comes_first, settled, told};
 use crate::decimal_laws::{the_order_is_mirrored, the_order_is_transitive};
 use crate::decimal_order::decimal_order;
 use crate::field::{Key, code, key_before, keys_split, split_extends, tag};
-use crate::index_value::{float_word, value_key};
+use crate::index_value::{IndexValue, float_word, value_key};
 use crate::lex;
 use crate::model::Value;
 use crate::value::key_with;

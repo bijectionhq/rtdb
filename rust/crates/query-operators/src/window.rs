@@ -3,7 +3,7 @@ use std::{collections::VecDeque, ops::Range, sync::Arc};
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Binder, ColumnId, Schema, SortExpr, WindowExpr, WindowFunction};
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
+use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::error::Result};
 use crate::{invalid, sort::{BatchSort, SortWork}};
 use crate::keys::{BatchKeyIndex, KeyColumns, KeyWork};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, poll_nested_batch};

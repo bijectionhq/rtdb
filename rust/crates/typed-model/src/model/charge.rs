@@ -8,24 +8,18 @@ use crate::seen::Seen;
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::index_key::ordered_spec;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{byte_order_keys::{byte_strings_are_ordered, byte_strings_compare_lexicographically, two_byte_strings}, comparison::same};
+use rtdb_scalar::{byte_order_keys::{byte_strings_are_ordered, byte_strings_compare_lexicographically, two_byte_strings}, comparison::same};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The payloads of fixed width.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const BOOL: usize = 1;
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const WORD: usize = 8;
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const POINT: usize = 16;
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const DECIMAL: usize = 17;
+use rtdb_value::model::charge::plus;
+#[cfg(test)]
+use rtdb_value::model::charge::{named, vector};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::model::charge::capped;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(crate) open spec fn capped(sum: int) -> usize { if sum <= usize::MAX { sum as usize } else { usize::MAX } }
-
 /// The row charge adds the two terminator bytes separately.
 // lean-link: change_posting = RTDB.Core.ChangePosting.prefixBytes
 pub open spec fn prefix_spec(bytes: Seq<u8>) -> int { ordered_spec(bytes).len() as int - 2 }
@@ -39,18 +33,6 @@ pub(crate) open spec fn distinct_len(units: Seq<&[u8]>, n: int) -> nat
 {
     if n <= 0 { 0 } else { distinct_len(units, n - 1) + if repeated(units, n - 1) { 0 } else { units[n - 1]@.len() } }
 }
-}
-
-/// `sum` and one more part.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == capped(sum + part),
-    forall|whole: int| whole >= 0 && sum == #[trigger] capped(whole) ==> out == capped(whole + part),
-))]
-pub(crate) fn plus(sum: usize, part: usize) -> usize {
-    match sum.checked_add(part) {
-        Some(sum) => sum,
-        None => usize::MAX,
-    }
 }
 
 /// Encoded bytes before the tuple terminator.
@@ -95,19 +77,6 @@ pub(crate) fn row(place: usize, id: usize, units: usize, expires: bool, columns:
     let key = plus(plus(place, id), 2);
     let times = if expires { 24 } else { 16 };
     plus(plus(plus(key, units), times), columns)
-}
-
-/// `sum` and a column that is no null, with its name.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == capped(sum + name + value)))]
-pub(crate) fn named(sum: usize, name: usize, value: usize) -> usize { plus(plus(sum, name), value) }
-
-/// A vector of `dims` floats.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == capped(4 * dims)))]
-pub(crate) fn vector(dims: usize) -> usize {
-    match dims.checked_mul(4) {
-        Some(bytes) => bytes,
-        None => usize::MAX,
-    }
 }
 
 /// How many units are compared one by one. A greater set is ordered first.

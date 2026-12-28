@@ -6,10 +6,14 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{flat_truth, order::OrderKey, scalar_order, truth::Order};
+use {
+    rtdb_storage_encoding::{flat_truth, order::OrderKey},
+    rtdb_value::scalar_order,
+    rtdb_scalar::truth::Order,
+};
 use std::borrow::Cow;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{flat_truth::{Flat, compares}, truth::Relation};
+use {rtdb_storage_encoding::flat_truth::{Flat, compares}, rtdb_scalar::truth::Relation};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 

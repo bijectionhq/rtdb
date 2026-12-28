@@ -13,7 +13,7 @@ use std::cmp::Ordering;
 use rtdb_storage_encoding::index_key::KeySpan;
 use rtdb_value::lex_native;
 #[cfg(verus_keep_ghost)]
-use {rtdb_storage_encoding::index_key::{ends_above, lies_in}, rtdb_value::lex::{before, order, transitive}};
+use {rtdb_storage_encoding::index_key::{ends_above, lies_in}, rtdb_scalar::lex::{before, order, transitive}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

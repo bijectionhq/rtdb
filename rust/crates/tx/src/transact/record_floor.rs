@@ -10,7 +10,7 @@ mod record_floor_step;
 use arrow_array::{Array, GenericByteArray, RecordBatch, StructArray, cast::AsArray, types::ByteArrayType};
 use arrow_buffer::ArrowNativeType;
 use arrow_schema::DataType;
-use rtdb_value::{byte_sum::ByteSum, id::TableRef};
+use rtdb_storage_encoding::{byte_sum::ByteSum, id::TableRef};
 
 /// The fewest bytes that the puts of `page`, one for each struct in its column `doc`, take in a record.
 pub fn least_put_bytes(table: &TableRef, page: &RecordBatch) -> usize {
@@ -39,7 +39,7 @@ mod tests {
     use arrow_array::{ArrayRef, Int64Array, StringArray};
     use arrow_schema::Field;
     use prost::Message;
-    use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+    use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
     use super::*;
     use crate::record_effect::Effect;

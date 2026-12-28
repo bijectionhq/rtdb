@@ -9,7 +9,7 @@ use std::{collections::BTreeSet, sync::atomic::Ordering};
 use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_value::{error::AnomalyCategory, id::{EntityId, TableRef}, ordered::StructFields, value::Value};
+use {rtdb_value::error::AnomalyCategory, rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}};
 use sha2::{Digest, Sha256};
 
 use super::*;
@@ -1106,7 +1106,7 @@ async fn only_a_log_that_has_ended_opens_the_last_receipt_directory() {
 async fn point_reads_skip_disjoint_prefixes_and_sealed_absences_inside_the_prefix() {
     use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
-    use rtdb_value::id::EntityId;
+    use rtdb_storage_encoding::id::EntityId;
     use std::collections::BTreeSet;
 
     let cell = Cell::new();
@@ -4025,7 +4025,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
 #[tokio::test]
 async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_planned() {
     use rtdb_fold_persisted::census::Totals;
-    use rtdb_value::canonical_size::document_bytes;
+    use rtdb_storage_encoding::canonical_size::document_bytes;
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -6102,7 +6102,7 @@ async fn a_childs_own_root_retires_the_root_it_was_born_on() {
 async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages() {
     use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::ReadKey;
-    use rtdb_value::id::EntityId;
+    use rtdb_storage_encoding::id::EntityId;
     use std::collections::BTreeSet;
 
     let cell = Cell::new();

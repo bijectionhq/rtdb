@@ -1,14 +1,14 @@
 {
   "summary": "The order of two keys by their families and then within a family, wherever no decimal, float, URI or collection decides. Exchanging the keys reverses the answer, two byte buffers of one family tie exactly when their bytes are the same, and it is stated which pairs are left to OrderKey::cmp. The order of those pairs is not proved here.",
   "caller_sources": [
-    "rust/crates/value/src/order.rs"
+    "rust/crates/storage-encoding/src/order.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::settled::bytes": "rust/crates/value/src/order/settled.rs",
-    "proof::settled::settled": "rust/crates/value/src/order/settled.rs",
+    "proof::settled::bytes": "rust/crates/storage-encoding/src/order/settled.rs",
+    "proof::settled::settled": "rust/crates/storage-encoding/src/order/settled.rs",
     "proof::laws::what_is_left": "verification/verus/settled_keys/laws.rs",
     "proof::laws::an_exchange_reverses": "verification/verus/settled_keys/laws.rs",
     "proof::laws::a_tie_has_the_same_bytes": "verification/verus/settled_keys/laws.rs"
@@ -18,14 +18,14 @@
       "defect": "Two byte strings always tie.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "lex_native::compare(left, right)",
           "replace": "lex_native::compare(left, left)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }
@@ -35,14 +35,14 @@
       "defect": "Two families that differ are left to the comparison within one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "    if ranked.is_some() {\n        return ranked;\n    }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -52,14 +52,14 @@
       "defect": "Integers order downwards.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "=> scalar_order::integers(*a, *b),",
           "replace": "=> scalar_order::integers(*b, *a),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -69,14 +69,14 @@
       "defect": "An instant beside a day answers as the day beside the instant.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "=> scalar_order::reversed(day_instant(*day, *instant)),",
           "replace": "=> day_instant(*day, *instant),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -86,14 +86,14 @@
       "defect": "Two intervals of the same months and days tie.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "                scalar_order::integers(*na as i128, *nb as i128),",
           "replace": "                scalar_order::integers(0, 0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -103,14 +103,14 @@
       "defect": "Two UUIDs get no answer.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "        (OrderKey::Uuid(a), OrderKey::Uuid(b)) => bytes(a.as_slice(), b.as_slice()),\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -120,14 +120,14 @@
       "defect": "Two ranges with one start tie.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "            scalar_order::integers(*ua as i128, *ub as i128),",
           "replace": "            scalar_order::integers(0, 0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -137,12 +137,12 @@
       "defect": "The rule gives two object ids no answer.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "        (OrderKey::Oid(a), OrderKey::Oid(b)) => Some(int_order(a as int, b as int)),\n",
           "replace": ""
         },
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "        (OrderKey::Oid(a), OrderKey::Oid(b)) => scalar_order::integers(*a as i128, *b as i128),\n",
           "replace": ""
         }
@@ -159,12 +159,12 @@
       "defect": "The rule gives a day and an instant one order both ways.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "Some(reverse_order(day_order(day, instant)))",
           "replace": "Some(day_order(day, instant))"
         },
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "=> scalar_order::reversed(day_instant(*day, *instant)),",
           "replace": "=> day_instant(*day, *instant),"
         }
@@ -181,12 +181,12 @@
       "defect": "The rule lets any two binary values tie.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "(OrderKey::Binary(a), OrderKey::Binary(b)) => Some(bytes_order(a@, b@)),",
           "replace": "(OrderKey::Binary(a), OrderKey::Binary(b)) => Some(Order::Equal),"
         },
         {
-          "file": "rust/crates/value/src/order/settled.rs",
+          "file": "rust/crates/storage-encoding/src/order/settled.rs",
           "find": "(OrderKey::Binary(a), OrderKey::Binary(b)) => bytes(bytes_of(a), bytes_of(b)),",
           "replace": "(OrderKey::Binary(_), OrderKey::Binary(_)) => Order::Equal,"
         }

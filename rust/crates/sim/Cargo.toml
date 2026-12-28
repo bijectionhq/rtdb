@@ -19,7 +19,7 @@ rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-embedded = { workspace = true, features = ["sim"] }
 rtdb-typed-model.workspace = true
-rtdb-storage-encoding.workspace = true
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 
@@ -43,7 +43,7 @@ rtdb-session.workspace = true
 rtdb-store.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-embedded = { workspace = true, features = ["test-support"] }
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "test-util"] }

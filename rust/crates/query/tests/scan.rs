@@ -4,7 +4,7 @@ mod support;
 
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_store::ObjectRead;
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -24,7 +24,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_storage_encoding::{coord::Version, position::{TransactionKey, TxId}, id::Iid};
-use rtdb_value::{id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_value::{time::Interval, error::Result, timestamp::Timestamp}};
 use tokio_util::sync::CancellationToken;
 
 /// `context`'s statement rebuilt over the same catalog, memory, clock and options, traced by `tracer`.
@@ -1438,7 +1438,7 @@ async fn sql_scans_and_point_reads_serve_offloaded_cold_parquet_manifests_and_pr
     use rtdb_catalog::{ColdArchiveRoot, ColdManifest, ColdRunEntry, put_cold_manifest};
     use rtdb_format::PARQUET_FILE;
     use rtdb_format::parquet::{ParquetWriteOptions, write_parquet_pages};
-    use rtdb_value::calendar::CivilDate;
+    use rtdb_storage_encoding::calendar::CivilDate;
 
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27);

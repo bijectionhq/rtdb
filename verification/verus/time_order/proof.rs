@@ -1,5 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_scalar;
+extern crate self as rtdb_value;
+
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 mod truth;
 #[path = "../../../rust/crates/scalar/src/float_bits.rs"]
@@ -8,11 +11,11 @@ mod float_bits;
 mod scalar_order;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
-#[path = "../../../rust/crates/value/src/instant_text/instant.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/instant_text/instant.rs"]
 mod instant;
-#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/time_unit.rs"]
 mod time_unit;
-#[path = "../../../rust/crates/value/src/order/local_time.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/local_time.rs"]
 mod local_time;
 mod instant_text { pub use crate::instant::Instant; }
 

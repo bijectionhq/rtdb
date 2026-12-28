@@ -9,13 +9,13 @@
 
 use std::ops::Range;
 
-use rtdb_value::field::{self, Misfit};
+use rtdb_storage_encoding::field::{self, Misfit};
 
 use super::message_frame::MessageFrame;
 #[cfg(verus_keep_ghost)]
 use {
     super::message_frame::{least_multiple, prefix_of},
-    rtdb_value::field::{a_part_is_taken, a_take_splits, bytes32, number32, numbers_have_one_form, taken},
+    rtdb_storage_encoding::field::{a_part_is_taken, a_take_splits, bytes32, number32, numbers_have_one_form, taken},
     vstd::{prelude::*, std_specs::num::next_multiple_of},
 };
 

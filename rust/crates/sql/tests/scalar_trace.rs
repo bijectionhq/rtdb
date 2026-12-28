@@ -9,7 +9,7 @@ use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, PreparedStatement, R
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, PreparedQuery, QueryContext, QueryHost, QueryOptions, ReadSettings};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, errors::OVERFLOW_ERROR, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::Result, errors::OVERFLOW_ERROR, timestamp::Timestamp}, rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Copy, Debug)]

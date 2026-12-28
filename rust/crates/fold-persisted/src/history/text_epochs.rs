@@ -8,7 +8,7 @@ use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LedgerBoundary, LedgerT
 use rtdb_index::{projection::VersionId, section::SectionKey};
 use rtdb_text_epochs::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas, SourceErase, changed_rows};
 use rtdb_storage_encoding::{coord::{TimedCut, Version}, id::Iid, keyed_index::{Noted, list_under, relist, renote}, schema::{Schema, SchemaId}};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use super::{DbHead, named_cut::{decided_over, goes_on}};
 #[cfg(test)]

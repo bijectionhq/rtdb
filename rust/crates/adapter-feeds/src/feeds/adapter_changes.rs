@@ -47,7 +47,10 @@ use adapter_changes_w33_step as erase_step;
 use adapter_changes_w40_step as owner_step;
 use super::window_events::oldest_first;
 use {
-    rtdb_domain::scope::{ScopeFilter, RowAccess}, rtdb_storage_encoding::{id::Iid, row_key::{row_prefix_range, row_prefixes, row_key, split_key}, coord::Cut as Basis}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value},
+    rtdb_domain::scope::{ScopeFilter, RowAccess},
+    rtdb_storage_encoding::{id::Iid, row_key::{row_prefix_range, row_prefixes, row_key, split_key}, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::TableRef, ordered::StructFields, value::Value},
 };
 
 #[path = "change_policy.rs"]
@@ -2443,7 +2446,7 @@ fn readable_at(head: &CapturedHead, table: &TableRef, event: &StoredEvent, time:
     matches!(event.operation, StoredOperation::Put(_)) && scope.access().is_allowed()
 }
 
-fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<u64> {
+fn written(cells: &rtdb_storage_encoding::ordered::StructFields<Value>) -> Option<u64> {
     super::adapter_read::written(cells).map(Basis::position)
 }
 
@@ -2600,7 +2603,7 @@ mod tests {
     use super::*;
     use rtdb_keys::lineage::LineageKeys;
     use rtdb_storage_encoding::{id::{KEY_PREFIX_COLUMN, PlacementClass, RowIids}, row_key::row_key};
-    use rtdb_value::id::EntityId;
+    use rtdb_storage_encoding::id::EntityId;
 
     #[test]
     fn retained_images_charge_only_selected_payloads_before_copying() {
@@ -2784,7 +2787,7 @@ mod tests {
                 Some(score) => batch.put_byte_key(table.clone(), StructFields::from([
                     ("_id".into(), Value::Binary(key.clone())), ("score".into(), Value::I64(score)),
                 ]), valid).unwrap(),
-                None => batch.delete(table.clone(), &rtdb_value::id::EntityId::Binary(key.clone()), valid).unwrap(),
+                None => batch.delete(table.clone(), &rtdb_storage_encoding::id::EntityId::Binary(key.clone()), valid).unwrap(),
             }
             last = batch.last_buffered_event(&table);
             rows.apply(&batch.stage().unwrap()).unwrap();
@@ -2961,7 +2964,7 @@ mod tests {
             ]), Interval::ALL).unwrap();
             put(b'z');
             if delete {
-                batch.delete(table.clone(), &rtdb_value::id::EntityId::Binary(row_key(b"queue", &[id])), Interval::ALL).unwrap();
+                batch.delete(table.clone(), &rtdb_storage_encoding::id::EntityId::Binary(row_key(b"queue", &[id])), Interval::ALL).unwrap();
             } else {
                 put(id);
             }

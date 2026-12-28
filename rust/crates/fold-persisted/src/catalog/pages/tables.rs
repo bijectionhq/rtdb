@@ -2,7 +2,12 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::OrdMap;
-use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_storage_encoding::object::ObjectName};
+use {
+    rtdb_storage_encoding::coord::Version,
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_storage_encoding::object::ObjectName,
+};
 use serde::{Deserialize, Serialize};
 
 use super::{

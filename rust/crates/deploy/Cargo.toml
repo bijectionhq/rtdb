@@ -37,6 +37,7 @@ verus = ["rtdb-identity-records/verus", "logkeeper-primitives/verus", "logkeeper
     "rtdb-store-fs/verus",
     "rtdb-telemetry/verus",
     "rtdb-trust/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
     "rtdb-aws-dr/verus",

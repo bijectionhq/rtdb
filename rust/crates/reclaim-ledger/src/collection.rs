@@ -38,7 +38,7 @@ use rtdb_store::ObjectRead;
 use rtdb_store::register::{
     decode_envelope, encode_envelope, TaggedSettlement, WriteId,
 };
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, ordered_hex::parse_simple_uuid};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_storage_encoding::ordered_hex::parse_simple_uuid};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -232,8 +232,8 @@ impl CollectionKey {
 
     fn parse_retirement_key(database: Uuid, name: &str, key: &ObjectKey) -> Result<Self> {
         let (at_seg, root_seg) = name.split_once('-').ok_or_else(|| bad_key(key, "missing retirement root digest"))?;
-        let at = rtdb_value::decimal20::parse(at_seg.as_bytes()).ok_or_else(|| bad_key(key, "invalid retirement position"))?;
-        let root = rtdb_value::ordered_hex::parse_hex_bytes::<32>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root digest"))?;
+        let at = rtdb_scalar::decimal20::parse(at_seg.as_bytes()).ok_or_else(|| bad_key(key, "invalid retirement position"))?;
+        let root = rtdb_storage_encoding::ordered_hex::parse_hex_bytes::<32>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root digest"))?;
         Ok(Self::Retirement { database, identity: (at, root) })
     }
 

@@ -1,7 +1,7 @@
 {
   "summary": "Row ranks, patch endpoints, scan admission, terminal counters and client input.",
   "caller_sources": [
-    "rust/crates/value/src/client_input.rs",
+    "rust/crates/storage-encoding/src/client_input.rs",
     "rust/crates/value/src/time.rs",
     "rust/crates/plan/src/patch.rs",
     "rust/crates/query/src/scan_admission.rs",
@@ -53,7 +53,7 @@
     "proof::client_input_step::read_cell": "rust/crates/columnar/src/client_input_step.rs",
     "proof::client_input_step::judged_cell": "rust/crates/columnar/src/client_input_step.rs",
     "proof::client_input_step::unsigned_cell": "rust/crates/columnar/src/client_input_step.rs",
-    "proof::parameter_step::with_cause": "rust/crates/value/src/client_input/parameter_step.rs"
+    "proof::parameter_step::with_cause": "rust/crates/storage-encoding/src/client_input/parameter_step.rs"
   },
   "controls": {
     "w22_c19_patch_excludes_last_day": {
@@ -673,14 +673,14 @@
       "defect": "Loses a refusal from the shared judge.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/client_input/parameter_step.rs",
+          "file": "rust/crates/storage-encoding/src/client_input/parameter_step.rs",
           "find": "    match cause { Some(why) => Some((entering, why)), None => None }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/client_input/parameter_step.rs",
+          "file": "rust/crates/storage-encoding/src/client_input/parameter_step.rs",
           "function": "with_cause",
           "category": "postcondition not satisfied"
         }

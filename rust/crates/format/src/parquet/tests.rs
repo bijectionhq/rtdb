@@ -9,14 +9,15 @@ use parquet::{arrow::ArrowWriter, file::{metadata::KeyValue, properties::{Enable
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_storage_encoding::page_layout::{ChunkOf, PageLayout, Paging};
 use rtdb_storage_encoding::{id::Iid, position::TxId, time::{EventOp, EventOrigin, EventPosition}};
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     decimal_text::DecimalValue,
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType},
     ordered::StructFields,
+    value::Value,
+}, rtdb_value::{
     time::Interval,
     timestamp::Timestamp,
-    value::Value,
-};
+}};
 use sha2::{Digest, Sha256};
 
 use crate::PARQUET_FILE;
@@ -248,7 +249,7 @@ fn polymorphic_unions_intervals_extensions_and_empty_structs_round_trip() {
         ("range".into(), LogicalType::List {
             kind: ListKind::TimestampTzRange,
             element: Box::new(LogicalType::Scalar(ScalarType::Timestamp {
-                unit: rtdb_value::logical::TimeUnit::Microsecond,
+                unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond,
                 timezone: Some("UTC".into()),
             })),
         }),
@@ -274,7 +275,7 @@ fn polymorphic_unions_intervals_extensions_and_empty_structs_round_trip() {
                 ("ym".into(), Value::IntervalYearMonth(-14)),
                 ("uuid".into(), Value::Uuid([0xAB; 16])),
                 ("uri".into(), Value::Uri("https://bijection.dev/cold".into())),
-                ("range".into(), Value::TimestampTzRange(rtdb_value::period_relation::Period::new(Some(100), Some(200)).unwrap())),
+                ("range".into(), Value::TimestampTzRange(rtdb_storage_encoding::period_relation::Period::new(Some(100), Some(200)).unwrap())),
                 ("empty_obj".into(), Value::Struct(StructFields::new())),
             ])),
         },
@@ -296,7 +297,7 @@ fn polymorphic_unions_intervals_extensions_and_empty_structs_round_trip() {
                 ("ym".into(), Value::Null),
                 ("uuid".into(), Value::Uuid([0xCD; 16])),
                 ("uri".into(), Value::Uri("https://bijection.dev/warm".into())),
-                ("range".into(), Value::TimestampTzRange(rtdb_value::period_relation::Period::new(Some(300), Some(400)).unwrap())),
+                ("range".into(), Value::TimestampTzRange(rtdb_storage_encoding::period_relation::Period::new(Some(300), Some(400)).unwrap())),
                 ("empty_obj".into(), Value::Struct(StructFields::new())),
             ])),
         },
@@ -318,7 +319,7 @@ fn polymorphic_unions_intervals_extensions_and_empty_structs_round_trip() {
                 ("ym".into(), Value::IntervalYearMonth(0)),
                 ("uuid".into(), Value::Uuid([0xEF; 16])),
                 ("uri".into(), Value::Uri("https://bijection.dev/hot".into())),
-                ("range".into(), Value::TimestampTzRange(rtdb_value::period_relation::Period::new(Some(500), Some(600)).unwrap())),
+                ("range".into(), Value::TimestampTzRange(rtdb_storage_encoding::period_relation::Period::new(Some(500), Some(600)).unwrap())),
                 ("empty_obj".into(), Value::Struct(StructFields::new())),
             ])),
         },

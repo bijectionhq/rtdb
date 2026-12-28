@@ -7,7 +7,7 @@ mod family_step;
 mod family_member_step;
 #[path = "../../../rust/crates/maintenance/src/walk_step.rs"]
 mod walk_step;
-#[path = "../../../rust/crates/value/src/temporal_text/interval_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/temporal_text/interval_step.rs"]
 mod interval_step;
 
 mod laws;

@@ -185,7 +185,7 @@ impl Request {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Reply {
-    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
+    #[serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone")]
     Done,
     /// A new database (create, fork, a declared loss's successor) exists and `name` binds it.
     Created { name: String, db: Db, scope: rtdb_cell_registers::records::ServingScope },
@@ -196,7 +196,7 @@ pub enum Reply {
     /// The readable floor and restorable range of `name`.
     RestorePoints { name: String, points: RestorePoints },
     /// The name no longer binds a database.
-    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
+    #[serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone")]
     Gone,
     /// `name` routes to `pool` at RTDB's route generation `route_generation`: a move's or a route repair's receipt.
     /// A client's pool hint takes it and is replaced only by a higher generation.

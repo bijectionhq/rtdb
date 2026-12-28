@@ -6,7 +6,7 @@ mod certificate_step;
 mod vectorized_filter_step;
 #[path = "../../../rust/crates/maintenance/src/merge/merge_step.rs"]
 mod merge_step;
-#[path = "../../../rust/crates/value/src/sql_time/sql_time_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/sql_time/sql_time_step.rs"]
 mod sql_time_step;
 #[path = "../../../rust/crates/host/src/process/process_step.rs"]
 mod process_step;

@@ -93,7 +93,7 @@ async fn confirm_scopes_refuses_every_scope_of_a_cell_whose_region_no_longer_ans
 #[tokio::test]
 async fn watch_access_checks_coverage_and_signed_expiry() {
     use rtdb_trust::acl::Coverage;
-    use rtdb_value::key_range::KeyRange;
+    use rtdb_storage_encoding::key_range::KeyRange;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));
@@ -812,7 +812,7 @@ fn pool_feed_resumes_a_sampled_position_and_waits_for_the_next_commit() {
     use rtdb_trust::{
         rights::{Right, RightSet}
     };
-    use rtdb_value::{key_range::KeyRange};
+    use rtdb_storage_encoding::{key_range::KeyRange};
     use rtdb_domain::{names::{CellName}};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
@@ -880,7 +880,7 @@ async fn a_poll_after_a_gap_tells_from_the_logs_what_the_keepers_forgot() {
     use rtdb_trust::{
         rights::{Right, RightSet}
     };
-    use rtdb_value::{key_range::KeyRange};
+    use rtdb_storage_encoding::{key_range::KeyRange};
     use rtdb_domain::{names::{CellName}};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
@@ -1187,7 +1187,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     assert_eq!((found.exit_code, look(expected.head_version + 1).await.exit_code), (0, 12));
     // It shows the order that the pool states.
     assert!(matches!(&found.report, rtdb_head_look::HeadReport::Ended { order: Some(shown), .. }
-        if *shown == rtdb_value::ordered_hex::hex_bytes(made_by.bytes())), "{:?}", found.report);
+        if *shown == rtdb_storage_encoding::ordered_hex::hex_bytes(made_by.bytes())), "{:?}", found.report);
     assert_eq!(told(own(db.0.as_bytes())).await, expected);
 
     let unknown = || Err(Reason::Unauthorized(Default::default()));
@@ -1243,7 +1243,7 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
     use logkeeper_proto::LossEvidence;
     use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
     use rtdb_trust::acl::{Coverage};
-    use rtdb_value::key_range::KeyRange;
+    use rtdb_storage_encoding::key_range::KeyRange;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
@@ -1399,7 +1399,7 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
 async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     use crate::protocol::decode::cell::{DecodedRouteChanges, DecodedRouteSnapshot};
     use rtdb_trust::acl::{Coverage};
-    use rtdb_value::key_range::KeyRange;
+    use rtdb_storage_encoding::key_range::KeyRange;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));
@@ -2456,7 +2456,7 @@ pub(super) async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::Regis
     use rtdb_identity::NodeKey;
     use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
     use rtdb_trust::acl::Coverage;
-    use rtdb_value::{key_range::KeyRange};
+    use rtdb_storage_encoding::{key_range::KeyRange};
     use rtdb_domain::{names::{CellName}};
 
     let roots = GrantRoots::new(store, Cell::new("cell"));

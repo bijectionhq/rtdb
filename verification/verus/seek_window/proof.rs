@@ -4,6 +4,8 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 
@@ -51,7 +53,7 @@ pub mod key_walk;
 #[path = "../../../rust/crates/typed-engine/src/operators/seek/window.rs"]
 pub mod window;
 
-#[path = "../../../rust/crates/value/src/signed_word.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/signed_word.rs"]
 mod signed_word;
 
 fn main() {}

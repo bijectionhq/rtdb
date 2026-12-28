@@ -7,7 +7,7 @@ use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,Que
 use rtdb_sql::{PrepareOptions};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, error::Result, timestamp::Timestamp, value::Value as V};
+use {rtdb_storage_encoding::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, value::Value as V}, rtdb_value::{error::Result, timestamp::Timestamp}};
 use tokio_util::sync::CancellationToken;
 
 fn context(zone: &str) -> Arc<QueryContext> {
@@ -75,7 +75,7 @@ async fn sql_date_bin_starts_at_or_before_the_source() {
 
 #[tokio::test]
 async fn extract_of_second_and_epoch_keeps_the_fraction() {
-    let decimal = |coefficient: i128, precision: i32, scale: i32| V::Decimal(rtdb_value::decimal_text::DecimalValue::new(
+    let decimal = |coefficient: i128, precision: i32, scale: i32| V::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(
         coefficient.to_be_bytes().to_vec(), precision, scale, 128,
     ).unwrap());
     for (source, second, epoch) in [

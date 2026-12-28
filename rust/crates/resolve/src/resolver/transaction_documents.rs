@@ -9,7 +9,7 @@ use arrow_array::Array;
 use rtdb_query::QueryCursor;
 use rtdb_tx_contract::values::{ArrowDocumentWrite, TxOp};
 use rtdb_storage_encoding::{time::{EventHeader, EventOp}, id::Iid};
-use rtdb_value::{error::{Anomaly, Result}, time::Interval, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use super::{
     check_table, interval, mutation_encoding::{OutputColumn, mutation_column}, overflow,

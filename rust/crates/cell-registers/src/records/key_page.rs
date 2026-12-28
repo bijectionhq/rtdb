@@ -10,7 +10,7 @@
 
 use rtdb_storage_encoding::page::Page;
 #[cfg(verus_keep_ghost)]
-use {rtdb_value::text_order::{text_order, texts_compare_by_their_bytes}, core::cmp::Ordering, vstd::prelude::*};
+use {rtdb_scalar::text_order::{text_order, texts_compare_by_their_bytes}, core::cmp::Ordering, vstd::prelude::*};
 
 /// A key that does not follow the one before it.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]

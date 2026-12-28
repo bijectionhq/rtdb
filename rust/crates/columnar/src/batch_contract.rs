@@ -5,7 +5,7 @@ use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, Null
 use arrow_schema::{DataType, Field as ArrowField};
 use crate::copy_selected_cells;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
+use rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
 
 use crate::*;
 
@@ -135,7 +135,7 @@ fn mixed_gather_borrows_repeated_text_and_preserves_bottom_metadata() {
 
 #[test]
 fn mixed_gather_packs_borrowed_records_timestamps_and_lists_in_pick_order() {
-    use rtdb_value::{list_value::ListValue, ordered::StructFields, logical::TimeUnit};
+    use rtdb_storage_encoding::{list_value::ListValue, ordered::StructFields, logical::TimeUnit};
 
     let memory = MemoryBudget::new(1 << 20);
     let values = [
@@ -159,7 +159,7 @@ fn mixed_gather_packs_borrowed_records_timestamps_and_lists_in_pick_order() {
 
 #[test]
 fn fixed_size_vector_output_keeps_its_component_buffer() {
-    let embedding = Value::FixedSizeList(rtdb_value::list_value::ListValue::from_f32(arrow_array::Float32Array::from(vec![Some(-0.0), None, Some(f32::MAX)])));
+    let embedding = Value::FixedSizeList(rtdb_storage_encoding::list_value::ListValue::from_f32(arrow_array::Float32Array::from(vec![Some(-0.0), None, Some(f32::MAX)])));
     let logical = embedding.logical_type().maybe();
     let field = crate::to_field("embedding", &logical).unwrap();
     let array = crate::copy_array(&logical, &[embedding.clone(), Value::Null]).unwrap();
@@ -173,7 +173,7 @@ fn fixed_size_vector_output_keeps_its_component_buffer() {
 #[test]
 fn evaluated_vectors_with_absent_rows_and_components_pack_into_one_arrow_column() {
     let memory = MemoryBudget::new(1 << 20);
-    let vector = |values: Vec<Option<f32>>| Value::List(rtdb_value::list_value::ListValue::from_f32(arrow_array::Float32Array::from(values)));
+    let vector = |values: Vec<Option<f32>>| Value::List(rtdb_storage_encoding::list_value::ListValue::from_f32(arrow_array::Float32Array::from(values)));
     let values = vec![vector(vec![Some(1.0), Some(-0.0)]), Value::Null, vector(vec![None, Some(f32::NAN)]), vector(vec![])];
     let (column, _charge) = pack_evaluated_column(&values, &memory).unwrap();
     let Column::Arrow { array, .. } = &column else { panic!("Expected one Arrow column") };
@@ -184,7 +184,7 @@ fn evaluated_vectors_with_absent_rows_and_components_pack_into_one_arrow_column(
     assert_eq!(column.value(2).unwrap().list_view().unwrap().get(0).unwrap().into_owned(), Value::Null);
     assert_eq!(column.value(3).unwrap().list_view().unwrap().len(), 0);
 
-    let mixed = vec![vector(vec![Some(1.0)]), Value::List(rtdb_value::list_value::ListValue::from_f64(arrow_array::Float64Array::from(vec![2.0])))];
+    let mixed = vec![vector(vec![Some(1.0)]), Value::List(rtdb_storage_encoding::list_value::ListValue::from_f64(arrow_array::Float64Array::from(vec![2.0])))];
     let (Column::Arrow { array, .. }, _) = pack_evaluated_column(&mixed, &memory).unwrap() else {
         panic!("mixed widths share one Arrow column")
     };
@@ -243,7 +243,7 @@ fn contiguous_fragment_selection_preserves_its_funded_source() {
 
 #[test]
 fn ordered_gather_composes_previous_selections_and_keeps_arrow_custody() {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     let memory = MemoryBudget::new(2 << 20);
     let logical = LogicalType::list(LogicalType::Scalar(ScalarType::Binary));
@@ -290,7 +290,7 @@ fn ordered_gather_composes_previous_selections_and_keeps_arrow_custody() {
 
 #[test]
 fn ordered_gather_keeps_missing_fixed_binary_as_positions() {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     let memory = MemoryBudget::new(2 << 20);
     let ty = LogicalType::Scalar(ScalarType::FixedSizeBinary(1 << 20));
@@ -336,7 +336,7 @@ fn a_flat_gather_admits_many_matches_at_arrow_width() {
 
 #[test]
 fn sparse_fixed_lists_copy_only_the_active_union_children() {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     let width = 1 << 20;
     let logical = LogicalType::List { kind: ListKind::FixedSizeList(1), element: Box::new(LogicalType::from_legs([
@@ -380,7 +380,7 @@ fn selecting_one_map_compacts_the_source_buffers() {
 
 #[test]
 fn result_projection_keeps_a_scalar_union_already_in_its_output_layout() {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     let logical = LogicalType::from_legs([
         LogicalType::Scalar(ScalarType::I64),
@@ -402,7 +402,7 @@ fn result_projection_keeps_a_scalar_union_already_in_its_output_layout() {
 
 #[test]
 fn projections_keep_typed_arrays_when_a_page_lacks_the_column() {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     let int = LogicalType::Scalar(ScalarType::I64);
     let text = LogicalType::Scalar(ScalarType::Utf8);
@@ -429,7 +429,7 @@ fn projections_keep_typed_arrays_when_a_page_lacks_the_column() {
 
 #[test]
 fn a_union_with_two_legs_of_one_layout_is_not_joined_by_its_first() {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     let int = LogicalType::Scalar(ScalarType::I64);
     let text = LogicalType::Scalar(ScalarType::Utf8);
@@ -451,8 +451,8 @@ fn a_union_with_two_legs_of_one_layout_is_not_joined_by_its_first() {
 #[test]
 fn selected_arrow_output_preserves_the_bottom_cell_read_error() {
     let target = LogicalType::from_legs([
-        LogicalType::Scalar(rtdb_value::logical::ScalarType::I64),
-        LogicalType::list(LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool)),
+        LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64),
+        LogicalType::list(LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Bool)),
         LogicalType::Null,
     ]);
     let source = Arc::new(crate::to_field("v", &LogicalType::Nothing).unwrap());
@@ -470,7 +470,7 @@ fn selected_arrow_output_preserves_the_bottom_cell_read_error() {
 #[test]
 fn mixed_result_gathers_an_exact_nested_leg_beside_a_fallible_cell() {
     use arrow_array::StringArray;
-    use rtdb_value::{logical::ScalarType, ordered::StructFields};
+    use rtdb_storage_encoding::{logical::ScalarType, ordered::StructFields};
 
     let memory = MemoryBudget::new(1 << 20);
     let record = Value::Struct(StructFields::from([("items".into(), Value::list(vec![Value::I64(8)]))]));

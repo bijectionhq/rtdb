@@ -25,7 +25,7 @@ use crate::alike::integers_are_decimals;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_typed_model::seek::term::admits;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::decimal_order::ten_to;
+use rtdb_scalar::decimal_order::ten_to;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use std::cmp::Ordering;
 #[cfg(all(verus_keep_ghost, typed_area))]

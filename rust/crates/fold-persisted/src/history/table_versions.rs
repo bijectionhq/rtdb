@@ -20,7 +20,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use prost::Message;
 use rtdb_storage_encoding::{coord::Version, schema::{Schema, SchemaId}};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 
 pub use rtdb_domain::table_versions::{ObservedVersions, TableExpectation, TableVersions, VersionChange, VersionExpectation, VersionMask, VersionMismatch, VersionRefusal};
 

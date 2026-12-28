@@ -3,6 +3,8 @@
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs"]
 mod layout_step;
 

@@ -17,7 +17,7 @@ use rtdb_typed_model::{
     read::point_ids::ids_compare, seek::term::admits,
 };
 #[cfg(all(verus_keep_ghost, typed_area))]
-use {crate::key_walk::leads, rtdb_storage_encoding::row_key::row_key_spec, rtdb_value::lex};
+use {crate::key_walk::leads, rtdb_storage_encoding::row_key::row_key_spec, rtdb_scalar::lex};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

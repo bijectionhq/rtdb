@@ -488,10 +488,10 @@ fn kept_event(event: &rtdb_index::kept_total::KeptEvent) -> proto::effect::erase
 /// The event [`kept_event`] carried for the count of `projection` of the erase of `table`'s row `id` at `iid`: refused where
 /// the digest it carries is not the digest of the event it names, so a tampered field never reaches a settle-once ledger.
 fn kept_event_of(
-    event: proto::effect::erase_versions::kept_count::Event, table: &rtdb_value::id::TableRef, id: &rtdb_value::id::EntityId,
+    event: proto::effect::erase_versions::kept_count::Event, table: &rtdb_storage_encoding::id::TableRef, id: &rtdb_storage_encoding::id::EntityId,
     iid: Iid, projection: [u8; 32],
 ) -> Result<rtdb_index::kept_total::KeptEvent> {
-    let rtdb_value::id::EntityId::Binary(key) = id else {
+    let rtdb_storage_encoding::id::EntityId::Binary(key) = id else {
         return Err(super::db_writer::kept_event_forged("A kept event names a row with no logical place"));
     };
     let (place, _) = rtdb_storage_encoding::row_key::split_key(key)
@@ -705,7 +705,7 @@ fn erase_versions_of(erase: proto::effect::EraseVersions) -> Result<Effect> {
 }
 
 fn kept_count_of(
-    count: proto::effect::erase_versions::KeptCount, table: &rtdb_value::id::TableRef, id: &rtdb_value::id::EntityId, iid: Iid,
+    count: proto::effect::erase_versions::KeptCount, table: &rtdb_storage_encoding::id::TableRef, id: &rtdb_storage_encoding::id::EntityId, iid: Iid,
 ) -> Result<crate::record_effect::KeptCount> {
     let projection = array(required(count.projection, "a kept count's projection")?, "kept count projection")?;
     let event = count.event.map(|event| kept_event_of(event, table, id, iid, projection)).transpose()?;
@@ -847,7 +847,7 @@ mod tests {
 
     #[test]
     fn a_retired_or_uncertain_refusal_never_becomes_a_retry_answer() {
-        use rtdb_value::submessage;
+        use rtdb_storage_encoding::submessage;
 
         let error = Anomaly::from_code(crate::errors::WINDOW_EXPIRED, "window closed");
         let mut row = record(Vec::new(), Metadata::default()).receipt;
@@ -943,7 +943,7 @@ mod tests {
         use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader};
         use rtdb_log::segment_log::commitment::OpeningPurpose;
         use rtdb_storage_encoding::coord::WriterEpoch;
-        use rtdb_value::list_value::ListValue;
+        use rtdb_storage_encoding::list_value::ListValue;
         use crate::log_entry::{OpenedBody, agrees_with_header};
 
         let unit_bytes = b"unit-incarnation".to_vec();
@@ -1017,7 +1017,7 @@ mod tests {
         use {rtdb_frame_evidence::frame_header::FrameCoordinates, rtdb_history::lineage::Restored};
         use rtdb_log::segment_log::{Entry, SegmentLog};
         use rtdb_storage_encoding::{coord::WriterEpoch, schema::Framed};
-        use rtdb_value::list_value::ListValue;
+        use rtdb_storage_encoding::list_value::ListValue;
 
         let unit = b"unit-incarnation".to_vec();
         let units = ListValue::try_from_cells([Ok(Value::Binary(unit.clone()))].into_iter()).unwrap();
@@ -1140,7 +1140,7 @@ mod tests {
         let table = TableRef::new("", "a b");
         let empty = Interval::new(Timestamp(5), Timestamp(5)).unwrap();
         let ids = [
-            EntityId::Keyword(rtdb_value::id::Keyword::from_name(":in progress")), EntityId::String(String::new()),
+            EntityId::Keyword(rtdb_storage_encoding::id::Keyword::from_name(":in progress")), EntityId::String(String::new()),
             EntityId::Integer(i64::MIN), EntityId::Uuid([0; 16]), EntityId::Binary(Vec::new()),
         ];
         let units = std::collections::BTreeSet::from([Vec::new(), vec![1]]);
@@ -1386,7 +1386,7 @@ mod tests {
         let TransactionRecord::Tx(plain) = TransactionRecord::from_carried(payload.as_ref()).unwrap();
         assert!(plain.row_addresses().is_none());
 
-        let address = |cell| RowAddress { table: rtdb_value::id::TableRef::new("public", "docs"), cell, owner: 1, governed: false };
+        let address = |cell| RowAddress { table: rtdb_storage_encoding::id::TableRef::new("public", "docs"), cell, owner: 1, governed: false };
         let addresses = RowAddresses::from_writer([7; 16], rtdb_storage_encoding::coord::Version(3), vec![
             (address(rtdb_domain::cell::Cell::At(1)), [1; 32]), (address(rtdb_domain::cell::Cell::At(2)), [2; 32]),
         ]).unwrap();

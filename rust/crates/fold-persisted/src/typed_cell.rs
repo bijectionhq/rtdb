@@ -2,10 +2,10 @@
 //! definition.
 
 use rtdb_typed_model::model::{ColumnType, EXPIRES, Value};
-use rtdb_value::{
-    decimal_text::DecimalValue, error::Result, list_value::ListValue,
+use {rtdb_storage_encoding::{
+    decimal_text::DecimalValue, list_value::ListValue,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, value::Value as Stored,
-};
+}, rtdb_value::error::Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;

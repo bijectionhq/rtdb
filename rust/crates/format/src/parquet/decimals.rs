@@ -20,7 +20,7 @@ use arrow_array::{
 };
 use arrow_buffer::{NullBuffer, ScalarBuffer, i256};
 use arrow_schema::{DataType, Field};
-use rtdb_value::{decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY, error::Result};
+use {rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY, rtdb_value::error::Result};
 
 use super::{damaged, invalid};
 

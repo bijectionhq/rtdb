@@ -8,10 +8,7 @@ use std::collections::BTreeSet;
 
 pub use rtdb_catalog::{Decision as PublicationDecision, PublicationRequest};
 pub use rtdb_fold_persisted::catalog::PublicationView;
-use rtdb_value::{
-    error::Result,
-    id::TableRef,
-};
+use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 use prost::Message as _;
 use sha2::{Digest, Sha256};
 

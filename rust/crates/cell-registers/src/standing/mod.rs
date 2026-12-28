@@ -298,7 +298,7 @@ impl ReceiptKey {
             Some(issued_at_millis) if issued_at_millis > 0 => Ok(Self {
                 issued_at_millis,
                 principal: principal.to_owned(),
-                key: rtdb_value::ordered_hex::hex_bytes(retry_key),
+                key: rtdb_storage_encoding::ordered_hex::hex_bytes(retry_key),
             }),
             _ => Err(Anomaly::from_code(crate::errors::RETRY_KEY_TIME,
                 "The first 8 bytes of a lifecycle retry key are the time it was made, in Unix milliseconds and big-endian; this key has no time")),
@@ -558,7 +558,7 @@ impl StandingRefusal {
             Self::Ended(_) => Anomaly::gone("The database has already ended"),
             Self::Quarantined => Anomaly::from_code(rtdb_log::errors::WRITER_QUARANTINED, "The database is quarantined and refuses this lifecycle transition"),
             Self::ResumeBusy { fingerprint } => Anomaly::from_code(rtdb_log::errors::RESUMING, "The database has a pending Resume")
-                .with_context("resume-id", rtdb_value::ordered_hex::hex_bytes(&fingerprint).into())
+                .with_context("resume-id", rtdb_storage_encoding::ordered_hex::hex_bytes(&fingerprint).into())
                 .with_prior_use_unknown(),
             Self::InvalidState { expected } => Anomaly::from_code(crate::standing::errors::STANDING_STATE, format!("Standing state does not admit this transition (expected {expected})")),
             Self::HeadMismatch { current_head, current_version, suspension_identity } => Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!(

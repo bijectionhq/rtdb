@@ -4,7 +4,7 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::{lex, record_field};
+use {rtdb_scalar::lex, rtdb_value::record_field};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

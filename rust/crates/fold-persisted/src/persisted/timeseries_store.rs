@@ -20,7 +20,7 @@ use rtdb_format::{
 };
 use rtdb_history::basis::UndoneSpan;
 use rtdb_storage_encoding::{coord::{TimedCut, Version}, schema::{Schema, SchemaId}};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use crate::{
     history::{folded_fields::{series_span, span_message, SpanFields}, snapshots::SNAPSHOT},
@@ -107,7 +107,7 @@ impl PersistedTimeSeriesBlock {
     /// A stored entry that would lose samples or show wrong ones.
     fn corrupt(&self, message: &str) -> Anomaly {
         Anomaly::from_code(crate::errors::CORRUPT_PAGE, message)
-            .with_context("block", rtdb_value::ordered_hex::hex_bytes(&self.block_id).into())
+            .with_context("block", rtdb_storage_encoding::ordered_hex::hex_bytes(&self.block_id).into())
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -1273,7 +1273,7 @@ fn decode_manifest_erased(
     budget: &mut DecodeBudget<'_>,
 ) -> Result<()> {
     // A reader of the feed learns from these marks that samples went. One that got lost would leave it with the old ones.
-    let marks = rtdb_value::needed::whole("erased", erased_count, erased)
+    let marks = rtdb_storage_encoding::needed::whole("erased", erased_count, erased)
         .map_err(|refused| invalid(format!("InstantSeriesManifest's {refused}")))?;
     for mark in marks {
         let count = mark.spans.len();
@@ -1498,7 +1498,7 @@ mod tests {
     #[test]
     fn packed_singleton_deltas_need_room_before_the_first_mask_is_decoded() -> Result<()> {
         use rtdb_budget::{errors::MEMORY_BUDGET_EXCEEDED, memory::MemoryBudget};
-        use rtdb_value::varint;
+        use rtdb_scalar::varint;
 
         let mut image = series_image(&stored()?)?;
         let mut bitmap = Vec::new();

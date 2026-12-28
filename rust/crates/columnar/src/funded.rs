@@ -1063,9 +1063,9 @@ pub(crate) fn rewrap_array_data(
 }
 
 /// Refuses a slice of `length` rows from `offset` that does not lie inside `total` rows
-/// ([`rtdb_value::slice_bound::within`]).
+/// ([`rtdb_storage_encoding::slice_bound::within`]).
 pub(crate) fn check_slice(offset: usize, length: usize, total: usize) -> Result<()> {
-    if rtdb_value::slice_bound::within(offset, length, total) {
+    if rtdb_storage_encoding::slice_bound::within(offset, length, total) {
         Ok(())
     } else {
         Err(Anomaly::from_code(crate::errors::SLICE_BOUNDS, "Slice exceeds retained batch length"))

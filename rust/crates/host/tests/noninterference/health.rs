@@ -6,8 +6,8 @@ use rtdb_host::health::{HealthConfig, HealthDriver};
 use std::num::NonZeroUsize;
 use rtdb_outbound::{HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout};
 use rtdb_tx::transact::{Cell, GuardedWrite, Row, RowEffect};
-use rtdb_value::id::{EntityId, TableRef};
-use rtdb_value::value::Value;
+use rtdb_storage_encoding::id::{EntityId, TableRef};
+use rtdb_storage_encoding::value::Value;
 
 use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};

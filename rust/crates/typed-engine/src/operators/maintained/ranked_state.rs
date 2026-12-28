@@ -13,6 +13,7 @@
 //! scoring, vector ceilings, and join keys — never scanning base tables with `Shape::Rows` /
 //! `Projection::All` and imposing no artificial row-count cliff.
 
+use rtdb_typed_model::model::ColumnRules;
 use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use rtdb_typed_model::{
     filter::{

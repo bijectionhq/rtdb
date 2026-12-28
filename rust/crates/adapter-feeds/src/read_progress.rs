@@ -10,7 +10,7 @@ mod watched;
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::OnceLock};
 use rtdb_fold_persisted::{HeadState, history::AddressCoverage};
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 use crate::read_capture::UnopenedHead;
 pub use watched::WatchChange;
 use watch_step::{Counts, Edge, Names, Places, Wake, count, follow, idle, named, translated, wakes};
@@ -138,7 +138,7 @@ impl AppliedFeedWatch<'_> {
         read_progress_step::router_place_observed(watches, observes)
     }
 
-    pub fn observes(&self, table: &rtdb_value::id::TableRef, place: Option<rtdb_storage_encoding::id::Iid>) -> bool {
+    pub fn observes(&self, table: &rtdb_storage_encoding::id::TableRef, place: Option<rtdb_storage_encoding::id::Iid>) -> bool {
         self.watch.tables.get(table).is_some_and(|places| places.observes(self.keys, table, place))
     }
 
@@ -208,8 +208,8 @@ pub(crate) fn activity_uncertain(head: &HeadState, after: u64) -> bool { gaps(he
 /// An applied touch without any row material.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum FeedTouch {
-    Table(rtdb_value::id::TableRef),
-    Place(rtdb_value::id::TableRef, rtdb_storage_encoding::id::Iid),
+    Table(rtdb_storage_encoding::id::TableRef),
+    Place(rtdb_storage_encoding::id::TableRef, rtdb_storage_encoding::id::Iid),
     Router(TableRef, Iid),
 }
 

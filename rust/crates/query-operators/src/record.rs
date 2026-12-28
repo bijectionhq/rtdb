@@ -4,7 +4,7 @@ use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_schema::Field;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{ArrowVector, Column, ColumnBatch, size_error, stable_read_layout};
-use rtdb_value::{error::Result, logical::LogicalType};
+use {rtdb_value::error::Result, rtdb_storage_encoding::logical::LogicalType};
 
 use crate::invalid;
 

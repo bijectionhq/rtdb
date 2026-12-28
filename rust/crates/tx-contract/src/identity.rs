@@ -77,7 +77,7 @@ impl Receipt {
 ))]
 pub fn matches_cut(cut: TimedCut, receipt: TimedCut, write: TransactionKey) -> Option<bool> {
     if !same_cut(cut, receipt) { return Some(false); }
-    let expected = cut.basis.version().transaction_key(cut.system_time)?;
+    let expected = rtdb_storage_encoding::position::TransactionKey::from_version(cut.basis.version(), cut.system_time)?;
     Some(expected.tx_id.0 == write.tx_id.0 && expected.system_time.0 == write.system_time.0)
 }
 
@@ -103,7 +103,7 @@ mod tests {
     fn staged_cut_distinguishes_overflow_from_a_different_receipt() {
         let at = |p| TimedCut { basis: Cut::new([1; 16], p), system_time: Timestamp(i64::MAX) };
         let last = at(i64::MAX as u64);
-        let write = last.basis.version().transaction_key(last.system_time).unwrap();
+        let write = rtdb_storage_encoding::position::TransactionKey::from_version(last.basis.version(), last.system_time).unwrap();
         assert_eq!(matches_cut(last, last, write), Some(true));
         let next = at(i64::MAX as u64 + 1);
         assert_eq!(matches_cut(next, next, write), None);
@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn a_replay_and_an_unscoped_decision_cannot_own_a_pending_scoped_write() {
         let cut = TimedCut { basis: Cut::new([4; 16], 9), system_time: Timestamp(i64::MIN) };
-        let write = cut.basis.version().transaction_key(cut.system_time).unwrap();
+        let write = rtdb_storage_encoding::position::TransactionKey::from_version(cut.basis.version(), cut.system_time).unwrap();
         let scoped = TxKey { namespace: Some([0; 32]), key: RetryIdentity::perpetual([7; 16]).unwrap() };
         let fresh = Receipt {
             key: scoped.key.clone(), basis: cut.basis, system_time: cut.system_time,

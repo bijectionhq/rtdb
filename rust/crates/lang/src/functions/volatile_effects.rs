@@ -8,7 +8,7 @@
 mod execution;
 #[cfg(feature = "eval")]
 use execution::{eval_random, eval_gen_random_uuid};
-use rtdb_value::logical::{LogicalType, ScalarType};
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 use crate::catalog::{Body, BuiltinEffect, ComputeOverload, EffectId, EffectOverload, EffectSignature, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::kernel::Kernel;
 use crate::volatility::Volatility;

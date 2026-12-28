@@ -21,8 +21,8 @@ use execution::{
 #[cfg(feature = "eval")]
 use rtdb_geometry::{centroid, measure::Measurement, predicates::TopologyPredicate, spatial_read::geometry_error, wkt};
 #[cfg(feature = "eval")]
-use rtdb_value::value::Value;
-use rtdb_value::logical::{LogicalType, ScalarType};
+use rtdb_storage_encoding::value::Value;
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::kernel::{Kernel, RowFn};
 use crate::volatility::Volatility;

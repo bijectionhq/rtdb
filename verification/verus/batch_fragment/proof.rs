@@ -2,7 +2,9 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/field.rs"]
+extern crate self as rtdb_storage_encoding;
+
+#[path = "../../../rust/crates/storage-encoding/src/field.rs"]
 mod field;
 #[path = "../../../rust/crates/format/src/batch_ipc/fragment.rs"]
 mod fragment;

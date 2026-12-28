@@ -2,12 +2,11 @@ use async_trait::async_trait;
 use rtdb_fold_core::temporal::basis::{Selector, window};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Scan, TemporalFilter};
-use rtdb_value::{
+use {rtdb_value::{
     error::Result,
-    instant_text::Instant,
     time::{Interval, TemporalBounds},
     timestamp::Timestamp,
-};
+}, rtdb_storage_encoding::instant_text::Instant};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod basis_step;

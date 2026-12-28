@@ -9,7 +9,7 @@ mod definition_step;
 use std::sync::Arc;
 
 use rtdb_storage_encoding::coord::{Cut as Basis, Version};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use rtdb_storage_encoding::coord::TimedCut as Cut;
 

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use vstd::{laws_cmp::{group_laws_cmp, obeys_cmp}, prelude::*, std_specs::btree::*};
 
 use crate::{
-    byte_order_keys::arrays_are_ordered, id::TableRef, lawful_keys::tables_are_ordered, left_step::answered,
+    byte_order_keys::arrays_are_ordered, id::TableRef, identity_order::tables_are_ordered, left_step::answered,
     left_walk::{LeftInLedger, LeftKey, LeftOut, all_left, each_once, first_left, lies, listed_from, orderly},
 };
 

@@ -8,7 +8,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_schema_vocab::copy_format::CopyFormat;
 use rtdb_pg_codec::transit::{DecodedTransit, TransitCodec};
 use rtdb_session::{IngestDocuments, PutDocuments};
-use rtdb_value::{logical::{ListKind, LogicalType}, error::Result, ordered::StructFields, id::TableRef, value::Value};
+use {rtdb_storage_encoding::{logical::{ListKind, LogicalType}, ordered::StructFields, id::TableRef, value::Value}, rtdb_value::error::Result};
 
 use super::{io_error, protocol};
 

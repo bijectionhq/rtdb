@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::documents::{ArrowDocuments, Documents};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, walks};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{id::TableRef, walks}};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn write_intent_fingerprint_is_the_documents_value_not_their_layout() {
         use crate::values::ArrowDocumentWrite;
-        use rtdb_value::{ordered::StructFields, value::Value};
+        use rtdb_storage_encoding::{ordered::StructFields, value::Value};
 
         let memory = MemoryBudget::new(1 << 20);
         let table = TableRef::new("public", "docs");

@@ -1,6 +1,6 @@
 //! The passive Transit codec of the XTDB client drivers.
 //!
-//! [`TransitCodec`] decodes Transit JSON and MessagePack into native [`rtdb_value::value::Value`] values, refusing the kinds that
+//! [`TransitCodec`] decodes Transit JSON and MessagePack into native [`rtdb_storage_encoding::value::Value`] values, refusing the kinds that
 //! only a JVM has with [`TransitRefusal`], and encodes native values and Arrow cells back into Transit.
 
 pub mod arrow_json;

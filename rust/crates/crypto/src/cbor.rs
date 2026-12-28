@@ -15,10 +15,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{big_endian, byte_reader::Reader as Input};
+use {rtdb_value::big_endian, rtdb_storage_encoding::byte_reader::Reader as Input};
 #[cfg(verus_keep_ghost)]
 use {
-    rtdb_value::byte_reader::{begins16_be, begins32_be, begins64_be, bytes16_be, number16_be},
+    rtdb_storage_encoding::byte_reader::{begins16_be, begins32_be, begins64_be, bytes16_be, number16_be},
     vstd::{prelude::*, string::StringSliceAdditionalSpecFns},
 };
 

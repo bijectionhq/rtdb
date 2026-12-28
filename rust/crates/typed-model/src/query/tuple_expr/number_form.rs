@@ -5,13 +5,13 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::decimal_order::reduced;
+use rtdb_scalar::decimal_order::reduced;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::{alike::number, value_order::order};
 use crate::model::Value;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::decimal_order::{reduced_form, ten_to};
+use rtdb_scalar::decimal_order::{reduced_form, ten_to};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use std::cmp::Ordering;
 #[cfg(all(verus_keep_ghost, typed_area))]

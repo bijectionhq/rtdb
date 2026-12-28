@@ -14,7 +14,7 @@ use super::ReplayCatalogs;
 use rtdb_fold_persisted::{head::HeadState, persisted::{ReadKey, prefetch, replay_admission}};
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, id::TableRef};
+use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 
 use super::{Committed, Lsn};
 

@@ -6,7 +6,7 @@
 
 use arrow_array::{StringArray, types::Int32Type};
 use rtdb_columnar::{ChargedColumn, FundedColumnBuilder, FundedStringBuilder};
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
 use crate::arrow_kernel::{ArrowInput, check_row, filled_column, primitive_column};
 use crate::context::EvalContext;

@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, future::{Future, ready}, num::NonZe
 use parking_lot::Mutex;
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail};
 use rtdb_storage_encoding::hash::Digest;
-use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::ordered_hex::hex_bytes};
 use rtdb_domain::{
     principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation},
 };

@@ -468,7 +468,7 @@ fn seek_reader<'a>(
 
 /// The snapshot a read at `cut` sees, the cut's position, and whether the cut is the head's.
 pub(super) fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, bool)> {
-    let position = cut.basis.version().tx_id()
+    let position = rtdb_storage_encoding::position::TxId::from_version(cut.basis.version())
         .ok_or_else(|| Anomaly::from_code(crate::errors::QUERY_BASIS, "SQL does not support this log position"))?.0;
     let at_head = step::covers_head(position, head.snapshot().tx_basis().map(|basis| basis.tx_id.0));
     let snapshot = if at_head { head.snapshot().clone() } else { head.snapshot().clone().with_system_time_cap(Some(cut.system_time))? };

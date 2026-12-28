@@ -9,7 +9,7 @@ use literal_step::Operator;
 use num_bigint::Sign;
 use num_rational::BigRational;
 use num_traits::{ToPrimitive, Zero};
-use rtdb_value::{decimal_text::DecimalValue, exact_ticks::exact_ticks, id::Keyword, error::Result, errors::OVERFLOW_ERROR, logical::TimeUnit, period_relation::Period, value::Value};
+use {rtdb_storage_encoding::{decimal_text::DecimalValue, exact_ticks::exact_ticks, id::Keyword, logical::TimeUnit, period_relation::Period, value::Value}, rtdb_value::{error::Result, errors::OVERFLOW_ERROR}};
 use std::str::FromStr;
 
 pub(crate) fn value(form: &Edn) -> Result<Value> {
@@ -98,7 +98,7 @@ fn rational_fold(operator: Operator, values: Vec<BigRational>) -> Result<Option<
 }
 
 fn decimal(text: &str) -> Result<Value> {
-    let spelling = rtdb_value::decimal_text::decimal_spelling(text)?;
+    let spelling = rtdb_storage_encoding::decimal_text::decimal_spelling(text)?;
     let scale = spelling.scale();
     let decimal = BigDecimal::from_str(spelling.ascii()).map_err(|error_value| error(crate::errors::INVALID_LITERAL, error_value.to_string()))?;
     let (coefficient, _) = decimal.as_bigint_and_exponent();
@@ -123,7 +123,7 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
     match tag {
         "uuid" => uuid::Uuid::parse_str(string(form)?).map(|value| Value::Uuid(*value.as_bytes())).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string())),
         "bytes" => binary_value(form),
-        "xt/uri" => { let text = string(form)?; rtdb_value::uri::UriParts::parse(text)?; Ok(Value::Uri(text.into())) },
+        "xt/uri" => { let text = string(form)?; rtdb_storage_encoding::uri::UriParts::parse(text)?; Ok(Value::Uri(text.into())) },
         _ => temporal_value(tag, form),
     }
 }
@@ -131,16 +131,16 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
 fn temporal_value(tag: &str, form: &Edn) -> Result<Value> {
     match tag {
         "xt/date" | "xt/local-date" => {
-            let date = rtdb_value::calendar::CivilDate::parse_iso(string(form)?)?;
-            Ok(Value::calendar_date(date, rtdb_value::calendar::DateUnit::Day))
+            let date = rtdb_storage_encoding::calendar::CivilDate::parse_iso(string(form)?)?;
+            Ok(Value::calendar_date(date, rtdb_storage_encoding::calendar::DateUnit::Day))
         }
         "xt/date-time" | "xt/local-date-time" | "xt/ldt" => {
-            let timestamp = rtdb_value::sql_time::parse_sql_local_datetime(string(form)?)?;
-            let (value, unit) = rtdb_value::instant_text::Instant::new(timestamp.epoch_second(), timestamp.nano())?.exact_ticks()?;
+            let timestamp = rtdb_storage_encoding::sql_time::parse_sql_local_datetime(string(form)?)?;
+            let (value, unit) = rtdb_storage_encoding::instant_text::Instant::new(timestamp.epoch_second(), timestamp.nano())?.exact_ticks()?;
             Value::timestamp(value, unit, None)
         }
         "xt/time" => {
-            Ok(Value::Time { value: rtdb_value::calendar::parse_iso_local_time(string(form)?)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
+            Ok(Value::Time { value: rtdb_storage_encoding::calendar::parse_iso_local_time(string(form)?)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
         }
         "inst" => utc_instant(form),
         "xt/instant" | "xt/zoned-date-time" | "xt/zdt" | "xt/offset-date-time" | "xt/odt" => zoned_instant(tag, form),
@@ -178,14 +178,14 @@ fn utc_instant(form: &Edn) -> Result<Value> {
         year if literal_step::short_year(year) => Some(format!("{text}-01-01")),
         _ => None,
     };
-    let instant = rtdb_value::sql_time::parse_sql_timestamp_instant(full_date.as_deref().unwrap_or(text), "UTC")?;
+    let instant = rtdb_storage_encoding::sql_time::parse_sql_timestamp_instant(full_date.as_deref().unwrap_or(text), "UTC")?;
     let (value, unit) = instant.exact_ticks()?;
     Ok(Value::instant(value, unit, "UTC"))
 }
 
 fn zoned_instant(tag: &str, form: &Edn) -> Result<Value> {
     let text = string(form)?;
-    let (instant, zone) = rtdb_value::sql_time::parse_sql_zoned_datetime(text)?;
+    let (instant, zone) = rtdb_storage_encoding::sql_time::parse_sql_zoned_datetime(text)?;
     let timezone = if tag == "xt/instant" {
         "UTC".into()
     } else if matches!(tag, "xt/offset-date-time" | "xt/odt") {
@@ -232,7 +232,7 @@ fn timestamp_range(form: &Edn) -> Result<Value> {
     let endpoint = |form: &Edn| -> Result<Option<i64>> {
         if matches!(form.kind, EdnKind::Nil) { return Ok(None); }
         let (value, unit) = match &form.kind {
-            EdnKind::String(value) => rtdb_value::sql_time::parse_sql_zoned_datetime(value)?.0.exact_ticks()?,
+            EdnKind::String(value) => rtdb_storage_encoding::sql_time::parse_sql_zoned_datetime(value)?.0.exact_ticks()?,
             _ => match value(form)? {
                 Value::Timestamp { value, unit, .. } => (value, unit),
                 _ => return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range endpoint must be temporal")),

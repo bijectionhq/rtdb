@@ -161,8 +161,8 @@
     "proof::laws::timeline_refusal": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::production::any_matches": "rust/crates/typed-engine/src/judge/judge_step.rs",
     "proof::instants::held_versions_meet": "rust/crates/typed-model/src/filter/instants.rs",
-    "proof::instants::contains": "rust/crates/typed-model/src/filter/instants.rs",
-    "proof::instants::overlaps": "rust/crates/typed-model/src/filter/instants.rs",
+    "proof::valid_time::contains": "rust/crates/value/src/valid_time.rs",
+    "proof::valid_time::overlaps": "rust/crates/value/src/valid_time.rs",
     "proof::instants::through": "rust/crates/typed-model/src/filter/instants.rs",
     "proof::instants::moved": "rust/crates/typed-model/src/filter/instants.rs",
     "proof::laws::a_version_the_judge_passed_answers_the_same": "verification/verus/adapter_submit_judge/laws.rs",
@@ -2469,7 +2469,7 @@
       "defect": "`contains` compares `from <= at` with `<` in place of `<=`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/instants.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "from <= at && match to {",
           "replace": "from < at && match to {"
         }
@@ -2486,7 +2486,7 @@
       "defect": "`overlaps` compares `since < end` with `<=` in place of `<`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/instants.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "Some(end) => since < end,",
           "replace": "Some(end) => since <= end,"
         }

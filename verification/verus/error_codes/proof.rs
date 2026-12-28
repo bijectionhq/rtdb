@@ -1,5 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_scalar;
+#[path = "../../../rust/crates/value/src/errors/admission.rs"]
+pub mod admission;
+
 #[path = "../../../rust/crates/value/src/outcome.rs"]
 pub mod outcome;
 #[path = "../../../rust/crates/value/src/error/kind.rs"]
@@ -68,26 +72,26 @@ pub mod byte_order_keys;
 pub mod lex_native;
 #[path = "../../../rust/crates/scalar/src/key_bounds.rs"]
 pub mod key_bounds;
-#[path = "../../../rust/crates/value/src/key_range.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/key_range.rs"]
 pub mod key_range;
-#[path = "../../../rust/crates/value/src/errors/key_range.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/key_range_refusal.rs"]
 pub mod key_range_errors;
 #[path = "../../../rust/crates/value/src/errors/temporal.rs"]
 pub mod temporal_errors;
 pub mod errors {
-    pub use crate::key_range_errors::INVALID_KEY_RANGE;
+    pub use crate::admission::{INVALID_KEY_RANGE, OVERFLOW_ERROR, UNSIGNED_RANGE};
     pub use crate::temporal_errors::INVALID_DATE;
 }
 
-#[path = "../../../rust/crates/value/src/calendar/civil_date.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/calendar/civil_date.rs"]
 pub mod calendar;
-#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/time_unit.rs"]
 pub mod logical;
-#[path = "../../../rust/crates/value/src/coercion.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coercion.rs"]
 pub mod coercion;
-#[path = "../../../rust/crates/value/src/errors_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/errors_step.rs"]
 mod errors_step;
-#[path = "../../../rust/crates/value/src/errors/coercion.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coercion_refusal.rs"]
 mod coercion_errors;
 
 #[path = "../../../rust/crates/tx-contract/src/reservation/order.rs"]

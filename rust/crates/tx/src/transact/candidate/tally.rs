@@ -10,7 +10,7 @@ use rtdb_fold_persisted::meta::{BranchTable, GroupedCount};
 use rtdb_fold_persisted::history::{CountedGroup, GroupCount, keeps_group_counts};
 use rtdb_fold_persisted::history::group_counts_table;
 use rtdb_fold_persisted::meta::Sighting;
-use rtdb_value::{id::{EntityId, TableRef}, error::Result, time::Interval, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value}, rtdb_value::{error::Result, time::Interval, timestamp::Timestamp}};
 
 use super::super::db_writer::{Version, visible};
 use super::super::state::{Rows, current_generation};
@@ -302,7 +302,7 @@ fn add_segment(found: &mut Contribution, rule: &GroupedCount, history: &Before, 
 #[cfg(test)]
 mod tests {
     use rtdb_value::error::public;
-    use rtdb_value::{time::Interval, ordered::StructFields};
+    use {rtdb_value::time::Interval, rtdb_storage_encoding::ordered::StructFields};
 
     use super::*;
 

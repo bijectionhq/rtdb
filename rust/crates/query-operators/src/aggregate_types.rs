@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{logical::ScalarType, sum_total};
+use {rtdb_storage_encoding::logical::ScalarType, rtdb_scalar::sum_total};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

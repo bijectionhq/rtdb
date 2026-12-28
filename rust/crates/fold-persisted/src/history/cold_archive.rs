@@ -15,7 +15,7 @@ use prost::Message;
 use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary};
 use rtdb_storage_encoding::{coord::Version, schema::{Schema, SchemaId}, key_id::KeyId};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use super::cold_summary_fields::{summary as summary_fields, summary_message, SummaryFields, SummaryRow};
 use super::snapshots::{invalid, malformed, SNAPSHOT};

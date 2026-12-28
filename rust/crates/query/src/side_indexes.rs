@@ -119,7 +119,7 @@ mod tests {
     use rtdb_schema_vocab::index_declaration::IndexDeclaration;
     use rtdb_plan::{AccessClaim, ClaimContext};
     use rtdb_plan::index_read::{IndexAnswer, PartitionReadContext};
-    use rtdb_value::{id::TableRef, value::Value};
+    use rtdb_storage_encoding::{id::TableRef, value::Value};
 
     struct StubSpec(KindId);
     impl IndexSpec for StubSpec {

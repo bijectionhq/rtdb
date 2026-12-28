@@ -17,7 +17,14 @@ use imbl::OrdMap;
 use crate::{PublishRecord, proto::publication};
 use crate::{Decision, account::{Grants, agrees}};
 use rtdb_format::trie::{FileClass, FileMeta};
-use {rtdb_storage_encoding::coord::{Lsn, Version}, rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp}, rtdb_storage_encoding::object::{ObjectName, ObjectRef}, rtdb_storage_encoding::coord::SpaceId, rtdb_storage_encoding::hash::Digest};
+use {
+    rtdb_storage_encoding::coord::{Lsn, Version},
+    rtdb_value::{error::Result, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_storage_encoding::object::{ObjectName, ObjectRef},
+    rtdb_storage_encoding::coord::SpaceId,
+    rtdb_storage_encoding::hash::Digest,
+};
 
 use rtdb_fold_core::publish::{self as rule, Verdict};
 

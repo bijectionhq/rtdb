@@ -11,7 +11,7 @@ use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use {crate::cbor::{Kind, begun, carried, head, null, part, whole}, vstd::{prelude::*, string::StringSliceAdditionalSpecFns}};
 
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 
 use crate::cbor::{Reader, Writer};
 

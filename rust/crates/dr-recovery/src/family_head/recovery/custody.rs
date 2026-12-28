@@ -47,7 +47,7 @@ impl RegionalCustody {
 
     pub(super) fn registration_key(locator: &str) -> String {
         let digest: [u8; 32] = Sha256::digest(locator.as_bytes()).into();
-        format!("{REGISTRATION_PREFIX}{}", rtdb_value::ordered_hex::hex_bytes(&digest))
+        format!("{REGISTRATION_PREFIX}{}", rtdb_storage_encoding::ordered_hex::hex_bytes(&digest))
     }
 }
 

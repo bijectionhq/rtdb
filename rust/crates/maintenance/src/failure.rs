@@ -3,7 +3,12 @@ use rtdb_file_rewrite::findings::{MissedUnits, OutsideBounds};
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_storage_encoding::{object::{ObjectName, PhysicalObjectName, published_object_key}, key_id::KeyId}, rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef}, rtdb_reclaim::unit_evidence::Evidence};
+use {
+    rtdb_storage_encoding::{object::{ObjectName, PhysicalObjectName, published_object_key}, key_id::KeyId},
+    rtdb_value::error::{Anomaly, AnomalyCategory, Result},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_reclaim::unit_evidence::Evidence,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -40,7 +45,7 @@ impl CompactionFailure {
         let object_key = error.context.get("key").and_then(serde_json::Value::as_str)
             .and_then(|key| ObjectKey::new(key).ok()).map(|key| key.to_string());
         let message_sha256 = error.message.as_ref()
-            .map(|message| rtdb_value::ordered_hex::hex_bytes(&Sha256::digest(message.as_bytes())));
+            .map(|message| rtdb_storage_encoding::ordered_hex::hex_bytes(&Sha256::digest(message.as_bytes())));
         Self { event: "compaction_failed", table: table.schema_and_table(), output_trie_key: output.to_string(),
             anomaly_code: error.code.name.to_owned(), anomaly_category: error.category(), operation, object_key,
             permission_denied: error.is(&rtdb_blob::error::PERMISSION_DENIED.kind), message_sha256 }
@@ -303,7 +308,7 @@ pub struct LateJob {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnbuiltSection {
     pub database: uuid::Uuid,
-    pub table: rtdb_value::id::TableRef,
+    pub table: rtdb_storage_encoding::id::TableRef,
     /// The file or manifest of the last failure, where one is known.
     pub file: Option<String>,
     /// The error code of the last failure.

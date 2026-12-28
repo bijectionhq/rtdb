@@ -7,23 +7,23 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::key_range::KeyRange::cmp": "rust/crates/value/src/key_range.rs",
-    "proof::key_range::KeyRange::partial_cmp": "rust/crates/value/src/key_range.rs",
-    "proof::key_range::KeyRange::eq": "rust/crates/value/src/key_range.rs",
-    "proof::key_range::KeyRange::start": "rust/crates/value/src/key_range.rs",
-    "proof::key_range::KeyRange::end": "rust/crates/value/src/key_range.rs",
+    "proof::key_range::KeyRange::cmp": "rust/crates/storage-encoding/src/key_range.rs",
+    "proof::key_range::KeyRange::partial_cmp": "rust/crates/storage-encoding/src/key_range.rs",
+    "proof::key_range::KeyRange::eq": "rust/crates/storage-encoding/src/key_range.rs",
+    "proof::key_range::KeyRange::start": "rust/crates/storage-encoding/src/key_range.rs",
+    "proof::key_range::KeyRange::end": "rust/crates/storage-encoding/src/key_range.rs",
     "proof::key_bounds::KeyBounds::is_proper": "rust/crates/scalar/src/key_bounds.rs",
     "proof::key_bounds::KeyBounds::contains": "rust/crates/scalar/src/key_bounds.rs",
     "proof::key_bounds::KeyBounds::meets": "rust/crates/scalar/src/key_bounds.rs",
     "proof::lex::before_is_precedes": "rust/crates/scalar/src/lex.rs",
     "proof::key_bounds::KeyBounds::shared": "rust/crates/scalar/src/key_bounds.rs",
-    "proof::key_range::KeyRange::bounds": "rust/crates/value/src/key_range.rs",
-    "proof::key_range::KeyRange::checked": "rust/crates/value/src/key_range.rs",
-    "proof::key_range::KeyRange::own_shared": "rust/crates/value/src/key_range.rs",
-    "proof::key_range::KeyRange::intersect": "rust/crates/value/src/key_range.rs",
-    "proof::key_range::KeyRange::contains": "rust/crates/value/src/key_range.rs",
-    "proof::key_range::KeyRange::covers": "rust/crates/value/src/key_range.rs",
-    "proof::key_range::a_spanned_key_is_held": "rust/crates/value/src/key_range.rs",
+    "proof::key_range::KeyRange::bounds": "rust/crates/storage-encoding/src/key_range.rs",
+    "proof::key_range::KeyRange::checked": "rust/crates/storage-encoding/src/key_range.rs",
+    "proof::key_range::KeyRange::own_shared": "rust/crates/storage-encoding/src/key_range.rs",
+    "proof::key_range::KeyRange::intersect": "rust/crates/storage-encoding/src/key_range.rs",
+    "proof::key_range::KeyRange::contains": "rust/crates/storage-encoding/src/key_range.rs",
+    "proof::key_range::KeyRange::covers": "rust/crates/storage-encoding/src/key_range.rs",
+    "proof::key_range::a_spanned_key_is_held": "rust/crates/storage-encoding/src/key_range.rs",
     "proof::set::RightSet::covered_holds": "rust/crates/trust/src/rights/set.rs",
     "proof::laws::spans_chain": "verification/verus/capability_narrowing/laws.rs"
   },
@@ -32,14 +32,14 @@
       "defect": "The later start sorts before the earlier one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "self.bounds().order(other.bounds())",
           "replace": "other.bounds().order(self.bounds())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -49,14 +49,14 @@
       "defect": "Two ranges are reported as incomparable.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "Some(self.cmp(other))",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -66,14 +66,14 @@
       "defect": "The earlier of two ranges compares equal to the later one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "matches!(self.cmp(other), Ordering::Equal)",
           "replace": "matches!(self.cmp(other), Ordering::Less)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -83,14 +83,14 @@
       "defect": "Returns an empty lower endpoint for every key range.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "\n        self.start.as_slice()\n",
           "replace": "\n        &[]\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "start",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "Erases a present upper endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "Some(stop) => Some(stop.as_slice())",
           "replace": "Some(stop) => None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "end",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +134,14 @@
       "defect": "The owned intersection silently starts at the empty key.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "        start.extend_from_slice(shared.low);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "own_shared",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "The owned intersection closes at the later start instead of the earlier end.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "stop.extend_from_slice(high);",
           "replace": "stop.extend_from_slice(shared.low);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "own_shared",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "The ranges have a common lower key but the caller receives no intersection.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "Some(Self::own_shared(shared))",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "intersect",
           "category": "postcondition not satisfied"
         }
@@ -185,14 +185,14 @@
       "defect": "The borrowed range keeps its start and silently drops a finite upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "Some(end) => Some(end.as_slice()),",
           "replace": "Some(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "bounds",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
       "defect": "A valid 64-byte start is treated as too wide.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "bounds.low.len() > MAX_KEY_RANGE_BYTES",
           "replace": "bounds.low.len() >= MAX_KEY_RANGE_BYTES"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -219,14 +219,14 @@
       "defect": "A short start is checked a second time in place of the upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "stop.len() > MAX_KEY_RANGE_BYTES",
           "replace": "bounds.low.len() > MAX_KEY_RANGE_BYTES"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -236,14 +236,14 @@
       "defect": "Admission accepts both empty and reversed boundaries.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "if bounds.is_proper() { Some(range) } else { None }",
           "replace": "Some(range)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -253,14 +253,14 @@
       "defect": "The end of a range counts as one of its keys, so a grant reaches a database that is born at the end.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "Some(end) => matches!(lex_native::compare(key, end.as_slice()), Ordering::Less)",
           "replace": "Some(end) => !matches!(lex_native::compare(key, end.as_slice()), Ordering::Greater)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "contains",
           "category": "postcondition not satisfied"
         }
@@ -270,19 +270,19 @@
       "defect": "A range without an end is taken as covered by one that ends, so a link widens its parent to every later key.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "                (Some(_), None) => false,\n            };\n        #",
           "replace": "                (Some(_), None) => true,\n            };\n        #"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "covers",
           "category": "precondition not satisfied"
         }
@@ -292,19 +292,19 @@
       "defect": "Only the ends of two ranges are compared, so a link starts below its parent.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "find": "!matches!(lex_native::compare(other.start.as_slice(), self.start.as_slice()), Ordering::Less)",
           "replace": "!matches!(lex_native::compare(other.start.as_slice(), other.start.as_slice()), Ordering::Less)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/value/src/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
           "function": "covers",
           "category": "precondition not satisfied"
         }

@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::ArrowCell;
 
 use decimal_step as step;
-use rtdb_value::decimal_arrow::decimal_parameters;
+use rtdb_storage_encoding::decimal_arrow::decimal_parameters;
 
 /// Validates the decimal coefficients of an Arrow column, including reachable nested cells.
 pub fn validate_projected_decimals(field: &Field, array: &dyn Array) -> Result<()> {

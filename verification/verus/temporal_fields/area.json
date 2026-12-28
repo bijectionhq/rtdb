@@ -1,58 +1,58 @@
 {
   "summary": "Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes. Recurring changes follow the last listed offset and use the weekday and reference clock recorded in each TZDB rule. Interval construction preserves both endpoints, handles the last chronon and rejects uncertified cutoffs and invalid epoch parts with distinct codes. A local time in a gap resolves just before the change, and an overlap honors the requested offset when possible.",
   "caller_sources": [
-    "rust/crates/value/src/calendar.rs",
-    "rust/crates/value/src/zone.rs",
-    "rust/crates/value/src/sql_time.rs",
-    "rust/crates/value/src/tzdb.rs",
+    "rust/crates/storage-encoding/src/calendar.rs",
+    "rust/crates/storage-encoding/src/zone.rs",
+    "rust/crates/storage-encoding/src/sql_time.rs",
+    "rust/crates/storage-encoding/src/tzdb.rs",
     "rust/crates/value/src/time.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::civil_date::CivilDate::year": "rust/crates/value/src/calendar/checked.rs",
-    "proof::civil_date::CivilDate::month": "rust/crates/value/src/calendar/checked.rs",
-    "proof::civil_date::CivilDate::day": "rust/crates/value/src/calendar/checked.rs",
-    "proof::checked::CivilDateTime::midnight": "rust/crates/value/src/calendar/checked.rs",
-    "proof::checked::CivilDateTime::date": "rust/crates/value/src/calendar/checked.rs",
-    "proof::checked::CivilDateTime::nano_of_day": "rust/crates/value/src/calendar/checked.rs",
-    "proof::checked::CivilDateTime::nano": "rust/crates/value/src/calendar/checked.rs",
-    "proof::checked::CivilDateTime::second_of_day": "rust/crates/value/src/calendar/checked.rs",
-    "proof::checked::CivilDateTime::epoch_second": "rust/crates/value/src/calendar/checked.rs",
-    "proof::checked::CivilDateTime::epoch_nanos": "rust/crates/value/src/calendar/checked.rs",
-    "proof::checked::CivilDateTime::new": "rust/crates/value/src/calendar/checked.rs",
-    "proof::civil_date::CivilDate::from_epoch_day": "rust/crates/value/src/calendar/checked.rs",
-    "proof::civil_date::CivilDate::from_ymd": "rust/crates/value/src/calendar/checked.rs",
-    "proof::civil_date::CivilDate::plus_days": "rust/crates/value/src/calendar/checked.rs",
-    "proof::civil_date::CivilDate::plus_months": "rust/crates/value/src/calendar/checked.rs",
-    "proof::checked::invalid": "rust/crates/value/src/calendar/checked.rs",
-    "proof::checked::overflow": "rust/crates/value/src/calendar/checked.rs",
-    "proof::checked::two_digits": "rust/crates/value/src/calendar/checked.rs",
-    "proof::fixed::FixedOffset::from_seconds": "rust/crates/value/src/zone/fixed.rs",
-    "proof::fixed::FixedOffset::seconds": "rust/crates/value/src/zone/fixed.rs",
-    "proof::fixed::invalid": "rust/crates/value/src/zone/fixed.rs",
-    "proof::fixed::overflow": "rust/crates/value/src/zone/fixed.rs",
-    "proof::fields::clock_prefix": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::date_prefix": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::digit_follows": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::digits": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::fraction": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::invalid": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::local_of": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::offset": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::one_offset_end": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::one_pair": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::optional_pair": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::same_offset": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::tens": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::timestamp_offset": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::valid_field": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::year_ends_here": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::yearly::a_new_year_turns_nothing": "rust/crates/value/src/zone/yearly.rs",
-    "proof::yearly::falls_in": "rust/crates/value/src/zone/yearly.rs",
-    "proof::yearly::is_calm": "rust/crates/value/src/zone/yearly.rs",
-    "proof::yearly::offset_at": "rust/crates/value/src/zone/yearly.rs",
+    "proof::civil_date::CivilDate::year": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::civil_date::CivilDate::month": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::civil_date::CivilDate::day": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::midnight": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::date": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::nano_of_day": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::nano": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::second_of_day": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::epoch_second": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::epoch_nanos": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::new": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::civil_date::CivilDate::from_epoch_day": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::civil_date::CivilDate::from_ymd": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::civil_date::CivilDate::plus_days": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::civil_date::CivilDate::plus_months": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::checked::invalid": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::checked::overflow": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::checked::two_digits": "rust/crates/storage-encoding/src/calendar/checked.rs",
+    "proof::fixed::FixedOffset::from_seconds": "rust/crates/storage-encoding/src/zone/fixed.rs",
+    "proof::fixed::FixedOffset::seconds": "rust/crates/storage-encoding/src/zone/fixed.rs",
+    "proof::fixed::invalid": "rust/crates/storage-encoding/src/zone/fixed.rs",
+    "proof::fixed::overflow": "rust/crates/storage-encoding/src/zone/fixed.rs",
+    "proof::fields::clock_prefix": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::date_prefix": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::digit_follows": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::digits": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::fraction": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::invalid": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::local_of": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::offset": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::one_offset_end": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::one_pair": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::optional_pair": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::same_offset": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::tens": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::timestamp_offset": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::valid_field": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::fields::year_ends_here": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::yearly::a_new_year_turns_nothing": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::falls_in": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::is_calm": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::offset_at": "rust/crates/storage-encoding/src/zone/yearly.rs",
     "proof::epoch_timestamp::no_following_chronon": "rust/crates/value/src/epoch_timestamp.rs",
     "proof::interval::Interval::at": "rust/crates/value/src/time/admission.rs",
     "proof::interval::Interval::between": "rust/crates/value/src/time/admission.rs",
@@ -63,32 +63,32 @@
     "proof::cutoff_admission::uncertified_cutoff": "rust/crates/storage-encoding/src/time/admission.rs",
     "proof::timestamp::Timestamp::from_epoch_parts": "rust/crates/value/src/epoch_timestamp.rs",
     "proof::timestamp::Timestamp::next": "rust/crates/value/src/epoch_timestamp.rs",
-    "proof::yearly::between_yearly_changes": "rust/crates/value/src/zone/yearly.rs",
-    "proof::yearly::between_listed_changes": "rust/crates/value/src/zone/yearly.rs",
-    "proof::offsets::in_force": "rust/crates/value/src/zone/offsets.rs",
-    "proof::offsets::chosen": "rust/crates/value/src/zone/offsets.rs",
-    "proof::offsets::taken_by": "rust/crates/value/src/zone/offsets.rs",
-    "proof::offsets::moved": "rust/crates/value/src/zone/offsets.rs",
-    "proof::offsets::end_of": "rust/crates/value/src/zone/offsets.rs",
-    "proof::offsets::located": "rust/crates/value/src/zone/offsets.rs",
-    "proof::offsets::a_later_reading_never_resolves_earlier": "rust/crates/value/src/zone/offsets.rs",
-    "proof::offsets::apart_changes_are_steady": "rust/crates/value/src/zone/offsets.rs",
-    "proof::offsets::beside_one_change": "rust/crates/value/src/zone/offsets.rs",
-    "proof::offsets::without_a_turn_one_offset": "rust/crates/value/src/zone/offsets.rs"
+    "proof::yearly::between_yearly_changes": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::between_listed_changes": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::offsets::in_force": "rust/crates/storage-encoding/src/zone/offsets.rs",
+    "proof::offsets::chosen": "rust/crates/storage-encoding/src/zone/offsets.rs",
+    "proof::offsets::taken_by": "rust/crates/storage-encoding/src/zone/offsets.rs",
+    "proof::offsets::moved": "rust/crates/storage-encoding/src/zone/offsets.rs",
+    "proof::offsets::end_of": "rust/crates/storage-encoding/src/zone/offsets.rs",
+    "proof::offsets::located": "rust/crates/storage-encoding/src/zone/offsets.rs",
+    "proof::offsets::a_later_reading_never_resolves_earlier": "rust/crates/storage-encoding/src/zone/offsets.rs",
+    "proof::offsets::apart_changes_are_steady": "rust/crates/storage-encoding/src/zone/offsets.rs",
+    "proof::offsets::beside_one_change": "rust/crates/storage-encoding/src/zone/offsets.rs",
+    "proof::offsets::without_a_turn_one_offset": "rust/crates/storage-encoding/src/zone/offsets.rs"
   },
   "controls": {
     "civil_date_loses_year": {
       "defect": "The calendar returns zero in place of the year.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "self.ymd().0",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "year",
           "category": "postcondition not satisfied"
         }
@@ -98,14 +98,14 @@
       "defect": "The calendar returns zero in place of the month.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "self.ymd().1",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "month",
           "category": "postcondition not satisfied"
         }
@@ -115,14 +115,14 @@
       "defect": "The calendar returns zero in place of the day.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "self.ymd().2",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "day",
           "category": "postcondition not satisfied"
         }
@@ -132,14 +132,14 @@
       "defect": "Midnight begins one nanosecond late.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "Self { date, nano_of_day: 0 }",
           "replace": "Self { date, nano_of_day: 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "midnight",
           "category": "postcondition not satisfied"
         }
@@ -149,14 +149,14 @@
       "defect": "The date of a local time is replaced by the epoch date.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "\n        self.date\n",
           "replace": "\n        match CivilDate::from_epoch_day(0) { Ok(epoch) => epoch, Err(_) => self.date }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "date",
           "category": "postcondition not satisfied"
         }
@@ -166,14 +166,14 @@
       "defect": "Every clock reports midnight.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "{ self.nano_of_day }",
           "replace": "{ 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "nano_of_day",
           "category": "postcondition not satisfied"
         }
@@ -183,14 +183,14 @@
       "defect": "The fractional part of a second is discarded.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "calendar_step::nano_at(self.nano_of_day)",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "nano",
           "category": "postcondition not satisfied"
         }
@@ -200,14 +200,14 @@
       "defect": "All times are in the first second of the day.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "calendar_step::second_at(self.nano_of_day)",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "second_of_day",
           "category": "postcondition not satisfied"
         }
@@ -217,14 +217,14 @@
       "defect": "The epoch second ignores the day.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "calendar_step::epoch_second_at(self.date.epoch_day(), self.second_of_day())",
           "replace": "calendar_step::epoch_second_at(0, self.second_of_day())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "epoch_second",
           "category": "postcondition not satisfied"
         }
@@ -234,14 +234,14 @@
       "defect": "The epoch count is rounded down to whole seconds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "calendar_step::epoch_nanos_at(self.epoch_second(), self.nano())",
           "replace": "calendar_step::epoch_nanos_at(self.epoch_second(), 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "epoch_nanos",
           "category": "postcondition not satisfied"
         }
@@ -251,14 +251,14 @@
       "defect": "A month too short keeps the day.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "if day <= last { day } else { last })\n    }\n}",
           "replace": "day)\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "plus_months",
           "category": "postcondition not satisfied"
         }
@@ -268,14 +268,14 @@
       "defect": "A move by months loses a month.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "let to_month = (target - to_year * 12) as u32 + 1;",
           "replace": "let to_month = (if target - to_year * 12 == 0 { 0 } else { target - to_year * 12 - 1 }) as u32 + 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "plus_months",
           "category": "postcondition not satisfied"
         }
@@ -285,14 +285,14 @@
       "defect": "Calendar from epoch day refuses as overflow.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "Self::on_day(epoch_day, invalid)",
           "replace": "Self::on_day(epoch_day, overflow)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "from_epoch_day",
           "category": "postcondition not satisfied"
         }
@@ -302,14 +302,14 @@
       "defect": "Calendar from ymd refuses as overflow.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "Self::on_date(year, month, day, invalid)",
           "replace": "Self::on_date(year, month, day, overflow)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "from_ymd",
           "category": "postcondition not satisfied"
         }
@@ -319,14 +319,14 @@
       "defect": "Calendar invalid has another code.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "from_code(crate::errors::INVALID_DATE, \"Date is",
           "replace": "from_code(crate::errors::INVALID_TIME, \"Date is"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "invalid",
           "category": "postcondition not satisfied"
         }
@@ -336,14 +336,14 @@
       "defect": "Calendar new admits the end of the day.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "if nano_of_day >= NANOS_PER_DAY {",
           "replace": "if nano_of_day > NANOS_PER_DAY {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -353,14 +353,14 @@
       "defect": "Calendar overflow has another code.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "from_code(crate::errors::TIME_OVERFLOW,",
           "replace": "from_code(crate::errors::INVALID_DATE,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "overflow",
           "category": "postcondition not satisfied"
         }
@@ -370,14 +370,14 @@
       "defect": "Calendar plus days confuses its refusals.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "return Err(overflow()); };\n        Self::from_epoch_day(day)",
           "replace": "return Err(invalid()); };\n        Self::from_epoch_day(day)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "plus_days",
           "category": "postcondition not satisfied"
         }
@@ -387,14 +387,14 @@
       "defect": "Calendar two digits reads the ones first.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "find": "(tens - b'0') as u32 * 10 + (ones - b'0') as u32",
           "replace": "(ones - b'0') as u32 * 10 + (tens - b'0') as u32"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/checked.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/checked.rs",
           "function": "two_digits",
           "category": "postcondition not satisfied"
         }
@@ -404,14 +404,14 @@
       "defect": "Zone invalid has another code.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/fixed.rs",
+          "file": "rust/crates/storage-encoding/src/zone/fixed.rs",
           "find": "from_code(crate::errors::INVALID_TIMEZONE,",
           "replace": "from_code(crate::errors::INVALID_DATE,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/fixed.rs",
+          "file": "rust/crates/storage-encoding/src/zone/fixed.rs",
           "function": "invalid",
           "category": "postcondition not satisfied"
         }
@@ -421,14 +421,14 @@
       "defect": "Zone offset admits a second more.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/fixed.rs",
+          "file": "rust/crates/storage-encoding/src/zone/fixed.rs",
           "find": "64_800 < seconds {",
           "replace": "64_801 < seconds {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/fixed.rs",
+          "file": "rust/crates/storage-encoding/src/zone/fixed.rs",
           "function": "from_seconds",
           "category": "postcondition not satisfied"
         }
@@ -438,14 +438,14 @@
       "defect": "Zone overflow has another code.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/fixed.rs",
+          "file": "rust/crates/storage-encoding/src/zone/fixed.rs",
           "find": "from_code(crate::errors::ZONE_TIME_OVERFLOW,",
           "replace": "from_code(crate::errors::TIME_OVERFLOW,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/fixed.rs",
+          "file": "rust/crates/storage-encoding/src/zone/fixed.rs",
           "function": "overflow",
           "category": "postcondition not satisfied"
         }
@@ -455,14 +455,14 @@
       "defect": "Zone seconds forgets the offset.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/fixed.rs",
+          "file": "rust/crates/storage-encoding/src/zone/fixed.rs",
           "find": "pub fn seconds(self) -> i32 { self.0 }",
           "replace": "pub fn seconds(self) -> i32 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/fixed.rs",
+          "file": "rust/crates/storage-encoding/src/zone/fixed.rs",
           "function": "seconds",
           "category": "postcondition not satisfied"
         }
@@ -472,14 +472,14 @@
       "defect": "Sql time clock needs what a pair promises.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "out matches Some(n) ==> colon_pair(bytes@, *old(end) as int, n) && *final(end) == *old(end) + 3",
           "replace": "out matches Some(n) ==> *final(end) == *old(end) + 3 && *final(end) <= bytes@.len()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "clock_prefix",
           "category": "postcondition not satisfied"
         }
@@ -489,14 +489,14 @@
       "defect": "Sql time day does not end at 24.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "date.plus_days(1)",
           "replace": "date.plus_days(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "local_of",
           "category": "postcondition not satisfied"
         }
@@ -506,14 +506,14 @@
       "defect": "Sql time digits misses the last pair.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "bytes.len() - 2 < start",
           "replace": "bytes.len() - 2 <= start"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "digits",
           "category": "postcondition not satisfied"
         }
@@ -523,14 +523,14 @@
       "defect": "Sql time field is refused by its range.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "Err(TimestampParseError::InvalidField { field, range, value })",
           "replace": "Err(TimestampParseError::InvalidField { field: range, range, value })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "valid_field",
           "category": "postcondition not satisfied"
         }
@@ -540,14 +540,14 @@
       "defect": "Sql time fraction keeps its places.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "    (nanos, end)\n",
           "replace": "    (nanos / 10, end)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "fraction",
           "category": "postcondition not satisfied"
         }
@@ -557,14 +557,14 @@
       "defect": "Sql time offset leaves text unread.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "if end != bytes.len() {\n        #[cfg",
           "replace": "if end > bytes.len() {\n        #[cfg"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "offset",
           "category": "postcondition not satisfied"
         }
@@ -574,14 +574,14 @@
       "defect": "Sql time pair ends inside itself.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "*end = at + 3;",
           "replace": "*end = at + 2;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "optional_pair",
           "category": "postcondition not satisfied"
         }
@@ -591,14 +591,14 @@
       "defect": "Sql time refuses under another code.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "Anomaly::from_code(crate::errors::INVALID_TIMESTAMP,",
           "replace": "Anomaly::from_code(crate::errors::INVALID_DATE,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "invalid",
           "category": "postcondition not satisfied"
         }
@@ -608,14 +608,14 @@
       "defect": "Sql time west reads as east.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "if sign == b'-' { -size } else { size }",
           "replace": "if sign == b'-' { size } else { size }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "timestamp_offset",
           "category": "postcondition not satisfied"
         }
@@ -625,14 +625,14 @@
       "defect": "Sql time year loses its sign.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "Ok((year, month, day, dash + 3))",
           "replace": "Ok((size as i32, month, day, dash + 3))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "date_prefix",
           "category": "postcondition not satisfied"
         }
@@ -642,14 +642,14 @@
       "defect": "Sql time clock swaps hours and minutes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "Some(([hour, minute, second, nanos], end))",
           "replace": "Some(([minute, hour, second, nanos], end))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "clock_prefix",
           "category": "postcondition not satisfied"
         }
@@ -659,14 +659,14 @@
       "defect": "A yearly change at midnight comes a day early.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "find": "if rule.end_of_day { to_weekday + 1 } else { to_weekday }",
           "replace": "to_weekday"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "function": "falls_in",
           "category": "postcondition not satisfied"
         }
@@ -676,14 +676,14 @@
       "defect": "A yearly change goes by another clock.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "find": "1 => rule.before, _ => rule.standard",
           "replace": "1 => rule.after, _ => rule.standard"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "function": "falls_in",
           "category": "postcondition not satisfied"
         }
@@ -693,14 +693,14 @@
       "defect": "A yearly change misses its weekday.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "find": "(rule.weekday as u32 + 7 - on) % 7",
           "replace": "(rule.weekday as u32 + 8 - on) % 7"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "function": "falls_in",
           "category": "postcondition not satisfied"
         }
@@ -710,14 +710,14 @@
       "defect": "A yearly change waits a second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "find": "if second < change { return Ok(rule.before); }",
           "replace": "if second <= change { return Ok(rule.before); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "function": "offset_at",
           "category": "postcondition not satisfied"
         }
@@ -727,14 +727,14 @@
       "defect": "Listed changes a day apart are calm.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "find": "(listed[at - 1].0 as i128) < 259_200",
           "replace": "(listed[at - 1].0 as i128) < 86_400"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "function": "is_calm",
           "category": "postcondition not satisfied"
         }
@@ -744,14 +744,14 @@
       "defect": "The year is read by utc.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "find": "let Some(reading) = second.checked_add(lasting as i64) else { return Err(overflow()); };",
           "replace": "let Some(reading) = second.checked_add(0) else { return Err(overflow()); };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "function": "offset_at",
           "category": "postcondition not satisfied"
         }
@@ -761,14 +761,14 @@
       "defect": "Yearly changes may end at another offset.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "find": "        &&& yearly.last().after == yearly[0].before\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "function": "a_new_year_turns_nothing",
           "category": "postcondition not satisfied"
         }
@@ -778,14 +778,14 @@
       "defect": "Yearly changes may start from another offset.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "find": "if rule.after != yearly[0].before || rule.after != lasting { return false; }",
           "replace": "if rule.after != yearly[0].before { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "function": "is_calm",
           "category": "postcondition not satisfied"
         }
@@ -965,14 +965,14 @@
       "defect": "Nine decimal places fit in eight.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "ensures extent(size) <= 1_000_000_000,",
           "replace": "ensures extent(size) <= 100_000_000,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "tens",
           "category": "postcondition not satisfied"
         }
@@ -982,14 +982,14 @@
       "defect": "A fraction digit is one too large.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "10 * number(bytes.subrange(first, end)) + (bytes[end] - 48),",
           "replace": "10 * number(bytes.subrange(first, end)) + (bytes[end] - 47),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "digit_follows",
           "category": "postcondition not satisfied"
         }
@@ -999,14 +999,14 @@
       "defect": "Every digit pair is a minute.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "ensures n == m,",
           "replace": "ensures n == m && m <= 59,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "one_pair",
           "category": "postcondition not satisfied"
         }
@@ -1016,14 +1016,14 @@
       "defect": "An offset cannot reach eighteen hours.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "other == end, hour <= 23, minute <= 59, second <= 59,",
           "replace": "other == end, hour < 18, minute <= 59, second <= 59,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "same_offset",
           "category": "postcondition not satisfied"
         }
@@ -1033,14 +1033,14 @@
       "defect": "A zulu marker consumes three bytes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "ensures x == y,",
           "replace": "ensures x == y && x >= at + 3,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "one_offset_end",
           "category": "postcondition not satisfied"
         }
@@ -1050,14 +1050,14 @@
       "defect": "A date ends before its last digit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "find": "date_from(bytes, year, month, day, end) ==> end == at + 6,",
           "replace": "date_from(bytes, year, month, day, end) ==> end == at + 5,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/fields.rs",
           "function": "year_ends_here",
           "category": "postcondition not satisfied"
         }
@@ -1067,14 +1067,14 @@
       "defect": "A yearly change takes effect one second late.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "find": "else if second < falls(yearly[from], year)",
           "replace": "else if second <= falls(yearly[from], year)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "function": "between_yearly_changes",
           "category": "postcondition not satisfied"
         }
@@ -1084,14 +1084,14 @@
       "defect": "A listed change takes effect one second late.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "find": "else if listed.last().0 <= second { listed.last().1 as int }",
           "replace": "else if listed.last().0 < second { listed.last().1 as int }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
           "function": "between_listed_changes",
           "category": "postcondition not satisfied"
         }
@@ -1101,14 +1101,14 @@
       "defect": "The first applicable transition masks all later changes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "Some(transitions[low - 1].1)",
           "replace": "Some(transitions[0].1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "in_force",
           "category": "postcondition not satisfied"
         }
@@ -1118,14 +1118,14 @@
       "defect": "The later offset wins even when neither candidate shows the requested reading.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "if after_shows && (!before_shows || asked) { after } else { before }",
           "replace": "if (!before_shows || asked) { after } else { before }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "chosen",
           "category": "postcondition not satisfied"
         }
@@ -1135,14 +1135,14 @@
       "defect": "The zone uses the earlier candidate’s validity to select the later offset.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "chosen(before, after, shown, shown_after, asked)",
           "replace": "chosen(before, after, shown_after, shown, asked)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "taken_by",
           "category": "postcondition not satisfied"
         }
@@ -1152,14 +1152,14 @@
       "defect": "The calendar move returns the local reading without removing the destination offset.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "Ok(taken) => Ok(reading - taken as i64)",
           "replace": "Ok(_) => Ok(reading)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "moved",
           "category": "postcondition not satisfied"
         }
@@ -1169,14 +1169,14 @@
       "defect": "The offset change is reported one second after the first changed second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "    Ok(ended)\n",
           "replace": "    Ok(ended + 1)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "end_of",
           "category": "postcondition not satisfied"
         }
@@ -1186,14 +1186,14 @@
       "defect": "A reading that occurs in the zone is marked as skipped at the local second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "if shown { return Ok((offset, None)); }",
           "replace": "if shown { return Ok((offset, Some(local))); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "located",
           "category": "postcondition not satisfied"
         }
@@ -1203,14 +1203,14 @@
       "defect": "A move forgets the offset it starts with.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "taken_by(at, reading, Some(offset))",
           "replace": "taken_by(at, reading, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "moved",
           "category": "postcondition not satisfied"
         }
@@ -1220,14 +1220,14 @@
       "defect": "A move keeps the offset across a change.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "Ok(reading - taken as i64)",
           "replace": "Ok(reading - offset as i64)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "moved",
           "category": "postcondition not satisfied"
         }
@@ -1237,14 +1237,14 @@
       "defect": "A move loses the time of day.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "Ok(taken) => Ok(reading - taken as i64)",
           "replace": "Ok(taken) => Ok(reading - (from - day * 86_400) - taken as i64)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "moved",
           "category": "postcondition not satisfied"
         }
@@ -1254,14 +1254,14 @@
       "defect": "A reading is seen only an hour ahead.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "at(local as i128 + 64_800)",
           "replace": "at(local as i128 + 3_600)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "taken_by",
           "category": "postcondition not satisfied"
         }
@@ -1271,14 +1271,14 @@
       "defect": "A skipped reading is called shown.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "    Ok((offset, Some(second as i64)))",
           "replace": "    Ok((offset, None))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "located",
           "category": "postcondition not satisfied"
         }
@@ -1288,14 +1288,14 @@
       "defect": "A transition is not in force at its own second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "    Some(transitions[low - 1].1)\n",
           "replace": "    if transitions[low - 1].0 == second { return None; }\n    Some(transitions[low - 1].1)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "in_force",
           "category": "postcondition not satisfied"
         }
@@ -1305,14 +1305,14 @@
       "defect": "An overlap ignores the offset asked for.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "(!before_shows || asked)",
           "replace": "!before_shows"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "chosen",
           "category": "postcondition not satisfied"
         }
@@ -1322,14 +1322,14 @@
       "defect": "Changes a day apart are steady.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "            ==> one + 259_200 <= other,",
           "replace": "            ==> one + 86_400 <= other,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "apart_changes_are_steady",
           "category": "postcondition not satisfied"
         }
@@ -1339,14 +1339,14 @@
       "defect": "The offset ends a second early.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "    Ok(ended)\n",
           "replace": "    Ok(held)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "end_of",
           "category": "postcondition not satisfied"
         }
@@ -1356,14 +1356,14 @@
       "defect": "The second showing is taken unasked.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "chosen(before, after, shown, shown_after, asked)",
           "replace": "chosen(before, after, shown, shown_after, Some(after))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "taken_by",
           "category": "postcondition not satisfied"
         }
@@ -1373,14 +1373,14 @@
       "defect": "Two skipped readings have two changes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "(Some(change), Some(other)) => change <= other,",
           "replace": "(Some(change), Some(other)) => change < other,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "a_later_reading_never_resolves_earlier",
           "category": "postcondition not satisfied"
         }
@@ -1390,14 +1390,14 @@
       "defect": "A skipped reading takes the later offset.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "in_gap(second, before, after, local) && offset == before && skipped == Some(second)",
           "replace": "in_gap(second, before, after, local) && offset == after && skipped == Some(second)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "beside_one_change",
           "category": "postcondition not satisfied"
         }
@@ -1407,14 +1407,14 @@
       "defect": "The first instant uses the preceding offset.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "#[trigger] zone(at) == zone(from),",
           "replace": "#[trigger] zone(at) == zone(from - 1),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "function": "without_a_turn_one_offset",
           "category": "postcondition not satisfied"
         }

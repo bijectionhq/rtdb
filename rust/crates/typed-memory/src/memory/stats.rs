@@ -480,7 +480,7 @@ fn feed_fixed_value(hasher: &mut Sha256, value: &Value) -> bool {
         }
         Value::Timestamp(micros) => feed_tagged(hasher, &[0x06], &micros.to_be_bytes()),
         Value::Decimal { scale, unscaled } => {
-            let (unscaled, scale) = rtdb_value::decimal_order::reduced(*unscaled, *scale);
+            let (unscaled, scale) = rtdb_scalar::decimal_order::reduced(*unscaled, *scale);
             feed_tagged(hasher, &[0x08, scale], &unscaled.to_be_bytes());
         }
         Value::Null | Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Geometry(_)

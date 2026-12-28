@@ -1,15 +1,15 @@
 //! The coefficient of one decimal value at another scale.
 //!
-//! The Verus area is `typed_steps`. The arithmetic is that of `rtdb_value::whole_part`.
+//! The Verus area is `typed_steps`. The arithmetic is that of `rtdb_scalar::whole_part`.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::whole_part::nearest_whole;
+use rtdb_scalar::whole_part::nearest_whole;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{tens::{tens, tens_rise}, whole_part::{rounds, size}};
+use rtdb_scalar::{tens::{tens, tens_rise}, whole_part::{rounds, size}};
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

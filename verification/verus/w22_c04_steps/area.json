@@ -16,11 +16,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::charge::plus": "rust/crates/typed-model/src/model/charge.rs",
+    "proof::wire_charge::plus": "rust/crates/value/src/model/charge.rs",
     "proof::charge::prefix": "rust/crates/typed-model/src/model/charge.rs",
     "proof::charge::row": "rust/crates/typed-model/src/model/charge.rs",
-    "proof::charge::named": "rust/crates/typed-model/src/model/charge.rs",
-    "proof::charge::vector": "rust/crates/typed-model/src/model/charge.rs",
+    "proof::wire_charge::named": "rust/crates/value/src/model/charge.rs",
+    "proof::wire_charge::vector": "rust/crates/value/src/model/charge.rs",
     "proof::charge::distinct": "rust/crates/typed-model/src/model/charge.rs",
     "proof::charge::same_bytes": "rust/crates/typed-model/src/model/charge.rs",
     "proof::charge::compared": "rust/crates/typed-model/src/model/charge.rs",
@@ -492,7 +492,7 @@
       "defect": "A charge past the greatest sum starts again at zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/charge.rs",
+          "file": "rust/crates/value/src/model/charge.rs",
           "find": "fn plus(sum: usize, part: usize) -> usize {\n    match sum.checked_add(part) {\n        Some(sum) => sum,\n        None => usize::MAX,",
           "replace": "fn plus(sum: usize, part: usize) -> usize {\n    match sum.checked_add(part) {\n        Some(sum) => sum,\n        None => 0,"
         }
@@ -543,7 +543,7 @@
       "defect": "A column is not charged for its name.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/charge.rs",
+          "file": "rust/crates/value/src/model/charge.rs",
           "find": "plus(plus(sum, name), value)",
           "replace": "plus(plus(sum, 0), value)"
         }
@@ -560,9 +560,9 @@
       "defect": "The charge of a very long vector is zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/charge.rs",
-          "find": "        None => usize::MAX,\n    }\n}\n\n/// How many units",
-          "replace": "        None => 0,\n    }\n}\n\n/// How many units"
+          "file": "rust/crates/value/src/model/charge.rs",
+          "find": "        Some(bytes) => bytes,\n        None => usize::MAX,",
+          "replace": "        Some(bytes) => bytes,\n        None => 0,"
         }
       ],
       "expect": [

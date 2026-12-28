@@ -37,7 +37,7 @@ mod refusals_step;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Mutex, time::Duration};
 
 use bijection_effects::Tick;
-use {rtdb_storage_encoding::object::ObjectName, rtdb_value::id::TableRef, rtdb_reclaim::unit_evidence::holds_writes};
+use {rtdb_storage_encoding::object::ObjectName, rtdb_storage_encoding::id::TableRef, rtdb_reclaim::unit_evidence::holds_writes};
 use uuid::Uuid;
 
 use super::refusal_step::{Blame, Wait, blame};

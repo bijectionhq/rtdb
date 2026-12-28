@@ -6,7 +6,7 @@
 use std::cmp::Ordering;
 
 use rtdb_store::register::Ruling;
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -16,7 +16,7 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_query_scan::{FragmentDepth, FragmentOrigin, FragmentReply, ScanFragment, ScanFragmenter};
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}};
 use tokio_util::sync::CancellationToken;
 const FRAGMENT_NODE_DOWN: rtdb_value::error::Code = rtdb_value::error::Code::new("test/fragment-node-down", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 

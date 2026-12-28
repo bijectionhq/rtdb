@@ -9,7 +9,7 @@ use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::documents::ArrowDocuments;
 use rtdb_tx_contract::values::{ArrowArgumentTypes, SqlArguments, TxOp};
-use rtdb_value::{logical::LogicalType, error::Result, ordered::StructFields, id::TableRef, value::Value};
+use {rtdb_storage_encoding::{logical::LogicalType, ordered::StructFields, id::TableRef, value::Value}, rtdb_value::error::Result};
 
 fn validate_page(batch: &FundedBatch) -> Result<()> {
     let batch = batch.as_record_batch();

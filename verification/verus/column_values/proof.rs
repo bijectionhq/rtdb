@@ -3,11 +3,14 @@
 // The mounted sources name the crate that owns the number codec and the bits of a word.
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../rust/crates/scalar/src/varint.rs"]
 pub mod varint;
 #[path = "../../../rust/crates/scalar/src/word_bits.rs"]
 pub mod word_bits;
-#[path = "../../../rust/crates/value/src/field.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/field.rs"]
 pub mod field;
 #[path = "../../../rust/crates/scalar/src/packed_bits.rs"]
 pub mod packed_bits;

@@ -8,7 +8,7 @@ use rtdb_value::float_bits;
 #[cfg(verus_keep_ghost)]
 use {
     super::family::{canonical, reading, reads_back, written},
-    rtdb_value::decimal_order::{ten_to, ten_to_monotone},
+    rtdb_scalar::decimal_order::{ten_to, ten_to_monotone},
     vstd::prelude::*,
 };
 

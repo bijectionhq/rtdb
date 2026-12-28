@@ -4,6 +4,8 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
@@ -130,7 +132,7 @@ pub mod read { pub use crate::point_ids; }
 #[path = "../../../rust/crates/typed-engine/src/query_witness/early_page.rs"]
 pub mod early_page;
 
-#[path = "../../../rust/crates/value/src/signed_word.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/signed_word.rs"]
 mod signed_word;
 
 fn main() {}

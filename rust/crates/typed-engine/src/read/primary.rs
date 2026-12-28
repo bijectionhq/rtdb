@@ -1,3 +1,4 @@
+use rtdb_typed_model::model::ColumnRules;
 use crate::key_walk::{self, WindowEnd};
 use rtdb_typed_model::{
     filter::{Column, Filter, Keyset, OrderKey, Predicate},
@@ -363,7 +364,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
     /// Records a columnar candidate's version and units into `erasure` without materializing row columns.
     pub fn record_erasure(
         erasure: &mut AnswerErasure,
-        table: &rtdb_value::id::TableRef,
+        table: &rtdb_storage_encoding::id::TableRef,
         version: VersionId,
         units: &[Vec<u8>],
         budget: &mut impl super::Admission,
@@ -580,7 +581,7 @@ struct PrimaryAnswerCtx<'a> {
     path: AccessPath,
     expiry_instant: Timestamp,
     has_destinations: bool,
-    table: rtdb_value::id::TableRef,
+    table: rtdb_storage_encoding::id::TableRef,
 }
 
 impl<'a> PrimaryAnswerCtx<'a> {

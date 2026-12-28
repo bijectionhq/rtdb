@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::column_type::ColumnKind;
+use rtdb_storage_encoding::column_type::ColumnKind;
 
 use super::legs::Leg;
 #[cfg(verus_keep_ghost)]

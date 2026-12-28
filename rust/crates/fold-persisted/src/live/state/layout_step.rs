@@ -3,9 +3,9 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::byte_sum::ByteSum;
+use rtdb_storage_encoding::byte_sum::ByteSum;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::byte_sum::addressable;
+use rtdb_storage_encoding::byte_sum::addressable;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

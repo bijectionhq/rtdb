@@ -5,22 +5,22 @@
   ],
   "required_functions": {
     "proof::lawful_keys::lawful_through": "rust/crates/value/src/lawful_keys.rs",
-    "proof::lawful_keys::tables_are_ordered": "rust/crates/value/src/lawful_keys.rs",
-    "proof::storage_keys::databases_are_ordered": "rust/crates/storage-encoding/src/lawful_keys.rs",
+    "proof::identity_order::tables_are_ordered": "rust/crates/storage-encoding/src/identity_order.rs",
+    "proof::database_order::databases_are_ordered": "rust/crates/value/src/database/order.rs",
     "proof::storage_keys::units_are_ordered": "rust/crates/storage-encoding/src/lawful_keys.rs",
-    "proof::lawful_keys::uuids_are_ordered": "rust/crates/value/src/lawful_keys.rs",
-    "proof::table::TableRef::eq": "rust/crates/value/src/lawful_keys.rs",
-    "proof::table::TableRef::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
-    "proof::table::TableRef::cmp": "rust/crates/value/src/lawful_keys.rs",
-    "proof::cut::DatabaseId::eq": "rust/crates/storage-encoding/src/lawful_keys.rs",
-    "proof::cut::DatabaseId::partial_cmp": "rust/crates/storage-encoding/src/lawful_keys.rs",
-    "proof::cut::DatabaseId::cmp": "rust/crates/storage-encoding/src/lawful_keys.rs",
+    "proof::identity_order::uuids_are_ordered": "rust/crates/storage-encoding/src/identity_order.rs",
+    "proof::table::TableRef::eq": "rust/crates/storage-encoding/src/identity_order.rs",
+    "proof::table::TableRef::partial_cmp": "rust/crates/storage-encoding/src/identity_order.rs",
+    "proof::table::TableRef::cmp": "rust/crates/storage-encoding/src/identity_order.rs",
+    "proof::database::DatabaseId::eq": "rust/crates/value/src/database/order.rs",
+    "proof::database::DatabaseId::partial_cmp": "rust/crates/value/src/database/order.rs",
+    "proof::database::DatabaseId::cmp": "rust/crates/value/src/database/order.rs",
     "proof::key_id::KeyId::eq": "rust/crates/storage-encoding/src/lawful_keys.rs",
     "proof::key_id::KeyId::partial_cmp": "rust/crates/storage-encoding/src/lawful_keys.rs",
     "proof::key_id::KeyId::cmp": "rust/crates/storage-encoding/src/lawful_keys.rs",
-    "proof::lawful_keys::UuidKey::eq": "rust/crates/value/src/lawful_keys.rs",
-    "proof::lawful_keys::UuidKey::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
-    "proof::lawful_keys::UuidKey::cmp": "rust/crates/value/src/lawful_keys.rs",
+    "proof::identity_order::UuidKey::eq": "rust/crates/storage-encoding/src/identity_order.rs",
+    "proof::identity_order::UuidKey::partial_cmp": "rust/crates/storage-encoding/src/identity_order.rs",
+    "proof::identity_order::UuidKey::cmp": "rust/crates/storage-encoding/src/identity_order.rs",
     "proof::laws::one_table_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs",
     "proof::laws::one_key_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs",
     "proof::laws::one_database_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs",
@@ -100,7 +100,7 @@
       "defect": "Two tables of one schema compare as equal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "find": "Ordering::Equal => self.table.cmp(&other.table),",
           "replace": "Ordering::Equal => Ordering::Equal,"
         }
@@ -117,7 +117,7 @@
       "defect": "Tables of one name in two schemas are equal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "find": "{ self.schema == other.schema && self.table == other.table }",
           "replace": "{ self.table == other.table }"
         }
@@ -134,7 +134,7 @@
       "defect": "The rule does not say that tables that compare equal have the same names.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "find": "        forall|a: TableRef, b: TableRef| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_table(a, b),\n{",
           "replace": "{"
         }
@@ -151,7 +151,7 @@
       "defect": "Databases sort from the last to the first.",
       "mutate": [
         {
-          "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
+          "file": "rust/crates/value/src/database/order.rs",
           "find": "impl Ord for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<16>(); }\n        self.0.cmp(&other.0)",
           "replace": "impl Ord for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<16>(); }\n        other.0.cmp(&self.0)"
         }
@@ -185,7 +185,7 @@
       "defect": "UUIDs sort from the last to the first.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "find": "impl Ord for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<16>(); }\n        self.0.cmp(&other.0)",
           "replace": "impl Ord for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<16>(); }\n        other.0.cmp(&self.0)"
         }
@@ -202,7 +202,7 @@
       "defect": "`partial_cmp` answers `None` in place of `Some(self.cmp(other))`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(table_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
           "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(table_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { None }"
         }
@@ -219,7 +219,7 @@
       "defect": "Treats distinct database IDs as equal.",
       "mutate": [
         {
-          "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
+          "file": "rust/crates/value/src/database/order.rs",
           "find": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
           "replace": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
         }
@@ -236,7 +236,7 @@
       "defect": "Reverses the ordering of two database IDs.",
       "mutate": [
         {
-          "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
+          "file": "rust/crates/value/src/database/order.rs",
           "find": "impl PartialOrd for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
           "replace": "impl PartialOrd for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
         }
@@ -287,7 +287,7 @@
       "defect": "Treats distinct UUID keys as equal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "find": "impl PartialEq for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
           "replace": "impl PartialEq for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
         }
@@ -304,7 +304,7 @@
       "defect": "Reverses the ordering of two UUID keys.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lawful_keys.rs",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
           "find": "impl PartialOrd for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
           "replace": "impl PartialOrd for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
         }

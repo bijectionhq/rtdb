@@ -5,7 +5,11 @@ mod submission_step;
 use rtdb_budget::allocation::allocation_overflow;
 use std::sync::Arc;
 
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, value::Value}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use {
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::value::Value,
+    rtdb_budget::memory::{MemoryBudget, MemoryReservation},
+};
 
 #[derive(Clone, Debug)]
 pub struct UserMetadata { value: Arc<Value>, _reservation: Arc<MemoryReservation> }

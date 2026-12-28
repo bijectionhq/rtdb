@@ -1619,7 +1619,7 @@ class TrustShellTests(ShellCase):
             self.check_rejected_replacements("certificate-role", law, original, (mutant,))
 
     def test_unknown_field_mutants(self):
-        alone = '#[serde(deserialize_with = "rtdb_value::bare_variant::alone")]\n'
+        alone = '#[serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone")]\n'
         for law, original, mutant in (
             ("a unit variant of a tagged enum drops the fields beside its tag",
              alone + "    CellWide,\n", "CellWide,\n"),

@@ -276,7 +276,7 @@ async fn finish(database: &Database, staged: Staged, cancellation: &Cancellation
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use rtdb_domain::claim::evidence::Claim;
-    use rtdb_value::id::{EntityId, TableRef};
+    use rtdb_storage_encoding::id::{EntityId, TableRef};
     use super::*;
 
     fn empty_write() -> ClaimedWrite {

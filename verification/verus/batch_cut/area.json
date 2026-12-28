@@ -16,7 +16,7 @@
   "controls": {
     "a_matching_prefix_identifies_a_database": {
       "defect": "A shorter request can stand for a complete database identifier.",
-      "mutate": [{"file": "rust/crates/typed-model/src/read/batch_cut.rs", "find": "matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Equal)", "replace": "!matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Greater)"}],
+      "mutate": [{"file": "rust/crates/typed-model/src/read/batch_cut.rs", "find": "matches!(rtdb_scalar::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Equal)", "replace": "!matches!(rtdb_scalar::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Greater)"}],
       "expect": [{"file": "rust/crates/typed-model/src/read/batch_cut.rs", "function": "names_database", "category": "postcondition not satisfied"}]
     },
     "a_batch_drops_the_named_database": {

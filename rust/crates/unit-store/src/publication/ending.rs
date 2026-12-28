@@ -10,7 +10,7 @@
 use bytes::Bytes;
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use rtdb_store::ObjectRead;
-use rtdb_value::{error::Anomaly, ordered_hex::parse_simple_uuid};
+use {rtdb_value::error::Anomaly, rtdb_storage_encoding::ordered_hex::parse_simple_uuid};
 use uuid::Uuid;
 
 pub use super::writer_kind::{EndMark, WriterKind};

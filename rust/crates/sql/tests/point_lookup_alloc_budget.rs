@@ -16,7 +16,12 @@ use rtdb_format::trie::TrieConfig;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions, parse_in};
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_storage_encoding::position::{TransactionKey, TxId}, rtdb_value::{id::TableRef, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value}, rtdb_domain::scope::ScopeFilter};
+use {
+    rtdb_storage_encoding::position::{TransactionKey, TxId},
+    rtdb_storage_encoding::{id::TableRef, ordered::StructFields, value::Value},
+    rtdb_value::{time::Interval, timestamp::Timestamp},
+    rtdb_domain::scope::ScopeFilter,
+};
 use tokio_util::sync::CancellationToken;
 
 struct CountingAlloc;

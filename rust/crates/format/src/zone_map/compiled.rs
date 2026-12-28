@@ -27,7 +27,7 @@ use {
         algebra::join::{covers, raised_by, raises_cover},
         tag_marks::{a_mark_is_set, mark, marks, unions, unions_are_lawful},
     },
-    rtdb_value::field::{joined as end_to_end, joined_length, numbers_have_one_form, one_more_entry},
+    rtdb_storage_encoding::field::{joined as end_to_end, joined_length, numbers_have_one_form, one_more_entry},
     vstd::{bytes::*, prelude::*},
 };
 

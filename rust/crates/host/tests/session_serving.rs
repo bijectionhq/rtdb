@@ -20,7 +20,7 @@ use rtdb_session::serving::Attachment;
 use rtdb_typed_engine::changes::Reach;
 use rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut, Version};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, Result};
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 use rtdb_value::timestamp::Timestamp;
 use tokio_util::sync::CancellationToken;
 
@@ -30,7 +30,7 @@ use rtdb_tx_contract::transaction_api::TRANSACT_REQUIRES;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_tx::transact::{CatalogEffect, Cell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
-use rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, value::Value};
+use {rtdb_storage_encoding::{id::EntityId, ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 use uuid::Uuid;
 
 use fixtures::hosted_cell::HostedCell;
@@ -687,7 +687,7 @@ async fn both_heads_refuse_a_cut_below_the_history_floor_and_serve_one_above_it(
 #[tokio::test]
 async fn a_table_defined_again_shows_no_row_of_the_dropped_one_to_sql_or_the_native_feed() {
     use rtdb_tx::transact::Declaration;
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
     let (cell, clock, writer, _seat) = clocked_writer().await;
     let cancellation = CancellationToken::new();
@@ -730,7 +730,7 @@ async fn a_table_defined_again_shows_no_row_of_the_dropped_one_to_sql_or_the_nat
 #[tokio::test]
 async fn a_drop_ends_the_native_feed_of_its_table_once_and_wakes_a_waiting_follower() {
     use rtdb_tx::transact::Declaration;
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
     let (_cell, clock, writer, _seat) = clocked_writer().await;
     let writer = Arc::new(writer);
@@ -4635,8 +4635,8 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
         other => panic!("only puts: {other:?}"),
     }).collect::<Vec<_>>();
     assert_eq!(texts, vec![
-        (first.basis.position(), key.clone(), Some(rtdb_value::value::Value::Utf8("one".into()))),
-        (second.basis.position(), key.clone(), Some(rtdb_value::value::Value::Utf8("two".into()))),
+        (first.basis.position(), key.clone(), Some(rtdb_storage_encoding::value::Value::Utf8("one".into()))),
+        (second.basis.position(), key.clone(), Some(rtdb_storage_encoding::value::Value::Utf8("two".into()))),
     ], "the flushed write and the live one, each at its position and under its place and id");
     assert!(touches.iter().all(|touch| touch.visible && !touch.withheld && touch.latest_erasure.is_none()));
 
@@ -5432,7 +5432,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
 async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_table_feed() {
     use rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, PlaceRows, read_adapter_changes};
     use rtdb_typed_model::{filter::{Column, Filter}, submit::{EraseScope, Mutation}};
-    use {rtdb_domain::scope::ScopeFilter, rtdb_storage_encoding::row_key::{row_prefix_range, row_key}, rtdb_value::value::Value};
+    use {rtdb_domain::scope::ScopeFilter, rtdb_storage_encoding::row_key::{row_prefix_range, row_key}, rtdb_storage_encoding::value::Value};
 
     let at_place = |place: &[u8], id: &[u8], text: Option<&str>| match note_write(id, text) {
         Mutation::Put { table, mut row } => { row.key.prefix = place.to_vec(); Mutation::Put { table, row } }
@@ -5603,7 +5603,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     }
     assert_eq!(survivor.key, key);
     let AdapterChange::Put { cells, .. } = &survivor.change else { panic!("expected a surviving put") };
-    assert_eq!(cells.get("text"), Some(&rtdb_value::value::Value::Utf8("public".into())));
+    assert_eq!(cells.get("text"), Some(&rtdb_storage_encoding::value::Value::Utf8("public".into())));
 }
 
 #[tokio::test]
@@ -5873,7 +5873,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     assert_eq!(after.columns.get("text"), Some(&Value::Utf8("owl".into())));
     let durable_update = touches.iter().find(|touch| touch.at == cuts[2].0).unwrap();
     assert_eq!(durable_update.before.len(), 1);
-    assert_eq!(durable_update.before[0].1.get("text"), Some(&rtdb_value::value::Value::Utf8("fox".into())));
+    assert_eq!(durable_update.before[0].1.get("text"), Some(&rtdb_storage_encoding::value::Value::Utf8("fox".into())));
     let embedded = groups.into_iter().map(|group| group.at.0).collect::<BTreeSet<_>>();
     assert_eq!(cuts[1..].iter().map(|(d, m)| (durable.contains(d), embedded.contains(m))).collect::<Vec<_>>(), vec![(true, true), (true, true)]);
     assert_eq!(durable.len(), embedded.len());

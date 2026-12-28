@@ -2,18 +2,15 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod schema_step;
 
-use rtdb_value::ordered::{OrderedSet, StructFields};
+use rtdb_storage_encoding::ordered::{OrderedSet, StructFields};
 use std::sync::Arc;
 
 use arrow_schema::{DataType, Field, Fields, UnionFields, UnionMode};
-use rtdb_value::{
-    error::{Anomaly, Result},
-    logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
-};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}};
 
-use rtdb_value::{column_scalar::column_scalar, column_type::{self, ColumnKind}, scalar_table::{read_alike, stored}};
+use rtdb_storage_encoding::{column_scalar::column_scalar, column_type::{self, ColumnKind}, scalar_table::{read_alike, stored}};
 
-pub use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType};
+pub use rtdb_storage_encoding::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType};
 
 /// Encodes XTDB logical nullability, extension metadata, and physical run-end layouts.
 /// Invalid union legs and unsupported Arrow layouts return a structured anomaly.
@@ -39,7 +36,7 @@ fn scalar_field(name: String, scalar: &ScalarType) -> Result<Field> {
     let (data_type, extension) = scalar_layout(scalar)?;
     let field = with_extension(Field::new(name, data_type, false), extension);
     let ScalarType::Decimal { precision, scale, bit_width } = scalar else { return Ok(field) };
-    rtdb_value::decimal_arrow::with_decimal_parameters(field, rtdb_value::decimal_arrow::DecimalParameters {
+    rtdb_storage_encoding::decimal_arrow::with_decimal_parameters(field, rtdb_storage_encoding::decimal_arrow::DecimalParameters {
         precision: *precision, scale: *scale, bit_width: *bit_width,
     })
 }
@@ -264,7 +261,7 @@ fn validate_map_entries(field: &Field) -> Result<()> {
 /// Decodes the physical field without treating non-nullable Arrow Null as SQL NULL.
 /// External metadata must pass the IPC or C Data ingress codec before this native-field API.
 pub fn from_field(field: &Field) -> Result<LogicalType> {
-    rtdb_value::decimal_arrow::decimal_field_parameters(field)?;
+    rtdb_storage_encoding::decimal_arrow::decimal_field_parameters(field)?;
     let base = if let Some(extension) = field.metadata().get(EXTENSION_NAME_KEY) {
         let Some(kind) = ExtensionType::from_name(extension) else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ARROW_EXTENSION, format!("Unknown Arrow extension {extension}")));

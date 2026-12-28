@@ -9,13 +9,13 @@ use crate::live::{IndexBatch, TransactionBuffer};
 use crate::snapshot::Snapshot;
 use rtdb_format::trie::TrieConfig;
 use rtdb_storage_encoding::{id::Iid, time::{EventHeader, EventOp, EventPosition}, position::TransactionKey};
-use rtdb_value::{id::{EntityId, TableRef}, time::Interval, logical::LogicalType, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::LogicalType, ordered::StructFields, value::Value}, rtdb_value::{time::Interval, error::Result, timestamp::Timestamp}};
 
 fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(table).of(id) }
 
 #[test]
 fn staged_mixed_row_and_arrow_writes_keep_vector_layout_and_command_order() {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     let memory = MemoryBudget::new(16 << 20);
     let base = crate::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();

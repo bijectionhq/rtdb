@@ -5,7 +5,7 @@ use super::{
     register::Ruling,
     step::{Publication, Receipt, Standing, debts, giving_up, owed, owing, proposing, publishing, withdrawing},
 };
-use rtdb_value::keyed::{Contained, Members};
+use crate::keyed::{Contained, Members};
 use vstd::prelude::*;
 
 verus! {

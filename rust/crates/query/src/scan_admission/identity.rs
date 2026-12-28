@@ -2,7 +2,7 @@ use arrow_array::{Array, cast::AsArray};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::access::{self, IdentityArray, IdentityParameters, IdentityRead, IdentityTag, ParameterArray, UuidCell};
-use rtdb_value::id::EntityId;
+use rtdb_storage_encoding::id::EntityId;
 
 use super::ScanParameters;
 
@@ -91,7 +91,7 @@ fn arrow_parameter_id(cell: ArrowCell<'_>) -> Option<EntityId> {
             cell.array.as_string::<i32>().value(cell.row).to_owned(),
         )),
         IdentityRead::Keyword => Some(EntityId::Keyword(
-            rtdb_value::id::Keyword::from_name(cell.array.as_string::<i32>().value(cell.row)),
+            rtdb_storage_encoding::id::Keyword::from_name(cell.array.as_string::<i32>().value(cell.row)),
         )),
         IdentityRead::TryInteger => cell.signed_integer().map(EntityId::Integer),
     }
@@ -111,5 +111,5 @@ fn keyword_parameter_keeps_its_identity() {
         array: &array,
         row: 0,
     };
-    assert_eq!(arrow_parameter_id(cell), Some(EntityId::Keyword(rtdb_value::id::Keyword::from_name("solo"))));
+    assert_eq!(arrow_parameter_id(cell), Some(EntityId::Keyword(rtdb_storage_encoding::id::Keyword::from_name("solo"))));
 }

@@ -6,7 +6,7 @@ use {rtdb_budget::memory::MemoryBudget, rtdb_catalog::publish::Publication};
 use super::*;
 use super::sketch_images::SketchImage;
 use crate::history::DbHead;
-use rtdb_value::ordered_hex::hex_bytes as hex;
+use rtdb_storage_encoding::ordered_hex::hex_bytes as hex;
 use rtdb_storage_encoding::schema::Schema as _;
 use rtdb_catalog::TableMeta;
 
@@ -2291,7 +2291,7 @@ async fn the_top_page_and_fold_metadata_hold_no_names_and_each_name_resolves_thr
 }
 
 fn sketched(row_count: i64, hashes: &[i32]) -> TableMeta {
-    let utf8 = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8);
+    let utf8 = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Utf8);
     let mut sketch = rtdb_storage_encoding::hll::Hll::default();
     for hash in hashes { sketch.insert_hash(*hash); }
     TableMeta {
@@ -2318,7 +2318,7 @@ async fn column_types_row_counts_and_sketches_planning_reads_are_restored_from_t
 
     let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)), &crate::BaseHead).await.unwrap();
     assert_eq!(installed.table_catalog().metadata(&table()).cloned(), stats);
-    let utf8 = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8);
+    let utf8 = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Utf8);
     assert_eq!(installed.table_catalog().contributed_type(&table(), "name"), utf8, "the planner's column type survives install");
     assert_eq!(installed.tries(&table()).await.unwrap().files().len(), 1);
     assert_eq!(installed.top_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap(), root.digest);

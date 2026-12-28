@@ -102,7 +102,7 @@ mod tests {
     use rtdb_identity_records::{NodeSubject, PoolAddress};
     use rtdb_maintenance::jobs::{JobKind, JobRoot, Renewals, request_job};
     use rtdb_store::register::RegisterStore;
-    use rtdb_value::{error::AnomalyCategory, id::TableRef, timestamp::Timestamp};
+    use {rtdb_value::{error::AnomalyCategory, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
     use rtdb_domain::{names::NodeId};
     use uuid::Uuid;
     struct Unoffered;

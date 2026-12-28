@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, PhysicalNode, Relation, RelationNode, Schema, UnaryOp};
-use rtdb_value::{logical::{LogicalType as L, ScalarType}, error::Result};
+use {rtdb_storage_encoding::logical::{LogicalType as L, ScalarType}, rtdb_value::error::Result};
 
 use rtdb_plan::{SchemaAppend, SchemaDependent, SchemaMap, SchemaPair, SchemaRule, SchemaSource};
 use crate::invalid;
@@ -13,15 +13,15 @@ mod schema_step;
 use schema_step::{BinaryRule, EmittedNode, OperandCheck, SourceRule, UnaryRule};
 
 #[cfg(test)]
-fn parameter_types(relation: &Relation, values: &[rtdb_value::value::Value], mode: EmissionMode) -> Vec<L> {
+fn parameter_types(relation: &Relation, values: &[rtdb_storage_encoding::value::Value], mode: EmissionMode) -> Vec<L> {
     declared_value_types(&declared_parameter_types(relation, values.len(), mode), values)
 }
 
 /// Each value's type: the plan's `declared` parameter type, unless the value is a null that type cannot hold.
-pub fn declared_value_types(declared: &[Option<L>], values: &[rtdb_value::value::Value]) -> Vec<L> {
+pub fn declared_value_types(declared: &[Option<L>], values: &[rtdb_storage_encoding::value::Value]) -> Vec<L> {
     declared.iter().zip(values).map(|(declared, value)| {
         let declaration = declared.as_ref().map(|ty| (ty, ty.nullable()));
-        schema_step::value_type_step(declaration, matches!(value, rtdb_value::value::Value::Null), L::clone, || value.logical_type())
+        schema_step::value_type_step(declaration, matches!(value, rtdb_storage_encoding::value::Value::Null), L::clone, || value.logical_type())
     }).collect()
 }
 
@@ -168,7 +168,7 @@ fn dependent_relation(
     second: &Arc<PhysicalNode>, emitter: &Emitter<'_>, input: &Schema, arguments: &[(usize, Expr)],
 ) -> Result<Arc<EmittedRelation>> {
     let mut bound = emitter.parameters.clone();
-    rtdb_value::walks::each(&mut bound, arguments.iter(), |bound, (index, expr)| -> Result<()> {
+    rtdb_storage_encoding::walks::each(&mut bound, arguments.iter(), |bound, (index, expr)| -> Result<()> {
         bound.insert(*index, expression_type(expr, input, emitter)?);
         Ok(())
     })?;
@@ -188,7 +188,7 @@ fn source_schema(
         SchemaSource::Reference(binding) => Ok(relation_types(&PhysicalNode::lower(Arc::clone(&binding.relation)), emitter)?.schema().clone()),
         SchemaSource::Elements(expr, element) => {
             let types = expression_type(expr, &Schema::default(), emitter)?.legs().into_iter().map(|ty| match ty.unencoded() {
-                L::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::Set | rtdb_value::logical::ListKind::FixedSizeList(_), element } => *element,
+                L::List { kind: rtdb_storage_encoding::logical::ListKind::List | rtdb_storage_encoding::logical::ListKind::Set | rtdb_storage_encoding::logical::ListKind::FixedSizeList(_), element } => *element,
                 _ => L::Null,
             }).collect::<Vec<_>>();
             Schema::new(vec![field_type(element, L::join_all(&types))])
@@ -393,7 +393,7 @@ fn conditional_type(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Resul
     let child = |expr: &Expr| expression_type(expr, input, emitter);
     let case_type = |operand: Option<L>, branches: &[(Expr, Expr)], otherwise: &Expr| -> Result<L> {
         let mut types = Vec::with_capacity(branches.len() + 1);
-        rtdb_value::walks::each(&mut types, branches.iter(), |types, (test, value)| -> Result<()> {
+        rtdb_storage_encoding::walks::each(&mut types, branches.iter(), |types, (test, value)| -> Result<()> {
             let candidate = child(test)?;
             if let Some(operand) = &operand {
                 rtdb_plan::validate_equality_types(operand, &candidate)?;
@@ -498,8 +498,8 @@ fn bitwise_type(op: BinaryOp, left: &L, right: &L) -> Result<L> {
 fn call_type(id: rtdb_plan::ScalarId, args: &[Expr], return_type: &L, input: &Schema, emitter: &Emitter<'_>) -> Result<L> {
     use rtdb_plan::ScalarId::*;
     if id == Coalesce { return coalesce_type(args, input, emitter); }
-    if id == RegexpReplace && let [source, Expr::Literal(rtdb_value::value::Value::Utf8(pattern)),
-        Expr::Literal(rtdb_value::value::Value::Utf8(replacement)), tail @ ..] = args
+    if id == RegexpReplace && let [source, Expr::Literal(rtdb_storage_encoding::value::Value::Utf8(pattern)),
+        Expr::Literal(rtdb_storage_encoding::value::Value::Utf8(replacement)), tail @ ..] = args
     {
         return replacement_type(expression_type(source, input, emitter)?, (pattern, replacement, tail), return_type, emitter);
     }
@@ -540,7 +540,7 @@ fn scalar_result_type(id: rtdb_plan::ScalarId, types: &[L]) -> Result<L> {
 mod parameter_tests {
     use super::*;
     use rtdb_plan::ApplyKind;
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
 
     fn field(id: u32, ty: L) -> Field { Field { id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: ty } }
     fn parameter(id: u32, ty: L) -> Arc<Relation> {

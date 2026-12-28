@@ -9,10 +9,10 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_ipc::fragment::FragmentBytes;
 use sha2::{Digest, Sha256};
 use rtdb_ipc::{OwnedStream, RecordSpans, funded::sole_grant, zeros};
-use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, logical::LogicalType};
+use {rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result}, rtdb_storage_encoding::logical::LogicalType};
 
 use rtdb_columnar::{Column, ColumnBatch, FundedBatch, compact_arrow_rows, fragment_column, nested_layout};
-use rtdb_value::column_type::ColumnTree;
+use rtdb_storage_encoding::column_type::ColumnTree;
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(code, message.to_string())
@@ -914,7 +914,7 @@ fn page_backing(page: &FundedBatch) -> Vec<Arc<MemoryReservation>> {
 #[cfg(test)]
 mod tests {
     use rtdb_arrow_ipc::writer::StreamWriter;
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
     use super::*;
 
     #[test]
@@ -922,12 +922,12 @@ mod tests {
         use arrow_array::{Array, FixedSizeListArray, Float32Array, Float64Array, UnionArray};
         let memory = MemoryBudget::new(4 << 20);
         let nan = f64::from_bits(0x7ff8_0000_0000_4321);
-        let mut unpacked = rtdb_value::list_value::ListValue::from(vec![Value::Bool(false), Value::Bool(true)]);
+        let mut unpacked = rtdb_storage_encoding::list_value::ListValue::from(vec![Value::Bool(false), Value::Bool(true)]);
         unpacked.values_mut().unwrap().splice(.., [Value::F32(11.0), Value::F64(-0.0)]);
         let values = vec![
-            Value::FixedSizeList(rtdb_value::list_value::ListValue::from_f32(Float32Array::from(vec![Some(-0.0), None]))),
+            Value::FixedSizeList(rtdb_storage_encoding::list_value::ListValue::from_f32(Float32Array::from(vec![Some(-0.0), None]))),
             Value::Null,
-            Value::FixedSizeList(rtdb_value::list_value::ListValue::from_f64(Float64Array::from(vec![Some(nan), Some(7.5)]))),
+            Value::FixedSizeList(rtdb_storage_encoding::list_value::ListValue::from_f64(Float64Array::from(vec![Some(nan), Some(7.5)]))),
             Value::FixedSizeList(unpacked),
         ];
         let (column, charge) = rtdb_columnar::pack_evaluated_column(&values, &memory).unwrap();
@@ -972,7 +972,7 @@ mod tests {
     #[test]
     fn a_sliced_fragment_fits_without_staging_and_matches_the_arrow_writer() {
         use arrow_array::StringArray;
-        use rtdb_value::logical::ScalarType;
+        use rtdb_storage_encoding::logical::ScalarType;
 
         let source_memory = MemoryBudget::new(1 << 20);
         let memory = MemoryBudget::new(256 << 10);
@@ -1004,7 +1004,7 @@ mod tests {
     #[test]
     fn fragment_frames_round_trip_wide_decimal_metadata_with_or_without_record_spans() {
         use arrow_array::{builder::StringDictionaryBuilder, cast::AsArray, types::Int8Type};
-        use rtdb_value::decimal_text::DecimalValue;
+        use rtdb_storage_encoding::decimal_text::DecimalValue;
 
         let memory = MemoryBudget::new(1 << 20);
         let value = Value::Decimal(DecimalValue::new((-451i128).to_be_bytes().to_vec(), 300, -130, 128).unwrap());
@@ -1028,8 +1028,8 @@ mod tests {
             encode_batch(&batch, &memory, &mut bytes).unwrap();
 
             let decoded = decode_batches_observed(bytes.into_ipc_buffer(), &memory, |record| {
-                assert_eq!(rtdb_value::decimal_arrow::decimal_field_parameters(record.schema_ref().field(0)).unwrap(),
-                    Some(rtdb_value::decimal_arrow::DecimalParameters { precision: 300, scale: -130, bit_width: 128 }));
+                assert_eq!(rtdb_storage_encoding::decimal_arrow::decimal_field_parameters(record.schema_ref().field(0)).unwrap(),
+                    Some(rtdb_storage_encoding::decimal_arrow::DecimalParameters { precision: 300, scale: -130, bit_width: 128 }));
                 if with_dictionary {
                     let dictionary = record.column(1).as_dictionary::<Int8Type>();
                     let labels = dictionary.values().as_string::<i32>();
@@ -1290,7 +1290,7 @@ mod tests {
         use arrow_array::{Array, Int64Array, ListArray, StringArray};
         use arrow_buffer::{NullBuffer, OffsetBuffer};
         use arrow_schema::DataType;
-        use rtdb_value::logical::{ListKind, ScalarType};
+        use rtdb_storage_encoding::logical::{ListKind, ScalarType};
         use rtdb_columnar::SelectedColumn;
 
         let source_memory = MemoryBudget::new(16 << 20);
@@ -1402,9 +1402,9 @@ mod tests {
         let memory = MemoryBudget::new(64 << 20);
         let ints: arrow_array::ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![Some(1), None, Some(3)]));
         let nested = vec![
-            Value::Struct(rtdb_value::ordered::StructFields::from([("a".to_owned(), Value::I64(1)), ("b".to_owned(), Value::Utf8("x".into()))])),
+            Value::Struct(rtdb_storage_encoding::ordered::StructFields::from([("a".to_owned(), Value::I64(1)), ("b".to_owned(), Value::Utf8("x".into()))])),
             Value::list(vec![Value::F64(f64::NAN), Value::Null]),
-            Value::instant(7, rtdb_value::logical::TimeUnit::Microsecond, "UTC"),
+            Value::instant(7, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC"),
         ];
         let (nested_col, nested_charge) = rtdb_columnar::pack_evaluated_column(&nested, &memory).unwrap();
         let (nulls_col, nulls_charge) = rtdb_columnar::pack_evaluated_column(&[Value::Null, Value::Null, Value::Null], &memory).unwrap();
@@ -1428,7 +1428,7 @@ mod tests {
     }
 
     fn oltp_one_row_batch(memory: &Arc<MemoryBudget>, id: i64, name: &str) -> ColumnBatch {
-        use rtdb_value::{decimal_text::DecimalValue, logical::{ScalarType, TimeUnit}};
+        use rtdb_storage_encoding::{decimal_text::DecimalValue, logical::{ScalarType, TimeUnit}};
 
         let columns_spec: Vec<(&str, Value)> = vec![
             ("_id", Value::I64(id)),
@@ -1493,7 +1493,7 @@ mod tests {
     fn compact_schema_id_framing_round_trips_all_rtdb_logical_types_equivalently_to_full_ipc() {
         use arrow_array::{Array, Int64Array, MapArray, StringArray, StructArray, builder::StringDictionaryBuilder, types::Int8Type};
         use arrow_buffer::{NullBuffer, OffsetBuffer};
-        use rtdb_value::{decimal_text::DecimalValue, logical::{RunEndWidth, ScalarType, TimeUnit}, ordered::StructFields};
+        use rtdb_storage_encoding::{decimal_text::DecimalValue, logical::{RunEndWidth, ScalarType, TimeUnit}, ordered::StructFields};
 
         let memory = MemoryBudget::new(32 << 20);
         let wide_decimal = Value::Decimal(DecimalValue::new((-451i128).to_be_bytes().to_vec(), 300, -130, 128).unwrap());
@@ -1521,9 +1521,9 @@ mod tests {
             ("uuid", LogicalType::Scalar(ScalarType::Uuid).maybe(), vec![Value::Uuid([0xAB; 16]), Value::Null]),
             ("uri", LogicalType::Scalar(ScalarType::Uri).maybe(), vec![Value::Uri("https://rtdb.example/item".into()), Value::Null]),
             ("kw", LogicalType::Scalar(ScalarType::Keyword).maybe(), vec![Value::Keyword("status/open".to_owned().into()), Value::Null]),
-            ("list", LogicalType::List { kind: rtdb_value::logical::ListKind::List, element: Box::new(LogicalType::Scalar(ScalarType::I64)) }.maybe(),
+            ("list", LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List, element: Box::new(LogicalType::Scalar(ScalarType::I64)) }.maybe(),
                 vec![Value::list(vec![Value::I64(1), Value::I64(2)]), Value::Null]),
-            ("fixed_list", LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(2), element: Box::new(LogicalType::Scalar(ScalarType::F32)) }.maybe(),
+            ("fixed_list", LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::FixedSizeList(2), element: Box::new(LogicalType::Scalar(ScalarType::F32)) }.maybe(),
                 vec![Value::FixedSizeList(vec![Value::F32(1.0), Value::F32(-2.5)].into()), Value::Null]),
             ("struct", LogicalType::Struct([("a".to_owned(), LogicalType::Scalar(ScalarType::I64)), ("b".to_owned(), LogicalType::Scalar(ScalarType::Utf8))].into()).maybe(),
                 vec![Value::Struct(StructFields::from([("a".into(), Value::I64(9)), ("b".into(), Value::Utf8("ok".into()))])), Value::Null]),

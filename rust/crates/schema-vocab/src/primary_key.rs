@@ -36,7 +36,7 @@ pub fn valid<F: Fn(&str) -> bool>(columns: &[String], declared: F) -> bool {
     let mut seen = BTreeSet::new();
     #[cfg(verus_keep_ghost)]
     proof! {
-        rtdb_value::text_order::texts_are_ordered();
+        rtdb_scalar::text_order::texts_are_ordered();
         reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
         reveal(vstd::laws_cmp::obeys_cmp_ord);
         reveal(obeys_cmp_deep_eq);

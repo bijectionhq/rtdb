@@ -153,7 +153,7 @@ fn ended_slots<'a>(
 /// What a closure took from readers. The places go to the interests that select them and are not kept in the history.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LostSamples {
-    pub places: BTreeSet<(rtdb_value::id::TableRef, Vec<u8>)>,
+    pub places: BTreeSet<(rtdb_storage_encoding::id::TableRef, Vec<u8>)>,
     pub labels: BTreeSet<Vec<u8>>,
 }
 

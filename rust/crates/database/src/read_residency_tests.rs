@@ -19,8 +19,11 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_storage_encoding::{coord::Version, position::{TransactionKey, TxId}},
-    rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
-    rtdb_storage_encoding::object::{ObjectName, ObjectRef, PhysicalObjectName}, rtdb_storage_encoding::coord::SpaceId, rtdb_catalog::publish::Publication,
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value},
+    rtdb_value::{time::Interval, timestamp::Timestamp},
+    rtdb_storage_encoding::object::{ObjectName, ObjectRef, PhysicalObjectName},
+    rtdb_storage_encoding::coord::SpaceId,
+    rtdb_catalog::publish::Publication,
 };
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }

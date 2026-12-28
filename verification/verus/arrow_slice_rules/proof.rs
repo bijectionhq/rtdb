@@ -3,7 +3,10 @@
 // The mounted bitmap names the crate that owns the bits of a word.
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/sequence.rs"]
+extern crate self as rtdb_scalar;
+extern crate self as rtdb_storage_encoding;
+
+#[path = "../../../rust/crates/storage-encoding/src/sequence.rs"]
 pub mod sequence;
 
 #[path = "../../../rust/crates/scalar/src/word_bits.rs"]

@@ -9,7 +9,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 
-use rtdb_value::ordered_hex::fixed;
+use rtdb_storage_encoding::ordered_hex::fixed;
 
 #[cfg(verus_keep_ghost)]
 verus! {

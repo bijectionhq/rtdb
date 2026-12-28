@@ -6,7 +6,7 @@ use arrow_data::ArrayData;
 use rtdb_arrow_ipc::writer::{EncodedData, IpcWriteOptions, write_message};
 use arrow_schema::{DataType, Schema};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{column_type::ColumnKind, error::Result};
+use {rtdb_storage_encoding::column_type::ColumnKind, rtdb_value::error::Result};
 
 use rtdb_columnar::ipc::{message_frame::placed_buffer, schema_translation_bound};
 

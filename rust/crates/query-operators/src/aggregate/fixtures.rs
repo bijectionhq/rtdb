@@ -7,7 +7,7 @@ use rtdb_plan::{EmissionMode, Expr, Relation, RelationNode, Schema, SortExpr};
 use rtdb_columnar::{BatchWork, ColumnBatch, PredicateSelection};
 use rtdb_eval::parameters::BoundParameters;
 use crate::{expression_execution::{ExpressionContext, ExpressionExecution, OuterRows}, expressions::admitted_predicate_selection, spill::{SpillFile, SpillReader, SpillRegion, SpillWriter}};
-use rtdb_value::{error::{Anomaly, Result}, instant_text::Instant, logical::LogicalType, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{instant_text::Instant, logical::LogicalType, value::Value}};
 use tokio_util::sync::CancellationToken;
 
 use crate::keys::KeyWork;

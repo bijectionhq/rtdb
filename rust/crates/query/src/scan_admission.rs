@@ -136,7 +136,11 @@ mod tests {
     use rtdb_fold_persisted::read::over_bare_snapshot;
     use rtdb_plan::Scan;
     use rtdb_unit_store::cache::BufferPool;
-    use {rtdb_value::{error::{InterruptedKind, Kind, Overload}, id::TableRef, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+    use {
+        rtdb_value::{error::{InterruptedKind, Kind, Overload}, timestamp::Timestamp},
+        rtdb_storage_encoding::id::TableRef,
+        rtdb_domain::scope::ScopeFilter,
+    };
     use tokio_util::sync::CancellationToken;
 
     use super::*;

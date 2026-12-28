@@ -6,12 +6,17 @@ extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_log;
 
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod basis_cut;
 pub mod coord {
-    pub use crate::{basis_cut::{Cut, DatabaseId, TimedCut}, line::{Lsn, Version, WriterEpoch}};
+    pub use crate::{basis_cut::{Cut, TimedCut}, database::DatabaseId, line::{Lsn, WriterEpoch}, database::Version};
 }
 #[path = "../../../rust/crates/fold-persisted/src/sections/catalog/cut.rs"]
 pub mod sections;

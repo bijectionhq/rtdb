@@ -13,7 +13,7 @@ use rtdb_typed_model::{
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::{KeySeek, seek_ranges};
 use rtdb_format::event::StoredEvent;
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TypedRange}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::{EntityId, TypedRange}};
 
 use super::{
     Role, WriterCore, bound_reclaim::walk_step::{self, Walked, after, may_walk, reads_on, resume, walked}, expiry::{CLOCK_RETRY, STUCK_RETRY, never_fits},

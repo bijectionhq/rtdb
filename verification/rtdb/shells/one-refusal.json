@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/value.rs"
+        "rust/crates/storage-encoding/src/value.rs"
       ],
       "require": {
         "a computed local time is judged where it is made": "if\\ timezone\\.is_none\\(\\)\\ \\&\\&\\ let\\ Some\\(refused\\)\\ =\\ refusal\\(Entering::LocalTime\\ \\{\\ ticks:\\ value,\\ unit\\ \\}\\)\\ \\{\\ return\\ Err\\(refused\\.into\\(\\)\\);\\ \\}",
@@ -49,7 +49,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/numeric.rs"
+        "rust/crates/storage-encoding/src/numeric.rs"
       ],
       "require": {
         "a cast of a value narrows by the one judge": "narrowed\\(value,\\ Width::W64\\)\\?",
@@ -58,7 +58,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/scalar_list.rs"
+        "rust/crates/storage-encoding/src/scalar_list.rs"
       ],
       "require": {
         "the local times of a list are judged": "judge_local_times\\(array\\.as_ref\\(\\)\\)\\?;"

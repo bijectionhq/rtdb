@@ -23,10 +23,12 @@ verus = ["logkeeper-primitives/verus", "bijection-object-store/verus",
     "rtdb-reclaim/verus",
     "rtdb-seal/verus",
     "rtdb-storage-encoding/verus",
+    "rtdb-scalar/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-scalar.workspace = true
 logkeeper-primitives.workspace = true
 bijection-object-store.workspace = true
 rtdb-buggify.workspace = true
@@ -42,7 +44,7 @@ rtdb-domain.workspace = true
 serde.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-seal.workspace = true
-rtdb-storage-encoding.workspace = true
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
 bytes.workspace = true
 keyhome.workspace = true
@@ -55,7 +57,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 rtdb-columnar.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 

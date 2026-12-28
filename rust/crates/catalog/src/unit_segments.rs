@@ -19,7 +19,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_format::segment_bitmap::UnitSegmentBitmap;
 use rtdb_storage_encoding::{object::{ObjectName, ObjectSpace}, key_id::KeyId};
-use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, stated::Stated, varint};
+use {rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}}, rtdb_storage_encoding::stated::Stated, rtdb_scalar::varint};
 
 use super::{PublishedUnitSet, proto::publication, unit_set::UnitSet};
 

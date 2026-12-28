@@ -20,7 +20,7 @@ pub mod instants;
 
 pub mod filter { pub use crate::{instants, valid, valid::ValidSelect}; }
 
-#[path = "../../../rust/crates/typed-model/src/model/valid_time.rs"]
+#[path = "../../../rust/crates/value/src/valid_time.rs"]
 pub mod valid_time;
 
 pub mod model {

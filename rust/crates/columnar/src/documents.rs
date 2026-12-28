@@ -10,7 +10,7 @@ use rtdb_value::error::Result;
 
 use crate::{FundedColumn, arrow_relayout_bound, execution_type, from_field, relayout_arrow_column, to_field};
 use crate::column_presence::{FieldAction, LegReview, field_action, mask_evidence, preserves_metadata, review_leg};
-use rtdb_value::{column_type::ColumnKind, scalar_table::{has_scalar, signed_kind}};
+use rtdb_storage_encoding::{column_type::ColumnKind, scalar_table::{has_scalar, signed_kind}};
 
 mod batch;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

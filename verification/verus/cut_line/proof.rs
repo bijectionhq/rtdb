@@ -2,21 +2,28 @@
 
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut_line.rs"]
 mod cut_line;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
-use line::{Lsn, Version};
+use line::Lsn;
+use database::Version;
 mod coord {
-    pub use crate::line::Version;
+    pub use crate::database::Version;
 }
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
-use cut::{Cut, DatabaseId};
+use cut::Cut;
+use database::DatabaseId;
 #[path = "../../../rust/crates/storage-encoding/src/coord/basis.rs"]
 mod basis;
 #[path = "../../../rust/crates/storage-encoding/src/coord/terminal.rs"]

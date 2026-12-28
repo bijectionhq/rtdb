@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::packed_bits::PackedBits;
+use rtdb_scalar::packed_bits::PackedBits;
 #[cfg(verus_keep_ghost)]
 use vstd::{bytes::spec_u64_from_le_bytes, prelude::*};
 

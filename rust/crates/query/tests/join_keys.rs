@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, Relation, RelationNode, Schema};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_value::{error::Result, timestamp::Timestamp}};
 use tokio_util::sync::CancellationToken;
 
 fn zoned_context(timezone: &str, join_build_rows: i64) -> Arc<QueryContext> {
@@ -951,7 +951,7 @@ async fn count_of_changed_float_values_in_a_temporal_self_join_matches_across_sp
     use rtdb_plan::{AggregateExpr, AggregateFunction, Catalog, QualifiedTable, Scan, TemporalFilter};
     use rtdb_format::trie::TrieConfig;
     use rtdb_storage_encoding::position::{TransactionKey, TxId};
-    use rtdb_value::{time::Interval, ordered::StructFields, id::TableRef};
+    use {rtdb_value::time::Interval, rtdb_storage_encoding::{ordered::StructFields, id::TableRef}};
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 26);

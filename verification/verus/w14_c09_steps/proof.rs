@@ -2,9 +2,9 @@
 
 #[path = "../../../rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs"]
 mod subscription_step;
-#[path = "../../../rust/crates/value/src/value/value_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/value/value_step.rs"]
 mod value_step;
-#[path = "../../../rust/crates/value/src/calendar/physical.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/calendar/physical.rs"]
 mod physical;
 #[path = "../../../rust/crates/session/src/admission/admission_step.rs"]
 mod admission_step;

@@ -8,7 +8,7 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 
 use crate::{filter::{Column, Compare, Filter, needs::{Needs, needed}}, key_span, model::Value};
 

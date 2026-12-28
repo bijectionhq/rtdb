@@ -5,7 +5,7 @@ use arrow_array::{Array, ArrayRef, StructArray, cast::AsArray};
 use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, Field, Fields, Schema};
 use rtdb_budget::{allocation::allocation_overflow as overflow, memory::MemoryBudget};
-use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::{ListKind, LogicalType}};
 
 use crate::{FundedColumn, column_presence::{Presence, retype_column, visible_presence}, from_field, memory::sole_charge};
 use crate::values_funded::values_funded_step::padding;

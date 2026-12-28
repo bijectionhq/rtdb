@@ -10,15 +10,16 @@ use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNo
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_storage_encoding::{id::Iid, position::{TransactionKey, TxId}};
-use rtdb_value::{
+use {rtdb_value::{
     error::Result,
+    time::Interval,
+    timestamp::Timestamp,
+}, rtdb_storage_encoding::{
     id::{EntityId, TableRef},
     logical::LogicalType,
     ordered::StructFields,
-    time::Interval,
-    timestamp::Timestamp,
     value::Value,
-};
+}};
 use tokio_util::sync::CancellationToken;
 
 use super::{descriptor_scan, live_table};

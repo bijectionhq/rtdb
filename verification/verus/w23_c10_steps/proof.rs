@@ -1,7 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
-#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+extern crate self as rtdb_storage_encoding;
+
+#[path = "../../../rust/crates/storage-encoding/src/logical/time_unit.rs"]
 mod time_unit;
 pub mod logical { pub use crate::time_unit::TimeUnit; }
 #[path = "../../../rust/crates/fold-persisted/src/persisted/batch_times/asked.rs"]

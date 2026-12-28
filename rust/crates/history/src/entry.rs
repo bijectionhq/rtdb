@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn a_history_entry_rejects_noncanonical_wrappers_and_noncanonical_sections() {
-        use rtdb_value::submessage;
+        use rtdb_storage_encoding::submessage;
         let good = proto::Section {
             family: Some("A".into()), schema: Some(vec![3; 32]), payload: Some(Vec::new()),
         }.encode_to_vec();
@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn outer_envelope_precedes_the_first_bad_section_or_family() {
-        use rtdb_value::submessage;
+        use rtdb_storage_encoding::submessage;
         let mut bad_name = proto::Section {
             family: Some("A".into()), schema: Some(vec![3; 32]), payload: Some(Vec::new()),
         }.encode_to_vec();

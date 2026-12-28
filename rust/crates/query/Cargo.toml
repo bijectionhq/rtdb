@@ -47,8 +47,8 @@ rtdb-text.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 rtdb-eval.workspace = true
 rtdb-query-operators.workspace = true
 rtdb-query-scan.workspace = true

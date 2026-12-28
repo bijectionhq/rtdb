@@ -3,6 +3,8 @@
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/storage-encoding/src/tag_marks.rs"]
 mod tag_marks;
 #[path = "../../../rust/crates/format/src/label_slots.rs"]

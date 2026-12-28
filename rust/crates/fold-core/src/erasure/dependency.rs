@@ -11,7 +11,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::LazyLock};
 
 use rtdb_storage_encoding::{id::Iid, key_id::{RECEIPT_DEPENDENCY as DOMAIN, KeyId}};
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 use sha2::{Digest, Sha256};
 
 use super::{attachment_step::{self as attachment, Marker, marker_tag}, dependency_step::{self, Dependency}};

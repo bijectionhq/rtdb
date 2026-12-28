@@ -1,6 +1,6 @@
 use aws_lc_rs::error::Unspecified;
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::id::{EntityId, TableRef};
+use rtdb_storage_encoding::id::{EntityId, TableRef};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 

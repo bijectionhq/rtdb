@@ -650,7 +650,7 @@ fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
         let rec_event = put(rec_iid, pos as i64 * 10, (0, i64::MAX), StructFields::from([
             ("_id".into(), Value::Binary(vec![rec_iid])),
         ]));
-        let data_types = StructFields::from([("_id".into(), rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
+        let data_types = StructFields::from([("_id".into(), rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary))]);
         let data_batch = IndexBatch::copy_events(&[data_event], &data_types, &memory).unwrap();
         let rec_batch = IndexBatch::copy_events(&[rec_event], &data_types, &memory).unwrap();
         let mut tables = BTreeMap::new();
@@ -724,7 +724,7 @@ mod row_pages {
     use rtdb_catalog::ForkCap;
     use rtdb_format_keys::table_keys::TrieKey;
     use rtdb_storage_encoding::{coord::Version, position::TxId, time::EventPosition};
-    use rtdb_value::{calendar::CivilDate, time::Interval};
+    use {rtdb_storage_encoding::calendar::CivilDate, rtdb_value::time::Interval};
 
     use super::super::{believed::tests::{Store, current}, *};
 

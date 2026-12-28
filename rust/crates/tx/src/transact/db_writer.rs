@@ -39,8 +39,10 @@ use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_DECISION, RECEIPT
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use {
     rtdb_storage_encoding::{id::{Iid, PLACEMENT_LOCALITY, Place}, coord::Cut as Basis, position::TransactionKey},
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
-    rtdb_keys::lineage::LineageKeys, rtdb_budget::memory::MemoryBudget,
+    rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value},
+    rtdb_keys::lineage::LineageKeys,
+    rtdb_budget::memory::MemoryBudget,
 };
 use rtdb_schema_vocab::SystemColumn;
 
@@ -56,7 +58,7 @@ pub(crate) fn need_reads() -> Anomaly {
 pub(crate) fn head_cut(head: &HeadState) -> Cut { head.cut() }
 
 pub(crate) fn tx_key(cut: Cut) -> Result<TransactionKey> {
-    cut.basis.version().transaction_key(cut.system_time).ok_or_else(oversize_position)
+    rtdb_storage_encoding::position::TransactionKey::from_version(cut.basis.version(), cut.system_time).ok_or_else(oversize_position)
 }
 
 pub(crate) fn matches_staged_cut(cut: Cut, receipt: Cut, write: TransactionKey) -> Result<bool> {

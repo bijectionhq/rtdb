@@ -1,5 +1,5 @@
 use rtdb_plan::{Expr, ScalarId};
-use rtdb_value::logical::{LogicalType as L, ScalarType as S};
+use rtdb_storage_encoding::logical::{LogicalType as L, ScalarType as S};
 
 fn sig_named(name: &str, types: &[L]) -> rtdb_value::error::Result<L> {
     let args = types.iter().enumerate().map(|(index, data_type)| Expr::Parameter { index, data_type: data_type.clone() }).collect();

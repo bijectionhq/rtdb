@@ -7,7 +7,7 @@
     "rust/crates/pg-codec/src/text.rs",
     "rust/crates/pg-codec/src/transit/codec.rs",
     "rust/crates/xtql/src/literal.rs",
-    "rust/crates/value/src/value.rs",
+    "rust/crates/storage-encoding/src/value.rs",
     "rust/crates/columnar/src/values.rs",
     "rust/crates/tx/src/family.rs"
   ],
@@ -19,20 +19,20 @@
     "laws"
   ],
   "required_functions": {
-    "proof::production::contains_point": "rust/crates/value/src/period_relation.rs",
-    "proof::production::contains": "rust/crates/value/src/period_relation.rs",
-    "proof::production::narrow": "rust/crates/value/src/period_relation.rs",
-    "proof::production::nonempty": "rust/crates/value/src/period_relation.rs",
-    "proof::production::relates": "rust/crates/value/src/period_relation.rs",
+    "proof::production::contains_point": "rust/crates/storage-encoding/src/period_relation.rs",
+    "proof::production::contains": "rust/crates/storage-encoding/src/period_relation.rs",
+    "proof::production::narrow": "rust/crates/storage-encoding/src/period_relation.rs",
+    "proof::production::nonempty": "rust/crates/storage-encoding/src/period_relation.rs",
+    "proof::production::relates": "rust/crates/storage-encoding/src/period_relation.rs",
     "proof::laws::preceding_is_earlier_at_every_instant": "verification/verus/period_relation/laws.rs",
     "proof::laws::strict_containment_leaves_an_instant_on_each_side": "verification/verus/period_relation/laws.rs",
     "proof::laws::a_mirrored_relation_holds_the_other_way": "verification/verus/period_relation/laws.rs",
     "proof::laws::preceding_is_strict_or_immediate": "verification/verus/period_relation/laws.rs",
     "proof::laws::a_strict_overlap_lies_inside": "verification/verus/period_relation/laws.rs",
     "proof::laws::a_lag_or_a_lead_is_strict_or_immediate": "verification/verus/period_relation/laws.rs",
-    "proof::production::Period::new": "rust/crates/value/src/period_relation.rs",
-    "proof::production::Period::lower": "rust/crates/value/src/period_relation.rs",
-    "proof::production::Period::upper": "rust/crates/value/src/period_relation.rs",
+    "proof::production::Period::new": "rust/crates/storage-encoding/src/period_relation.rs",
+    "proof::production::Period::lower": "rust/crates/storage-encoding/src/period_relation.rs",
+    "proof::production::Period::upper": "rust/crates/storage-encoding/src/period_relation.rs",
     "proof::laws::a_period_holds_the_instants_from_its_start_up_to_its_end": "verification/verus/period_relation/laws.rs",
     "proof::laws::what_is_no_period_holds_no_instant": "verification/verus/period_relation/laws.rs",
     "proof::laws::an_immediate_lag_or_lead_shares_one_end": "verification/verus/period_relation/laws.rs"
@@ -42,14 +42,14 @@
       "defect": "A period holds its upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "    lower as i128 <= point && point < upper as i128",
           "replace": "    lower as i128 <= point && point <= upper as i128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "contains_point",
           "category": "postcondition not satisfied"
         }
@@ -59,14 +59,14 @@
       "defect": "A period covers every period that starts within it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "    outer_lower <= inner_lower && inner_upper <= outer_upper\n}\n\n/// The bounds of",
           "replace": "    outer_lower <= inner_lower\n}\n\n/// The bounds of"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "contains",
           "category": "postcondition not satisfied"
         }
@@ -76,14 +76,14 @@
       "defect": "Narrowing keeps the earlier lower bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "    (if lower >= from { lower } else { from }, if upper <= to { upper } else { to })",
           "replace": "    (if lower <= from { lower } else { from }, if upper <= to { upper } else { to })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "narrow",
           "category": "postcondition not satisfied"
         }
@@ -93,14 +93,14 @@
       "defect": "`nonempty` compares `lower < upper` with `<=` in place of `<`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "pub fn nonempty(lower: i64, upper: i64) -> bool {\n    lower < upper",
           "replace": "pub fn nonempty(lower: i64, upper: i64) -> bool {\n    lower <= upper"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "nonempty",
           "category": "postcondition not satisfied"
         }
@@ -110,14 +110,14 @@
       "defect": "[1, 5) does not precede [5, 6), although it holds no instant of it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::Precedes => upper <= other_lower,",
           "replace": "Relation::Precedes => upper < other_lower,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -127,14 +127,14 @@
       "defect": "[1, 9) strictly contains [1, 5).",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::StrictlyContains => lower < other_lower && upper > other_upper,",
           "replace": "Relation::StrictlyContains => lower <= other_lower && upper > other_upper,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "STRICTLY OVERLAPS is true for two periods that only share an instant.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::StrictlyOverlaps => lower > other_lower && upper < other_upper,",
           "replace": "Relation::StrictlyOverlaps => lower < other_upper && other_lower < upper,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -161,14 +161,14 @@
       "defect": "A period lags itself.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::Lags => lower >= other_lower && upper > other_upper,",
           "replace": "Relation::Lags => lower >= other_lower && upper >= other_upper,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -178,14 +178,14 @@
       "defect": "[1, 5) equals [1, 9).",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::Equals => lower == other_lower && upper == other_upper,",
           "replace": "Relation::Equals => lower == other_lower,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -195,14 +195,14 @@
       "defect": "[1, 5) strictly precedes [5, 6).",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::StrictlyPrecedes => upper < other_lower,",
           "replace": "Relation::StrictlyPrecedes => upper <= other_lower,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +212,14 @@
       "defect": "[1, 5) immediately precedes [7, 9).",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::ImmediatelyPrecedes => upper == other_lower,",
           "replace": "Relation::ImmediatelyPrecedes => upper <= other_lower,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -229,14 +229,14 @@
       "defect": "[5, 6) does not succeed [1, 5).",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::Succeeds => lower >= other_upper,",
           "replace": "Relation::Succeeds => lower > other_upper,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "[5, 6) strictly succeeds [1, 5).",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::StrictlySucceeds => lower > other_upper,",
           "replace": "Relation::StrictlySucceeds => lower >= other_upper,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -263,14 +263,14 @@
       "defect": "[7, 9) immediately succeeds [1, 5).",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::ImmediatelySucceeds => lower == other_upper,",
           "replace": "Relation::ImmediatelySucceeds => lower >= other_upper,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -280,14 +280,14 @@
       "defect": "[1, 9) strictly lags [1, 5).",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::StrictlyLags => lower > other_lower && upper > other_upper,",
           "replace": "Relation::StrictlyLags => lower >= other_lower && upper > other_upper,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -297,14 +297,14 @@
       "defect": "A period immediately lags one that has its end, and not the one that has its start.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::ImmediatelyLags => lower == other_lower && upper > other_upper,",
           "replace": "Relation::ImmediatelyLags => lower > other_lower && upper == other_upper,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -314,14 +314,14 @@
       "defect": "A period leads itself.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::Leads => lower < other_lower && upper <= other_upper,",
           "replace": "Relation::Leads => lower <= other_lower && upper <= other_upper,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -331,14 +331,14 @@
       "defect": "[1, 5) strictly leads [3, 5).",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::StrictlyLeads => lower < other_lower && upper < other_upper,",
           "replace": "Relation::StrictlyLeads => lower < other_lower && upper <= other_upper,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -348,14 +348,14 @@
       "defect": "A period immediately leads one that has its start, and not the one that has its end.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "Relation::ImmediatelyLeads => lower < other_lower && upper == other_upper,",
           "replace": "Relation::ImmediatelyLeads => lower == other_lower && upper < other_upper,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "relates",
           "category": "postcondition not satisfied"
         }
@@ -365,14 +365,14 @@
       "defect": "A period may end where it starts, so it holds no instant, and CONTAINS is true of it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "        if lower < upper { Some(Self",
           "replace": "        if lower <= upper { Some(Self"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "new",
           "category": "constructed value may fail to meet its declared type invariant"
         }
@@ -382,14 +382,14 @@
       "defect": "A period without an end is refused.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "None => i64::MAX };",
           "replace": "None => i64::MIN };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -399,14 +399,14 @@
       "defect": "The end of a period is read as its start.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "        self.upper\n    }",
           "replace": "        self.lower\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "upper",
           "category": "postcondition not satisfied"
         }
@@ -416,14 +416,14 @@
       "defect": "The start of a period is read as its end.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "find": "        self.lower\n    }",
           "replace": "        self.upper\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/period_relation.rs",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
           "function": "lower",
           "category": "postcondition not satisfied"
         }

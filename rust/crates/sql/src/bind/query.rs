@@ -3,11 +3,10 @@ use std::sync::Arc;
 
 use rtdb_plan::*;
 use rtdb_sql_syntax::ast;
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
     value::Value,
-};
+}};
 
 use crate::column_bindings::HiddenColumn;
 use crate::expression::{BindQuery, ExpressionBinder, ExpressionState, ReplacementKey, Replacements, aggregate_type, expr_key, order_column};
@@ -1442,7 +1441,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     fn base_table_column_type(binding: &TableBinding, name: &str, purpose: TablePurpose, system_time: &TemporalFilter) -> LogicalType {
         if rtdb_schema_vocab::Period::from_name(name).is_some() && purpose == TablePurpose::Query {
             LogicalType::List {
-                kind: rtdb_value::logical::ListKind::TimestampTzRange,
+                kind: rtdb_storage_encoding::logical::ListKind::TimestampTzRange,
                 element: Box::new(crate::period::instant_type()),
             }
         } else if purpose == TablePurpose::Query {
@@ -1931,7 +1930,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
 
     fn list_table_element_type(expr: &Expr) -> LogicalType {
         let elements = expr.data_type().legs().into_iter().map(|ty| match ty.unencoded() {
-            LogicalType::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::Set | rtdb_value::logical::ListKind::FixedSizeList(_), element } => *element,
+            LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List | rtdb_storage_encoding::logical::ListKind::Set | rtdb_storage_encoding::logical::ListKind::FixedSizeList(_), element } => *element,
             _ => LogicalType::Null,
         }).collect::<Vec<_>>();
         LogicalType::join_all(&elements)

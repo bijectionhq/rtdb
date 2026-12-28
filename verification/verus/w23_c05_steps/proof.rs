@@ -1,9 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/time_unit.rs"]
 mod time_unit;
 mod logical { pub use crate::time_unit::TimeUnit; }
-#[path = "../../../rust/crates/value/src/held.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/held.rs"]
 mod held;
 
 #[path = "../../../rust/crates/geometry/src/bounds_generated.rs"]
@@ -36,7 +36,7 @@ mod selection;
 mod spatial_read_step;
 #[path = "../../../rust/crates/geometry/src/utm/utm_step.rs"]
 mod utm_step;
-#[path = "../../../rust/crates/value/src/value/opened/opened_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/value/opened/opened_step.rs"]
 mod opened_step;
 #[path = "../../../rust/crates/blob/src/error/error_step.rs"]
 mod error_step;

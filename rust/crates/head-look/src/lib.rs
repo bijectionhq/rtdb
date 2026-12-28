@@ -267,7 +267,7 @@ fn shown(found: Found) -> std::result::Result<Shown, String> {
     Ok(Shown::Settled {
         at: EndPlace { head_version: head.version.0, position: head.value.recorded().0 },
         end: head_end(&head).map_err(|_| damaged())?,
-        order: annex.and_then(|annex| annex.end_order).map(|order| rtdb_value::ordered_hex::hex_bytes(order.bytes())),
+        order: annex.and_then(|annex| annex.end_order).map(|order| rtdb_storage_encoding::ordered_hex::hex_bytes(order.bytes())),
     })
 }
 

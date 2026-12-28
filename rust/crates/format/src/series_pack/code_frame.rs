@@ -7,11 +7,11 @@
 #![allow(unexpected_cfgs)]
 
 use super::{bit_lanes::{Carry, eight}, page_codes::ROWS};
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 #[cfg(verus_keep_ghost)]
 use super::bit_lanes::{bit, bits_of, stream};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::word_bits::{narrow, no_bit_of_zero, one, same_value};
+use rtdb_scalar::word_bits::{narrow, no_bit_of_zero, one, same_value};
 #[cfg(verus_keep_ghost)]
 use vstd::{arithmetic::div_mod::lemma_fundamental_div_mod, prelude::*, std_specs::bits::{axiom_u64_trailing_zeros, u64_trailing_zeros}};
 

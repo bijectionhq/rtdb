@@ -373,7 +373,7 @@ mod tests {
     use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
 
     use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
-    use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+    use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
 
     fn views(pool: Pool, log: PoolLog, opener: &DatabaseOpener) -> CutViews {
         CutViews::new(pool, log, opener.clone(), rtdb_budget::memory::MemoryBudget::new(64 << 20), 1 << 20, 64)

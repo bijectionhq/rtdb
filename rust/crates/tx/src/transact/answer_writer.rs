@@ -7,7 +7,7 @@
 use super::answer::{Adapter, Decision};
 use super::failed_guards::Packed;
 use super::recorded;
-use rtdb_value::{submessage, varint};
+use {rtdb_storage_encoding::submessage, rtdb_scalar::varint};
 
 #[cfg(all(verus_keep_ghost, tx_area))]
 use {super::answer, vstd::prelude::*};

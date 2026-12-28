@@ -10,9 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-crypto/verus", "rtdb-domain/verus", "rtdb-register-schema/verus", "rtdb-store/verus", "rtdb-value/verus"]
+verus = ["rtdb-crypto/verus", "rtdb-domain/verus", "rtdb-register-schema/verus", "rtdb-store/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-scalar.workspace = true
 async-trait.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true

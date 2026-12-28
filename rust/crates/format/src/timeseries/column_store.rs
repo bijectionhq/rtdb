@@ -4,10 +4,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{field, varint};
+use {rtdb_storage_encoding::field, rtdb_scalar::varint};
 
 use super::int_step::step;
-use rtdb_value::packed_bits::PackedBits;
+use rtdb_scalar::packed_bits::PackedBits;
 use crate::packed_cells::PackedCells;
 #[cfg(verus_keep_ghost)]
 use {

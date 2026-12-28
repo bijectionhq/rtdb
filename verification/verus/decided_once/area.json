@@ -798,7 +798,7 @@
       "defect": "`same` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "file": "rust/crates/value/src/database/identity.rs",
           "find": "proof! { if same { assert(self.0 =~= other.0); } }\n        same",
           "replace": "proof! { if same { assert(self.0 =~= other.0); } }\n        true"
         }

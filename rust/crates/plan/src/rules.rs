@@ -24,7 +24,7 @@ mod membership;
 mod presence;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_value::{error::{Anomaly, Result}, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::value::Value};
 use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, Relation, RelationNode, Schema, SortExpr, with_children};
 use crate::backfill::{beneath_backfill, passes_rows};
 use crate::join_order::{JoinNode, further_tests, run_of};
@@ -760,7 +760,7 @@ fn superseded(outer: &[NamedExpr], input: &Arc<Relation>) -> Option<(Arc<Relatio
     Some((Arc::clone(inner_input), expressions))
 }
 
-fn replace(mut expression: Expr, columns: &BTreeMap<ColumnId, (ColumnId, rtdb_value::logical::LogicalType)>) -> Expr {
+fn replace(mut expression: Expr, columns: &BTreeMap<ColumnId, (ColumnId, rtdb_storage_encoding::logical::LogicalType)>) -> Expr {
     expression.rewrite(&mut |expression| match expression {
         Expr::Column { id, data_type } => {
             if let Some((replacement, ty)) = columns.get(id) {

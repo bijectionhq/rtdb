@@ -352,7 +352,7 @@ fn a_repeat_after_a_failure_never_draws_again() {
     let fails = Expr::binary(BinaryOp::Divide, int(1), x);
     let between = |low, high, symmetric| Expr::Between {
         operand: Box::new(random.clone()), low: Box::new(low), high: Box::new(high),
-        symmetric, order: rtdb_value::order::PredicateOrder::Shared,
+        symmetric, order: rtdb_storage_encoding::order::PredicateOrder::Shared,
     };
     let listed = Expr::In { expr: Box::new(random.clone()), values: vec![int(5), fails.clone()], negated: false };
     // The first draw is 0, so `1 / draw` fails for the first row. A second draw would let that failure go.
@@ -421,7 +421,7 @@ fn selection_masks_keep_nulls_and_skip_already_decided_rows() {
                 low: Box::new(Expr::Literal(Value::I64(10))),
                 high: Box::new(Expr::Literal(Value::I64(20))),
                 symmetric: false,
-                order: rtdb_value::order::PredicateOrder::Shared,
+                order: rtdb_storage_encoding::order::PredicateOrder::Shared,
             },
             vec![Value::Bool(false), Value::Null, Value::Bool(false)],
         ),
@@ -748,7 +748,7 @@ fn arrow_casts_keep_sql_overflow_null_and_display_semantics() {
 #[test]
 fn arrow_comparisons_keep_sql_nan_zero_and_temporal_semantics() {
     use arrow_schema::DataType as D;
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
     let effects = DeterministicEffects::new(Seed(17), FaultPlan::empty())
         .unwrap()
         .effects();
@@ -1271,7 +1271,7 @@ fn a_short_form_answers_as_its_long_form() {
                 let long = if symmetric { binary(BinaryOp::Or, range(low, high), range(high, low)) } else { range(low, high) };
                 let short = Expr::Between {
                     operand: Box::new(x.clone()), low: Box::new(low.clone()), high: Box::new(high.clone()),
-                    symmetric, order: rtdb_value::order::PredicateOrder::Shared,
+                    symmetric, order: rtdb_storage_encoding::order::PredicateOrder::Shared,
                 };
                 cases.push((Expr::unary(UnaryOp::Not, short.clone()), Expr::unary(UnaryOp::Not, long.clone())));
                 cases.push((short, long));
@@ -1304,7 +1304,7 @@ fn a_short_form_answers_as_its_long_form() {
     }
     let above = Expr::Between {
         operand: Box::new(x), low: Box::new(bounds[3].clone()), high: Box::new(int(5)),
-        symmetric: false, order: rtdb_value::order::PredicateOrder::Shared,
+        symmetric: false, order: rtdb_storage_encoding::order::PredicateOrder::Shared,
     };
     assert_eq!(row(&above, &Value::I64(7)), Ok(Value::Bool(false)));
     assert_eq!(row(&above, &Value::I64(3)), Err("rtdb.lang/division-by-zero"));

@@ -2,7 +2,7 @@
 
 use crate::{
     edit_time::always,
-    filter::instants::meets,
+    valid_time::meets,
     instant::{Instant, resolved},
     model::{ValidTime, valid_time::{holds, made}},
     rows_step::{MissingRecord, batch_fields},

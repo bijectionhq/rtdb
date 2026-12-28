@@ -1,5 +1,5 @@
 
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -12,9 +12,9 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx_contract::values::{SqlArguments, TxOp};
-use rtdb_value::pg_type::PgType;
+use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_storage_encoding::position::{TransactionKey, TxId};
-use rtdb_value::{error::Anomaly, time::Interval, logical::{LogicalType, ScalarType}, id::TableRef, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::Anomaly, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, id::TableRef, value::Value}};
 use tokio_util::sync::CancellationToken;
 const RECORDS_PARAM_OUTSIDE_DML: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.sql/records-param-outside-DML", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
 const SQL_ERROR: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.sql/sql-error", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
@@ -312,7 +312,7 @@ async fn prepared_projection_uses_the_execution_clock_and_zone_for_arrow_dates()
     use arrow_array::{RecordBatch, TimestampMicrosecondArray};
     use arrow_schema::Schema;
     use rtdb_columnar::{FundedBatch, to_field};
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
 
     let memory = MemoryBudget::new(1 << 24);
     let initial = context(None, &memory);
@@ -350,7 +350,7 @@ async fn prepared_projection_shifts_arrow_timestamps_by_constant_offsets() {
     use arrow_array::{RecordBatch, TimestampMicrosecondArray};
     use arrow_schema::Schema;
     use rtdb_columnar::{FundedBatch, to_field};
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
 
     let memory = MemoryBudget::new(1 << 24);
     let context = context(None, &memory);
@@ -439,12 +439,12 @@ async fn prepared_temporal_cast_schema_rebinds_to_execution_timezone() {
     let catalog = CatalogSnapshot::new("rtdb",BTreeMap::from([("rtdb".into(),database)])).unwrap();
     let later = QueryContext::new(catalog,Arc::clone(&memory),Timestamp(100),"Europe/Paris", rtdb_domain::scope::ScopeFilter::Database,QueryOptions::default(),&CancellationToken::new()).unwrap();
     let statement = PreparedSql::prepare("SELECT CAST('1970-01-01Z' AS TIMESTAMPTZ) AS value",&initial,PrepareOptions::default()).unwrap();
-    let expected = LogicalType::Scalar(ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
+    let expected = LogicalType::Scalar(ScalarType::Timestamp { unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
     assert_eq!(statement.result_schema(&later,&[]).unwrap().schema().fields()[0].data_type,expected);
     let mut cursor = statement.open_query(Arc::clone(&later),vec![]).await.unwrap();
     assert_eq!(cursor.runtime_schema().fields()[0].data_type,expected);
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(page.as_record_batch().schema().field(0),page.as_record_batch().column(0).as_ref(),0).unwrap(),Value::instant(0, rtdb_value::logical::TimeUnit::Microsecond, "Europe/Paris"));
+    assert_eq!(read_value(page.as_record_batch().schema().field(0),page.as_record_batch().column(0).as_ref(),0).unwrap(),Value::instant(0, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "Europe/Paris"));
 }
 #[tokio::test]
 async fn an_xtql_query_of_a_table_absent_when_prepared_and_executed_returns_no_rows() {
@@ -485,7 +485,7 @@ async fn minmax_type_errors_are_bound_without_reading_input_rows() {
         let binding_error = PreparedSql::prepare(&sql, &context, PrepareOptions::default()).err().unwrap();
         assert_eq!(binding_error.category(), category);
         assert_eq!(binding_error.code.name, code);
-        let json = serde_json::to_value(rtdb_value::diagnostics::JsonAnomaly::from(&binding_error)).unwrap();
+        let json = serde_json::to_value(rtdb_storage_encoding::diagnostics::JsonAnomaly::from(&binding_error)).unwrap();
         if values == "(true)" {
             assert_eq!(json["message"], "Unsupported type in min/max aggregate: :bool");
             assert_eq!(json["data"]["unsupported-type"], "bool");
@@ -729,7 +729,7 @@ async fn prepared_unqualified_decimal_rebinds_scale_and_preserves_annotated_deci
     let context = context(None, &MemoryBudget::new(1 << 26));
     let statement = PreparedSql::prepare("SELECT $1::DECIMAL AS value", &context, PrepareOptions::default()).unwrap();
     for scale in [2, 4, -1000, 1000, i32::MIN, i32::MAX] {
-        let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(125i128.to_be_bytes().to_vec(), 10, scale, 128).unwrap());
+        let value = Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(125i128.to_be_bytes().to_vec(), 10, scale, 128).unwrap());
         let mut cursor = statement.open_query(Arc::clone(&context), vec![value.clone()]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(rtdb_columnar::from_field(page.as_record_batch().schema().field(0)).unwrap(), value.logical_type());
@@ -741,7 +741,7 @@ async fn prepared_unqualified_decimal_rebinds_scale_and_preserves_annotated_deci
     assert_eq!(annotated.prepared_schema().unwrap().fields()[0].data_type, data_type);
     let mut cursor = annotated.open_query(context, vec![Value::Utf8("1.25".into())]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(12500i128.to_be_bytes().to_vec(), 10, 4, 128).unwrap()));
+    assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(12500i128.to_be_bytes().to_vec(), 10, 4, 128).unwrap()));
 }
 
 #[tokio::test]

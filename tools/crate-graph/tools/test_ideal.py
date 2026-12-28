@@ -254,8 +254,10 @@ class Architecture(unittest.TestCase):
                 self.assertEqual(ideal.permits('rtdb-value', target, kind),
                                  kind == 'normal' and target in {'rtdb-scalar', 'rtdb-codec-derive'}, (target, kind))
                 self.assertEqual(ideal.permits('rtdb-storage-encoding', target, kind),
-                                 kind == 'normal' and target == 'rtdb-value', (target, kind))
-        self.assertEqual(ideal.check_value_surface('pub mod column_type; // mod coord;'), [])
+                                 kind == 'normal' and target in {'rtdb-value', 'rtdb-scalar'}, (target, kind))
+        self.assertEqual(ideal.check_value_surface('pub mod model; pub mod database; // mod coord;'), [])
+        for module in ('order', 'calendar', 'column_type', 'coercion', 'numeric_list', 'zone'):
+            self.assertEqual(ideal.check_value_surface(f'pub mod {module};'), [f'rtdb-value declares internal {module}'])
         self.assertEqual(len(ideal.check_value_surface('mod place; pub mod page_layout; pub const MAX_ANSWER_ROWS: u32 = 1;')), 3)
 
     def test_client_api_only_takes_contracts_and_evidence(self):

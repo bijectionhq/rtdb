@@ -7,7 +7,7 @@ use rtdb_fold_core::erasure::EraseMark;
 use rtdb_fold_persisted::{census::{CountedChange, RowSize}, live::StagedWrite};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::coord::TimedCut as Cut;
-use rtdb_value::{ordered::StructFields, value::Value};
+use rtdb_storage_encoding::{ordered::StructFields, value::Value};
 
 use crate::{record_effect::Effect, typed::derive::RowHistories};
 
@@ -2210,7 +2210,7 @@ fn rejected_erase_after_a_catalog_step_keeps_the_predecessor_and_notice() -> Res
 /// The place of each row `effects` erase, by its digest, as the ledger entry of the erase names it. A row that no typed
 /// storage key names has no place.
 fn erased_places(effects: &[Effect], keys: &rtdb_keys::lineage::LineageKeys) -> std::collections::BTreeSet<(TableRef, rtdb_storage_encoding::id::Iid)> {
-    use rtdb_value::id::EntityId;
+    use rtdb_storage_encoding::id::EntityId;
 
     effects.iter().filter_map(|effect| match effect {
         Effect::Erase { table, id: EntityId::Binary(key) }
@@ -2223,7 +2223,7 @@ fn erased_places(effects: &[Effect], keys: &rtdb_keys::lineage::LineageKeys) -> 
 #[test]
 fn an_erase_owes_the_place_digest_of_each_row_it_names() {
     use rtdb_storage_encoding::row_key::row_key;
-    use rtdb_value::id::EntityId;
+    use rtdb_storage_encoding::id::EntityId;
 
     let keys = rtdb_keys::memory::lineage_keys();
     let table = TableRef::new("app", "jobs");

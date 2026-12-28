@@ -1,5 +1,6 @@
 //! Typed row events and the projection shared by hosted and embedded feeds.
 
+use crate::model::ColumnRules;
 use rtdb_value::error::public;
 use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, num::NonZeroU64, ops::Bound, sync::Arc};
 

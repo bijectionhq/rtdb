@@ -168,7 +168,7 @@ mod tests {
     use async_trait::async_trait;
     use rtdb_catalog::{Decision, PublishRecord};
     use rtdb_fold_core::erasure::LedgerMark;
-    use rtdb_value::{id::TableRef, timestamp::Timestamp};
+    use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
 
     use super::*;
     use crate::jobs::{ColdOffloadRecord, JobRoot, RetirementOwner};

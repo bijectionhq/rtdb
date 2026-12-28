@@ -21,7 +21,7 @@ use crate::truth_rows::{_VERUS_VERIFIED_decided_words, _VERUS_VERIFIED_packed};
 #[cfg(verus_keep_ghost)]
 use crate::truth_rows::{RowModel, packs_rows, tests_rows};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::word_bits::{bit, needed, one};
+use rtdb_scalar::word_bits::{bit, needed, one};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -300,7 +300,7 @@ pub fn rows_where<E, T: Fn(usize) -> bool, P: Fn() -> Result<(), E>>(
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-    use rtdb_value::{order::TotalF64, truth::{Relation, compared}};
+    use {rtdb_storage_encoding::order::TotalF64, rtdb_scalar::truth::{Relation, compared}};
 
     fn bit(words: &[u64], at: usize) -> bool { (words[at / 64] >> (at % 64)) & 1 == 1 }
 

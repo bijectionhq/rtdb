@@ -19,7 +19,7 @@ use super::{
     state::{one_more_limb, place_is_a_power, signed},
 };
 #[cfg(verus_keep_ghost)]
-use rtdb_value::limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place};
+use rtdb_scalar::limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::float_bits::{scale, scale_pow2};
 

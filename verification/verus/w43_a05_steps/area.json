@@ -1,7 +1,7 @@
 {
   "summary": "Arrow extension names round trip exactly and admit only canonical spellings.",
   "caller_sources": [
-    "rust/crates/value/src/extension.rs"
+    "rust/crates/storage-encoding/src/extension.rs"
   ],
   "flags": [
     "--edition",
@@ -11,10 +11,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::extension::extension_type::ExtensionType::name": "rust/crates/value/src/extension.rs",
-    "proof::extension::extension_type::ExtensionType::from_name": "rust/crates/value/src/extension.rs",
-    "proof::extension::extension_w43_step::parse": "rust/crates/value/src/extension_w43_step.rs",
-    "proof::extension::extension_w43_step::spelling": "rust/crates/value/src/extension_w43_step.rs",
+    "proof::extension::extension_type::ExtensionType::name": "rust/crates/storage-encoding/src/extension.rs",
+    "proof::extension::extension_type::ExtensionType::from_name": "rust/crates/storage-encoding/src/extension.rs",
+    "proof::extension::extension_w43_step::parse": "rust/crates/storage-encoding/src/extension_w43_step.rs",
+    "proof::extension::extension_w43_step::spelling": "rust/crates/storage-encoding/src/extension_w43_step.rs",
     "proof::laws::every_type_round_trips": "verification/verus/w43_a05_steps/laws.rs",
     "proof::laws::every_accepted_name_is_canonical": "verification/verus/w43_a05_steps/laws.rs"
   },
@@ -23,14 +23,14 @@
       "defect": "Reports the UUID spelling for every type.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/extension.rs",
+          "file": "rust/crates/storage-encoding/src/extension.rs",
           "find": "extension_w43_step::spelling(self)",
           "replace": "extension_w43_step::spelling(Self::Uuid)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/extension.rs",
+          "file": "rust/crates/storage-encoding/src/extension.rs",
           "function": "name",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
       "defect": "Refuses even a canonical Arrow extension.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/extension.rs",
+          "file": "rust/crates/storage-encoding/src/extension.rs",
           "find": "extension_w43_step::parse(name)",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/extension.rs",
+          "file": "rust/crates/storage-encoding/src/extension.rs",
           "function": "from_name",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "Reads the canonical Arrow UUID name as a URI.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/extension_w43_step.rs",
+          "file": "rust/crates/storage-encoding/src/extension_w43_step.rs",
           "find": "if name == spelling(ExtensionType::Uuid) { return Some(ExtensionType::Uuid); }",
           "replace": "if name == spelling(ExtensionType::Uuid) { return Some(ExtensionType::Uri); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/extension_w43_step.rs",
+          "file": "rust/crates/storage-encoding/src/extension_w43_step.rs",
           "function": "parse",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "Writes the bare legacy UUID name.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/extension_w43_step.rs",
+          "file": "rust/crates/storage-encoding/src/extension_w43_step.rs",
           "find": "ExtensionType::Uuid => \"arrow.uuid\",",
           "replace": "ExtensionType::Uuid => \"uuid\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/extension_w43_step.rs",
+          "file": "rust/crates/storage-encoding/src/extension_w43_step.rs",
           "function": "spelling",
           "category": "postcondition not satisfied"
         }

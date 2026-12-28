@@ -10,7 +10,7 @@ use super::register_step::{index_bits, is_register, raise};
 #[cfg(verus_keep_ghost)]
 use super::register_step::{MAX_RANK, raised, union};
 #[cfg(verus_keep_ghost)]
-use {rtdb_value::field::be_number, vstd::prelude::*};
+use {crate::field::be_number, vstd::prelude::*};
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(verus_keep_ghost, verus_verify)]

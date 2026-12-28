@@ -1,7 +1,7 @@
 {
   "summary": "Exact numeric and geometry scales, authority and split-history identities, text record sizes and logical answer charges.",
   "caller_sources": [
-    "rust/crates/value/src/order/number.rs",
+    "rust/crates/storage-encoding/src/order/number.rs",
     "rust/crates/geometry/src/exact.rs",
     "rust/crates/unit-store/src/lineage/split_history.rs",
     "rust/crates/tx/src/text_room.rs",
@@ -15,14 +15,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::number_step::negative": "rust/crates/value/src/order/number_step.rs",
-    "proof::number_step::uses_five": "rust/crates/value/src/order/number_step.rs",
-    "proof::number_step::twos": "rust/crates/value/src/order/number_step.rs",
-    "proof::number_step::fives": "rust/crates/value/src/order/number_step.rs",
-    "proof::number_step::power": "rust/crates/value/src/order/number_step.rs",
-    "proof::number_step::product": "rust/crates/value/src/order/number_step.rs",
-    "proof::number_step::decimal_scale": "rust/crates/value/src/order/number_step.rs",
-    "proof::number_step::decided": "rust/crates/value/src/order/number_step.rs",
+    "proof::number_step::negative": "rust/crates/storage-encoding/src/order/number_step.rs",
+    "proof::number_step::uses_five": "rust/crates/storage-encoding/src/order/number_step.rs",
+    "proof::number_step::twos": "rust/crates/storage-encoding/src/order/number_step.rs",
+    "proof::number_step::fives": "rust/crates/storage-encoding/src/order/number_step.rs",
+    "proof::number_step::power": "rust/crates/storage-encoding/src/order/number_step.rs",
+    "proof::number_step::product": "rust/crates/storage-encoding/src/order/number_step.rs",
+    "proof::number_step::decimal_scale": "rust/crates/storage-encoding/src/order/number_step.rs",
+    "proof::number_step::decided": "rust/crates/storage-encoding/src/order/number_step.rs",
     "proof::exact_step::combined_bits": "rust/crates/geometry/src/exact_step.rs",
     "proof::exact_step::precision": "rust/crates/geometry/src/exact_step.rs",
     "proof::exact_step::octets": "rust/crates/geometry/src/exact_step.rs",
@@ -75,14 +75,14 @@
       "defect": "Reverses the sign of a written double.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "find": "    bits >= 0x8000_0000_0000_0000\n",
           "replace": "    bits < 0x8000_0000_0000_0000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "function": "negative",
           "category": "postcondition not satisfied"
         }
@@ -92,14 +92,14 @@
       "defect": "Chooses five at the integral boundary.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "find": "    place < 1_074\n",
           "replace": "    place <= 1_074\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "function": "uses_five",
           "category": "postcondition not satisfied"
         }
@@ -109,14 +109,14 @@
       "defect": "Leaves the binary bias in a whole exponent.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "find": "    place - 1_074\n",
           "replace": "    place\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "function": "twos",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "Ignores the binary place in a fraction.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "find": "    1_074 - place\n",
           "replace": "    1_074\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "function": "fives",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "Writes an integral power in the wrong radix.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "find": "        (false, twos(place))\n",
           "replace": "        (true, twos(place))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "function": "power",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +160,14 @@
       "defect": "Drops the sign when selecting the multiplier.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "find": "    (negative(bits), of_five, times)\n",
           "replace": "    (false, of_five, times)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "function": "product",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "Drops the stored decimal scale.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "find": "    places as i64\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "function": "decimal_scale",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "Requests digits precisely for comparisons already settled.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "find": "    order.is_some()\n",
           "replace": "    order.is_none()\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/number_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/number_step.rs",
           "function": "decided",
           "category": "postcondition not satisfied"
         }

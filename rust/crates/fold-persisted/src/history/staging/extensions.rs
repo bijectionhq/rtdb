@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::pages::reference_bytes;
-use rtdb_value::varint;
+use rtdb_scalar::varint;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

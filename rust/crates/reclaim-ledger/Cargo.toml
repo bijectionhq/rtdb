@@ -11,9 +11,10 @@ verify = true
 
 [features]
 test-support = []
-verus = ["logkeeper-proto/verus", "logkeeper-primitives/verus", "bijection-effects/verus", "logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-log/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
+verus = ["logkeeper-proto/verus", "logkeeper-primitives/verus", "bijection-effects/verus", "logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-log/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
 
 [dependencies]
+rtdb-scalar.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-primitives.workspace = true
 rtdb-buggify.workspace = true

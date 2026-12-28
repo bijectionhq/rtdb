@@ -1,6 +1,6 @@
 use rtdb_domain::scope::ScopeTagColumn;
 use rtdb_storage_encoding::coord::Cut as Basis;
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 use crate::read_capture::CapturedHead;
 

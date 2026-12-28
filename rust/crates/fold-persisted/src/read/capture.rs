@@ -12,7 +12,12 @@ use std::sync::Arc;
 
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_storage_encoding::{coord::TimedCut as Cut, id::StatsSeed, position::TransactionKey}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::cut_selection::FloorHeld};
+use {
+    rtdb_storage_encoding::{coord::TimedCut as Cut, id::StatsSeed, position::TransactionKey},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_domain::cut_selection::FloorHeld,
+};
 
 use super::partition_share::PartitionShare;
 use super::{Read, ReadCut, check_erasure_pending, check_read_floor, read_prefix, session_floor};
@@ -508,7 +513,7 @@ mod tests {
     async fn a_read_over_a_suffix_takes_the_definitions_that_no_root_holds_yet() -> Result<()> {
         use crate::{meta::BranchTable, typed_definition::{DEFINITION_CELL, definition_id, definitions, encode_definition}};
         use rtdb_typed_model::model::{ColumnDef, ColumnType, Defined, TableDef, TableName, Value as Typed};
-        use rtdb_value::{ordered::StructFields, value::Value};
+        use rtdb_storage_encoding::{ordered::StructFields, value::Value};
 
         let (head, storage) = empty_head();
         let at = |version: u64| Cut { basis: rtdb_storage_encoding::coord::Cut::new([7; 16], version), system_time: Timestamp(version as i64 * 10) };
@@ -558,8 +563,8 @@ mod tests {
         let stage = |snapshot: Snapshot, id| -> Result<_> {
             let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(100) };
             let mut tx = TransactionBuffer::new(snapshot, key, Arc::clone(&memory))?;
-            tx.put(table.clone(), rtdb_value::ordered::StructFields::from([
-                ("_id".into(), rtdb_value::value::Value::I64(id)),
+            tx.put(table.clone(), rtdb_storage_encoding::ordered::StructFields::from([
+                ("_id".into(), rtdb_storage_encoding::value::Value::I64(id)),
             ]), rtdb_value::time::Interval::ALL)?;
             tx.stage()
         };

@@ -91,7 +91,7 @@ impl TableStatistics for RecordStatistics<'_> {
 
 impl RecordStatistics<'_> {
     fn reserve(&mut self, table: &QualifiedTable, column: &str) -> Result<()> {
-        let bytes = rtdb_value::byte_sum::ByteSum::of(self.reservation.bytes())
+        let bytes = rtdb_storage_encoding::byte_sum::ByteSum::of(self.reservation.bytes())
             .plus(1024)
             .plus(table.database.len())
             .plus(table.table.schema.len())

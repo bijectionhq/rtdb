@@ -20,7 +20,7 @@
     {
       "paths": ["rust/crates/query/src/context.rs"],
       "require": {
-        "read settings require the supplied scope": "(?s)impl<V> ReadSettings<V> \\{.*?pub fn at\\(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, asker: rtdb_lang::Asker, reader_scope: V, delivery_guard: DeliveryGuard\\) -> Self \\{.*?reader_scope, delivery_guard,",
+        "read settings require the supplied scope": "(?s)impl<V> ReadSettings<V> \\{.*?pub fn at\\(clock: impl Into<rtdb_storage_encoding::instant_text::Instant>, timezone: impl Into<String>, asker: rtdb_lang::Asker, reader_scope: V, delivery_guard: DeliveryGuard\\) -> Self \\{.*?reader_scope, delivery_guard,",
         "detached query construction passes the supplied scope": "ReadSettings::at\\(current_time, timezone, rtdb_lang::Asker::in_public\\(Some\\(\"xtdb\"\\)\\), reader_scope, DeliveryGuard::Unguarded\\(Unguarded::Internal\\)\\), memory, options, parent_cancellation, parent_cancellation"
       }
     },

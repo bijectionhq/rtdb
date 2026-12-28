@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{id::TableRef, timestamp::Timestamp};
+use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
 
 use crate::history::{DefinitionLine, shown_definition};
 

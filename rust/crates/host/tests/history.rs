@@ -9,7 +9,7 @@ use rtdb_query::QueryCursor;
 use rtdb_tx::transact::RowEffect;
 use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
-use rtdb_value::{error::Result, ordered::StructFields, id::TableRef, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::{ordered::StructFields, id::TableRef, value::Value}};
 
 #[path = "support/placed.rs"]
 mod placed;

@@ -10,9 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-budget/verus", "rtdb-domain/verus", "rtdb-index/verus", "rtdb-schema-vocab/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "rtdb-domain/verus", "rtdb-index/verus", "rtdb-schema-vocab/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-scalar.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 rtdb-index.workspace = true
@@ -20,8 +21,8 @@ rtdb-budget.workspace = true
 rtdb-buggify.workspace = true
 rtdb-domain.workspace = true
 rtdb-schema-vocab.workspace = true
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["owned"] }
+rtdb-storage-encoding = { workspace = true, features = ["owned"] }
+rtdb-value.workspace = true
 stacker.workspace = true
 rtdb-lang.workspace = true
 rtdb-text.workspace = true

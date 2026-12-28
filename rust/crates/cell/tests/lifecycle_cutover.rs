@@ -37,7 +37,7 @@ use rtdb_cell_registers::standing::{Standing, SuspensionId, TerminalDecision};
 use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 use uuid::Uuid;
 
 #[derive(Default)]

@@ -7,7 +7,7 @@
 //! and that a tree accepted by [`page_placed`] stands in the bounds of every branch above it.
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 use rtdb_storage_encoding::id::Iid;
 
 #[cfg(verus_keep_ghost)]

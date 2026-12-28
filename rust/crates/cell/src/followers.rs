@@ -508,7 +508,7 @@ mod tests {
 
     fn put_table(key: u8, table: &str) -> rtdb_tx::transact::GuardedWrite {
         use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
-        use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+        use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
         GuardedWrite {
             adapter: None,
             request_digest: None,
@@ -538,7 +538,7 @@ mod tests {
         use std::time::{Duration, Instant};
         use rtdb_database::replica::QuorumProofRef;
         use rtdb_storage_encoding::coord::{Cut, WriterEpoch};
-        use rtdb_value::id::TableRef;
+        use rtdb_storage_encoding::id::TableRef;
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(0x501);
@@ -593,7 +593,7 @@ mod tests {
         use std::time::Duration;
         use rtdb_database::replica::QuorumProofRef;
         use rtdb_storage_encoding::coord::WriterEpoch;
-        use rtdb_value::id::TableRef;
+        use rtdb_storage_encoding::id::TableRef;
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(0x502);

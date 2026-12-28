@@ -6,7 +6,7 @@
 //! range is drained. These decisions are what makes "nothing before the frontier is missing" follow from that report.
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 use rtdb_storage_encoding::index_key::successor;
 use rtdb_typed_model::key_span::{after_row, precedes};
 #[cfg(verus_keep_ghost)]

@@ -3,6 +3,8 @@
 extern crate self as rtdb_domain;
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/value/src/outcome.rs"]
 pub mod outcome;
 #[path = "../../../rust/crates/value/src/error/kind.rs"]

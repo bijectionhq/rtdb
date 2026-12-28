@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn a_node_without_bindings_keeps_every_receipt_at_home() {
-        let anchor = Anchor { group: String::new(), locality: rtdb_value::id::EntityId::Integer(1) };
+        let anchor = Anchor { group: String::new(), locality: rtdb_storage_encoding::id::EntityId::Integer(1) };
         assert!(require_home(None).is_ok());
         let refused = require_home(Some(&anchor)).unwrap_err();
         assert_eq!(refused.kind, Kind::Conflict(ConflictKind::RetryAnotherPlace));

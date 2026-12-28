@@ -13,7 +13,7 @@ mod physical;
 use std::{fmt, str::FromStr};
 
 use crate::{coord::SpaceId, hash::Digest};
-use rtdb_value::{error::{Anomaly, Result}, ordered_hex::{invalid_storage_key, lex_hex}};
+use {rtdb_value::error::{Anomaly, Result}, crate::ordered_hex::{invalid_storage_key, lex_hex}};
 use uuid::Uuid;
 
 impl ObjectSpace {
@@ -132,7 +132,7 @@ mod tests {
         let key = |id, sequence| PhysicalObjectName { database_id: Uuid::from_u128(id), sequence }.to_string();
         let low = key(16, 15);
         let high = key(16, 256);
-        let bounds = rtdb_value::key_bounds::KeyBounds { low: low.as_bytes(), high: Some(high.as_bytes()) };
+        let bounds = rtdb_scalar::key_bounds::KeyBounds { low: low.as_bytes(), high: Some(high.as_bytes()) };
         for id in [15, 16, 17] {
             for sequence in [0, 14, 15, 16, 255, 256, u64::MAX] {
                 let name = key(id, sequence);

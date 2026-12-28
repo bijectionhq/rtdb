@@ -7,13 +7,12 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut, WriterEpoch};
-use rtdb_value::{
+use {rtdb_value::{
     error::Result,
-    proto_field::{
-        FieldError, end, has, put_bytes, put_number, put_signed, take_bytes, take_fixed, take_number, take_signed,
-    },
     timestamp::Timestamp,
-};
+}, rtdb_storage_encoding::proto_field::{
+        FieldError, end, has, put_bytes, put_number, put_signed, take_bytes, take_fixed, take_number, take_signed,
+    }};
 
 use super::{
     birth::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LossStart},
@@ -21,13 +20,13 @@ use super::{
 };
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     proto_field::{
         bytes_spec, lemma_bytes_read, lemma_fixed_read, lemma_number_read, lemma_signed_read, maybe, number_spec,
         parse_bytes, parse_fixed, parse_number, parse_signed, signed_spec, starts,
     },
-    submessage, varint,
-};
+    submessage,
+}, rtdb_scalar::varint};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -1,7 +1,7 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use rtdb_columnar::{FundedBatch, Selection, build_array, build_funded_column, to_field};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_value::{logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, value::Value};
+use rtdb_storage_encoding::{logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, value::Value};
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 use std::sync::Arc;
@@ -172,7 +172,7 @@ fn wide_sparse_nested_documents_fund_their_columns_once_per_type_node() {
 #[test]
 fn a_cell_estimate_charges_the_column_schema_once_not_per_nested_value() {
     use rtdb_columnar::{build_array, estimate_read_cell_bytes, estimate_read_value_bytes, to_field};
-    use rtdb_value::{logical::LogicalType, value::Value};
+    use rtdb_storage_encoding::{logical::LogicalType, value::Value};
     let elements = (0..200).map(|i| if i % 2 == 0 { Value::I64(i) } else { Value::Utf8(format!("v{i}")) }).collect::<Vec<_>>();
     let values = vec![Value::list(elements)];
     let logical = LogicalType::join_all(values.iter().map(Value::logical_type).collect::<Vec<_>>().iter());

@@ -195,7 +195,7 @@ fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_
     use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_storage_encoding::{id::Iid, position::TxId, time::EventPosition};
-    use rtdb_value::id::{EntityId, TableRef};
+    use rtdb_storage_encoding::id::{EntityId, TableRef};
 
     let table = TableRef::new("public", "docs");
     let keys = rtdb_keys::memory::lineage_keys();
@@ -259,7 +259,7 @@ fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reind
     use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_storage_encoding::{position::TxId, time::EventPosition};
-    use rtdb_value::id::{EntityId, TableRef};
+    use rtdb_storage_encoding::id::{EntityId, TableRef};
 
     let table = TableRef::new("public", "docs");
     let keys = rtdb_keys::memory::lineage_keys();

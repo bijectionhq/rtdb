@@ -17,7 +17,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::comparison::{comparison, same};
+use rtdb_scalar::comparison::{comparison, same};
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 

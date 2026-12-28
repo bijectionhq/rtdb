@@ -6,7 +6,7 @@ use arrow_schema::{DataType, Field as ArrowField};
 use crate::{FundedBitmapBuilder, FundedBufferBuilder, FundedColumn};
 use rtdb_budget::credit::Credit;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{logical::LogicalType, error::Result};
+use {rtdb_storage_encoding::logical::LogicalType, rtdb_value::error::Result};
 
 use crate::batch::{
     Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector, expanded_column, expansion_source,
@@ -413,7 +413,7 @@ impl ApplyPages {
 mod tests {
     use super::*;
     use arrow_array::Int64Array;
-    use rtdb_value::{logical::ScalarType, value::Value};
+    use rtdb_storage_encoding::{logical::ScalarType, value::Value};
 
     #[test]
     fn dependent_columns_share_page_spans_across_slicing_and_source_drop() {

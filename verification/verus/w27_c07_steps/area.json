@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/host/src/meters/pending_retirements.rs",
     "rust/crates/typed-model/src/changes/whole.rs",
-    "rust/crates/value/src/order.rs"
+    "rust/crates/storage-encoding/src/order.rs"
   ],
   "flags": [
     "--edition",
@@ -21,9 +21,9 @@
     "proof::pending_retirements_step::pending_name": "rust/crates/host/src/meters/pending_retirements_step.rs",
     "proof::pending_retirements_step::oldest_age_name": "rust/crates/host/src/meters/pending_retirements_step.rs",
     "proof::pending_retirements_step::scrape_bytes": "rust/crates/host/src/meters/pending_retirements_step.rs",
-    "proof::matching::of_one_kind": "rust/crates/value/src/order/matching.rs",
-    "proof::matching::last_together": "rust/crates/value/src/order/matching.rs",
-    "proof::matching::paired": "rust/crates/value/src/order/matching.rs",
+    "proof::matching::of_one_kind": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::last_together": "rust/crates/storage-encoding/src/order/matching.rs",
+    "proof::matching::paired": "rust/crates/storage-encoding/src/order/matching.rs",
     "proof::laws::a_shed_group_stays_out": "verification/verus/w27_c07_steps/laws.rs",
     "proof::laws::an_admitted_group_is_not_cut": "verification/verus/w27_c07_steps/laws.rs",
     "proof::laws::the_only_group_is_never_shed": "verification/verus/w27_c07_steps/laws.rs",
@@ -171,14 +171,14 @@
       "defect": "A list is of the kind of a shorter one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/matching.rs",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
           "find": "    if many != right.count() { return false; }\n    let mut at = 0;",
           "replace": "    if many != right.count() { return true; }\n    let mut at = 0;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/matching.rs",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
           "function": "of_one_kind",
           "category": "postcondition not satisfied"
         }
@@ -188,14 +188,14 @@
       "defect": "A member that only ties is taken, whatever its kind.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/matching.rs",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
           "find": "            if said { return free; }",
           "replace": "            return free;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/matching.rs",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
           "function": "last_together",
           "category": "postcondition not satisfied"
         }
@@ -205,14 +205,14 @@
       "defect": "A set pairs off with a longer one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/matching.rs",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
           "find": "    let many = left.count();\n    if many != right.count() { return false; }\n    // The places",
           "replace": "    let many = left.count();\n    if many != right.count() { return true; }\n    // The places"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/matching.rs",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
           "function": "paired",
           "category": "postcondition not satisfied"
         }
@@ -222,14 +222,14 @@
       "defect": "The longer list ties.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tree.rs",
+          "file": "rust/crates/storage-encoding/src/tree.rs",
           "find": "Ok(integers(many as i128, more as i128))",
           "replace": "{ let _ = more; Ok(Order::Equal) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tree.rs",
+          "file": "rust/crates/storage-encoding/src/tree.rs",
           "function": "walk",
           "category": "postcondition not satisfied"
         }
@@ -239,14 +239,14 @@
       "defect": "Lists of two lengths agree.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tree.rs",
+          "file": "rust/crates/storage-encoding/src/tree.rs",
           "find": "if many != right.count() { return Some(false); }",
           "replace": "if many != right.count() { return Some(true); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tree.rs",
+          "file": "rust/crates/storage-encoding/src/tree.rs",
           "function": "agree",
           "category": "postcondition not satisfied"
         }

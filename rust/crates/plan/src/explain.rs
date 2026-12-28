@@ -1,15 +1,15 @@
-use rtdb_value::ordered::StructFields;
-use rtdb_value::byte_sum::ByteSum;
+use rtdb_storage_encoding::ordered::StructFields;
+use rtdb_storage_encoding::byte_sum::ByteSum;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use crate::explain_step::{
     self, AdmitStep, BetweenOpTag, GrowthStep, JsonEscape, ListViewStep, PublishStep, SinkGrowth, WorkPhase,
 };
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, Scan, ScanPath, Schema, TableSource, UnaryOp};
-use rtdb_value::{id::Keyword, list_value::ListView, logical::{ListKind, LogicalType, ScalarType}, error::Result, order::PredicateOrder, ordered::StructFieldsIter, value::Value};
+use {rtdb_storage_encoding::{id::Keyword, list_value::ListView, logical::{ListKind, LogicalType, ScalarType}, order::PredicateOrder, ordered::StructFieldsIter, value::Value}, rtdb_value::error::Result};
 
 use serde::{Deserialize, Serialize};
-use rtdb_value::logical::TimeUnit;
+use rtdb_storage_encoding::logical::TimeUnit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExplainMode { Plan, Analyze }
@@ -872,7 +872,7 @@ fn percentile_fraction_text<'work>(fraction: &crate::PercentileFraction, work: &
         crate::PercentileFraction::Integer(value) => work.pieces(&[RenderPiece::I64(*value)]),
         crate::PercentileFraction::Literal(value) => {
             let _reservation = work.memory.reserve(Value::F64(*value).text_allocation_bound()?)?;
-            work.copy_text(&rtdb_value::float_text::java_f64_text(*value))
+            work.copy_text(&rtdb_scalar::float_text::java_f64_text(*value))
         }
         crate::PercentileFraction::Parameter { index } => work.pieces(&[RenderPiece::Text("?_"), RenderPiece::U64(u64::try_from(*index).map_err(|_| size_error())?)]),
     }
@@ -898,7 +898,7 @@ fn work_patch_endpoint<'work>(endpoint: crate::PatchEndpoint, columns: &Columns<
             work.pieces(&[RenderPiece::Text("[:literal "), RenderPiece::Text(rendered.as_str()), RenderPiece::Text("]")])
         }
         crate::PatchEndpoint::Parameter(index) => {
-            let rendered = form(&Expr::Parameter { index: index.0, data_type: rtdb_value::logical::LogicalType::Nothing }, columns, work)?;
+            let rendered = form(&Expr::Parameter { index: index.0, data_type: rtdb_storage_encoding::logical::LogicalType::Nothing }, columns, work)?;
             work.pieces(&[RenderPiece::Text("[:param "), RenderPiece::Text(rendered.as_str()), RenderPiece::Text("]")])
         }
     }
@@ -970,7 +970,7 @@ fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) 
     match expr {
         Expr::Literal(value) => literal(value, work),
         Expr::DurationLiteral(value) => {
-            work.admit(rtdb_value::temporal_text::DurationLiteral::MAX_TEXT_LEN)?;
+            work.admit(rtdb_storage_encoding::temporal_text::DurationLiteral::MAX_TEXT_LEN)?;
             work.pieces(&[RenderPiece::Text("#time/duration "), RenderPiece::JsonText(&value.to_iso_string())])
         }
         Expr::Column { id, .. } | Expr::Correlated { id, .. } => column(*id, columns, work),
@@ -1212,15 +1212,15 @@ fn render_fields_frame<'source, 'work>(
     frames.push(RenderFrame::Fields { fields, first: false })?;
     frames.push(RenderFrame::Literal(value))
 }
-fn render_float(value: rtdb_value::list_value::FloatComponent, sink: &mut TextSink<'_>) -> Result<()> {
-    use rtdb_value::list_value::FloatComponent;
+fn render_float(value: rtdb_storage_encoding::list_value::FloatComponent, sink: &mut TextSink<'_>) -> Result<()> {
+    use rtdb_storage_encoding::list_value::FloatComponent;
     const FLOAT_SAMPLE: Value = Value::F64(0.0);
     let work = sink.work;
     let scratch = || -> Result<Arc<MemoryReservation>> { work.memory.reserve(FLOAT_SAMPLE.text_allocation_bound()?) };
     let (_reservation, text) = match value {
         FloatComponent::Null => return sink.append(&[RenderPiece::Text("nil")]),
-        FloatComponent::F32(value) => (scratch()?, rtdb_value::float_text::java_f32_text(value)),
-        FloatComponent::F64(value) => (scratch()?, rtdb_value::float_text::java_f64_text(value)),
+        FloatComponent::F32(value) => (scratch()?, rtdb_scalar::float_text::java_f32_text(value)),
+        FloatComponent::F64(value) => (scratch()?, rtdb_scalar::float_text::java_f64_text(value)),
     };
     sink.append(&[RenderPiece::Text(&text)])
 }
@@ -1231,8 +1231,8 @@ fn render_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
         Value::Bool(value) => sink.append(&[RenderPiece::Bool(*value)]),
         Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_) | Value::I64(_) => render_signed_leaf(value, sink),
         Value::U8(_) | Value::U16(_) | Value::F16(_) | Value::U32(_) | Value::U64(_) => render_unsigned_leaf(value, sink),
-        Value::F32(value) => render_float(rtdb_value::list_value::FloatComponent::F32(*value), sink),
-        Value::F64(value) => render_float(rtdb_value::list_value::FloatComponent::F64(*value), sink),
+        Value::F32(value) => render_float(rtdb_storage_encoding::list_value::FloatComponent::F32(*value), sink),
+        Value::F64(value) => render_float(rtdb_storage_encoding::list_value::FloatComponent::F64(*value), sink),
         _ => render_tagged_leaf(value, sink),
     }
 }
@@ -1270,13 +1270,13 @@ fn render_tagged_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
         other => render_temporal_leaf(other, sink),
     }
 }
-fn render_decimal_leaf(value: &Value, decimal: &rtdb_value::decimal_text::DecimalValue, sink: &mut TextSink<'_>) -> Result<()> {
+fn render_decimal_leaf(value: &Value, decimal: &rtdb_storage_encoding::decimal_text::DecimalValue, sink: &mut TextSink<'_>) -> Result<()> {
     let _reservation = sink.work.memory.reserve(value.text_allocation_bound()?)?;
-    let text = rtdb_value::decimal_text::decimal_text(decimal);
+    let text = rtdb_storage_encoding::decimal_text::decimal_text(decimal);
     sink.append(&[RenderPiece::Text(&text), RenderPiece::Text("M")])
 }
 fn render_uri_leaf(text: &str, sink: &mut TextSink<'_>) -> Result<()> {
-    let uri = rtdb_value::uri::UriParts::parse(text)?;
+    let uri = rtdb_storage_encoding::uri::UriParts::parse(text)?;
     let _reservation = sink.work.memory.reserve(uri.ascii_allocation_bound()?)?;
     sink.append(&[RenderPiece::Text("#xt/uri "), RenderPiece::JsonText(&uri.to_ascii_string())])
 }
@@ -1298,12 +1298,12 @@ fn temporal_tag(value: &Value) -> &'static str {
 }
 
 fn temporal_literal_text(value: &Value) -> Result<String> {
-    use rtdb_value::temporal_text::{date, duration, nanos, time, timestamp, timestamp_range};
+    use rtdb_storage_encoding::temporal_text::{date, duration, nanos, time, timestamp, timestamp_range};
 
     match value {
         Value::Date(value) => Ok(value.date().to_string()),
         Value::DateDay(days) => date(i64::from(*days)),
-        Value::DateMilli(millis) => date(millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY)),
+        Value::DateMilli(millis) => date(millis.div_euclid(rtdb_storage_encoding::calendar::MILLIS_PER_DAY)),
         Value::Time { value, unit, .. } => time(nanos(*value, *unit)),
         Value::Timestamp { value, unit, timezone, .. } => timestamp(nanos(*value, *unit), timezone.as_deref()),
         Value::Duration { value, unit } => duration(nanos(*value, *unit)),
@@ -1312,7 +1312,7 @@ fn temporal_literal_text(value: &Value) -> Result<String> {
     }
 }
 fn interval_literal_text(value: &Value) -> Result<String> {
-    use rtdb_value::temporal_text::interval;
+    use rtdb_storage_encoding::temporal_text::interval;
     match value {
         Value::IntervalYearMonth(months) => Ok(interval(*months, 0, 0)),
         Value::IntervalDayTime { days, milliseconds } => Ok(interval(0, *days, i64::from(*milliseconds) * 1_000_000)),
@@ -1351,8 +1351,8 @@ mod patch_endpoint_tests {
 mod rendering_tests {
     use super::*;
     use crate::{Relation, RelationNode};
-    use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
-    use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit, period_relation::Period};
+    use rtdb_storage_encoding::calendar::{CalendarDate, CivilDate, DateUnit};
+    use rtdb_storage_encoding::{decimal_text::DecimalValue, logical::TimeUnit, period_relation::Period};
 
     fn work(memory: &Arc<MemoryBudget>) -> ExplainWork {
         ExplainWork { memory: Arc::clone(memory), state: RefCell::new(WorkState::Building { reservation: memory.reserve(0).unwrap(), base_bytes: 0, cumulative_buffers: 0 }) }
@@ -1373,7 +1373,7 @@ mod rendering_tests {
         use crate::ScanAccess;
         let table = crate::QualifiedTable {
             database: "xtdb".into(),
-            table: rtdb_value::id::TableRef::new("public", "docs"),
+            table: rtdb_storage_encoding::id::TableRef::new("public", "docs"),
         };
         let scan = crate::Scan {
             table: crate::TableBinding::new(table, None, Default::default()),
@@ -1403,7 +1403,7 @@ mod rendering_tests {
             ("pg_catalog", "pg_type", ScanAccess::default(), "system"),
         ] {
             let table = crate::TableBinding::new(crate::QualifiedTable {
-                database: "xtdb".into(), table: rtdb_value::id::TableRef::new(schema, table),
+                database: "xtdb".into(), table: rtdb_storage_encoding::id::TableRef::new(schema, table),
             }, None, Default::default());
             let scan = Arc::new(Relation::scan(crate::Scan { access, table, ..scan.clone() }).unwrap());
             let node = PhysicalNode::lower(scan);
@@ -1613,7 +1613,7 @@ mod rendering_tests {
     #[test]
     fn concrete_leaf_scratch_overlaps_the_admitted_destination() {
         for value in [Value::Uri("https://example.test/é".into()), Value::Decimal(DecimalValue { unscaled: vec![123], precision: 3, scale: 2, bit_width: 16 }), Value::Time { value: 0, unit: TimeUnit::Second, bit_width: 32 }] {
-            let bound = match &value { Value::Uri(text) => rtdb_value::uri::UriParts::parse(text).unwrap().ascii_allocation_bound().unwrap(), _ => value.text_allocation_bound().unwrap() };
+            let bound = match &value { Value::Uri(text) => rtdb_storage_encoding::uri::UriParts::parse(text).unwrap().ascii_allocation_bound().unwrap(), _ => value.text_allocation_bound().unwrap() };
             let memory = MemoryBudget::new(1 << 20);
             {
                 let work = work(&memory);
@@ -1634,13 +1634,13 @@ mod rendering_tests {
         for index in 0..3 {
             let mut operations = 0;
             let value = match index { 0 => Value::Uri("https://example.test/é".into()), 1 => Value::Decimal(DecimalValue { unscaled: vec![123], precision: 3, scale: 2, bit_width: 16 }), _ => Value::Time { value: 0, unit: TimeUnit::Second, bit_width: 32 } };
-            let uri = match &value { Value::Uri(text) => Some(rtdb_value::uri::UriParts::parse(text).unwrap()), _ => None };
+            let uri = match &value { Value::Uri(text) => Some(rtdb_storage_encoding::uri::UriParts::parse(text).unwrap()), _ => None };
             let bound = match &uri { Some(uri) => uri.ascii_allocation_bound().unwrap(), None => value.text_allocation_bound().unwrap() };
             let _reservation = memory.reserve(bound).unwrap();
             operations += 1;
             let text = match &value {
                 Value::Uri(_) => uri.as_ref().unwrap().to_ascii_string(),
-                Value::Decimal(value) => rtdb_value::decimal_text::decimal_text(value),
+                Value::Decimal(value) => rtdb_storage_encoding::decimal_text::decimal_text(value),
                 value => temporal_literal_text(value).unwrap(),
             };
             let pieces = [RenderPiece::JsonText(&text)];

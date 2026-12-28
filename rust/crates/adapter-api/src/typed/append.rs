@@ -175,7 +175,7 @@ pub fn framing(
 ) -> Result<AppendUsage, AppendEnvelopeError> {
     let (guards, writes) = admitted_records(request)?;
     let bytes = admitted_bytes(request, wire_bytes)?;
-    rtdb_value::needed::agrees("conditions", request.conditions, request.held_conditions()).map_err(field_refused)?;
+    rtdb_storage_encoding::needed::agrees("conditions", request.conditions, request.held_conditions()).map_err(field_refused)?;
     named_rows(&request.rows)?;
     if let Some(expected) = crate::v1::transact_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)? {
         super::incarnation(expected)?;

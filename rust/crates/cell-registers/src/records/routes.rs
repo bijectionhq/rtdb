@@ -897,7 +897,7 @@ impl ControlRecords {
         };
         // A follow-up of an erase is armed as `<database>.<follow-up>`.
         let database = timer.rsplit('/').next().and_then(|id| id.split('.').next())
-            .and_then(rtdb_value::ordered_hex::parse_simple_uuid).map(Db);
+            .and_then(rtdb_storage_encoding::ordered_hex::parse_simple_uuid).map(Db);
         Ok(Some(LeftInPool { work: PoolWork::Timer, database, timer: Some(timer), next_at_millis }))
     }
 

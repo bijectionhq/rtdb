@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{
+use rtdb_storage_encoding::{
     coercion::{Refusal, Width, narrowed},
     held::Held,
     logical::ScalarType,
@@ -10,7 +10,7 @@ use rtdb_value::{
 };
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::coercion::{fits, most};
+use rtdb_storage_encoding::coercion::{fits, most};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

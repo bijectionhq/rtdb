@@ -7,7 +7,7 @@ use {keyhome::{Change, Error, Held, KeyHome, Kms, PrimaryReader, RecoveryReplica
 use logkeeper_segment_keys::SegmentKeyHome;
 use rtdb_effects::plan::drive;
 use rtdb_domain::erasure_assurance::ErasureAssurance;
-use rtdb_value::{error::Anomaly, ordered_hex::hex_bytes};
+use {rtdb_value::error::Anomaly, rtdb_storage_encoding::ordered_hex::hex_bytes};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 

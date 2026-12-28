@@ -10,13 +10,12 @@ use rtdb_plan::{Expr, Schema, SortExpr};
 use rtdb_columnar::{gather::{GatherCustody, gather_rows}, picks::{self, Pick}};
 use {rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::{ScalarColumn, ScalarKey}};
 use rtdb_storage_encoding::{algebra::heap, id::Iid, order::OrderBound};
-use rtdb_value::{
-    error::Result,
+use {rtdb_value::error::Result, rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
     order::{Direction, OrderKey, OwnedOrderKey},
     value::Value,
     zone::ZoneId,
-};
+}};
 
 use crate::morsel::MorselConfig;
 use crate::sort::{bound_cutoff, sort_scratch_bytes, sort_size_error, stable_sort, top_k::TopKHeap};
@@ -860,7 +859,7 @@ fn cutoff_read_iid(batch: &ColumnBatch, iid_column: usize, row: usize, shape: Ba
 fn cutoff_resolve_tie_iid(
     plan: &SortPlan,
     direction: Direction,
-    order: rtdb_value::truth::Order,
+    order: rtdb_scalar::truth::Order,
     tail: &[SortExpr],
     tie_columns: &[usize],
     batch: &ColumnBatch,
@@ -869,7 +868,7 @@ fn cutoff_resolve_tie_iid(
     row_iid: &mut Option<u128>,
 ) -> Result<bool> {
     match (order, tail) {
-        (rtdb_value::truth::Order::Less | rtdb_value::truth::Order::Greater, _) | (_, []) => Ok(true),
+        (rtdb_scalar::truth::Order::Less | rtdb_scalar::truth::Order::Greater, _) | (_, []) => Ok(true),
         (_, [tie]) => {
             let Some(&iid_column) = tie_columns.first() else { return Ok(false); };
             let is_iid = cutoff_tie_is_iid(plan, iid_column)?;
@@ -909,7 +908,7 @@ pub(super) fn cutoff_precedes<'a>(
     let Some((batch, row)) = at(limit - 1) else { return Ok(false); };
     if order_key_is_non_finite(bound.key()) { return Ok(false); }
     let Some(key) = cutoff_read_key(plan, batch, columns, *column, row, shape)? else { return Ok(false); };
-    let order = rtdb_value::truth::Order::from(direction.compare_key(&key, bound.key()));
+    let order = rtdb_scalar::truth::Order::from(direction.compare_key(&key, bound.key()));
     let mut row_iid = None;
     if !cutoff_resolve_tie_iid(plan, direction, order, tail, tie_columns, batch, row, shape, &mut row_iid)? {
         return Ok(false);
@@ -1020,7 +1019,7 @@ impl Runs {
     }
 }
 
-/// Exact structural sort key backed by `rtdb_value::order::OwnedOrderKey` (Pass I §3.4, I06-17).
+/// Exact structural sort key backed by `rtdb_storage_encoding::order::OwnedOrderKey` (Pass I §3.4, I06-17).
 struct Key {
     cells: Vec<OwnedOrderKey>,
     _reservation: Arc<MemoryReservation>,
@@ -1239,7 +1238,7 @@ fn sorted_span_shares_one_source_charge_and_preserves_projection_layout() {
     use arrow_array::Int64Array;
     use arrow_schema::{DataType, Field};
     use rtdb_columnar::Column;
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
     let memory = MemoryBudget::new(1 << 20);
     let logical = LogicalType::Scalar(ScalarType::I64).maybe();
@@ -1290,7 +1289,7 @@ fn sparse_sorted_span_releases_large_variable_width_backing() {
     use arrow_array::StringArray;
     use arrow_schema::{DataType, Field};
     use rtdb_columnar::Column;
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
     let memory = MemoryBudget::new(1 << 22);
     let unused = "x".repeat(1 << 18);
@@ -1314,7 +1313,7 @@ fn sparse_sorted_span_releases_large_variable_width_backing() {
 fn limited_block_drops_unselected_payload_and_releases_each_consumed_source() {
     use rtdb_plan::{ColumnId, Field};
     use rtdb_columnar::Column;
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
     let memory = &MemoryBudget::new(1 << 24);
     let work = Arc::new(TestWork(Arc::clone(memory), "UTC"));
@@ -1386,7 +1385,7 @@ fn arrow_wave4_sort_reads_each_cached_key_once() {
 #[test]
 fn sort_keys_compare_high_precision_decimals_exactly_without_f64_rounding() {
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_value::decimal_text::DecimalValue;
+    use rtdb_storage_encoding::decimal_text::DecimalValue;
 
     let memory = &MemoryBudget::new(1 << 24);
     let work = Arc::new(TestWork(Arc::clone(memory), "UTC"));
@@ -1613,7 +1612,7 @@ mod bound_tests {
         let order = vec![SortExpr { expr: key.expression(), descending: false, nulls_first: false }];
         let polls = Arc::new(AtomicUsize::new(0));
         let page = |score| ColumnBatch::from_rows(&[vec![Value::F64(score)]], &memory).unwrap();
-        let bound = OrderBound::new(OrderKey::Float(rtdb_value::order::TotalF64::new(f64::INFINITY)),
+        let bound = OrderBound::new(OrderKey::Float(rtdb_storage_encoding::order::TotalF64::new(f64::INFINITY)),
             None, Direction::ASC_NULLS_LAST);
         let pages = Pages {
             pages: VecDeque::from([(page(2.0), Some(bound)), (page(f64::INFINITY), None)]),

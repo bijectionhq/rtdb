@@ -1,4 +1,4 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
@@ -10,7 +10,7 @@ use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_storage_encoding::position::{TransactionKey, TxId};
-use rtdb_value::{time::Interval, error::Result, id::TableRef, timestamp::Timestamp, value::Value as V};
+use {rtdb_value::{time::Interval, error::Result, timestamp::Timestamp}, rtdb_storage_encoding::{id::TableRef, value::Value as V}};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -85,8 +85,8 @@ fn settings_are_top_level_query_prefixes_and_all_duplicate_occurrences_are_plann
 
 #[tokio::test]
 async fn clock_literal_can_supply_a_calendar_date_beyond_the_microsecond_timestamp_domain() {
-    let date = rtdb_value::calendar::CivilDate::from_ymd(300_000, 1, 1).unwrap();
-    let clock = rtdb_value::sql_time::parse_sql_timestamp_instant("300000-01-01T00:00:00.000000999Z", "UTC").unwrap();
+    let date = rtdb_storage_encoding::calendar::CivilDate::from_ymd(300_000, 1, 1).unwrap();
+    let clock = rtdb_storage_encoding::sql_time::parse_sql_timestamp_instant("300000-01-01T00:00:00.000000999Z", "UTC").unwrap();
     assert_eq!(query(context().settled(rtdb_query::StatementSettings { clock: Some((clock, true)), ..Default::default() }).unwrap(), "SELECT CURRENT_DATE", vec![]).await.unwrap(), [vec![V::DateDay(date.epoch_day() as i32)]]);
     assert_eq!(query(context().settled(rtdb_query::StatementSettings { clock: Some((clock, true)), ..Default::default() }).unwrap(), "SELECT v FROM foo FOR ALL VALID_TIME FOR ALL SYSTEM_TIME", vec![]).await.unwrap().len(), 2);
 }

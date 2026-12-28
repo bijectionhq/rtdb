@@ -1,13 +1,12 @@
 use rtdb_schema_vocab::SystemColumn;
 use crate::catalog_step::{self, LookupVerdict, MatchVerdict, ReachedAction, TableNameArity, ThreePartVerdict};
 use crate::names_once::{reaches, stays_missing};
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use crate::{ColumnId, Expr, PlaceDemand};
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     id::TableRef,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
-};
+}};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
 
@@ -137,7 +136,7 @@ impl SystemRelationSpec {
     }
 
     pub fn allocation_bound(&self, database: &str) -> Result<usize> {
-        rtdb_value::byte_sum::ByteSum::of(database.len())
+        rtdb_storage_encoding::byte_sum::ByteSum::of(database.len())
             .plus(self.schema.len())
             .plus(self.table.len())
             .plus(self.fields.len())

@@ -1,7 +1,7 @@
 //! Byte layout shared by immutable publication, admission recovery and collection.
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::ordered_hex::fixed;
+use rtdb_storage_encoding::ordered_hex::fixed;
 
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, string::is_ascii_spec_bytes, utf8::{self, encode_utf8}};

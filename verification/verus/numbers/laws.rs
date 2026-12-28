@@ -1,5 +1,5 @@
 use crate::counter::{follows, previous_or_first};
-use crate::line::Version;
+use crate::database::Version;
 use crate::stretch::Stretch;
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;

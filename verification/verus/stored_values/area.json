@@ -21,7 +21,7 @@
     "proof::stored_values::values_said": "rust/crates/tx/src/family/stored_values.rs",
     "proof::stored_values::columns_said": "rust/crates/tx/src/family/stored_values.rs",
     "proof::stored_values::column_said": "rust/crates/tx/src/family/stored_values.rs",
-    "proof::decimal_type::decimal_scale": "rust/crates/typed-model/src/model/decimal_type.rs",
+    "proof::decimal_type::decimal_scale": "rust/crates/value/src/model/decimal_type.rs",
     "proof::signed_bytes::one_number": "rust/crates/scalar/src/signed_bytes.rs",
     "proof::signed_bytes::encode": "rust/crates/scalar/src/signed_bytes.rs",
     "proof::signed_bytes::read": "rust/crates/scalar/src/signed_bytes.rs",
@@ -259,14 +259,14 @@
       "defect": "A coefficient of 39 digits is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/decimal_type.rs",
+          "file": "rust/crates/value/src/model/decimal_type.rs",
           "find": "unscaled >= DECIMAL_END {",
           "replace": "unscaled > DECIMAL_END {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/decimal_type.rs",
+          "file": "rust/crates/value/src/model/decimal_type.rs",
           "function": "decimal_scale",
           "category": "postcondition not satisfied"
         }

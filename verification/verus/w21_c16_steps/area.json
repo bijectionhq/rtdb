@@ -5,7 +5,7 @@
     "rust/crates/adapter-services/src/admin/commands/members.rs",
     "rust/crates/adapter-services/src/admin/commands/restoration.rs",
     "rust/crates/adapter-services/src/admin/commands.rs",
-    "rust/crates/value/src/diagnostics.rs",
+    "rust/crates/storage-encoding/src/diagnostics.rs",
     "rust/crates/adapter-services/src/admin/operator.rs",
     "rust/crates/log/src/terminal_register.rs",
     "rust/crates/reclaim/src/reach.rs",
@@ -28,14 +28,14 @@
     "proof::operator_step::creation_scope": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::operator_step::member_role": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::operator_step::member_standing": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::diagnostics_step::include_context": "rust/crates/value/src/diagnostics_step.rs",
-    "proof::diagnostics_step::include_code": "rust/crates/value/src/diagnostics_step.rs",
-    "proof::diagnostics_step::child_depth": "rust/crates/value/src/diagnostics_step.rs",
-    "proof::diagnostics_step::wrapper_size": "rust/crates/value/src/diagnostics_step.rs",
-    "proof::diagnostics_step::entry_size": "rust/crates/value/src/diagnostics_step.rs",
-    "proof::diagnostics_step::needs_separator": "rust/crates/value/src/diagnostics_step.rs",
-    "proof::diagnostics_step::plain_object": "rust/crates/value/src/diagnostics_step.rs",
-    "proof::diagnostics_step::project_map": "rust/crates/value/src/diagnostics_step.rs",
+    "proof::diagnostics_step::include_context": "rust/crates/storage-encoding/src/diagnostics_step.rs",
+    "proof::diagnostics_step::include_code": "rust/crates/storage-encoding/src/diagnostics_step.rs",
+    "proof::diagnostics_step::child_depth": "rust/crates/storage-encoding/src/diagnostics_step.rs",
+    "proof::diagnostics_step::wrapper_size": "rust/crates/storage-encoding/src/diagnostics_step.rs",
+    "proof::diagnostics_step::entry_size": "rust/crates/storage-encoding/src/diagnostics_step.rs",
+    "proof::diagnostics_step::needs_separator": "rust/crates/storage-encoding/src/diagnostics_step.rs",
+    "proof::diagnostics_step::plain_object": "rust/crates/storage-encoding/src/diagnostics_step.rs",
+    "proof::diagnostics_step::project_map": "rust/crates/storage-encoding/src/diagnostics_step.rs",
     "proof::operator_step::database": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::operator_step::node": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::operator_step::edit_reply": "rust/crates/adapter-services/src/admin/operator_step.rs",
@@ -211,14 +211,14 @@
       "defect": "Drops a single context entry.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "find": "    entries > 0\n",
           "replace": "    entries > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "function": "include_context",
           "category": "postcondition not satisfied"
         }
@@ -228,14 +228,14 @@
       "defect": "Loses one-byte diagnostic codes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "find": "    bytes != 0\n",
           "replace": "    bytes > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "function": "include_code",
           "category": "postcondition not satisfied"
         }
@@ -245,14 +245,14 @@
       "defect": "Rejects nodes exactly at the nesting limit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "find": "    if depth <= 128 { Some(depth + 1) } else { None }\n",
           "replace": "    if depth < 128 { Some(depth + 1) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "function": "child_depth",
           "category": "postcondition not satisfied"
         }
@@ -262,14 +262,14 @@
       "defect": "Rejects correctly sized tagged values.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "find": "    fields == if tagged { 3 } else { 2 }\n",
           "replace": "    fields == 2\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "function": "wrapper_size",
           "category": "postcondition not satisfied"
         }
@@ -279,14 +279,14 @@
       "defect": "Discards trailing map entry items.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "find": "    items == 2\n",
           "replace": "    items >= 2\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "function": "entry_size",
           "category": "postcondition not satisfied"
         }
@@ -296,14 +296,14 @@
       "defect": "Joins the first two elements without a separator.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "find": "    index != 0\n",
           "replace": "    index > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "function": "needs_separator",
           "category": "postcondition not satisfied"
         }
@@ -313,14 +313,14 @@
       "defect": "Recurses through opaque Transit objects.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "find": "    !has_type\n",
           "replace": "    has_type\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "function": "plain_object",
           "category": "postcondition not satisfied"
         }
@@ -330,14 +330,14 @@
       "defect": "Projects maps with unrepresentable keys.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "find": "    text_keys == entries\n",
           "replace": "    text_keys < entries\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_step.rs",
           "function": "project_map",
           "category": "postcondition not satisfied"
         }

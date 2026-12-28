@@ -10,7 +10,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::ExecutionSample;
 use rtdb_plan::{Catalog, Expr, PhysicalNode, Relation, RelationNode, Schema};
 use rtdb_observe::{ExecutionError, ExecutionTimer};
-use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
+use {rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType}, value::Value}, rtdb_value::error::{Anomaly, Result}};
 use rtdb_domain::claim::footprint::ClaimFootprint;
 
 use rtdb_query_operators::expression_execution::cancelled;
@@ -938,7 +938,7 @@ fn direct_parameter_type(ty: &LogicalType) -> bool {
         LogicalType::Union(legs) => legs.iter().all(direct_parameter_type),
         LogicalType::Null | LogicalType::Scalar(ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 |
             ScalarType::F32 | ScalarType::F64 | ScalarType::Utf8 | ScalarType::Binary | ScalarType::FixedSizeBinary(_) | ScalarType::Uuid
-            | ScalarType::DateDay | ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, .. }) => true,
+            | ScalarType::DateDay | ScalarType::Timestamp { unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, .. }) => true,
         _ => false,
     })
 }
@@ -1483,7 +1483,7 @@ mod tests {
         let scan = |table: &str, column: u32| -> Result<Arc<Relation>> {
             let id = Field { id: ColumnId(column), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false,
                 data_type: LogicalType::Scalar(ScalarType::I64) };
-            let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_value::id::TableRef::new("public", table) }, None, Default::default());
+            let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_storage_encoding::id::TableRef::new("public", table) }, None, Default::default());
             Ok(Arc::new(Relation::scan(Scan { table, columns: vec![id], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
                 clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: vec![], nullness: Default::default(), includes_expired: false, })?))
         };

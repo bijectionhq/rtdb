@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::{id::TableRef, timestamp::Timestamp};
+use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 

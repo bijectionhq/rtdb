@@ -5,12 +5,12 @@ mod objects_step;
 #[path = "../../../rust/crates/wire/src/basis_step.rs"]
 mod basis_step;
 mod procedure_step;
-#[path = "../../../rust/crates/value/src/calendar/calendar_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/calendar/calendar_step.rs"]
 pub(crate) mod calendar_step;
 mod calendar {
     pub(crate) use crate::calendar_step;
 }
-#[path = "../../../rust/crates/value/src/instant_text/iso_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/instant_text/iso_step.rs"]
 mod iso_step;
 #[path = "../../../rust/crates/log/src/parked_root/rewind_step.rs"]
 mod rewind_step;

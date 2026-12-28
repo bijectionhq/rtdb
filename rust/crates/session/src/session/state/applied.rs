@@ -6,7 +6,7 @@
 use vstd::prelude::*;
 
 use rtdb_storage_encoding::position::TransactionKey;
-use rtdb_value::{instant_text::Instant, timestamp::Timestamp};
+use {rtdb_storage_encoding::instant_text::Instant, rtdb_value::timestamp::Timestamp};
 
 /// Whether the history through `head` holds every transaction up to `requested`. Nothing is before the first instant of
 /// the log, so an empty history covers that.

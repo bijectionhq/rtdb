@@ -14,7 +14,7 @@ use rtdb_columnar::{FundedAllocation, FundedBatch};
 use rtdb_budget::{credit::{Credit, FundedVec, try_reserve}, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_ipc::RecordSpans;
 use rtdb_scratch::{ScratchFile, ScratchReader, ScratchRegion, ScratchWriter};
-use rtdb_value::{logical::LogicalType, error::Result};
+use {rtdb_storage_encoding::logical::LogicalType, rtdb_value::error::Result};
 #[cfg(test)]
 use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 use tokio_util::sync::CancellationToken;
@@ -641,7 +641,7 @@ impl BlockingReader {
         for buffer in buffers {
             let start = usize::try_from(buffer.offset()).map_err(|_| type_error())?;
             let length = usize::try_from(buffer.length()).map_err(|_| type_error())?;
-            if !rtdb_value::slice_bound::within(start, length, body_len) { return Err(type_error()); }
+            if !rtdb_storage_encoding::slice_bound::within(start, length, body_len) { return Err(type_error()); }
         }
         Ok(())
     }
@@ -974,7 +974,7 @@ fn column_spill_lends_funded_nested_payloads_to_the_writer() {
     use rtdb_columnar::Column;
     use rtdb_arrow_ipc::writer::StreamWriter;
     use rtdb_plan::{Binder, Schema};
-    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+    use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value};
 
     let memory = MemoryBudget::new(2 << 20);
     let replay_memory = MemoryBudget::new(32 << 20);
@@ -1099,7 +1099,7 @@ fn homogeneous_spill_clears_unused_bits_in_aligned_bitmap_slices() {
 fn spill_replays_mixed_struct_fields_as_arrow_positions() {
     use rtdb_columnar::{Column, ColumnBatch, pack_evaluated_column};
     use rtdb_plan::{Binder, Schema};
-    use rtdb_value::{ordered::StructFields, value::Value};
+    use rtdb_storage_encoding::{ordered::StructFields, value::Value};
 
     let memory = MemoryBudget::new(1 << 23);
     let spill = Arc::new(SpillRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), rtdb_effects::system::monotonic(), 1 << 20).unwrap());
@@ -1156,7 +1156,7 @@ fn spill_replays_mixed_struct_fields_as_arrow_positions() {
 fn mixed_spill_replays_wide_decimal_parameters_inside_a_selected_record() {
     use rtdb_columnar::pack_evaluated_column;
     use rtdb_plan::{Binder, Schema};
-    use rtdb_value::{decimal_text::DecimalValue, ordered::StructFields, value::Value};
+    use rtdb_storage_encoding::{decimal_text::DecimalValue, ordered::StructFields, value::Value};
 
     let memory = MemoryBudget::new(8 << 20);
     let spill = Arc::new(SpillRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), rtdb_effects::system::monotonic(), 1 << 20).unwrap());
@@ -1188,7 +1188,7 @@ fn mixed_spill_replays_wide_decimal_parameters_inside_a_selected_record() {
 fn mixed_spill_assembly_keeps_whole_fragments_and_distinguishes_missing_cells() {
     use arrow_array::{ArrayRef, Int64Array, NullArray, StructArray};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_value::{ordered::StructFields, value::Value};
+    use rtdb_storage_encoding::{ordered::StructFields, value::Value};
 
     let backing = MemoryBudget::new(1 << 20);
     let memory = MemoryBudget::new(4096);

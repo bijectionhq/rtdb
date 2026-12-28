@@ -2,12 +2,11 @@ use super::search_step;
 
 use rtdb_text::{Analyzer, query::Query, score::stored_length};
 use sha2::{Digest, Sha256};
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     cosine_range,
-    error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
     value::Value,
-};
+}, rtdb_value::error::{Anomaly, Result}};
 
 use crate::catalog::ScalarId;
 use crate::context::EvalContext;
@@ -43,7 +42,7 @@ fn search_err(msg: &str) -> Anomaly {
 }
 
 /// Component `index` of a `cosine_distance` operand, as the kernel reads it: a finite number.
-pub fn vector_component(view: rtdb_value::list_value::ListView<'_>, index: usize) -> Result<f64> {
+pub fn vector_component(view: rtdb_storage_encoding::list_value::ListView<'_>, index: usize) -> Result<f64> {
     view.cosine_component(index).ok_or_else(|| {
         Anomaly::from_code(crate::errors::COMPONENT, "Vector components must be finite numbers")
     })
@@ -102,15 +101,15 @@ pub(super) fn eval_cosine_distance(args: &[Value], _ctx: &EvalContext<'_>) -> Re
 }
 
 /// Component `index` of an operand of `cosine_distance_f32`.
-fn f32_component(view: rtdb_value::list_value::ListView<'_>, index: usize) -> Result<f64> {
+fn f32_component(view: rtdb_storage_encoding::list_value::ListView<'_>, index: usize) -> Result<f64> {
     match view.typed_float(index) {
-        Some(rtdb_value::list_value::FloatComponent::F32(v)) if v.is_finite() => Ok(f64::from(v)),
+        Some(rtdb_storage_encoding::list_value::FloatComponent::F32(v)) if v.is_finite() => Ok(f64::from(v)),
         _ => Err(Anomaly::from_code(crate::errors::COMPONENT, "F32 cosine requires finite float32 components")),
     }
 }
 
 /// The square of the length of the probe, which must have a direction.
-fn probe_square(probe: rtdb_value::list_value::ListView<'_>) -> Result<f64> {
+fn probe_square(probe: rtdb_storage_encoding::list_value::ListView<'_>) -> Result<f64> {
     if !search_step::probe_admitted(probe.len()) {
         return Err(Anomaly::from_code(crate::errors::DIMENSIONS, "The f32 cosine probe requires between 1 and 4096 components"));
     }
@@ -127,7 +126,7 @@ fn probe_square(probe: rtdb_value::list_value::ListView<'_>) -> Result<f64> {
 
 /// The distance of a stored vector from the probe, null for the zero vector.
 fn cosine_from_probe(
-    vector: rtdb_value::list_value::ListView<'_>, probe: rtdb_value::list_value::ListView<'_>, probe_sq: f64,
+    vector: rtdb_storage_encoding::list_value::ListView<'_>, probe: rtdb_storage_encoding::list_value::ListView<'_>, probe_sq: f64,
 ) -> Result<Value> {
     if !search_step::comparable(vector.len(), probe.len()) {
         return Err(Anomaly::from_code(crate::errors::DIMENSIONS, "F32 cosine requires vectors of equal dimension"));
@@ -261,7 +260,7 @@ pub(super) fn eval_rank_admitted_count(args: &[Value], _ctx: &EvalContext<'_>) -
     if is_null(count) || is_null(limit) {
         return Ok(Value::Null);
     }
-    let nonnegative = |value| search_step::count_of(rtdb_value::numeric::integer(value))
+    let nonnegative = |value| search_step::count_of(rtdb_storage_encoding::numeric::integer(value))
         .ok_or_else(|| search_err("RANK_ADMITTED_COUNT requires nonnegative integers"));
     match search_step::rank(nonnegative(count)?, nonnegative(limit)?) {
         Rank::Admitted(count) => Ok(Value::I64(count)),
@@ -287,8 +286,8 @@ mod tests {
             budget,
             allocation,
             cancellation: &NeverCancelled,
-            statement_instant: StatementInstant::pinned(rtdb_value::instant_text::Instant::new(0, 0).unwrap()),
-            timezone: rtdb_value::zone::ZoneId::utc(),
+            statement_instant: StatementInstant::pinned(rtdb_storage_encoding::instant_text::Instant::new(0, 0).unwrap()),
+            timezone: rtdb_storage_encoding::zone::ZoneId::utc(),
             entropy: None,
             names: &EmptyCatalogNames,
             text_scores: None,

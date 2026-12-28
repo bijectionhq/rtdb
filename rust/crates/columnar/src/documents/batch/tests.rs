@@ -9,8 +9,8 @@ use rtdb_budget::memory::MemoryBudget;
 use crate::documents::{DocumentCell, DocumentPage, arrow_document_struct, canonical, copy_float_cells, document_struct};
 use crate::documents::shape::document_column;
 use crate::{ArrowCell, FundedBatch, build_array, copy_array, read_value, to_field};
-use rtdb_value::logical::{LogicalType, ScalarType};
-use rtdb_value::{ordered::StructFields, value::Value};
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
+use rtdb_storage_encoding::{ordered::StructFields, value::Value};
 
 use super::{ArrowDocuments, DecodedDocumentLayout, DocumentBuilder, Documents, document_id};
 
@@ -185,7 +185,7 @@ fn an_arrow_document_keeps_distinct_shapes_in_same_kind_union_children() {
 fn joining_fixed_size_list_uploads_does_not_allocate_inactive_union_children() {
     let width = 1 << 20;
     let element = LogicalType::Scalar(ScalarType::I64).join(&LogicalType::Scalar(ScalarType::FixedSizeBinary(width)));
-    let list = LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(1), element: Box::new(element) };
+    let list = LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::FixedSizeList(1), element: Box::new(element) };
     let field = Arc::new(to_field("items", &list).unwrap());
     let page = |value: i64| {
         let column = build_array(&list, &[Value::FixedSizeList(vec![Value::I64(value)].into())]).unwrap();
@@ -242,7 +242,7 @@ fn joining_fixed_size_lists_backfills_wide_fields_only_in_visible_entries() {
 fn normalizing_nullable_fixed_size_lists_bounds_padding_by_its_null_leg() {
     let width = 1 << 20;
     let element = LogicalType::Scalar(ScalarType::FixedSizeBinary(width)).join(&LogicalType::Scalar(ScalarType::I64)).maybe();
-    let list = LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(1), element: Box::new(element) };
+    let list = LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::FixedSizeList(1), element: Box::new(element) };
     let value = Value::FixedSizeList(vec![Value::I64(13)].into());
     let array = build_array(&list, std::slice::from_ref(&value)).unwrap();
     let legs = UnionFields::try_new([2, 4], [
@@ -268,7 +268,7 @@ fn normalizing_nullable_fixed_size_lists_bounds_padding_by_its_null_leg() {
 #[test]
 fn fixed_size_list_ingest_rejects_visible_bottom_children_and_accepts_masked_ones() {
     use arrow_buffer::NullBuffer;
-    let ty = LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(1), element: Box::new(LogicalType::Nothing) }.maybe();
+    let ty = LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::FixedSizeList(1), element: Box::new(LogicalType::Nothing) }.maybe();
     let field = to_field("items", &ty).unwrap();
     let batch = |nulls| {
         let array = arrow_array::new_empty_array(field.data_type()).to_data().into_builder().len(1)

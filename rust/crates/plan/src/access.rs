@@ -1,6 +1,11 @@
 use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
 
-use {rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion}, rtdb_storage_encoding::id::{Iid, Place, RowKeying}, rtdb_value::{error::Result, id::EntityId, value::Value}};
+use {
+    rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion},
+    rtdb_storage_encoding::id::{Iid, Place, RowKeying},
+    rtdb_value::error::Result,
+    rtdb_storage_encoding::{id::EntityId, value::Value},
+};
 
 use crate::access_step::{
     self, ClaimScope, Coverage, PointClause, PointRead, Restriction, ScanRoute,
@@ -9,7 +14,7 @@ use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, Tab
 
 pub use crate::access_step::{IdentityRead, IdentityTag, ParameterArray, UuidCell, array_cell_step, identity_read, plain_run, uuid_cell};
 
-pub type IdentityArray<'a, I> = ParameterArray<I, rtdb_value::list_value::ListView<'a>>;
+pub type IdentityArray<'a, I> = ParameterArray<I, rtdb_storage_encoding::list_value::ListView<'a>>;
 
 /// The bound parameter cells relevant to point access and routing.
 pub trait IdentityParameters {
@@ -285,7 +290,7 @@ fn point_clause(clause: &Expr) -> Option<PointClause<'_, Expr>> {
 }
 
 fn point_id(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -> Option<EntityId> {
-    let uuid = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Uuid);
+    let uuid = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Uuid);
     let (operand, cast) = match expr {
         Expr::Cast { expr, plan } if *plan.result_type() == uuid => (expr.as_ref(), true),
         _ => (expr, false),
@@ -308,7 +313,7 @@ pub fn value_id(value: &Value, cast_uuid: bool) -> Option<EntityId> {
 
 /// Every id in a column of `data_type` that SQL finds equal to `id`: byte-backed values of any two types compare by
 /// their bytes, while each type of id names its own row.
-fn equal_ids(id: EntityId, data_type: &rtdb_value::logical::LogicalType) -> Vec<EntityId> {
+fn equal_ids(id: EntityId, data_type: &rtdb_storage_encoding::logical::LogicalType) -> Vec<EntityId> {
     use crate::tests_beneath::byte_key;
     let Some(bytes) = identity_bytes(&id) else { return vec![id] };
     let mut ids = Vec::new();
@@ -332,7 +337,7 @@ fn identity_bytes(id: &EntityId) -> Option<&[u8]> {
 
 fn byte_identity(kind: Option<crate::tests_beneath::ByteKey>, bytes: &[u8]) -> Option<EntityId> {
     use crate::tests_beneath::ByteKey;
-    use rtdb_value::id::Keyword;
+    use rtdb_storage_encoding::id::Keyword;
     let text = || std::str::from_utf8(bytes).ok().map(str::to_owned);
     match kind? {
         ByteKey::String => text().map(EntityId::String),
@@ -387,7 +392,7 @@ mod tests {
         }
     }
     use crate::{ColumnId, Field, QualifiedTable, TemporalFilter};
-    use rtdb_value::{
+    use rtdb_storage_encoding::{
         id::TableRef,
         logical::{LogicalType, ScalarType},
     };
@@ -666,12 +671,12 @@ mod tests {
                 includes_expired: false,
             }
         };
-        let solo = iids.of(&EntityId::Keyword(rtdb_value::id::Keyword::from_name(
+        let solo = iids.of(&EntityId::Keyword(rtdb_storage_encoding::id::Keyword::from_name(
             "solo",
         )));
         let keyword = scan(
             ScalarType::Keyword,
-            Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::from_name("solo"))),
+            Expr::Literal(Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name("solo"))),
         );
         let rows = RowIids::new(iids.clone(), Default::default());
         assert_eq!(

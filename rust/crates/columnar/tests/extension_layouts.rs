@@ -1,11 +1,11 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::{collections::HashMap, sync::Arc};
 
 use arrow_array::{Array, ListArray, RecordBatch, UnionArray};
 use arrow_schema::{DataType, Field, Schema, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::{EXTENSION_NAME_KEY, FundedBatch, conform_batch, copy_array, from_field, read_value, to_field};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_value::{logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
+use rtdb_storage_encoding::{logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 fn extension(name: &str, data_type: DataType, extension: &str) -> Field {
     Field::new(name, data_type, false).with_metadata(HashMap::from([(EXTENSION_NAME_KEY.into(), extension.into())]))
@@ -71,7 +71,7 @@ fn set_children_keep_declared_union_ids() {
 #[test]
 fn timestamp_range_children_keep_declared_names_and_metadata() {
     let memory = MemoryBudget::new(1 << 22);
-    let value = Value::TimestampTzRange(rtdb_value::period_relation::Period::new(None, None).unwrap());
+    let value = Value::TimestampTzRange(rtdb_storage_encoding::period_relation::Period::new(None, None).unwrap());
     let child = Field::new("endpoints", DataType::Timestamp(ArrowTimeUnit::Microsecond, Some("UTC".into())), false)
         .with_metadata(HashMap::from([("child-origin".into(), "declared".into())]));
     let target = Schema::new(vec![extension("v", DataType::FixedSizeList(Arc::new(child), 2), "rtdb.tstz-range")]);

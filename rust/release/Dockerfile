@@ -62,7 +62,7 @@ LABEL org.opencontainers.image.source=https://github.com/bijectionhq/rtdb \
       io.rtdb.test-hooks=false
 
 COPY LICENSE /usr/share/licenses/rtdb/LICENSE
-COPY rust/crates/value/data/tzdb/LICENSE rust/crates/value/data/tzdb/ASSEMBLY_EXCEPTION rust/crates/value/data/tzdb/ADDITIONAL_LICENSE_INFO /usr/share/licenses/rtdb/tzdb/
+COPY rust/crates/storage-encoding/data/tzdb/LICENSE rust/crates/storage-encoding/data/tzdb/ASSEMBLY_EXCEPTION rust/crates/storage-encoding/data/tzdb/ADDITIONAL_LICENSE_INFO /usr/share/licenses/rtdb/tzdb/
 COPY release-input.json /usr/share/rtdb/build.json
 COPY release-tzdb.dat /usr/share/rtdb/tzdb.dat
 

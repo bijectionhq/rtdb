@@ -1,7 +1,7 @@
 //! The truth of a predicate over the rows of a page, 64 rows to a word.
 //!
 //! [`TruthRows`] stands for one `Option<bool>` for each row ([`TruthRows::rows`]). Every operation here says what it does
-//! to that sequence in the words of `rtdb_value::truth`, which the row path uses too, so a predicate that is decided over
+//! to that sequence in the words of `rtdb_scalar::truth`, which the row path uses too, so a predicate that is decided over
 //! words and one that is decided row by row have the same meaning. The words are private, and a row that is unknown has no
 //! value to read: what a null row's cell holds decides nothing.
 //!
@@ -10,14 +10,14 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::truth::{self, Definite, Order, Relation};
+use rtdb_scalar::truth::{self, Definite, Order, Relation};
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::key_order::reversed;
+use rtdb_scalar::key_order::reversed;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::truth::{conjunction, disjunction, holds, lane, membership, negation, passes};
+use rtdb_scalar::truth::{conjunction, disjunction, holds, lane, membership, negation, passes};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::word_bits::{self, bit, needed, one, one_form};
+use rtdb_scalar::word_bits::{self, bit, needed, one, one_form};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

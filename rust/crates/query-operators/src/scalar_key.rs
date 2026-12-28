@@ -6,15 +6,14 @@ use std::{borrow::Cow, convert::Infallible};
 use arrow_array::Array;
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::{ArrowCell, Cells, Raw};
-use rtdb_value::column_type::ColumnKind;
+use rtdb_storage_encoding::column_type::ColumnKind;
 use rtdb_storage_encoding::id::StatsSeed;
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
     order::{OrderKey, TotalF64},
-    truth::{NullEquality, absent_equality},
     uri::UriParts,
     value::Value,
-};
+}, rtdb_scalar::truth::{NullEquality, absent_equality}};
 
 use crate::join_sides::KeyReader;
 use flat_key::FlatKey;
@@ -122,7 +121,7 @@ fn numeric_reader(kind: ColumnKind, scalar: &ScalarType) -> Option<KeyReader> {
 pub fn plain_key_metadata(field: &Field) -> bool {
     scalar_key_step::bare(field.metadata().len()) || scalar_key_step::plain_metadata(
         field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY),
-        rtdb_value::decimal_arrow::decimal_field_parameters(field).is_ok(),
+        rtdb_storage_encoding::decimal_arrow::decimal_field_parameters(field).is_ok(),
     )
 }
 
@@ -229,7 +228,7 @@ impl<'a> ScalarKey<'a> {
     pub fn bloom_hashes(self, seed: StatsSeed) -> (i32, i32) {
         scalar_key_step::bloom_pair(
             self.stored_hash(rtdb_columnar::xxhash32, seed.bloom.0),
-            self.stored_hash(rtdb_value::murmur3::murmur3_32, seed.bloom.1),
+            self.stored_hash(rtdb_scalar::murmur3::murmur3_32, seed.bloom.1),
         )
     }
 
@@ -294,7 +293,7 @@ fn reference_order(kind: ReferenceKind, value: i32) -> OrderKey<'static> {
 #[cfg(test)]
 mod tests {
     use rtdb_storage_encoding::id::StatsSeed;
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
 
     use super::ScalarKey;
 
@@ -304,7 +303,7 @@ mod tests {
         let values = [
             Value::Bool(true), Value::I32(1), Value::I64(1), Value::F64(1.0), Value::F64(0.0), Value::F64(-0.0), Value::I64(0),
             Value::F64(f64::NAN), Value::F32(-f32::NAN), Value::Oid(1), Value::RegClass(1), Value::RegProc(1), Value::Oid(2),
-            Value::Utf8("k".into()), Value::Keyword(rtdb_value::id::Keyword::from_name("k")), Value::Binary(b"k".to_vec()),
+            Value::Utf8("k".into()), Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name("k")), Value::Binary(b"k".to_vec()),
             Value::FixedSizeBinary(vec![3; 16]), Value::Uuid([3; 16]), Value::Uri("http://e.test/%ab".into()), Value::Uri("HTTP://e.test/%AB".into()),
         ];
         let mut met = 0;

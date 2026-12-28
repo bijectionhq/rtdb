@@ -11,7 +11,7 @@ use rtdb_storage_encoding::hash::Digest;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::byte_order_keys::{byte_order, byte_strings_compare_lexicographically, lawful_by};
+use rtdb_scalar::byte_order_keys::{byte_order, byte_strings_compare_lexicographically, lawful_by};
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::cmp as orders};
 

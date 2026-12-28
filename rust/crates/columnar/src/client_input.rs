@@ -1,6 +1,6 @@
 //! What is refused in a parameter or an Arrow batch of a client. A value checks its own local times, and Arrow checks
 //! nothing.
-//! `rtdb_value::coercion` judges each value, so every door refuses the same ones with the same code.
+//! `rtdb_storage_encoding::coercion` judges each value, so every door refuses the same ones with the same code.
 
 #[path = "client_input_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -8,12 +8,12 @@ mod client_input_step;
 
 use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Field, Fields};
-use rtdb_value::{client_input::judged, coercion::{Entering, Width}, error::{Anomaly, Result}, logical::{LogicalType, TimeUnit}};
+use {rtdb_storage_encoding::{client_input::judged, coercion::{Entering, Width}, logical::{LogicalType, TimeUnit}}, rtdb_value::error::{Anomaly, Result}};
 #[cfg(test)]
-use rtdb_value::{client_input::validate_client_parameters, value::Value};
+use rtdb_storage_encoding::{client_input::validate_client_parameters, value::Value};
 
 use crate::{ArrowCell, from_field, leg_name, decimal::check_leaf_cells, raw_cell::{self, Raw}, read_check::{check_periods, holds_period}};
-use rtdb_value::{column_type::ColumnKind, scalar_table::is_judged};
+use rtdb_storage_encoding::{column_type::ColumnKind, scalar_table::is_judged};
 
 /// Refuses an Arrow batch that holds a decimal of more digits than its type declares, an unsigned integer above the largest
 /// signed integer of its width, a local time outside the calendar, or a period that does not start before it ends, and a union
@@ -87,7 +87,7 @@ fn entering_cell(ArrowCell { array, row, .. }: ArrowCell<'_>) -> Option<Entering
 fn a_local_time_outside_the_calendar_is_refused_at_every_door() {
     use std::sync::Arc;
     use arrow_array::{TimestampSecondArray, StructArray};
-    use rtdb_value::{coercion::{GREATEST_LOCAL_SECOND, LEAST_LOCAL_SECOND}, errors::INVALID_DATE};
+    use {rtdb_storage_encoding::coercion::{GREATEST_LOCAL_SECOND, LEAST_LOCAL_SECOND}, rtdb_value::errors::INVALID_DATE};
 
     let columns = |ticks: i64, zone: Option<&str>| {
         let cells: ArrayRef = Arc::new(TimestampSecondArray::from(vec![None, Some(ticks)]).with_timezone_opt(zone));
@@ -111,7 +111,7 @@ fn a_local_time_outside_the_calendar_is_refused_at_every_door() {
         let list = arrow_array::ListArray::new(Arc::clone(&item), arrow_buffer::OffsetBuffer::from_lengths([2]), Arc::clone(&cells), None);
         let field = Field::new("list", arrow_array::Array::data_type(&list).clone(), true);
         assert_eq!(crate::read_value(&field, &list, 0).unwrap_err().code, INVALID_DATE);
-        assert_eq!(rtdb_value::list_value::ListValue::from_scalar_arrow(item, cells).unwrap_err().code, INVALID_DATE);
+        assert_eq!(rtdb_storage_encoding::list_value::ListValue::from_scalar_arrow(item, cells).unwrap_err().code, INVALID_DATE);
         assert_eq!(columns(outside, None), [Err(INVALID_DATE), Err(INVALID_DATE)]);
         assert_eq!(Value::timestamp(outside, TimeUnit::Second, None).unwrap_err().code, INVALID_DATE);
     }

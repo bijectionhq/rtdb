@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/bare_variant.rs"
+        "rust/crates/storage-encoding/src/bare_variant.rs"
       ],
       "require": {
         "the content of a bare variant is an empty struct that refuses every field": "#\\[derive\\(Deserialize\\)\\]\\n#\\[serde\\(deny_unknown_fields\\)\\]\\nstruct NoFields \\{\\}[\\s\\S]*?pub fn alone<\\'de, D: Deserializer<\\'de>>\\(content: D\\) -> Result<\\(\\), D::Error> \\{\\s*NoFields::deserialize\\(content\\)\\.map\\(\\|NoFields \\{\\}\\| \\(\\)\\)\\s*\\}"

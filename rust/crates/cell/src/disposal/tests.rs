@@ -134,7 +134,7 @@ async fn keep_beside_heads(
     use rtdb_log::scoped_head::{ScopedHeadRegisters, sidecar_key};
     let kept = Arc::new(logkeeper_testkit::MemoryRegisters::new());
     let digest = ScopedHeadRegisters::new(kept.clone()).keep_evidence(address, kind, body).await.unwrap();
-    let key = sidecar_key(address, &format!("evidence/{}", rtdb_value::ordered_hex::hex_bytes(digest.bytes())));
+    let key = sidecar_key(address, &format!("evidence/{}", rtdb_storage_encoding::ordered_hex::hex_bytes(digest.bytes())));
     let (object, _) = kept.get(&key).await.unwrap().unwrap();
     let space = store.space();
     space.create(&rtdb_blob::ObjectKey::new(key).unwrap().strip_prefix(space.prefix()).unwrap(), object).await.unwrap();
@@ -216,7 +216,7 @@ async fn an_ended_head_keeps_its_evidence_through_the_disposal_and_answers_the_s
 
     RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &heads, 81, &key).await.unwrap();
     let left = evidence(keys(&store).await);
-    assert!(matches!(&left[..], [only] if only.ends_with(&rtdb_value::ordered_hex::hex_bytes(end.bytes()))), "{left:?}");
+    assert!(matches!(&left[..], [only] if only.ends_with(&rtdb_storage_encoding::ordered_hex::hex_bytes(end.bytes()))), "{left:?}");
     let answers = async || (read.read(db).await.unwrap().unwrap().standing, read.selected_drop(db, head.version.0).await.unwrap());
     assert_eq!(answers().await, before);
     let recorded = records.ended(&cell, db).await.unwrap();

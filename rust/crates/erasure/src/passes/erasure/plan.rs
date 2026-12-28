@@ -23,7 +23,8 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use {
     rtdb_storage_encoding::coord::{Lsn, SpaceId, Version},
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef},
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::id::TableRef,
     rtdb_storage_encoding::object::ObjectName,
 };
 #[cfg(test)]
@@ -163,7 +164,7 @@ impl SourceCut {
             hash.update((part.len() as u64).to_be_bytes());
             hash.update(part);
         }
-        rtdb_value::ordered_hex::hex_bytes(&hash.finalize())
+        rtdb_storage_encoding::ordered_hex::hex_bytes(&hash.finalize())
     }
 }
 

@@ -12,7 +12,12 @@ use rtdb_columnar::ArrowCell;
 use rtdb_domain::liveness::{EXPIRES, expiry_live_at, judged_at};
 use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::{ShownRows, Snapshot}};
 use rtdb_plan::{Scan, TemporalFilter};
-use {rtdb_storage_encoding::time::EventOp, rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::TemporalBounds, timestamp::Timestamp}, rtdb_domain::scope::{StatementScope, ScopeFilter, RowAccess}};
+use {
+    rtdb_storage_encoding::time::EventOp,
+    rtdb_value::{error::{Anomaly, Result}, time::TemporalBounds, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_domain::scope::{StatementScope, ScopeFilter, RowAccess},
+};
 
 /// Current and all-time scans apply the answering head's expiry floor and any later transaction clock.
 /// An explicit historical window judges expiry at its last instant.

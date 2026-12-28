@@ -35,7 +35,7 @@
     "proof::row_postings::unneeded": "rust/crates/typed-model/src/seek/row_postings.rs",
     "proof::reach::expiring_at": "rust/crates/typed-model/src/seek/reach.rs",
     "proof::reach::instants_sort": "rust/crates/typed-model/src/seek/reach.rs",
-    "proof::signed_word::ordered_instant": "rust/crates/value/src/signed_word.rs",
+    "proof::signed_word::ordered_instant": "rust/crates/storage-encoding/src/signed_word.rs",
     "proof::laws::a_put_is_found_by_its_unit_and_its_expiry": "verification/verus/change_reach/laws.rs",
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },

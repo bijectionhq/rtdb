@@ -6,7 +6,7 @@
 use logkeeper_contract::Digest32;
 use rtdb_domain::placement::{DbRef, PoolId};
 use rtdb_domain::birth::FeedKey;
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

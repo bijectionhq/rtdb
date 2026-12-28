@@ -18,7 +18,7 @@ use rtdb_format::page_times::Held;
 #[cfg(verus_keep_ghost)]
 use rtdb_format::{iid_block::{disjoint, selected}, iid_bounds::between, key_bound};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

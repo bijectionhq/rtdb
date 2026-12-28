@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the length of a peer frame, the encoding of a location, the totals of an accept loop and the centre of mass of a geometry.",
   "caller_sources": [
     "rust/crates/cell-membership/src/peer_protocol.rs",
-    "rust/crates/value/src/spatial_geometry.rs",
+    "rust/crates/storage-encoding/src/spatial_geometry.rs",
     "rust/crates/telemetry/src/metrics/accept.rs",
     "rust/crates/geometry/src/centroid.rs"
   ],
@@ -16,11 +16,11 @@
   "required_functions": {
     "proof::peer_protocol_step::length_prefix": "rust/crates/cell-membership/src/peer_protocol_step.rs",
     "proof::peer_protocol_step::stated_length": "rust/crates/cell-membership/src/peer_protocol_step.rs",
-    "proof::spatial_geometry_step::layout": "rust/crates/value/src/spatial_geometry_step.rs",
-    "proof::spatial_geometry_step::tag": "rust/crates/value/src/spatial_geometry_step.rs",
-    "proof::spatial_geometry_step::is_accuracy": "rust/crates/value/src/spatial_geometry_step.rs",
-    "proof::spatial_geometry_step::encoded_bytes": "rust/crates/value/src/spatial_geometry_step.rs",
-    "proof::spatial_geometry_step::framed": "rust/crates/value/src/spatial_geometry_step.rs",
+    "proof::spatial_geometry_step::layout": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
+    "proof::spatial_geometry_step::tag": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
+    "proof::spatial_geometry_step::is_accuracy": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
+    "proof::spatial_geometry_step::encoded_bytes": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
+    "proof::spatial_geometry_step::framed": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
     "proof::accept_step::total_at": "rust/crates/telemetry/src/metrics/accept_step.rs",
     "proof::centroid_step::higher": "rust/crates/geometry/src/centroid_step.rs",
     "proof::centroid_step::weighing": "rust/crates/geometry/src/centroid_step.rs",
@@ -80,14 +80,14 @@
       "defect": "Reads a point without an accuracy as a geometry.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
           "find": "        1 => Some(Layout::Position),\n",
           "replace": "        1 => Some(Layout::Geometry),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
           "function": "layout",
           "category": "postcondition not satisfied"
         }
@@ -97,14 +97,14 @@
       "defect": "Writes a measured point under the tag of a point without an accuracy.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
           "find": "fn tag(layout: Layout) -> u8 {\n    match layout {\n        Layout::Geometry => 0,\n        Layout::Position => 1,\n        Layout::Measured => 2,\n",
           "replace": "fn tag(layout: Layout) -> u8 {\n    match layout {\n        Layout::Geometry => 0,\n        Layout::Position => 1,\n        Layout::Measured => 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
           "function": "tag",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +114,14 @@
       "defect": "Takes infinity for an accuracy.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
           "find": "    bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000\n",
           "replace": "    bits <= 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
           "function": "is_accuracy",
           "category": "postcondition not satisfied"
         }
@@ -131,14 +131,14 @@
       "defect": "Makes no room for the tag.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
           "find": "{ usize::MAX } else { 1 + accuracy + payload }\n}",
           "replace": "{ usize::MAX } else { accuracy + payload }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
           "function": "encoded_bytes",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "Leaves out the accuracy of a measured point.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
           "find": "    out.extend_from_slice(accuracy);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "file": "rust/crates/storage-encoding/src/spatial_geometry_step.rs",
           "function": "framed",
           "category": "postcondition not satisfied"
         }

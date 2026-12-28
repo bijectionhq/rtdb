@@ -1,6 +1,6 @@
 mod support;
 
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -9,7 +9,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinKind, NamedExpr, Relation, RelationNode, Schema, SetOperator, SortExpr};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_value::{error::Result, timestamp::Timestamp}};
 use tokio_util::sync::CancellationToken;
 
 /// `context`'s statement rebuilt over the same catalog, memory, clock and options, traced by `tracer`.
@@ -339,8 +339,8 @@ async fn metered_cursor_records_lifetime_once_and_counts_pull_and_consumer_error
 
 #[tokio::test]
 async fn patch_operator_preserves_a_values_page_across_output_batches() {
-    let instant = scalar(ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
-    let timestamp = |value| Value::instant(value, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
+    let instant = scalar(ScalarType::Timestamp { unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+    let timestamp = |value| Value::instant(value, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC");
     let document = Value::Struct(StructFields::from([("v".into(), Value::I64(7))]));
     let fields = vec![field(0, "_iid", scalar(ScalarType::FixedSizeBinary(16))), field(1, "_valid_from", instant.clone()), field(2, "_valid_to", instant.clone().maybe()), field(3, "doc", document.logical_type())];
     let rows = [(1, 10, 20), (1, 30, 40), (2, 0, 50)].into_iter().map(|(iid, from, to)| vec![Value::FixedSizeBinary(vec![iid; 16]), timestamp(from), timestamp(to), document.clone()].into_iter().map(Expr::Literal).collect()).collect();
@@ -640,7 +640,7 @@ async fn grouping_packs_computed_text_keys_under_pressure() -> Result<()> {
 async fn arrow_coalesce_text_lane_projects_selected_run_text_with_offset_and_limit() -> Result<()> {
     use arrow_array::{Int64Array, RecordBatch};
     use rtdb_columnar::{FundedBatch, copy_array, to_field};
-    use rtdb_value::logical::RunEndWidth;
+    use rtdb_storage_encoding::logical::RunEndWidth;
 
     let (tracer, mut spans) = rtdb_observe::recording::trace_recording(16, true, false)?;
     let context = traced(&query_context(Default::default()), tracer.clone());
@@ -721,7 +721,7 @@ async fn filtered_array_and_vec_aggregate_groups_promote_output_nullability() {
 
 #[tokio::test]
 async fn min_max_preserve_narrow_integer_and_time_types() {
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
     let time = |value, unit, bit_width| Value::Time { value, unit, bit_width };
     for (small, large) in [
         (Value::I8(-7), Value::I8(9)), (Value::I16(-257), Value::I16(1300)),
@@ -797,7 +797,7 @@ fn decimal_cell(coefficient: i128, precision: i32, scale: i32, width: u16) -> Va
     let bytes = coefficient.to_be_bytes(); let length = usize::from(width / 8);
     let mut unscaled = vec![if coefficient < 0 { 0xff } else { 0 }; length];
     let copied = length.min(bytes.len()); unscaled[length-copied..].copy_from_slice(&bytes[bytes.len()-copied..]);
-    Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(unscaled, precision, scale, width).unwrap())
+    Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(unscaled, precision, scale, width).unwrap())
 }
 
 async fn decimal_total(input_type: LogicalType, rows: Vec<Value>) -> Result<Vec<Vec<Value>>> {
@@ -1060,8 +1060,8 @@ async fn pull_many_keeps_document_field_order_offsets_and_array_custody() {
 
     let integer = scalar(ScalarType::I64);
     let keyword = scalar(ScalarType::Keyword);
-    let x = Value::Keyword(rtdb_value::id::Keyword::parse("test/x").unwrap());
-    let y = Value::Keyword(rtdb_value::id::Keyword::parse("test/y").unwrap());
+    let x = Value::Keyword(rtdb_storage_encoding::id::Keyword::parse("test/x").unwrap());
+    let y = Value::Keyword(rtdb_storage_encoding::id::Keyword::parse("test/y").unwrap());
     let fields = Schema::new(vec![field(1, "z", integer.clone()), field(2, "a", keyword.clone())]).unwrap();
     let dependent = Arc::new(Relation::new(fields, RelationNode::Values { rows: vec![
         vec![Expr::Literal(Value::I64(2)), Expr::Literal(x.clone())],
@@ -1107,7 +1107,7 @@ async fn pull_many_keeps_document_field_order_offsets_and_array_custody() {
 #[test]
 fn table_names_and_one_selected_binding_fit_without_funding_the_whole_catalog() {
     use rtdb_plan::QualifiedTable;
-    use rtdb_value::id::TableRef;
+    use rtdb_storage_encoding::id::TableRef;
 
     let context = query_context(Default::default());
     let memory = MemoryBudget::new(1 << 16);
@@ -1187,7 +1187,7 @@ fn extension_rejects_reused_columns_and_appended_sibling_references() {
 }
 
 fn spill_payload_columns() -> Vec<(&'static str, Vec<Value>)> {
-    use rtdb_value::{id::Keyword, logical::TimeUnit};
+    use rtdb_storage_encoding::{id::Keyword, logical::TimeUnit};
     let uuid = |seed: u8| Value::Uuid(std::array::from_fn(|index| seed.wrapping_mul(17).wrapping_add(index as u8)));
     let structure = |pairs: Vec<(&str, Value)>| Value::Struct(pairs.into_iter().map(|(name, value)| (name.to_owned(), value)).collect());
     vec![

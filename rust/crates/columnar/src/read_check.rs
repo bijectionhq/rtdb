@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use arrow_array::{Array, cast::AsArray};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType}, list_value::ListValue, uri::UriParts, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType}, list_value::ListValue, uri::UriParts, value::Value}};
 
 use crate::{EXTENSION_NAME_KEY, from_field, leg_name, read_value_as, schema::scalar_reader_accepts, to_field};
 use rtdb_budget::memory::MemoryBudget;
@@ -124,7 +124,7 @@ fn present_converted(field: &Field, array: &dyn Array, row: usize, physical: &Lo
     }
 }
 
-fn struct_present(fields: &arrow_schema::Fields, types: &rtdb_value::ordered::StructFields<LogicalType>, array: &dyn Array, row: usize) -> Result<(bool, bool)> {
+fn struct_present(fields: &arrow_schema::Fields, types: &rtdb_storage_encoding::ordered::StructFields<LogicalType>, array: &dyn Array, row: usize) -> Result<(bool, bool)> {
     let mut follows_layout = true;
     for (field, child) in fields.iter().zip(array.as_struct().columns()) {
         let ty = types.get(field.name()).ok_or_else(layout)?;
@@ -335,7 +335,7 @@ impl ReadPlan {
         }
     }
 
-    fn struct_plan(fields: &arrow_schema::Fields, types: &rtdb_value::ordered::StructFields<LogicalType>) -> Self {
+    fn struct_plan(fields: &arrow_schema::Fields, types: &rtdb_storage_encoding::ordered::StructFields<LogicalType>) -> Self {
         let children = fields.iter().map(|field| match types.get(field.name()) {
             Some(LogicalType::Nothing) => None,
             Some(ty) => Some(Self::new(field, ty)),
@@ -580,7 +580,7 @@ mod tests {
     use arrow_array::{ArrayRef, FixedSizeListArray, StringArray, TimestampMicrosecondArray, UnionArray};
     use arrow_buffer::{NullBuffer, ScalarBuffer};
     use arrow_schema::UnionFields;
-    use rtdb_value::logical::{ListKind, LogicalType, ScalarType, TimeUnit};
+    use rtdb_storage_encoding::logical::{ListKind, LogicalType, ScalarType, TimeUnit};
 
     fn validate(field: &Field, array: &dyn Array) -> Result<()> {
         let memory = MemoryBudget::new(1 << 20);

@@ -1,6 +1,6 @@
 // What a holder of a basis relies on (`rtdb_storage_encoding::coord` `Cut`, `LogCut` and `DatabaseId`).
 use crate::big_endian;
-use crate::cut_line::{basis_spec, database, decode, encode, order, order_spec};
+use crate::cut_line::{basis_spec, decode, encode, order, order_spec};
 use crate::{Lsn, Version, terminal::SuspensionFence};
 use std::cmp::Ordering;
 use vstd::prelude::*;
@@ -55,7 +55,7 @@ pub proof fn one_log_is_a_line(left: u64, right: u64)
 pub fn only_sixteen_bytes_name_a_database(bytes: &[u8])
     requires bytes@.len() != 16,
 {
-    let named = database(bytes);
+    let named = crate::record_field::fixed::<16>(bytes);
     assert(named is None);
 }
 

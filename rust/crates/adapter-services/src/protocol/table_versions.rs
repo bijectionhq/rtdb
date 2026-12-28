@@ -38,7 +38,7 @@ pub fn mismatch_reason(
 #[cfg(test)]
 mod tests {
     use rtdb_domain::table_versions::{TableVersions, VersionMask, VersionRefusal};
-    use rtdb_value::id::TableRef;
+    use rtdb_storage_encoding::id::TableRef;
 
     use super::*;
 

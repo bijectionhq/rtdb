@@ -1130,7 +1130,7 @@ class ReadShellTests(ShellCase):
              "self.tx_status_at(key, namespace, place).await", "self.tx_status(key).await"),
             ("the placed attachment reads a native anchored receipt at its anchor",
              "self.handle.tx_status_anchored(key, namespace, anchor).await",
-             "self.handle.tx_status_at(key, namespace, rtdb_value::id::Place::Home).await"),
+             "self.handle.tx_status_at(key, namespace, rtdb_storage_encoding::id::Place::Home).await"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1720,7 +1720,7 @@ class ReadShellTests(ShellCase):
             "sort-cutoff", "a sorted run stops only when the bound cutoff says its prefix precedes the bound",
             decision, (
                 "Ok(bound.precedes(&key, Iid::MIN))",
-                "Ok(order == rtdb_value::truth::Order::Less || row_iid.is_some())",
+                "Ok(order == rtdb_scalar::truth::Order::Less || row_iid.is_some())",
                 "Ok(true)",
             ),
         )

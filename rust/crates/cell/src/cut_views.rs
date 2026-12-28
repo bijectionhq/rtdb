@@ -264,7 +264,7 @@ mod tests {
     async fn cut_views_open_without_a_writer_seat_or_replica_and_refuse_writes() {
         use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
         use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
-        use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+        use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(0x701);
@@ -389,7 +389,7 @@ mod tests {
     #[tokio::test]
     async fn a_view_at_a_replaced_head_is_refused_and_the_latest_one_misses_no_commit() {
         use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
-        use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+        use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(0x702);

@@ -1,7 +1,7 @@
 //! The stored typed table registry entry shared by the writer and retained reads.
 
 use rtdb_typed_model::model::{Defined, TableName};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, ordered::StructFields, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{id::TableRef, ordered::StructFields, value::Value}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod envelope;

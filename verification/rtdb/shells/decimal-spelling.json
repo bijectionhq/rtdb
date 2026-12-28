@@ -8,7 +8,7 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/decimal_text.rs"],
+      "paths": ["rust/crates/storage-encoding/src/decimal_text.rs"],
       "require": {
         "scale is taken from the validated spelling": "fn decimal_text_scale\\(text: &str\\) -> Result<i32> \\{ Ok\\(decimal_spelling\\(text\\)\\?\\.scale\\(\\)\\) \\}",
         "invalid syntax keeps its typed refusal": "fn invalid\\(\\) -> Anomaly \\{ Anomaly::from_code\\(crate::errors::INVALID_DECIMAL, \"[^\"]*\"\\) \\}",

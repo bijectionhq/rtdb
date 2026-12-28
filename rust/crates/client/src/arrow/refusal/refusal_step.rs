@@ -5,7 +5,7 @@ use rtdb_value::error::public;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 
-use rtdb_value::{error::{IncorrectKind, Kind, LimitKind, NotFoundKind}, lex};
+use {rtdb_value::error::{IncorrectKind, Kind, LimitKind, NotFoundKind}, rtdb_scalar::lex};
 use std::cmp::Ordering;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

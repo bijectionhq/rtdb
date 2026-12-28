@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_schema_vocab::{SystemColumn, relation_types::Backfill};
-use rtdb_value::{error::Result, logical::LogicalType, value::Value};
+use {rtdb_value::error::Result, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
 use crate::{backfill_span::{BackfillSpan, SpanBytes, WRITTEN_VERSION, may_lack_column, missing_means_backfill, reachable_drop}, tests_beneath::guarded_probe, BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, TemporalFilter, UnaryOp};
 
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(column_bytes(0, 0, 0, usize::MAX - 256, 1), usize::MAX);
     }
 
-    use rtdb_value::{id::TableRef, logical::ScalarType, ordered::StructFields};
+    use rtdb_storage_encoding::{id::TableRef, logical::ScalarType, ordered::StructFields};
 
     use super::*;
     use crate::{Binder, QualifiedTable, RelationNode};
@@ -398,8 +398,8 @@ mod tests {
         }
         match test {
             Expr::Unary { op: UnaryOp::IsNull, expr } => Some(bytes(expr, written).is_none()),
-            Expr::Binary { op: BinaryOp::And, left, right } => rtdb_value::truth::and(truth(left, written), truth(right, written)),
-            Expr::Binary { op: BinaryOp::Or, left, right } => rtdb_value::truth::or(truth(left, written), truth(right, written)),
+            Expr::Binary { op: BinaryOp::And, left, right } => rtdb_scalar::truth::and(truth(left, written), truth(right, written)),
+            Expr::Binary { op: BinaryOp::Or, left, right } => rtdb_scalar::truth::or(truth(left, written), truth(right, written)),
             Expr::Binary { op: BinaryOp::GtEq, left, right } => Some(bytes(left, written)? >= bytes(right, written)?),
             Expr::Binary { op: BinaryOp::Lt, left, right } => Some(bytes(left, written)? < bytes(right, written)?),
             other => panic!("{other:?}"),

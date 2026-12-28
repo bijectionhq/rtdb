@@ -5,7 +5,7 @@
     "rust/crates/unit-store/src/publication/ending.rs",
     "rust/crates/erasure/src/passes/collection/history_floor.rs",
     "rust/crates/tx/src/transact/system_tables.rs",
-    "rust/crates/value/src/decimal_float.rs"
+    "rust/crates/storage-encoding/src/decimal_float.rs"
   ],
   "flags": [
     "--edition",
@@ -53,14 +53,14 @@
     "proof::system_tables_step::removed": "rust/crates/tx/src/transact/system_tables_step.rs",
     "proof::system_tables_step::prefix_width": "rust/crates/tx/src/transact/system_tables_step.rs",
     "proof::system_tables_step::key_lengths": "rust/crates/tx/src/transact/system_tables_step.rs",
-    "proof::decimal_float_step::exponent": "rust/crates/value/src/decimal_float_step.rs",
-    "proof::decimal_float_step::power": "rust/crates/value/src/decimal_float_step.rs",
-    "proof::decimal_float_step::overflows": "rust/crates/value/src/decimal_float_step.rs",
-    "proof::decimal_float_step::integer_scale": "rust/crates/value/src/decimal_float_step.rs",
-    "proof::decimal_float_step::underflows": "rust/crates/value/src/decimal_float_step.rs",
-    "proof::decimal_float_step::sign_bit": "rust/crates/value/src/decimal_float_step.rs",
-    "proof::decimal_float_step::infinity_bits": "rust/crates/value/src/decimal_float_step.rs",
-    "proof::decimal_float_step::decimal_scale": "rust/crates/value/src/decimal_float_step.rs",
+    "proof::decimal_float_step::exponent": "rust/crates/storage-encoding/src/decimal_float_step.rs",
+    "proof::decimal_float_step::power": "rust/crates/storage-encoding/src/decimal_float_step.rs",
+    "proof::decimal_float_step::overflows": "rust/crates/storage-encoding/src/decimal_float_step.rs",
+    "proof::decimal_float_step::integer_scale": "rust/crates/storage-encoding/src/decimal_float_step.rs",
+    "proof::decimal_float_step::underflows": "rust/crates/storage-encoding/src/decimal_float_step.rs",
+    "proof::decimal_float_step::sign_bit": "rust/crates/storage-encoding/src/decimal_float_step.rs",
+    "proof::decimal_float_step::infinity_bits": "rust/crates/storage-encoding/src/decimal_float_step.rs",
+    "proof::decimal_float_step::decimal_scale": "rust/crates/storage-encoding/src/decimal_float_step.rs",
     "proof::laws::slot_agreement_is_transitive": "verification/verus/w24_c17_steps/laws.rs",
     "proof::laws::a_progress_name_cannot_be_a_data_prefix": "verification/verus/w24_c17_steps/laws.rs",
     "proof::laws::the_owner_cannot_have_two_ends": "verification/verus/w24_c17_steps/laws.rs",
@@ -677,14 +677,14 @@
       "defect": "Reverses the exponent of the binary32 input.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "find": "    -(scale as i64)",
           "replace": "    scale as i64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "function": "exponent",
           "category": "postcondition not satisfied"
         }
@@ -694,14 +694,14 @@
       "defect": "Discards every positive decimal exponent.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "find": "exponent(scale) as u32",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "function": "power",
           "category": "postcondition not satisfied"
         }
@@ -711,14 +711,14 @@
       "defect": "Rounds a representable power of ten to infinity.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "find": "    scale < -308",
           "replace": "    scale <= -308"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "function": "overflows",
           "category": "postcondition not satisfied"
         }
@@ -728,14 +728,14 @@
       "defect": "Routes scale zero through division.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "find": "    scale <= 0",
           "replace": "    scale < 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "function": "integer_scale",
           "category": "postcondition not satisfied"
         }
@@ -745,14 +745,14 @@
       "defect": "Drops a coefficient exactly on the bit bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "find": "1075 > bits",
           "replace": "1075 >= bits"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "function": "underflows",
           "category": "postcondition not satisfied"
         }
@@ -762,14 +762,14 @@
       "defect": "Clears the sign of a negative limit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "find": "if negative { 0x8000_0000_0000_0000 }",
           "replace": "if negative { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "function": "sign_bit",
           "category": "postcondition not satisfied"
         }
@@ -779,14 +779,14 @@
       "defect": "Maps negative overflow to positive infinity.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "find": "    sign_bit(negative) +",
           "replace": "    sign_bit(false) +"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "function": "infinity_bits",
           "category": "postcondition not satisfied"
         }
@@ -796,14 +796,14 @@
       "defect": "Drops the scale on a fixed-width coefficient.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "find": "    scale as i32",
           "replace": "    0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_float_step.rs",
           "function": "decimal_scale",
           "category": "postcondition not satisfied"
         }

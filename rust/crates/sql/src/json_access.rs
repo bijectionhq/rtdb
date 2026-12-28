@@ -1,10 +1,9 @@
 use rtdb_plan::{CastTarget, Expr, SubscriptBase};
 use rtdb_sql_syntax::ast;
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
     value::Value,
-};
+}};
 
 use crate::infix_step::JsonAccess;
 use crate::sql_step::{IndexSigns, PathRefusal, PathStep, minimum_magnitude, path_minus, signed_path};

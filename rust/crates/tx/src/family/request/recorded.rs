@@ -434,7 +434,7 @@ mod tests {
     #[test]
     fn an_ordinary_request_leaves_its_key_and_its_commitment() {
         use crate::model::{Cell, Row, RowEffect};
-        use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+        use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
 
         let effects = |word: &str| Effects::rows(vec![RowEffect::Put {
             table: TableRef::new("public", "docs"), if_absent: false,

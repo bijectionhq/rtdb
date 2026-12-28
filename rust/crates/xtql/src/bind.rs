@@ -1,9 +1,13 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use rtdb_lang::{FunctionCatalog, Resolved, ScalarId, Selected};
 use crate::bind_step::{self, ArgDemandKind, SleepDemandAction};
 use crate::{Binding, Clause, Expr, From, Query, RelationInput, SubqueryKind, Tail, TemporalFilter, error};
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Binder, Catalog, Expr as PExpr, Field, JoinKind, NamedExpr, PreparedStatement, QualifiedTable, Relation, RelationNode, Scan, Schema, SetOperator, SortExpr, Statement, TableBinding, TemporalFilter as PTemporal, UnaryOp};
-use {rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_budget::memory::MemoryBudget};
+use {
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value},
+    rtdb_budget::memory::MemoryBudget,
+};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 #[derive(Clone, Debug)]

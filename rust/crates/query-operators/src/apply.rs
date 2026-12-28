@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use async_trait::async_trait;
 use rtdb_columnar::BoxBatchCursor;
 use rtdb_plan::{ApplyKind, Expr, Relation, RelationNode};
-use rtdb_value::value::Value;
+use rtdb_storage_encoding::value::Value;
 
 use crate::EmittedRelation;
 use crate::expression_execution::{ExpressionContext, ExpressionExecution};
@@ -23,7 +23,7 @@ use rtdb_columnar::{
     size_error, stable_read_layout,
 };
 use rtdb_plan::Schema;
-use rtdb_value::{error::Result, logical::LogicalType};
+use {rtdb_value::error::Result, rtdb_storage_encoding::logical::LogicalType};
 
 use crate::invalid;
 
@@ -290,7 +290,7 @@ enum ReuseStep<'a> {
     Keyed(&'a Relation),
 }
 
-fn i64_type() -> LogicalType { LogicalType::Scalar(rtdb_value::logical::ScalarType::I64) }
+fn i64_type() -> LogicalType { LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64) }
 
 fn is_i64(ty: &LogicalType) -> bool { *ty == i64_type() || *ty == i64_type().maybe() }
 
@@ -389,7 +389,7 @@ impl ApplyReuse {
 fn i64_cell(array: &dyn Array, offset: usize) -> Option<Option<i64>> {
     use rtdb_columnar::{Cells, Raw};
     let cells = Cells::open(array).ok()??;
-    if cells.kind() != rtdb_value::column_type::ColumnKind::Int64 { return None; }
+    if cells.kind() != rtdb_storage_encoding::column_type::ColumnKind::Int64 { return None; }
     match cells.get(offset).ok()? {
         Some(Raw::I64(value)) => Some(Some(value)),
         Some(_) => None,
@@ -663,7 +663,7 @@ fn sole_input(batch: Arc<ColumnBatch>, borrowed: &'static str) -> Result<ColumnB
 
 fn mark_column(marks: Vec<Option<bool>>, kind: ApplyKind) -> Result<Column> {
     let array = Arc::new(arrow_array::BooleanArray::from(marks));
-    let ty = LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool);
+    let ty = LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Bool);
     let ty = if kind == ApplyKind::Mark { ty.maybe() } else { ty };
     let field = Arc::new(rtdb_columnar::to_field("mark", &ty)?);
     Ok(Column::Arrow { array, field, logical: Some(ty) })

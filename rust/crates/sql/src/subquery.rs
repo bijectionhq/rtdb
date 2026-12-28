@@ -5,13 +5,12 @@ use rtdb_plan::{
     RelationNode, Schema, SetOperator, UnaryOp,
 };
 use rtdb_sql_syntax::ast;
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
     order::OrderKey,
     value::Value,
     zone::ZoneId,
-};
+}};
 
 use crate::bind::{aggregate_relation, error};
 use crate::column_bindings::{ColumnBindings, HiddenColumn};
@@ -584,7 +583,7 @@ fn row_argument(args: &[ast::CallArg], clauses: Clauses) -> Result<&ast::Expr> {
 
 pub(crate) fn negated_operator(op: BinaryOp) -> Result<BinaryOp> {
     let relation = op.relation().ok_or_else(|| error("Quantified comparison requires a comparison operator"))?;
-    Ok(rtdb_value::flat_truth::negated(relation).into())
+    Ok(rtdb_storage_encoding::flat_truth::negated(relation).into())
 }
 
 fn existence_rows(relation: Arc<Relation>) -> Result<Arc<Relation>> {

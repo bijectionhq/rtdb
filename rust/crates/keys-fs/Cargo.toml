@@ -17,6 +17,7 @@ verus = [
     "rtdb-effects/verus",
     "rtdb-keys/verus",
     "rtdb-seal/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 

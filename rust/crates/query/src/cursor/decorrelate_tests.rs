@@ -5,7 +5,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, Field, SortExpr, UnaryOp};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_value::timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 
@@ -617,7 +617,7 @@ async fn document_apply_reuses_recent_keys_after_capacity_and_reopens_on_the_nex
     let (tracer, mut spans) = rtdb_observe::recording::trace_recording(256, true, true).unwrap();
     let rows = run_with_context(&prepared, context.traced(Some(tracer.clone()), None)).await.unwrap();
     let documents = Value::list([150, 100, 150].into_iter().map(|amount| {
-        Value::Struct(rtdb_value::ordered::StructFields::from([("amount".into(), Value::I64(amount))]))
+        Value::Struct(rtdb_storage_encoding::ordered::StructFields::from([("amount".into(), Value::I64(amount))]))
     }).collect());
     let expected: Vec<_> = first_page.into_iter().chain(second_page).map(|key| {
         let result = if key == 16 { documents.clone() } else { Value::Null };
@@ -693,7 +693,7 @@ async fn joined_apply_reuses_completed_pages_with_each_outer_position() {
 async fn repeated_document_keys_open_a_snapshot_scan_once_per_distinct_key() {
     let key = order_customer();
     let scan = rtdb_plan::Scan {
-        table: rtdb_plan::TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_value::id::TableRef::new("public", "orders") }, None, Default::default()),
+        table: rtdb_plan::TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_storage_encoding::id::TableRef::new("public", "orders") }, None, Default::default()),
         columns: vec![key.clone()],
         valid_time: rtdb_plan::TemporalFilter::Default,
         system_time: rtdb_plan::TemporalFilter::Default,
@@ -1172,7 +1172,7 @@ fn filtered_fixed_size_tags(
     width: i32, pages: Vec<rtdb_columnar::FundedBatch>, payload: Option<Field>, predicate: Expr,
 ) -> Arc<Relation> {
     let tags = typed(40, "tags", LogicalType::List {
-        kind: rtdb_value::logical::ListKind::FixedSizeList(width), element: Box::new(int().maybe()),
+        kind: rtdb_storage_encoding::logical::ListKind::FixedSizeList(width), element: Box::new(int().maybe()),
     }.maybe());
     let mut fields = vec![customer_id(), tags.clone()];
     fields.extend(payload);
@@ -1298,7 +1298,7 @@ async fn left_unnest_zero_width_fixed_size_lists_extend_each_parent_and_validate
 #[test]
 fn a_query_prepared_from_a_relation_is_optimised_as_a_prepared_statement_is() {
     let field = integer(0, "id");
-    let table = rtdb_plan::TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_value::id::TableRef::new("public", "docs") }, None, [(field.name.clone(), field.data_type.clone())].into_iter().collect());
+    let table = rtdb_plan::TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_storage_encoding::id::TableRef::new("public", "docs") }, None, [(field.name.clone(), field.data_type.clone())].into_iter().collect());
     let relation = Relation::scan(rtdb_plan::Scan {
         table, columns: vec![field.clone()], valid_time: rtdb_plan::TemporalFilter::Default,
         system_time: rtdb_plan::TemporalFilter::Default, clamp_valid_time: false,

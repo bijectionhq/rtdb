@@ -7,7 +7,7 @@ use std::{io::Write, sync::Arc};
 use arrow_array::{ArrayRef, Int32Array, Int64Array, builder::StringBuilder};
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
-use rtdb_value::{byte_reader::{Misread, Reader}, error::{Anomaly, Result}, logical::TimeUnit, value::Value};
+use {rtdb_storage_encoding::{byte_reader::{Misread, Reader}, logical::TimeUnit, value::Value}, rtdb_value::error::{Anomaly, Result}};
 use crate::PgType;
 use crate::{arrays::visit_binary, codec_step};
 use crate::errors::{

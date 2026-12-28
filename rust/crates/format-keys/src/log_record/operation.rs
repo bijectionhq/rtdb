@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::varint;
+use rtdb_scalar::varint;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::varint::{bytes, parse, prepend};
+use rtdb_scalar::varint::{bytes, parse, prepend};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

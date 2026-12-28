@@ -8,10 +8,7 @@ use crate::spatial_index::candidate_ranges;
 use crate::{
     Coords, Geometry, GeometryDeclaration, GeometrySpace, GeometryWork, KeyRange, Size,
 };
-use rtdb_value::{
-    error::{Anomaly, Result},
-    spatial_geometry::SpatialValue,
-};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::spatial_geometry::SpatialValue};
 
 pub const WORK_STEPS: usize = 10_000_000;
 pub const WORK_BYTES: usize = 8 << 20;

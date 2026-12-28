@@ -604,7 +604,7 @@ mod bitemporal_o1_tests {
     use rtdb_fold_persisted::persisted::{ReadKey, history::ForkFrom};
     use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
     use rtdb_tx_contract::valid_time::ValidTime;
-    use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, time::Interval, value::Value};
+    use {rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}, rtdb_value::time::Interval};
     use std::collections::BTreeSet;
 
     fn docs_table() -> TableRef {

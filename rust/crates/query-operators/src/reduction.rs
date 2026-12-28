@@ -6,7 +6,13 @@ use num_rational::Ratio;
 use num_traits::ToPrimitive;
 use rtdb_plan::{AggregateExpr, AggregateFunction, PercentileKind};
 use rtdb_plan::EmissionMode;
-use {rtdb_storage_encoding::{exact_sum::{CoefficientSum, LinearSum, Total}, percentile}, rtdb_value::{decimal_float::decimal_bytes_to_f64, decimal_text::decimal_text, division, error::Result, errors::OVERFLOW_ERROR, uri::UriParts, extremum::replaces, sum_total, logical::{LogicalType, ScalarType, TimeUnit}, order::compare_extremum_values, scalar_order, value::Value, zone::ZoneId}, rtdb_lang::junction};
+use {
+    rtdb_storage_encoding::{exact_sum::{CoefficientSum, LinearSum, Total}, percentile},
+    rtdb_storage_encoding::{decimal_float::decimal_bytes_to_f64, decimal_text::decimal_text, uri::UriParts, logical::{LogicalType, ScalarType, TimeUnit}, order::compare_extremum_values, value::Value, zone::ZoneId},
+    rtdb_scalar::{division, extremum::replaces, sum_total},
+    rtdb_value::{error::Result, errors::OVERFLOW_ERROR, scalar_order},
+    rtdb_lang::junction,
+};
 
 use crate::aggregate_types::{IntegerResult, integer_result};
 use crate::reduction_step::{
@@ -74,7 +80,7 @@ impl NumericCell {
         const TEXT_CAPACITY: usize = 96;
         let mut text = [0; TEXT_CAPACITY];
         let mut tail = text.as_mut_slice();
-        write!(tail, "{}", rtdb_value::decimal_arrow::decimal_coefficient_display(coefficient, scale))
+        write!(tail, "{}", rtdb_storage_encoding::decimal_arrow::decimal_coefficient_display(coefficient, scale))
             .map_err(|_| sum_state())?;
         let len = TEXT_CAPACITY - tail.len();
         let decimal = text.get(..len).and_then(|text| std::str::from_utf8(text).ok()).ok_or_else(sum_state)?;
@@ -367,7 +373,7 @@ impl ScalarAccumulator {
         Ok(())
     }
 
-    fn compare_numeric_extremum(&self, value: NumericCell) -> Result<Option<rtdb_value::truth::Order>> {
+    fn compare_numeric_extremum(&self, value: NumericCell) -> Result<Option<rtdb_scalar::truth::Order>> {
         use ScalarState as S;
         // A column of integers and floats has one type, and each value is cast to it before: an integer 0 is 0.0 there. The
         // order of floats has -0.0 below 0.0.
@@ -424,7 +430,7 @@ impl ScalarAccumulator {
             Value::DateDay(ticks) => { self.date_extremum(i64::from(*ticks), false, minimum); Ok(true) }
             Value::DateMilli(ticks) => { self.date_extremum(*ticks, true, minimum); Ok(true) }
             Value::Date(date) => {
-                let millis = date.unit() == rtdb_value::calendar::DateUnit::Millisecond;
+                let millis = date.unit() == rtdb_storage_encoding::calendar::DateUnit::Millisecond;
                 if self.date_wins(date.date().epoch_day(), millis, minimum) {
                     self.accumulator = ScalarState::retain(value.clone(), state)?;
                 }
@@ -566,7 +572,7 @@ fn linear_as_f64(state: &ScalarState) -> Option<f64> {
 
 fn finish_integer_extremum(value: i64, ty: &LogicalType) -> Result<Value> {
     match without_nullability(ty) {
-        LogicalType::Scalar(scalar) => rtdb_value::numeric::integer_value(i128::from(value), scalar),
+        LogicalType::Scalar(scalar) => rtdb_storage_encoding::numeric::integer_value(i128::from(value), scalar),
         _ => Err(invalid(crate::errors::AGGREGATE_STATE, "Expected an integer extremum output type")),
     }
 }
@@ -638,7 +644,7 @@ fn duration_narrowed(value: i128) -> Result<i64> {
 }
 
 fn date_days(ticks: i64, millis: bool) -> i64 {
-    if millis { ticks.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) } else { ticks }
+    if millis { ticks.div_euclid(rtdb_storage_encoding::calendar::MILLIS_PER_DAY) } else { ticks }
 }
 
 /// The rows a percentile reads of `count` sorted rows, and the weight of the upper one: `PERCENTILE_DISC` reads one row,
@@ -668,11 +674,11 @@ pub fn decimal_type(logical: &LogicalType) -> Option<(i32, i32, u16)> {
         _ => None,
     }
 }
-fn decimal_value(value: &Value) -> Result<&rtdb_value::decimal_text::DecimalValue> {
+fn decimal_value(value: &Value) -> Result<&rtdb_storage_encoding::decimal_text::DecimalValue> {
     if let Value::Decimal(value) = value { Ok(value) } else { Err(invalid(crate::errors::DECIMAL_SUM, "Reference decimal SUM accepts decimal input vectors")) }
 }
-pub fn decimal128_value(coefficient: i128, precision: i32, scale: i32) -> Result<rtdb_value::decimal_text::DecimalValue> {
-    rtdb_value::decimal_text::DecimalValue::new(coefficient.to_be_bytes().to_vec(), precision, scale, 128)
+pub fn decimal128_value(coefficient: i128, precision: i32, scale: i32) -> Result<rtdb_storage_encoding::decimal_text::DecimalValue> {
+    rtdb_storage_encoding::decimal_text::DecimalValue::new(coefficient.to_be_bytes().to_vec(), precision, scale, 128)
 }
 pub fn validate_aggregate_input(aggregate: &AggregateExpr, types: &AggregateTypes) -> Result<()> {
     if matches!(aggregate.function, AggregateFunction::Min | AggregateFunction::Max)

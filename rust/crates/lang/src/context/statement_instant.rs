@@ -1,6 +1,6 @@
 //! The single instant a statement sees, fixed at statement start.
 
-use rtdb_value::instant_text::Instant;
+use rtdb_storage_encoding::instant_text::Instant;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

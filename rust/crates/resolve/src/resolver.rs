@@ -9,14 +9,15 @@ use rtdb_query::{CatalogSnapshot, OverlaidCapture, PreparedQuery, QueryContext, 
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_domain::scope::DecisionScope;
 use rtdb_storage_encoding::position::TransactionKey;
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Result},
-    id::{EntityId, TableRef},
-    logical::TimeUnit,
     time::Interval,
     timestamp::Timestamp,
+}, rtdb_storage_encoding::{
+    id::{EntityId, TableRef},
+    logical::TimeUnit,
     value::Value,
-};
+}};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
@@ -237,8 +238,8 @@ fn check_table(table: &TableRef) -> Result<()> {
 fn interval(from: Timestamp, to: Timestamp) -> Result<Interval> {
     if resolver_w29_step::holds_no_instant(from.0, to.0) {
         return Err(Anomaly::from_code(crate::errors::INVALID_VALID_TIMES, "Invalid valid times")
-            .with_context("valid-from", serde_json::Value::String(rtdb_value::instant_text::Instant::from(from).to_iso_string()?))
-            .with_context("valid-to", serde_json::Value::String(rtdb_value::instant_text::Instant::from(to).to_iso_string()?)));
+            .with_context("valid-from", serde_json::Value::String(rtdb_storage_encoding::instant_text::Instant::from(from).to_iso_string()?))
+            .with_context("valid-to", serde_json::Value::String(rtdb_storage_encoding::instant_text::Instant::from(to).to_iso_string()?)));
     }
     Interval::new(from, to)
 }
@@ -254,7 +255,7 @@ pub(super) fn next_provisional_id(predecessor: Option<TransactionKey>) -> Result
 mod tests {
     use std::collections::BTreeSet;
     use rtdb_storage_encoding::{id::Iid, position::TxId};
-    use rtdb_value::ordered::StructFields;
+    use rtdb_storage_encoding::ordered::StructFields;
     use rtdb_fold_persisted::read::over_bare_snapshot;
     use super::*;
 
@@ -332,7 +333,7 @@ mod tests {
     #[test]
     fn error_transaction_keys_preserve_iso_instant_text() {
         for (micros, text) in [(0, "1970-01-01T00:00:00Z"), (-1, "1969-12-31T23:59:59.999999Z"), (1000, "1970-01-01T00:00:00.001Z"), (946_684_800_000_000, "2000-01-01T00:00:00Z")] {
-            assert_eq!(rtdb_value::instant_text::Instant::from(Timestamp(micros)).to_iso_string().unwrap(), text);
+            assert_eq!(rtdb_storage_encoding::instant_text::Instant::from(Timestamp(micros)).to_iso_string().unwrap(), text);
         }
     }
 

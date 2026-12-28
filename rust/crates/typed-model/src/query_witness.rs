@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
 use rtdb_storage_encoding::{coord::TimedCut, hash::Digest, key_id::KeyId};
-use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use rtdb_domain::scope::ScopeFilter;
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;

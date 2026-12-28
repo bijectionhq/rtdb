@@ -1,7 +1,7 @@
 //! A physical object key has one root, a simple lowercase UUID, a slash and one shortest lowercase sequence.
 
 use super::object_step::split_key;
-use rtdb_value::ordered_hex::{fixed, shortest};
+use crate::ordered_hex::{fixed, shortest};
 #[cfg(verus_keep_ghost)]
 use super::object_step::{root_bytes, rooted, slash_at};
 #[cfg(verus_keep_ghost)]

@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_value;
 extern crate self as serde_json;
+extern crate self as rtdb_scalar;
+
 #[path = "../error_codes/carried.rs"]
 mod carried;
 pub use carried::Value;
@@ -48,13 +50,13 @@ pub mod error {
     pub use crate::anomaly::{Anomaly, Result, Wording};
 }
 
-#[path = "../../../rust/crates/value/src/calendar/civil_date.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/calendar/civil_date.rs"]
 pub mod civil_date;
-#[path = "../../../rust/crates/value/src/calendar/calendar_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/calendar/calendar_step.rs"]
 mod calendar_step;
-#[path = "../../../rust/crates/value/src/calendar/checked.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/calendar/checked.rs"]
 pub mod checked;
-#[path = "../../../rust/crates/value/src/zone/fixed.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/zone/fixed.rs"]
 pub mod fixed;
 
 pub mod calendar {
@@ -68,14 +70,14 @@ pub mod zone { pub use crate::fixed::FixedOffset; }
 pub mod lex;
 #[path = "../../../rust/crates/scalar/src/decimal20.rs"]
 pub mod decimal20;
-#[path = "../../../rust/crates/value/src/sql_time/fields.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/sql_time/fields.rs"]
 pub mod fields;
 
-#[path = "../../../rust/crates/value/src/tzdb_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/tzdb_step.rs"]
 pub mod tzdb;
-#[path = "../../../rust/crates/value/src/zone/offsets.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/zone/offsets.rs"]
 pub mod offsets;
-#[path = "../../../rust/crates/value/src/zone/yearly.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/zone/yearly.rs"]
 pub mod yearly;
 use fixed::overflow;
 

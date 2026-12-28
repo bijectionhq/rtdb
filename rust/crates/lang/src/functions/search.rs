@@ -13,7 +13,7 @@ use execution::{
     eval_search_terms, eval_search_term_matches, eval_search_corpus_fingerprint, eval_rank_admitted_count,
     eval_deferred_index_fn,
 };
-use rtdb_value::logical::{LogicalType, ScalarType};
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 use rtdb_value::error::Result;
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::kernel::Kernel;

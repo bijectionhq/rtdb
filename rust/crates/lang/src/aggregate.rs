@@ -8,10 +8,7 @@
 mod aggregate_step;
 use aggregate_step::{Average, Extremum};
 
-use rtdb_value::{
-    error::{Anomaly, Result},
-    logical::{LogicalType, ScalarType},
-};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::{LogicalType, ScalarType}};
 
 use crate::aggregate_absence::{Leaves, may_be_null};
 use crate::aggregate_inputs;
@@ -117,7 +114,7 @@ fn ordered_input(input: &LogicalType) -> bool {
 
 fn incomparable(input: &LogicalType) -> Result<LogicalType> {
     let form = input.type_form()?;
-    let data = rtdb_value::type_edn::vector_type_data(&form)?;
+    let data = rtdb_storage_encoding::compat::type_edn::vector_type_data(&form)?;
     Err(Anomaly::from_code(crate::errors::INCOMPARABLE_MIN_MAX_TYPES, format!("Incomparable types in min/max aggregate: #xt/type {form}"))
         .with_context("from-type", data))
 }
@@ -127,7 +124,7 @@ fn unsupported(ty: &LogicalType) -> Result<LogicalType> {
     let Ok(form) = ty.type_form() else {
         return Err(Anomaly::from_code(code.clone(), format!("Unsupported type in min/max aggregate: {ty:?}")));
     };
-    let data = rtdb_value::type_edn::column_type_data(&form)?;
+    let data = rtdb_storage_encoding::compat::type_edn::column_type_data(&form)?;
     Err(Anomaly::from_code(code, format!("Unsupported type in min/max aggregate: {form}"))
         .with_context("unsupported-type", data))
 }

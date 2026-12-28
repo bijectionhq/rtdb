@@ -9,7 +9,7 @@
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::text_order::{texts_compare_by_their_bytes, two_texts};
+use rtdb_scalar::text_order::{texts_compare_by_their_bytes, two_texts};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

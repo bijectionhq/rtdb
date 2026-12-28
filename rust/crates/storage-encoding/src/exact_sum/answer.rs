@@ -20,8 +20,8 @@ use super::{
     state::{a_state_holds_its_totals, a_sum_holds_its_totals, place_is_a_power, signed, Tally, LIMBS, UNIT},
 };
 #[cfg(all(verus_keep_ghost, exact_sum_model))]
-use rtdb_value::limbs::{low_is_below_its_place, place};
-use rtdb_value::sum_total::integer_total;
+use rtdb_scalar::limbs::{low_is_below_its_place, place};
+use rtdb_scalar::sum_total::integer_total;
 
 #[cfg_attr(all(verus_keep_ghost, exact_sum_model), verus_verify)]
 const SIGN: u64 = 0x8000_0000_0000_0000;

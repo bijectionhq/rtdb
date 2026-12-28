@@ -38,7 +38,7 @@ use rtdb_storage_encoding::{
     object::{ObjectName, ObjectSpace, PhysicalObjectName},
     key_id::KeyId,
 };
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, varint};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_scalar::varint};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -955,7 +955,7 @@ fn read_opt_bytes32(rest: &mut &[u8]) -> Result<Option<[u8; 32]>> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{calendar::CivilDate, id::TableRef};
+    use rtdb_storage_encoding::{calendar::CivilDate, id::TableRef};
 
     use super::*;
     use crate::proto::publication;

@@ -15,7 +15,7 @@ use rtdb_observe::{ExecutionError, ExecutionObserver, ExecutionTimer};
 use rtdb_query::QueryCursor;
 use rtdb_session::session::{AccessSettings, AutonomousTxOptions, CommitResult, OptionUpdate, ReadOnlySettings, ReadWriteSettings, Session, TransactionSettings, TransactionStatus};
 use rtdb_tx_contract::values::SqlArguments;
-use rtdb_value::{instant_text::Instant, logical::{LogicalType, ScalarType}, value::Value};
+use rtdb_storage_encoding::{instant_text::Instant, logical::{LogicalType, ScalarType}, value::Value};
 use rtdb_session::node_runtime::NodeServices;
 use rtdb_tx_contract::values::TxOp;
 use rtdb_session::session::TxnState;
@@ -116,7 +116,7 @@ async fn a_native_put_of_an_absent_row_needs_read_and_a_plain_put_only_write() {
     use rtdb_auth::{PolicyGrant, Right, RightSet};
     use rtdb_session::{NativeWrite, ServiceAdmission, connection::{Caller, CallerOwner}};
     use rtdb_tx_contract::transaction_api::{NativeOutcome, request::{Branch, ClientWrite, Row, RowWrite, Window}};
-    use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields};
+    use rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields};
     use tokio_util::sync::CancellationToken;
 
     let placed = Placed::start(local()).await;
@@ -185,13 +185,13 @@ async fn a_statement_sent_to_a_database_that_its_user_only_writes_may_not_read_r
 #[tokio::test]
 async fn sql_execution_opens_under_its_bound_clock_without_changing_the_session_clock() {
     let (placed, mut session) = opened().await;
-    let value = Value::instant(123_456, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
+    let value = Value::instant(123_456, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC");
     let mut cursor = session.query_sql("SETTING CLOCK_TIME = ? SELECT CURRENT_TIMESTAMP", vec![value]).await.unwrap();
     let batch = cursor.next_batch().await.unwrap().unwrap();
     let batch = batch.as_record_batch();
     assert!(matches!(
         read_value(batch.schema().field(0), batch.column(0).as_ref(), 0).unwrap(),
-        Value::Timestamp { value: 123_456, unit: rtdb_value::logical::TimeUnit::Microsecond, .. }
+        Value::Timestamp { value: 123_456, unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, .. }
     ));
     drop(cursor);
 
@@ -232,7 +232,7 @@ async fn prepared_rows_and_columns_open_under_the_same_bound_clock() {
         let batch = batch.as_record_batch();
         assert!(matches!(
             read_value(batch.schema().field(0), batch.column(0).as_ref(), 0).unwrap(),
-            Value::Timestamp { value: 123_456, unit: rtdb_value::logical::TimeUnit::Microsecond, .. }
+            Value::Timestamp { value: 123_456, unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, .. }
         ));
     }
     let ordinary = session.query_sql("SELECT CURRENT_TIMESTAMP", vec![]).await.unwrap();

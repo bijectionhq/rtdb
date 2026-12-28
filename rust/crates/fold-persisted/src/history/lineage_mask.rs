@@ -22,7 +22,7 @@ use super::{
 
 /// The list that the record counted, or a refusal: a row or a mark that got lost would stay readable after its erase.
 fn listed<T>(count: Option<u64>, list: Vec<T>, name: &'static str) -> Result<Vec<T>> {
-    rtdb_value::needed::whole(name, count, list).map_err(|refused| invalid(format!("A lineage mask's {refused}")))
+    rtdb_storage_encoding::needed::whole(name, count, list).map_err(|refused| invalid(format!("A lineage mask's {refused}")))
 }
 
 const MASK: RecordReader = RecordReader::new(crate::errors::FOLD_INVALID_SECTION, "A lineage mask");
@@ -131,7 +131,7 @@ fn erase_mark(mark: Mark) -> rtdb_fold_core::erasure::EraseMark {
 }
 
 fn masked_subject_to_proto(
-    ((issuer_slot, table, iid), marks): (&(u32, rtdb_value::id::TableRef, rtdb_storage_encoding::id::Iid), &InheritedEraseMarks),
+    ((issuer_slot, table, iid), marks): (&(u32, rtdb_storage_encoding::id::TableRef, rtdb_storage_encoding::id::Iid), &InheritedEraseMarks),
 ) -> proto::MaskedSubjectEntry {
     fields::masked_subject_message(SubjectRow {
         issuer_slot: *issuer_slot,
@@ -143,7 +143,7 @@ fn masked_subject_to_proto(
 
 fn masked_subject_of_proto(
     subject: proto::MaskedSubjectEntry,
-) -> Result<((u32, rtdb_value::id::TableRef, rtdb_storage_encoding::id::Iid), InheritedEraseMarks)> {
+) -> Result<((u32, rtdb_storage_encoding::id::TableRef, rtdb_storage_encoding::id::Iid), InheritedEraseMarks)> {
     let missing = || invalid("A lineage mask subject requires its issuer slot, table, row and marks");
     let SubjectFields { issuer_slot, schema, table, row, through, exact, exact_count } = fields::masked_subject(subject);
     let exact = listed(exact_count, exact, "exact")?;
@@ -154,7 +154,7 @@ fn masked_subject_of_proto(
     };
     let exact = MASK.set(exact.into_iter().map(|mark| fields::exact_mark(mark).map(erase_mark).ok_or_else(missing)), "an exact erase mark of a row")?;
     if !lineage_mask_step::has_marks(through.is_some(), exact.len()) { return Err(missing()); }
-    let table = rtdb_value::id::TableRef::new(schema.ok_or_else(missing)?, table.ok_or_else(missing)?);
+    let table = rtdb_storage_encoding::id::TableRef::new(schema.ok_or_else(missing)?, table.ok_or_else(missing)?);
     let row = row.as_deref().and_then(lineage_mask_step::identifier).ok_or_else(missing)?;
     let issuer_slot = issuer_slot.ok_or_else(missing)?;
     Ok(((issuer_slot, table, rtdb_storage_encoding::id::Iid(row)), InheritedEraseMarks { through, exact }))
@@ -170,7 +170,7 @@ fn masked_row_of_proto(row: proto::MaskedRowEntry) -> Result<MaskedRow> {
     let groups = masked_groups(stored, &projections, &place)?;
     let version = erase_mark(version.ok_or_else(missing)?);
     Ok(MaskedRow {
-        table: rtdb_value::id::TableRef::new(schema.ok_or_else(missing)?, table.ok_or_else(missing)?),
+        table: rtdb_storage_encoding::id::TableRef::new(schema.ok_or_else(missing)?, table.ok_or_else(missing)?),
         generation: generation.ok_or_else(missing)?,
         place,
         cell: cell.map_or(rtdb_domain::cell::Cell::Home, rtdb_domain::cell::Cell::At),
@@ -213,7 +213,7 @@ mod tests {
         let mask = LineageMask {
             erases: vec![(DatabaseId([1; 16]), Version(5)), (DatabaseId([2; 16]), Version(9))],
             rows: vec![MaskedRow {
-                table: rtdb_value::id::TableRef::new("app", "rows"), generation: 2, place: b"eu".to_vec(), cell: rtdb_domain::cell::Cell::At(7),
+                table: rtdb_storage_encoding::id::TableRef::new("app", "rows"), generation: 2, place: b"eu".to_vec(), cell: rtdb_domain::cell::Cell::At(7),
                 row: [3; 16], version: rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(90), version: 8, ordinal: 1 }, deadline: Some(500), projections: vec![[7; 32], [8; 32]],
                 groups: vec![MaskedGroup {
                     projection: [8; 32], expiry_folded: true,
@@ -221,11 +221,11 @@ mod tests {
                 }],
             }],
             subjects: MaskedTextSubjects::from([
-                ((0, rtdb_value::id::TableRef::new("app", "rows"), rtdb_storage_encoding::id::Iid([3; 16])), InheritedEraseMarks {
+                ((0, rtdb_storage_encoding::id::TableRef::new("app", "rows"), rtdb_storage_encoding::id::Iid([3; 16])), InheritedEraseMarks {
                     through: Some(rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(80), version: 0, ordinal: 2 }),
                     exact: std::collections::BTreeSet::from([rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(95), version: 0, ordinal: 4 }]),
                 }),
-                ((1, rtdb_value::id::TableRef::new("app", "rows"), rtdb_storage_encoding::id::Iid([3; 16])), InheritedEraseMarks {
+                ((1, rtdb_storage_encoding::id::TableRef::new("app", "rows"), rtdb_storage_encoding::id::Iid([3; 16])), InheritedEraseMarks {
                     through: None,
                     exact: std::collections::BTreeSet::from([rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(96), version: 0, ordinal: 1 }]),
                 }),

@@ -14,7 +14,7 @@ use super::waiting::{comes, comes_before_what_does_not};
 #[cfg(verus_keep_ghost)]
 use rtdb_format::key_bound::end_of;
 #[cfg(verus_keep_ghost)]
-use {rtdb_storage_encoding::near_list::{leads, one_then, orders, tie, Ahead}, rtdb_value::lex};
+use {rtdb_storage_encoding::near_list::{leads, one_then, orders, tie, Ahead}, rtdb_scalar::lex};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

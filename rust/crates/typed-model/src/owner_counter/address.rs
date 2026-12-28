@@ -16,10 +16,11 @@ use super::actor::CounterActor;
 #[cfg(verus_keep_ghost)]
 use super::actor::actors_are_ordered;
 #[cfg(verus_keep_ghost)]
-use {rtdb_storage_encoding::lawful_keys::databases_are_ordered, rtdb_value::{
-    byte_order_keys::{byte_order, byte_strings_are_ordered, byte_strings_compare_lexicographically, two_byte_strings},
-    lawful_keys::lawful_through,
-}};
+use {
+    rtdb_value::database::order::databases_are_ordered,
+    rtdb_scalar::byte_order_keys::{byte_order, byte_strings_are_ordered, byte_strings_compare_lexicographically, two_byte_strings},
+    rtdb_value::lawful_keys::lawful_through,
+};
 #[cfg(verus_keep_ghost)]
 use vstd::{
     laws_cmp::{

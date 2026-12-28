@@ -4,9 +4,7 @@
 mod leg;
 
 use leg::{Leg, Members, Restored, integer_leg, members, preferred_leg, restore, rewrite_leg, short_integer};
-use rtdb_value::{
-    error::Result, list_value::ListValue, logical::{ListKind, LogicalType}, value::Value,
-};
+use {rtdb_value::error::Result, rtdb_storage_encoding::{list_value::ListValue, logical::{ListKind, LogicalType}, value::Value}};
 
 /// Whether a value of `ty` can hold an integer of a type shorter than BIGINT, itself or within.
 pub fn has_short_integer(ty: &LogicalType) -> bool {
@@ -67,7 +65,7 @@ fn typed_map(
     Ok(Value::Map { entries, sorted })
 }
 
-fn declared_scalar(value: Value, scalar: &rtdb_value::logical::ScalarType) -> Result<Value> {
+fn declared_scalar(value: Value, scalar: &rtdb_storage_encoding::logical::ScalarType) -> Result<Value> {
     Ok(match restore(value.held(), scalar)? {
         Restored::Keep => value,
         Restored::I8(number) => Value::I8(number),
@@ -119,7 +117,7 @@ fn declared_leg<'a>(value: &Value, legs: impl Iterator<Item = &'a LogicalType>) 
 #[cfg(test)]
 #[test]
 fn exact_membership_overrides_a_wider_fallback_in_any_union_order() {
-    use rtdb_value::logical::ScalarType as S;
+    use rtdb_storage_encoding::logical::ScalarType as S;
     let [small, medium, large, unsigned] = [S::I8, S::I16, S::I32, S::U64].map(LogicalType::Scalar);
     for legs in [[&small, &large, &unsigned], [&unsigned, &large, &small]] {
         assert_eq!(declared_leg(&Value::I64(127), legs.into_iter()), Some(&large));
@@ -132,7 +130,7 @@ fn exact_membership_overrides_a_wider_fallback_in_any_union_order() {
 #[cfg(test)]
 #[test]
 fn narrow_members_are_funded_once_and_refuse_before_a_truncated_write() {
-    use rtdb_value::logical::{RunEndWidth, ScalarType};
+    use rtdb_storage_encoding::logical::{RunEndWidth, ScalarType};
     let narrow = LogicalType::Scalar(ScalarType::I8);
     let ty = LogicalType::RunEndEncoded { width: RunEndWidth::I16, value: Box::new(LogicalType::list(narrow.clone()).maybe()) };
     let input = Value::list(vec![Value::I64(-128), Value::I64(127)]);
@@ -155,7 +153,7 @@ fn narrow_members_are_funded_once_and_refuse_before_a_truncated_write() {
 #[cfg(test)]
 #[test]
 fn record_and_map_members_use_their_own_declarations_and_sets_collapse_after_narrowing() {
-    use rtdb_value::logical::ScalarType as S;
+    use rtdb_storage_encoding::logical::ScalarType as S;
     let ty = LogicalType::List {
         kind: ListKind::Map { sorted: true },
         element: Box::new(LogicalType::Struct([

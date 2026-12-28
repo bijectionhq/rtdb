@@ -1,7 +1,7 @@
 //! The key of a group, found by its bytes.
 //!
 //! A group of the native typed profile holds null with null, every NaN, 5 with 5.0 and 5.00, and the two zeros apart. (A SQL
-//! group holds both zeros and is another relation, `rtdb_value::order::OrderKey::same_sql_group`.) So a key has the bytes of
+//! group holds both zeros and is another relation, `rtdb_storage_encoding::order::OrderKey::same_sql_group`.) So a key has the bytes of
 //! the one form of each of its values, and two keys of one query are the same bytes exactly where they are one group
 //! (`verification/verus/group_key`). Every map of groups is ordered by those bytes, whose order is lawful whatever the values
 //! are. An answer that lists its groups sorts them once by [`super::compare_key`].

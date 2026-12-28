@@ -46,10 +46,10 @@ pub use selection::SelectionNode;
 pub fn evaluate(
     expr: &rtdb_plan::Expr,
     schema: &rtdb_plan::Schema,
-    row: &[rtdb_value::value::Value],
+    row: &[rtdb_storage_encoding::value::Value],
     parameters: &dyn ParameterValues,
     ctx: &rtdb_lang::EvalContext<'_>,
-) -> rtdb_value::error::Result<rtdb_value::value::Value> {
+) -> rtdb_value::error::Result<rtdb_storage_encoding::value::Value> {
     let (program, row) = walk_step::bound_row(Program::bind_builtin(expr, schema), row)?;
     let mut run = ProgramRun::with_builtins(&program, parameters);
     run.eval_row(ExpressionRow::Values(row), ctx)
@@ -78,7 +78,7 @@ mod tests {
         parameters::{BoundParameters, ParameterSlot},
     };
     use rtdb_columnar::{Column, ColumnBatch};
-    use rtdb_value::{
+    use rtdb_storage_encoding::{
         instant_text::Instant,
         logical::{LogicalType, ScalarType},
         value::Value,
@@ -236,7 +236,7 @@ mod tests {
         let budget = MemoryBudget::new(1 << 20);
         let scope = AllocationScope::new(&budget).unwrap();
         let ctx = test_ctx(&effects, &budget, &scope, &[]);
-        let midnight = Value::instant(0, rtdb_value::logical::TimeUnit::Second, "UTC");
+        let midnight = Value::instant(0, rtdb_storage_encoding::logical::TimeUnit::Second, "UTC");
         for op in [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq,
             BinaryOp::IsDistinctFrom, BinaryOp::IsNotDistinctFrom] {
             let expr = Expr::binary(op, Expr::Literal(Value::DateDay(0)), Expr::Literal(midnight.clone()));

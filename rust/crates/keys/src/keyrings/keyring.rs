@@ -18,7 +18,7 @@ use logkeeper_primitives::{MutationSends, Sent};
 use bijection_effects::Entropy;
 use rtdb_blob::{Dated, ReadSince};
 use rtdb_reclaim::{NameEvidence, RingClaims, RingEnded, RingKept};
-use rtdb_value::ordered_hex::hex_bytes;
+use rtdb_storage_encoding::ordered_hex::hex_bytes;
 
 use crate::{key_state::KeyState, names::directory::KEYRINGS};
 

@@ -2,7 +2,12 @@
 
 use bytes::Bytes;
 use rtdb_typed_model::client_write::keeps_version;
-use {rtdb_storage_encoding::coord::{Cut, TimedCut}, rtdb_value::{id::TableRef, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionMismatch}};
+use {
+    rtdb_storage_encoding::coord::{Cut, TimedCut},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_value::timestamp::Timestamp,
+    rtdb_domain::table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionMismatch},
+};
 use rtdb_wire::status::Status;
 
 use crate::{v1::tables as proto, status::{field_refused, invalid_request_status}, told::field::{Lack, Refused, present}};

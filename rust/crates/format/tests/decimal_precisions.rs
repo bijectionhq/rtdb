@@ -1,11 +1,11 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::{collections::BTreeMap, io::{Read, Seek, SeekFrom}, sync::Arc};
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 use rtdb_columnar::{copy_array, from_field, read_value, to_field};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{columns, ipc::ArrowFile};
-use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, RunEndWidth, ScalarType}, value::Value};
+use rtdb_storage_encoding::{decimal_text::DecimalValue, logical::{LogicalType, RunEndWidth, ScalarType}, value::Value};
 
 fn decimal(precision: i32, scale: i32, width: u16) -> (LogicalType, Value) {
     let logical = LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width: width });

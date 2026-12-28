@@ -16,15 +16,16 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{SqlIndexEdit, SqlTable, StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::RowSource;
 use rtdb_storage_encoding::id::{Iid, PlacementClass};
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Result},
+    time::Interval,
+    timestamp::Timestamp,
+}, rtdb_storage_encoding::{
     id::{EntityId, TableRef},
     logical::LogicalType,
-    time::Interval,
     ordered::StructFields,
-    timestamp::Timestamp,
     value::Value,
-};
+}};
 use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
 
 use rtdb_fold_persisted::meta::IndexDefinition;
@@ -300,7 +301,7 @@ mod tests {
 
     #[test]
     fn a_sql_declaration_s_nullable_id_declares_a_non_null_key_and_keeps_every_other_column() {
-        use rtdb_value::logical::{LogicalType, ScalarType};
+        use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
         let declared = StructFields::from([
             ("_id".to_owned(), LogicalType::Scalar(ScalarType::I64).maybe()),
             ("customer".to_owned(), LogicalType::Scalar(ScalarType::I64).maybe()),
@@ -319,7 +320,7 @@ mod tests {
         let class = rtdb_storage_encoding::id::PlacementClass::PartitionBy { column: "customer".into() };
         let mut buffer = buffer(now);
         buffer.declare_table(orders.clone(), ["_id".to_owned(), "customer".to_owned()]).unwrap();
-        buffer.create_sql_table(&orders, &[("customer".into(), rtdb_value::logical::LogicalType::Nothing)], Vec::new(), class.clone()).unwrap();
+        buffer.create_sql_table(&orders, &[("customer".into(), rtdb_storage_encoding::logical::LogicalType::Nothing)], Vec::new(), class.clone()).unwrap();
         let order = StructFields::from([("_id".into(), Value::I64(1)), ("customer".into(), Value::Utf8("acme".into()))]);
         buffer.put(orders.clone(), order, Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
         let (catalog, ops) = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
@@ -455,7 +456,7 @@ mod tests {
         ] if dropped == "body_text" && declared.name == "body_text"), "{ops:?}");
 
         let made = TableRef::new("public", "made");
-        let columns = [("_id".to_owned(), rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))];
+        let columns = [("_id".to_owned(), rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64))];
         dropping.declare_table(made.clone(), ["_id".to_owned()]).unwrap();
         dropping.create_sql_table(&made, &columns, Vec::new(), Default::default()).unwrap();
         dropping.declare_index(IndexDeclaration {

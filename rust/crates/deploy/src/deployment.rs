@@ -90,7 +90,7 @@ impl TryFrom<String> for RetiredAt {
     type Error = String;
 
     fn try_from(text: String) -> std::result::Result<Self, String> {
-        rtdb_value::instant_text::Instant::parse_iso(&text).and_then(|at| at.as_micros()).ok()
+        rtdb_storage_encoding::instant_text::Instant::parse_iso(&text).and_then(|at| at.as_micros()).ok()
             .and_then(|at| step::epoch_millis(at.0))
             .map(Self)
             .ok_or_else(|| format!("{text:?} is not a time after 1970 with an offset, such as 2026-03-01T12:00:00Z"))
@@ -357,7 +357,7 @@ impl KeeperBounds for Keepers {
 
     fn resolved_operator_key(&self) -> Result<Option<[u8; 32]>> {
         self.operator_key.as_deref().map(|key| {
-            rtdb_value::ordered_hex::parse_hex_bytes(key)
+            rtdb_storage_encoding::ordered_hex::parse_hex_bytes(key)
                 .ok_or_else(|| invalid("keepers.operatorKey must be an Ed25519 public key in 64 lowercase hex digits"))
         }).transpose()
     }

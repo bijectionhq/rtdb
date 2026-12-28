@@ -11,12 +11,12 @@ mod sent_rows_step;
 
 use arrow_array::{ArrayRef, RecordBatch};
 use rtdb_columnar::ColumnReader;
-use rtdb_value::{error::Result, identity::Identity, logical::LogicalType};
+use {rtdb_value::error::Result, rtdb_storage_encoding::{identity::Identity, logical::LogicalType}};
 use sha2::{Digest, Sha256};
 
 /// The rows that went by, in their order, however they were cut into batches.
 ///
-/// Each cell counts by the bytes that identify its value (`rtdb_value::identity`), so two rows that SQL calls equal and a
+/// Each cell counts by the bytes that identify its value (`rtdb_storage_encoding::identity`), so two rows that SQL calls equal and a
 /// client can tell apart, as 0.0 and -0.0, count as two. No short hash stands between a cell and the digest.
 #[derive(Default)]
 pub(super) struct SentRows(Sha256);

@@ -85,7 +85,7 @@ impl JobDispatcher {
 
     /// Settles the detached sections where each catalog is written.
     pub async fn retire_index_stage(
-        &self, db_id: Uuid, writer: impl JobWriter, table: &rtdb_value::id::TableRef,
+        &self, db_id: Uuid, writer: impl JobWriter, table: &rtdb_storage_encoding::id::TableRef,
         cancellation: &CancellationToken,
     ) -> Result<bool> {
         let mut owed = false;
@@ -344,7 +344,7 @@ where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
 }
 
 fn next_request(
-    queued: &mut std::collections::VecDeque<JobRequest>, active: &BTreeSet<rtdb_value::id::TableRef>, worked: bool,
+    queued: &mut std::collections::VecDeque<JobRequest>, active: &BTreeSet<rtdb_storage_encoding::id::TableRef>, worked: bool,
 ) -> Option<JobRequest> {
     if dispatch_step::check_stop(worked, queued.len()) && rtdb_effects::act::stops() { return None; }
     let index = queued.iter().position(|request| !active.contains(request.job.table()))?;
@@ -432,7 +432,7 @@ mod tests {
 
     #[tokio::test]
     async fn dispatch_overlaps_independent_tables_but_never_overtakes_a_job_of_the_same_table() {
-        use rtdb_value::{id::TableRef, timestamp::Timestamp};
+        use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
 
         let request = |table, output| JobRequest {
             database_id: [1; 16],
@@ -474,7 +474,7 @@ mod tests {
             ledger: rtdb_fold_core::erasure::LedgerMark::empty(),
             held: Default::default(),
             job: JobKind::Compaction {
-                table: rtdb_value::id::TableRef::new("public", format!("table_{id}")),
+                table: rtdb_storage_encoding::id::TableRef::new("public", format!("table_{id}")),
                 output: id.to_string(),
             },
         }).collect();
@@ -500,7 +500,7 @@ mod tests {
         let root = JobRoot::covering(1, 1, [0; 32], rtdb_value::timestamp::Timestamp::MIN, 1);
         let requests = (0..=TABLE_CONCURRENCY).map(|_| JobRequest::cold_offload(
             [1; 16], root, rtdb_fold_core::erasure::LedgerMark::empty(),
-            rtdb_value::id::TableRef::new("public", "same_table"),
+            rtdb_storage_encoding::id::TableRef::new("public", "same_table"),
         )).collect();
         let starts = std::sync::atomic::AtomicUsize::new(0);
         let starts = &starts;
@@ -516,7 +516,7 @@ mod tests {
     #[tokio::test]
     async fn a_job_advances_to_the_next_worker_only_past_one_that_is_away_or_gives_no_usable_reply() {
         use crate::jobs::{JobKind, JobRoot};
-        use rtdb_value::{error::{IncorrectKind, UnavailableKind}, id::TableRef, timestamp::Timestamp};
+        use {rtdb_value::{error::{IncorrectKind, UnavailableKind}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
         let candidates = (1..=3).map(|id| NodeId::new(Uuid::from_u128(id)).unwrap()).collect::<Vec<_>>();
         let request = JobRequest {
             database_id: [1; 16],
@@ -544,7 +544,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_job_that_no_worker_takes_counts_for_its_kind_alone() {
-        use rtdb_value::{error::UnavailableKind, id::TableRef, timestamp::Timestamp};
+        use {rtdb_value::{error::UnavailableKind, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
         let worker = NodeId::new(Uuid::from_u128(1)).unwrap();
         let root = JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1);
         let ledger = rtdb_fold_core::erasure::LedgerMark::empty();
@@ -563,7 +563,7 @@ mod tests {
 
     #[tokio::test]
     async fn cold_offload_requests_serialize_per_table_with_compaction_jobs() {
-        use rtdb_value::{id::TableRef, timestamp::Timestamp};
+        use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
 
         let root = JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1);
         let ledger = rtdb_fold_core::erasure::LedgerMark::empty();

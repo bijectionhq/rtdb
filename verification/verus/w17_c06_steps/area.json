@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for numeric text and casts, hash spills, staging roots, retained births, subquery plans and the upkeep of the writer.",
   "caller_sources": [
-    "rust/crates/value/src/numeric.rs",
+    "rust/crates/storage-encoding/src/numeric.rs",
     "rust/crates/query-operators/src/hash_spill.rs",
     "rust/crates/fold-persisted/src/history/staging.rs",
     "rust/crates/fold-persisted/src/durable_roots/retained.rs",
@@ -16,15 +16,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::numeric_step::is_lost": "rust/crates/value/src/numeric/numeric_step.rs",
-    "proof::numeric_step::is_exponent": "rust/crates/value/src/numeric/numeric_step.rs",
-    "proof::numeric_step::mantissa_end": "rust/crates/value/src/numeric/numeric_step.rs",
-    "proof::numeric_step::is_digit_from": "rust/crates/value/src/numeric/numeric_step.rs",
-    "proof::numeric_step::holds_digit": "rust/crates/value/src/numeric/numeric_step.rs",
-    "proof::numeric_step::has_size": "rust/crates/value/src/numeric/numeric_step.rs",
-    "proof::numeric_step::within_long": "rust/crates/value/src/numeric/numeric_step.rs",
-    "proof::numeric_step::parsed": "rust/crates/value/src/numeric/numeric_step.rs",
-    "proof::numeric_step::format_of": "rust/crates/value/src/numeric/numeric_step.rs",
+    "proof::numeric_step::is_lost": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
+    "proof::numeric_step::is_exponent": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
+    "proof::numeric_step::mantissa_end": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
+    "proof::numeric_step::is_digit_from": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
+    "proof::numeric_step::holds_digit": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
+    "proof::numeric_step::has_size": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
+    "proof::numeric_step::within_long": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
+    "proof::numeric_step::parsed": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
+    "proof::numeric_step::format_of": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
     "proof::hash_spill_step::sum": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
     "proof::hash_spill_step::product": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
     "proof::hash_spill_step::quarter_left": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
@@ -82,14 +82,14 @@
       "defect": "Loses a zero that was read as a zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "find": "{ true } else { zero && sized }",
           "replace": "{ true } else { zero }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "function": "is_lost",
           "category": "postcondition not satisfied"
         }
@@ -99,14 +99,14 @@
       "defect": "Misses the small letter of an exponent.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "find": "    byte == 69 || byte == 101\n",
           "replace": "    byte == 69\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "function": "is_exponent",
           "category": "postcondition not satisfied"
         }
@@ -116,14 +116,14 @@
       "defect": "Puts the end of the digits behind the exponent.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "find": "{ return at; }",
           "replace": "{ return text.len(); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "function": "mantissa_end",
           "category": "postcondition not satisfied"
         }
@@ -133,14 +133,14 @@
       "defect": "Takes a byte below the least digit for a digit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "find": "    least <= byte && byte <= 57\n",
           "replace": "    byte <= 57\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "function": "is_digit_from",
           "category": "postcondition not satisfied"
         }
@@ -150,14 +150,14 @@
       "defect": "Denies the digit that it found.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "find": "if is_digit_from(text[at], least) { return true; }",
           "replace": "if is_digit_from(text[at], least) { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "function": "holds_digit",
           "category": "postcondition not satisfied"
         }
@@ -167,14 +167,14 @@
       "defect": "Calls a coefficient zero at its first byte that is not.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "find": "if coefficient[at] != 0 { return true; }",
           "replace": "if coefficient[at] != 0 { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "function": "has_size",
           "category": "postcondition not satisfied"
         }
@@ -184,14 +184,14 @@
       "defect": "Keeps a zero in place of the value.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "find": "{ Some(value) } else { None }",
           "replace": "{ Some(0) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "function": "within_long",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "Calls an INT that is out of range one that was read.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "find": "{ Parsed::Fits } else { Parsed::Unread }",
           "replace": "{ Parsed::Fits } else { Parsed::Outside }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "function": "parsed",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +218,14 @@
       "defect": "Writes a single float as a double one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "find": "    } else if single {\n        Format::Single\n",
           "replace": "    } else if single {\n        Format::Double\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
           "function": "format_of",
           "category": "postcondition not satisfied"
         }

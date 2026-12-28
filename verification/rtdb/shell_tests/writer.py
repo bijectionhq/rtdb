@@ -1929,7 +1929,7 @@ class WriterShellTests(ShellCase):
             ("the parallel cursor accepts exactly the physical, signed and time endpoints",
              "next.checked_add(more).is_none() || ", ""),
             ("the parallel cursor accepts exactly the physical, signed and time endpoints",
-             " || Version(end).tx_id().is_none()", ""),
+             " || rtdb_storage_encoding::position::TxId::from_version(Version(end)).is_none()", ""),
             ("the parallel cursor accepts exactly the physical, signed and time endpoints",
              "more as i128 >= i64::MAX as i128", "more as i128 > i64::MAX as i128"),
             ("the next grant uses the adjacent version and the last successful time",

@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 
@@ -12,7 +14,7 @@ pub mod lex_native;
 
 #[path = "../../../rust/crates/scalar/src/key_bounds.rs"]
 pub mod key_bounds;
-#[path = "../../../rust/crates/value/src/key_range.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/key_range.rs"]
 pub mod key_range;
 
 #[path = "../../../rust/crates/trust/src/rights/set.rs"]

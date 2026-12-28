@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{AggregateExpr, AggregateFunction, BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema, SetOperator, SortExpr, WindowExpr, WindowFunction};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_value::{error::Result, timestamp::Timestamp}};
 use tokio_util::sync::CancellationToken;
 
 fn timestamp(value: i64, zoned: bool) -> Value { Value::timestamp(value, TimeUnit::Second, zoned.then(|| "UTC".into())).unwrap() }
@@ -54,7 +54,7 @@ async fn spilled_sort_uses_session_order_and_extrema_reject_mixed_timestamp_vect
     assert_eq!(error.code.name, "rtdb.query-operators/incomparable-min-max-types");
     let from_type = format!("#xt/type {}", input_type.to_edn().unwrap());
     assert_eq!(error.message.as_deref(), Some(format!("Incomparable types in min/max aggregate: {from_type}").as_str()));
-    let json = serde_json::to_value(rtdb_value::diagnostics::JsonAnomaly::from(&error)).unwrap();
+    let json = serde_json::to_value(rtdb_storage_encoding::diagnostics::JsonAnomaly::from(&error)).unwrap();
     assert_eq!(json["data"]["from-type"], from_type);
 }
 

@@ -5,12 +5,13 @@ use std::sync::Arc;
 
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use bijection_effects::{Entropy, WallTime};
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Result},
-    instant_text::Instant,
     timestamp::Timestamp,
+}, rtdb_storage_encoding::{
+    instant_text::Instant,
     zone::ZoneId,
-};
+}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cancellation;

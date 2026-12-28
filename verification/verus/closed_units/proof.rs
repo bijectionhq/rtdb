@@ -6,10 +6,16 @@ extern crate self as rtdb_format_keys;
 extern crate self as rtdb_unit_store;
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../rust/crates/scalar/src/word_bits.rs"]
 pub mod word_bits;
 
-#[path = "../../../rust/crates/value/src/field.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/field.rs"]
 pub mod field;
 
 #[path = "../../../rust/crates/scalar/src/packed_bits.rs"]
@@ -36,7 +42,7 @@ mod line;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 pub mod coord {
-    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Version, WriterEpoch}};
+    pub use crate::{cut::{Cut, TimedCut}, database::DatabaseId, line::WriterEpoch, database::Version};
 }
 
 // What the listing of a ledger, its masking mark and the head of its retirement say together.

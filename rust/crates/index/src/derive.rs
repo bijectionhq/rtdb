@@ -7,7 +7,7 @@ mod derive_step;
 mod derive_w35_step;
 
 use rtdb_storage_encoding::index_key::KeyRange;
-use rtdb_value::{error::Result, id::TableRef};
+use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 
 use crate::{
     projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting, VersionId},

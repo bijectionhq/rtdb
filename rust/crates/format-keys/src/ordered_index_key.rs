@@ -3,14 +3,15 @@
 use std::borrow::Cow;
 
 use rtdb_storage_encoding::index_key::{append_scalar, split_ordered_field, split_wide_field};
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     decimal_text::DecimalValue,
-    error::{Anomaly, Result},
     logical::LogicalType,
     order::{DecimalCoeff, OrderKey, OwnedOrderKey, TotalF64},
-    timestamp::Timestamp,
     value::Value,
-};
+}, rtdb_value::{
+    error::{Anomaly, Result},
+    timestamp::Timestamp,
+}};
 
 /// The catalog kind of a SQL ordered declaration.
 pub const ORDERED_KIND: rtdb_schema_vocab::index_declaration::KindId = rtdb_schema_vocab::index_declaration::KindId::literal("ordered-index");
@@ -35,14 +36,14 @@ pub use family::Family;
 mod step;
 
 /// A primary key uses the same prefix-free scalar order as an ordered index.
-pub fn primary_key(columns: &[String], cells: &rtdb_value::ordered::StructFields<Value>) -> Result<rtdb_value::id::EntityId> {
+pub fn primary_key(columns: &[String], cells: &rtdb_storage_encoding::ordered::StructFields<Value>) -> Result<rtdb_storage_encoding::id::EntityId> {
     let mut key = Vec::new();
     for column in columns {
         let atom = cells.get(column).and_then(AtomRef::of).and_then(atom::primary_component)
             .ok_or_else(|| format_error(format!("Primary key column {column} requires a non-null ordered value")))?;
         KeyCodec::encode_atom(atom, &mut key);
     }
-    atom::primary_text(&key).map(rtdb_value::id::EntityId::String)
+    atom::primary_text(&key).map(rtdb_storage_encoding::id::EntityId::String)
         .ok_or_else(|| format_error("A primary key cannot be empty"))
 }
 
@@ -183,7 +184,7 @@ mod tests {
             ("c".into(), Value::Null),
         ].into();
         assert_eq!(primary_key(&["b".into(), "a".into()], &cells).unwrap(),
-            rtdb_value::id::EntityId::String("02000201".into()));
+            rtdb_storage_encoding::id::EntityId::String("02000201".into()));
         assert!(primary_key(&[], &cells).is_err());
         for column in ["c", "missing"] {
             assert!(primary_key(&["a".into(), column.into()], &cells).is_err());
@@ -311,7 +312,7 @@ mod tests {
 
     #[test]
     fn declared_families_require_agreement_and_the_same_instant_as_the_key() {
-        use rtdb_value::logical::{ScalarType as S, TimeUnit};
+        use rtdb_storage_encoding::logical::{ScalarType as S, TimeUnit};
         use LogicalType::{Null, Scalar};
         assert_eq!(family(&Null), None);
         assert_eq!(family(&LogicalType::from_legs([Null, Scalar(S::U8), Scalar(S::I64)])), Some(Family::Integer));

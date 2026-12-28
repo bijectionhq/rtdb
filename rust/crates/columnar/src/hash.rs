@@ -3,18 +3,18 @@ use std::{borrow::Cow, ops::Range};
 use arrow_array::{Array, StructArray};
 use arrow_buffer::{IntervalDayTime, IntervalMonthDayNano};
 use arrow_schema::{DataType, Field, Fields};
-use rtdb_value::{
-    decimal_arrow::{decimal_storage_precision, decimal_storage_scale}, decimal_text::DecimalValue, error::{Anomaly, Result},
+use {rtdb_storage_encoding::{
+    decimal_arrow::{decimal_storage_precision, decimal_storage_scale}, decimal_text::DecimalValue,
     gather::{Gather, gather}, logical::TimeUnit, uri::UriParts, value::Value,
-};
+}, rtdb_value::error::{Anomaly, Result}};
 
 use crate::{
     EXTENSION_NAME_KEY, ExtensionType, raw_cell::{Cells, Raw, coefficient}, read_value,
 };
-use rtdb_value::{column_type::{ColumnKind, IntervalUnit}, scalar_table::{carrier, column_unit}};
+use rtdb_storage_encoding::{column_type::{ColumnKind, IntervalUnit}, scalar_table::{carrier, column_unit}};
 
 use crate::hash_step::combine;
-use rtdb_value::murmur3::murmur3_32;
+use rtdb_scalar::murmur3::murmur3_32;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family;
@@ -67,7 +67,7 @@ fn hash_value_with(value: &Value, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) 
 }
 
 /// The vector hash of the JVM under one seed. A value has one hash, decoded or still in its columns: [`hash_raw`] hashes what
-/// has no members, and `rtdb_value::gather` folds each level of the tree.
+/// has no members, and `rtdb_storage_encoding::gather` folds each level of the tree.
 #[derive(Clone, Copy)]
 struct VectorHash { seed: u32, hash_bytes: fn(&[u8], u32) -> u32 }
 
@@ -131,7 +131,7 @@ impl<'a> SingleColumn<'a> {
                 None => return Ok(None),
             },
         };
-        let scale = rtdb_value::decimal_arrow::decimal_field_parameters(field)?.map_or(0, |parameters| parameters.scale);
+        let scale = rtdb_storage_encoding::decimal_arrow::decimal_field_parameters(field)?.map_or(0, |parameters| parameters.scale);
         let in_carrier = extension.is_some_and(|extension| ColumnKind::of(field.data_type()) == Some(carrier(extension)));
         if step::needs_decoding(extension.is_some(), in_carrier) { return Ok(None); }
         Ok(Cells::open(array)?.map(|cells| Self { cells, scale, uri: extension == Some(ExtensionType::Uri) }))
@@ -352,7 +352,7 @@ fn raw_interval(value: &Value) -> Result<RawCell<'_>> {
 pub fn decimal_double(value: &DecimalValue) -> Result<f64> {
     let width = step::coefficient_bytes(value.bit_width).ok_or_else(decimal_width)?;
     if value.unscaled.len() != width { return Err(decimal_width()); }
-    Ok(rtdb_value::decimal_float::decimal_bytes_to_f64(&value.unscaled, value.scale))
+    Ok(rtdb_storage_encoding::decimal_float::decimal_bytes_to_f64(&value.unscaled, value.scale))
 }
 
 /// The one hash of a single value, read from a column or decoded. `scale` is that of a decimal.

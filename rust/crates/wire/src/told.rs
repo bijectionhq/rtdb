@@ -9,4 +9,4 @@ pub mod cut;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod table;
 
-pub use rtdb_value::needed as field;
+pub use rtdb_storage_encoding::needed as field;

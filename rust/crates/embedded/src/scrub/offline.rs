@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use rtdb_value::ordered_hex::hex_bytes;
+use rtdb_storage_encoding::ordered_hex::hex_bytes;
 use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

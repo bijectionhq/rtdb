@@ -13,7 +13,7 @@ use execution::{
     eval_entity_sort_key,
 };
 use crate::collection_step;
-use rtdb_value::logical::{LogicalType, ScalarType};
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 use rtdb_value::error::{Anomaly, Result};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::kernel::{Kernel, RowFn};
@@ -35,10 +35,10 @@ fn classify_nth_source(ty: &LogicalType) -> collection_step::NthSourceTag<&Logic
         LogicalType::Null => collection_step::NthSourceTag::Null,
         LogicalType::Nothing => collection_step::NthSourceTag::Nothing,
         other => match unwrap_maybe(other) {
-            LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(_), element } => {
+            LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::FixedSizeList(_), element } => {
                 collection_step::NthSourceTag::FixedSizeList(element.as_ref())
             }
-            LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => {
+            LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List, element } => {
                 collection_step::NthSourceTag::List(element.as_ref())
             }
             _ => collection_step::NthSourceTag::Other,
@@ -142,7 +142,7 @@ fn set_result_type(args: &[LogicalType]) -> Result<LogicalType> {
         collection_step::SetElementRule::EmptyNothing => LogicalType::Nothing,
         collection_step::SetElementRule::JoinArgs => LogicalType::join_all(args),
     };
-    Ok(LogicalType::List { kind: rtdb_value::logical::ListKind::Set, element: Box::new(elem) })
+    Ok(LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::Set, element: Box::new(elem) })
 }
 
 fn series_nth_result_type(args: &[LogicalType]) -> Result<LogicalType> {

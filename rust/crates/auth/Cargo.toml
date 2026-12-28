@@ -13,9 +13,11 @@ verify = true
 oidc = ["dep:rtdb-outbound", "dep:jsonwebtoken", "dep:url"]
 # The cell-less authenticator, which only tests open: every serving node is placed in a cell.
 test-support = ["rtdb-trust/test-support", "oidc"]
-verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-trust/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-trust/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-scalar.workspace = true
+rtdb-storage-encoding.workspace = true
 bijection-effects.workspace = true
 rtdb-domain.workspace = true
 bytes.workspace = true

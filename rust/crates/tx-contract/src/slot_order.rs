@@ -9,7 +9,7 @@ mod slot_order_step;
 
 use std::cmp::Ordering;
 
-use {rtdb_value::lex, rtdb_domain::retry_identity::same_slot};
+use {rtdb_scalar::lex, rtdb_domain::retry_identity::same_slot};
 
 use super::identity::TxKey;
 

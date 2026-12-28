@@ -9,7 +9,12 @@ use rtdb_text_epochs::epochs::{PartitionLimit, PublishedStatistics};
 use rtdb_typed_model::{model::Defined, read::{self, AdapterOrigin, AdapterRow}};
 use rtdb_typed_engine::read::{RankedPageSource, VectorRouting};
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_storage_encoding::{coord::{TimedCut, Version}, id::Iid, index_key::{KeyRange, KeyRanges}}, rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
+use {
+    rtdb_storage_encoding::{coord::{TimedCut, Version}, id::Iid, index_key::{KeyRange, KeyRanges}},
+    rtdb_value::{error::Result, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_domain::scope::{ScopeFilter, RowAccess},
+};
 
 use crate::typed::{cells, derive::{RoutedDerivation, TypedDerivation}, placer::row_iid};
 use rtdb_fold_persisted::router_rows::committed_vector_routers;
@@ -105,7 +110,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
         let table = def.def.table.table_ref();
         let access = self.scope.access();
         let generation = self.generation(&table);
-        let admitted = |stored: &rtdb_value::ordered::StructFields<rtdb_value::value::Value>| {
+        let admitted = |stored: &rtdb_storage_encoding::ordered::StructFields<rtdb_storage_encoding::value::Value>| {
             let predates = rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored));
             step::is_admitted(predates, access.is_allowed())
         };

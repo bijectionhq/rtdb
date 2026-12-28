@@ -6,9 +6,10 @@
 //! Every value has one total order: `Null` first, then by variant, then by contents, with floats ordering signed
 //! zeros apart and all NaNs equal and last.
 
+use rtdb_value::model::charge as wire_charge;
 use rtdb_index::{direction::Direction, projection::RouterScheme};
 
-use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
 use rtdb_storage_encoding::row_key::row_key;
@@ -21,17 +22,14 @@ use rtdb_index::total::Overflow;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod charge;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod decimal_type;
-mod index_value;
+pub(crate) mod index_value;
+pub use index_value::IndexValue;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod model_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod model_w41_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod valid_time;
-
-pub use decimal_type::{decimal_digits, decimal_scale, DECIMAL_END, MAX_DECIMAL_PRECISION};
+pub use rtdb_value::valid_time;
+pub use rtdb_value::model::{ColumnType, F32, F64, FieldType, Value, decimal_digits, decimal_scale, DECIMAL_END, MAX_DECIMAL_PRECISION};
 pub(crate) use rtdb_domain::typed_tables::table_name;
 pub use rtdb_domain::typed_tables::{ID, MAX_NAME_BYTES, OWN, TableName, declared_identifier, is_application_schema, is_own_table, typed_table};
 pub use valid_time::ValidTime;
@@ -72,284 +70,6 @@ pub const COUNT: &str = "n";
 pub const VALID_FROM: &str = "_valid_from";
 pub const VALID_TO: &str = "_valid_to";
 
-macro_rules! total_float {
-    ($(#[$doc:meta])* $name:ident, $float:ty) => {
-        $(#[$doc])*
-        #[derive(Clone, Copy, Debug)]
-        #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-        pub struct $name(pub $float);
-
-        impl $name {
-            pub(crate) fn order_key(self) -> u64 {
-                rtdb_value::float_order::f64_key(f64::from(self.0))
-            }
-        }
-
-        // Human-readable records name identities. Binary history carries the
-        // physical sample, including the original NaN payload.
-        impl Serialize for $name {
-            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                if serializer.is_human_readable() {
-                    serializer.serialize_str(&format!("{:016x}", self.order_key()))
-                } else {
-                    self.0.serialize(serializer)
-                }
-            }
-        }
-
-        impl<'de> Deserialize<'de> for $name {
-            fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
-                if !decoder.is_human_readable() {
-                    return <$float>::deserialize(decoder).map(Self);
-                }
-                let text = String::deserialize(decoder)?;
-                if text.len() != 16 || !text.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
-                    return Err(serde::de::Error::custom("expected a 16-digit lowercase float key"));
-                }
-                let key = u64::from_str_radix(&text, 16).map_err(serde::de::Error::custom)?;
-                #[allow(clippy::cast_possible_truncation)]
-                let value = Self(rtdb_value::float_order::f64_from_key(key) as $float);
-                if value.order_key() != key {
-                    return Err(serde::de::Error::custom("invalid typed float order key"));
-                }
-                Ok(value)
-            }
-        }
-
-        impl PartialEq for $name {
-            fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
-        }
-
-        impl Eq for $name {}
-
-        impl std::hash::Hash for $name {
-            fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-                std::hash::Hash::hash(&self.order_key(), state);
-            }
-        }
-
-        impl Ord for $name {
-            fn cmp(&self, other: &Self) -> Ordering {
-                // Widening f32 preserves finite order and signed zero. NaN payloads do not participate.
-                self.order_key().cmp(&other.order_key())
-            }
-        }
-
-        impl PartialOrd for $name {
-            fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
-        }
-    };
-}
-
-total_float!(
-    /// An f64 under the total order.
-    F64,
-    f64
-);
-
-total_float!(
-    /// An f32 vector component under the total order.
-    F32,
-    f32
-);
-
-impl F64 {
-    pub fn get(self) -> f64 { self.0 }
-
-    /// The bits of the number, which a stored value keeps.
-    pub fn bits(self) -> u64 { self.0.to_bits() }
-
-    pub fn of_bits(bits: u64) -> Self { Self(f64::from_bits(bits)) }
-}
-
-impl F32 {
-    /// The bits of the number, which a stored value keeps.
-    pub fn bits(self) -> u32 { self.0.to_bits() }
-
-    pub fn of_bits(bits: u32) -> Self { Self(f32::from_bits(bits)) }
-}
-
-/// The numbers of a vector, without the order that [`F32`] gives them.
-fn plain_components(components: &[F32]) -> std::borrow::Cow<'_, [f32]> {
-    components.iter().map(|component| component.0).collect()
-}
-
-impl From<F32> for f32 {
-    fn from(value: F32) -> Self { value.0 }
-}
-
-#[cfg(test)]
-mod float_tests {
-    use super::*;
-    use std::hash::{BuildHasherDefault, DefaultHasher};
-
-    #[test]
-    fn persisted_keys_reflect_order_and_binary_samples_keep_payloads() {
-        let samples = [f64::NEG_INFINITY, -0.0, 0.0, f64::from_bits(1), f64::INFINITY, f64::NAN,
-            f64::from_bits(0xfff0_0000_0000_0001)];
-        for x in samples.map(F64) {
-            let encoded = serde_json::to_string(&x).unwrap();
-            assert_eq!(serde_json::from_str::<F64>(&encoded).unwrap(), x);
-            let physical = bincode::serialize(&x).unwrap();
-            assert_eq!(bincode::deserialize::<F64>(&physical).unwrap().0.to_bits(), x.0.to_bits());
-            for y in samples.map(F64) {
-                assert_eq!(x.cmp(&y), encoded.cmp(&serde_json::to_string(&y).unwrap()));
-            }
-        }
-        assert!(serde_json::from_str::<F64>("0").is_err());
-        assert!(serde_json::from_str::<F64>(r#""0000000000000000""#).is_err());
-        assert!(serde_json::from_str::<F64>(r#""FFFFFFFFFFFFFFFF""#).is_err());
-        assert!(serde_json::from_str::<F64>("null").is_err());
-        assert!(serde_json::from_value::<F32>(serde_json::to_value(F64(1.0 + f64::EPSILON)).unwrap()).is_err());
-    }
-
-    #[test]
-    fn typed_floats_use_value_order_and_hash_equal_nans_together() {
-        let hashes = BuildHasherDefault::<DefaultHasher>::default();
-        let values = [f64::NEG_INFINITY, -1.0, -0.0, 0.0, 1.0, f64::INFINITY, f64::NAN,
-            f64::from_bits(0xfff0_0000_0000_0001), f64::from_bits(0x7ff8_0000_0000_1234)];
-        for left in values.map(F64) {
-            for right in values.map(F64) {
-                assert_eq!(left.cmp(&right), rtdb_value::float_order::cmp_f64(left.0, right.0));
-                assert_eq!(left == right, left.cmp(&right).is_eq());
-                if left == right {
-                    assert_eq!(hashes.hash_one(left), hashes.hash_one(right));
-                }
-            }
-        }
-
-        let values = [f32::NEG_INFINITY, -1.0, -0.0, 0.0, 1.0, f32::INFINITY, f32::NAN,
-            f32::from_bits(0xff80_0001), f32::from_bits(0x7fc0_1234)];
-        for left in values.map(F32) {
-            for right in values.map(F32) {
-                assert_eq!(left.cmp(&right), rtdb_value::float_order::cmp_f64(f64::from(left.0), f64::from(right.0)));
-                assert_eq!(left == right, left.cmp(&right).is_eq());
-                if left == right {
-                    assert_eq!(hashes.hash_one(left), hashes.hash_one(right));
-                }
-            }
-        }
-        assert!(F64(-0.0) < F64(0.0));
-        assert!(F32(-0.0) < F32(0.0));
-        assert!(F64(f64::INFINITY) < F64(f64::NAN));
-        assert!(F32(f32::INFINITY) < F32(f32::NAN));
-    }
-}
-
-/// One typed value.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
-pub enum Value {
-    Null,
-    Bool(bool),
-    Int64(i64),
-    Float64(F64),
-    Utf8(String),
-    Binary(Vec<u8>),
-    /// Microseconds since the Unix epoch, UTC.
-    Timestamp(i64),
-    /// A reference to a row's `_id`.
-    Id(Vec<u8>),
-    Vector(Vec<F32>),
-    /// A WGS84 point, longitude then latitude in degrees.
-    Point { lon: F64, lat: F64 },
-    List(Vec<Value>),
-    Struct(BTreeMap<String, Value>),
-    Decimal { scale: u8, unscaled: i128 },
-    /// A WGS84 XY geometry of any kind as its canonical WKB ([`canonical_geometry`]).
-    Geometry(Vec<u8>),
-}
-
-impl Value {
-    /// The one form of this value in the native typed profile: every NaN is one NaN, and the two zeros stay two values.
-    /// SQL has another profile, where the zeros are one number (`rtdb_value::order::OrderKey::same_sql_group`).
-    pub fn canonical(mut self) -> Self {
-        self.normalize_floats();
-        self
-    }
-
-    fn normalize_floats(&mut self) {
-        match self {
-            Self::Float64(value) => normalize_f64(value),
-            Self::Point { lon, lat } => { normalize_f64(lon); normalize_f64(lat); }
-            Self::Vector(values) => normalize_f32s(values),
-            Self::List(values) => values.iter_mut().for_each(Self::normalize_floats),
-            Self::Struct(fields) => fields.values_mut().for_each(Self::normalize_floats),
-            _ => {}
-        }
-    }
-
-    pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
-
-    pub fn decimal(unscaled: i128, scale: u32) -> Option<Self> {
-        decimal_scale(unscaled, scale).map(|scale| Self::Decimal { scale, unscaled })
-    }
-
-    /// The bytes this value holds in memory beyond its own slot, as a clone of it allocates them.
-    pub fn heap_bytes(&self) -> usize {
-        match self {
-            Self::Null | Self::Bool(_) | Self::Int64(_) | Self::Float64(_) | Self::Timestamp(_) | Self::Point { .. }
-            | Self::Decimal { .. } => 0,
-            Self::Utf8(text) => text.len(),
-            Self::Binary(bytes) | Self::Id(bytes) | Self::Geometry(bytes) => bytes.len(),
-            Self::Vector(items) => items.len().saturating_mul(size_of::<F32>()),
-            Self::List(items) => items.iter().fold(0, |bytes, item| bytes.saturating_add(item.held_bytes())),
-            Self::Struct(fields) => crate::workspace::fields_bytes(fields),
-        }
-    }
-
-    /// The bytes this value holds in memory, its own slot included. [`Self::charged_bytes`] measures an envelope instead.
-    pub fn held_bytes(&self) -> usize { size_of::<Self>().saturating_add(self.heap_bytes()) }
-
-    /// The value bytes a submit's envelope charges for this value: its payload at its fixed width, a struct's field
-    /// names with their values, and nothing for `Null`.
-    pub fn charged_bytes(&self) -> usize {
-        if let Some(fixed) = self.fixed_charged_bytes() {
-            return fixed;
-        }
-        match self {
-            Self::Utf8(text) => text.len(),
-            Self::Binary(bytes) | Self::Id(bytes) | Self::Geometry(bytes) => bytes.len(),
-            Self::Vector(items) => charge::vector(items.len()),
-            Self::List(items) => items.iter().fold(0, |bytes, item| charge::plus(bytes, item.charged_bytes())),
-            Self::Struct(fields) => fields.iter()
-                .fold(0, |bytes, (name, value)| charge::named(bytes, name.len(), value.charged_bytes())),
-            _ => 0,
-        }
-    }
-
-    fn fixed_charged_bytes(&self) -> Option<usize> {
-        match self {
-            Self::Null => Some(0),
-            Self::Bool(_) => Some(charge::BOOL),
-            Self::Int64(_) | Self::Float64(_) | Self::Timestamp(_) => Some(charge::WORD),
-            Self::Point { .. } => Some(charge::POINT),
-            Self::Decimal { .. } => Some(charge::DECIMAL),
-            _ => None,
-        }
-    }
-}
-
-/// The type of a declared column.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub enum ColumnType {
-    Bool,
-    Int64,
-    Float64,
-    Utf8,
-    Binary,
-    Timestamp,
-    Id,
-    Vector { dims: u16 },
-    Point,
-    List(Box<ColumnType>),
-    Struct(Vec<FieldType>),
-    Decimal { precision: u8, scale: u8 },
-    /// One WGS84 XY geometry of any kind: points, lines, polygons with holes, their collections or empty.
-    Geometry,
-}
-
 /// The longest stored geometry, in WKB bytes.
 pub const MAX_GEOMETRY_BYTES: usize = 1 << 20;
 
@@ -363,34 +83,62 @@ pub fn canonical_geometry(wkb: &[u8]) -> bool {
 /// What the components of a stored vector say of its direction.
 pub fn direction(vector: &[F32]) -> Direction { rtdb_index::router::direction_of(vector.iter().map(|component| component.0)) }
 
-/// One field of a struct column.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub struct FieldType {
-    pub name: String,
-    pub ty: ColumnType,
-    pub nullable: bool,
+/// The numbers of a vector, without the order that [`F32`] gives them.
+fn plain_components(components: &[F32]) -> std::borrow::Cow<'_, [f32]> {
+    components.iter().map(|component| component.0).collect()
 }
 
-impl ColumnType {
-    pub fn decimal(precision: u32, scale: u32) -> Option<Self> {
-        decimal_digits(precision, scale).map(|(precision, scale)| Self::Decimal { precision, scale })
-    }
+/// Column admission and index eligibility in a typed table.
+pub trait ColumnRules {
+    fn admits(&self, value: &Value) -> bool;
+    fn holds(&self, value: &Value) -> bool;
+    fn ordered(&self) -> bool;
+    fn valid(&self) -> bool;
+}
 
-    fn admits_decimal(&self, unscaled: i128, scale: u8) -> bool {
-        let Self::Decimal { precision, scale: declared } = *self else { return false };
-        scale == declared && self.valid() && unscaled.unsigned_abs() < 10u128.pow(u32::from(precision))
-    }
-
+impl ColumnRules for ColumnType {
     /// Whether a non-null `value` has this type, its geometries are valid and its vectors finite: what a write needs.
-    pub fn admits(&self, value: &Value) -> bool {
+    fn admits(&self, value: &Value) -> bool {
         self.fits(value, canonical_geometry, |vector| !matches!(direction(vector), Direction::NotFinite))
     }
 
     /// Whether a non-null `value` that a row holds has this type. A geometry is taken as its bytes, and a vector as its
     /// components: whoever carries a row on does not judge them again, or one that was admitted by an earlier rule would stop
     /// it for good.
-    pub fn holds(&self, value: &Value) -> bool { self.fits(value, |_| true, |_| true) }
+    fn holds(&self, value: &Value) -> bool { self.fits(value, |_| true, |_| true) }
+
+    /// Whether an index can order, range and compare this type.
+    fn ordered(&self) -> bool {
+        crate::query::names::keyed(crate::filter::kind::Kind::of_type(self))
+    }
+
+    /// Whether this type can be declared, including all nested fields.
+    fn valid(&self) -> bool {
+        match self {
+            Self::Vector { dims } => model_step::vector_dims_valid(*dims, MAX_VECTOR_DIMS),
+            Self::Decimal { precision, scale } => decimal_digits(u32::from(*precision), u32::from(*scale)).is_some(),
+            Self::List(item) => item.valid(),
+            Self::Struct(fields) => Self::valid_struct_fields(fields),
+            _ => true,
+        }
+    }
+}
+
+trait ColumnFit {
+    fn admits_decimal(&self, unscaled: i128, scale: u8) -> bool;
+    fn fits_scalar(&self, value: &Value) -> bool;
+    fn fits_struct(fields: &[FieldType], values: &BTreeMap<String, Value>, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool;
+    fn fits_struct_field(field: &FieldType, entry: Option<&Value>, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool;
+    fn fits_compound(&self, value: &Value, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool;
+    fn fits(&self, value: &Value, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool;
+    fn valid_struct_fields(fields: &[FieldType]) -> bool;
+}
+
+impl ColumnFit for ColumnType {
+    fn admits_decimal(&self, unscaled: i128, scale: u8) -> bool {
+        let Self::Decimal { precision, scale: declared } = *self else { return false };
+        scale == declared && self.valid() && unscaled.unsigned_abs() < 10u128.pow(u32::from(precision))
+    }
 
     fn fits_scalar(&self, value: &Value) -> bool {
         matches!(
@@ -441,26 +189,10 @@ impl ColumnType {
         }
     }
 
-    /// Whether an index can order, range and compare this type.
-    pub fn ordered(&self) -> bool {
-        crate::query::names::keyed(crate::filter::kind::Kind::of_type(self))
-    }
-
     fn valid_struct_fields(fields: &[FieldType]) -> bool {
         !fields.is_empty()
             && fields.iter().map(|field| &field.name).collect::<BTreeSet<_>>().len() == fields.len()
             && fields.iter().all(|field| declared_identifier(&field.name) && field.ty.valid())
-    }
-
-    /// Whether this type can be declared, including all nested fields.
-    pub fn valid(&self) -> bool {
-        match self {
-            Self::Vector { dims } => model_step::vector_dims_valid(*dims, MAX_VECTOR_DIMS),
-            Self::Decimal { precision, scale } => decimal_digits(u32::from(*precision), u32::from(*scale)).is_some(),
-            Self::List(item) => item.valid(),
-            Self::Struct(fields) => Self::valid_struct_fields(fields),
-            _ => true,
-        }
     }
 }
 
@@ -1083,14 +815,6 @@ impl Defined {
     }
 }
 
-impl ValidTime {
-    pub const ALWAYS: Self = Self { from: i64::MIN, to: None };
-}
-
-impl Default for ValidTime {
-    fn default() -> Self { Self::ALWAYS }
-}
-
 /// Ordered primary key. The first field determines the partition and the remaining
 /// fields form a self-delimiting suffix within it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1182,8 +906,8 @@ impl Row {
     /// The key and value bytes a submit's envelope charges each time a put names this row (`AppendEnvelope`): its
     /// storage key, its units, its valid time and expiry, and every column's name and value.
     pub fn charged_bytes(&self) -> usize {
-        let units = self.units.iter().fold(0, |bytes, unit| charge::plus(bytes, unit.len()));
-        let columns = self.columns.iter().fold(0, |bytes, (name, value)| charge::named(bytes, name.len(), value.charged_bytes()));
+        let units = self.units.iter().fold(0, |bytes, unit| wire_charge::plus(bytes, unit.len()));
+        let columns = self.columns.iter().fold(0, |bytes, (name, value)| wire_charge::named(bytes, name.len(), value.charged_bytes()));
         charge::row(charge::prefix(&self.key.prefix), self.key.suffix.len(), units, self.expires.is_some(), columns)
     }
 
@@ -1224,16 +948,6 @@ impl Row {
             self.check_row_column(column, &def.table)?;
         }
         Ok(())
-    }
-}
-
-fn normalize_f64(value: &mut F64) {
-    if value.0.is_nan() { value.0 = f64::NAN; }
-}
-
-fn normalize_f32s(values: &mut [F32]) {
-    for value in values {
-        if value.0.is_nan() { value.0 = f32::NAN; }
     }
 }
 

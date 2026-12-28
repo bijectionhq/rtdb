@@ -1,4 +1,4 @@
-use crate::line::Version;
+use crate::database::Version;
 use crate::router_rules::{
     activated, activation, before_deadline, behind, cells_with, entered, found, hits, retired, significand, tainted,
     RouterGenerationState,

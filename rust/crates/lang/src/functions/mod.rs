@@ -19,10 +19,7 @@ pub mod string;
 pub mod temporal;
 pub mod volatile_effects;
 
-use rtdb_value::{
-    error::{Anomaly, Result},
-    logical::{LogicalType, ScalarType},
-};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::{LogicalType, ScalarType}};
 
 use crate::catalog::{
     FunctionDef, Nameable, Params, ResultRule, TableFnDef, TableFnId, TypePattern, WindowDef,

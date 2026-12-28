@@ -8,7 +8,7 @@ use std::{future::Future, pin::Pin, sync::Arc, sync::atomic::{AtomicU8, Ordering
 use rtdb_columnar::{BatchWork, JoinPositions, ProbeRuns};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_plan::{BinaryOp, Expr, JoinKind, extends_side};
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, period_relation::{Period, contains_point}, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, period_relation::{Period, contains_point}, value::Value}, rtdb_value::error::Result};
 
 use {
     crate::expressions::{ArrowPredicate, ArrowPredicateAdmission},
@@ -961,7 +961,7 @@ impl Spec {
     ) -> Result<ControlFlow<bool>> {
         if member {
             let current = std::mem::replace(some_pair, Ok(Some(false)));
-            *some_pair = rtdb_value::truth::joined(false, current, || rtdb_lang::of_a_row(accepted.map(Some)))?;
+            *some_pair = rtdb_scalar::truth::joined(false, current, || rtdb_lang::of_a_row(accepted.map(Some)))?;
             if matches!(some_pair, Ok(Some(true))) { return Ok(ControlFlow::Break(true)); }
         } else if accepted? {
             *matched = true;
@@ -1087,7 +1087,7 @@ impl Spec {
         let right = match cached { Some(value) => Cow::Borrowed(value), None => Cow::Owned(self.cell(right, probe_row, 1)?) };
         let (left, right) = if build_first { (&left, right.as_ref()) } else { (right.as_ref(), &left) };
         let absent = |value: &Value| matches!(value, Value::Null | Value::Undefined);
-        if let Some(decided) = rtdb_value::truth::absent_equality(self.hash.equality(), absent(left), absent(right)) { return Ok(decided); }
+        if let Some(decided) = rtdb_scalar::truth::absent_equality(self.hash.equality(), absent(left), absent(right)) { return Ok(decided); }
         let equal = rtdb_lang::sql_eq_in_timezone(left, right, self.work.timezone(), equality)?;
         equality.reset()?;
         Ok(equal)
@@ -1110,7 +1110,7 @@ impl Spec {
                 Some(typed) => typed,
                 None => self.residual_key_fallback(left, build_row, right, probe_row, probe_key.and_then(|k| k.cached(index)), build_first, equality)?,
             };
-            keys = rtdb_value::truth::and(keys, equal);
+            keys = rtdb_scalar::truth::and(keys, equal);
             if keys == Some(false) { break; }
         }
         Ok(keys)
@@ -1324,7 +1324,7 @@ impl Spec {
         let mut equal = Some(true);
         for (index, build_first) in self.order.iter().enumerate() {
             let (left, right) = if *build_first { (build, probe) } else { (probe, build) };
-            equal = rtdb_value::truth::and(equal, left.equal_at(right, index, self.hash.equality(), self.work.as_ref(), equality)?);
+            equal = rtdb_scalar::truth::and(equal, left.equal_at(right, index, self.hash.equality(), self.work.as_ref(), equality)?);
             if equal == Some(false) {
                 break;
             }

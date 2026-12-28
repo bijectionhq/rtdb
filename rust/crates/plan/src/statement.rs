@@ -1,6 +1,6 @@
 use crate::{ColumnId, Expr, QualifiedTable, Relation, Schema, TemporalFilter};
 use crate::statement_step::{Charge, query_width, retain};
-use rtdb_value::{logical::LogicalType, value::Value};
+use rtdb_storage_encoding::{logical::LogicalType, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

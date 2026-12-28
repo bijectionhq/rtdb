@@ -6,7 +6,7 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{byte_reader::Reader, error::{Anomaly, Result}};
+use {rtdb_storage_encoding::byte_reader::Reader, rtdb_value::error::{Anomaly, Result}};
 
 /// Maximum nesting depth permitted by the Transit wire codec.
 pub const MAX_DEPTH: usize = 128;
@@ -419,9 +419,9 @@ fn json_wire(value: &TransitValue, key: bool, depth: usize) -> Result<serde_json
                         .into(),
                 )
             } else if key {
-                Json::String(format!("~d{}", rtdb_value::float_text::java_f32_text(*value)))
+                Json::String(format!("~d{}", rtdb_scalar::float_text::java_f32_text(*value)))
             } else {
-                serde_json::from_str(&rtdb_value::float_text::java_f32_text(*value)).map_err(invalid)?
+                serde_json::from_str(&rtdb_scalar::float_text::java_f32_text(*value)).map_err(invalid)?
             }
         }
         TransitValue::String(value) => {

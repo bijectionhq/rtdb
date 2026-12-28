@@ -449,7 +449,7 @@ mod tests {
         for value in [0, 1, 9, 10, 15, 16, 255, 1 << 40, u64::MAX] {
             let mut text = Vec::new();
             push_counted(&mut text, value);
-            assert_eq!(text, rtdb_value::ordered_hex::lex_hex(value).into_bytes());
+            assert_eq!(text, rtdb_storage_encoding::ordered_hex::lex_hex(value).into_bytes());
             assert_eq!(read_counted(&text, 0), Some((value, text.len())));
             let mut text = Vec::new();
             push_numeral(&mut text, value, false);

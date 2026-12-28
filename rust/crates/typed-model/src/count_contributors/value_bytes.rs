@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use rtdb_value::{big_endian, float_bits};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::{lex, signed_bytes, text_order::{texts_are_ordered, texts_compare_by_their_bytes}};
+use {rtdb_scalar::lex, rtdb_scalar::{signed_bytes, text_order::{texts_are_ordered, texts_compare_by_their_bytes}}};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{prelude::*, std_specs::btree::*, utf8::{encode_utf8, encode_utf8_decode_utf8}};
 

@@ -4,7 +4,7 @@ use arrow_schema::{DataType, SchemaRef};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{FundedBatch, from_field};
 use rtdb_format::{batch::{compacted_event_schema, copy_compaction_batch}, event::{EncodedEvent, EventPositionLayout}};
-use rtdb_value::{calendar::CivilDate, error::Result, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields};
+use {rtdb_storage_encoding::{calendar::CivilDate, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields}, rtdb_value::error::Result};
 
 use crate::CompactionJob;
 use super::input_io::InputSegment;

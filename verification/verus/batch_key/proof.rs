@@ -2,13 +2,15 @@
 
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 
 #[path = "../../../rust/crates/fold-core/src/temporal/time_map/batch_key.rs"]
 mod batch_key;
 
-#[path = "../../../rust/crates/value/src/id/table.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/table.rs"]
 mod table;
 
 mod id {

@@ -81,8 +81,8 @@ pub(crate) fn invalid(error: impl std::fmt::Display) -> Anomaly {
 }
 
 /// The refusal of a period or a duration text on the PostgreSQL wire.
-pub(crate) fn iso_refused(refusal: rtdb_value::temporal_text::iso_interval::IsoRefusal) -> Anomaly {
-    use rtdb_value::temporal_text::iso_interval::IsoRefusal;
+pub(crate) fn iso_refused(refusal: rtdb_storage_encoding::temporal_text::iso_interval::IsoRefusal) -> Anomaly {
+    use rtdb_storage_encoding::temporal_text::iso_interval::IsoRefusal;
     match refusal {
         IsoRefusal::Malformed(message) => invalid(message),
         IsoRefusal::MicrosecondOverflow => temporal_overflow(refusal.to_string()),

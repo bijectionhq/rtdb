@@ -5,7 +5,7 @@
 use std::cmp::Ordering;
 
 use rtdb_storage_encoding::algebra::heap;
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 
 #[cfg(verus_keep_ghost)]
 use vstd::{multiset::Multiset, prelude::*};

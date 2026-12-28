@@ -36,16 +36,17 @@ use timeline::Contribution;
 use std::collections::BTreeMap;
 
 use rtdb_schema_vocab::SystemColumn;
-use rtdb_value::canonical_size::{document_bytes, value_bytes};
+use rtdb_storage_encoding::canonical_size::{document_bytes, value_bytes};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Result},
+    timestamp::Timestamp,
+}, rtdb_storage_encoding::{
     id::{EntityId, TableRef},
     ordered::StructFields,
-    timestamp::Timestamp,
     value::Value,
-};
+}};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

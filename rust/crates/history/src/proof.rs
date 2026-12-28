@@ -2,7 +2,7 @@
 //! Each field is a big-endian byte count followed by exactly that many bytes.
 //! Readers borrow the input and bound the field count before allocating.
 
-use rtdb_value::proto_field::{has, put_bytes, put_number, take_bytes, take_number};
+use rtdb_storage_encoding::proto_field::{has, put_bytes, put_number, take_bytes, take_number};
 
 #[path = "proof_w45_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

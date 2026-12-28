@@ -19,7 +19,7 @@ use rtdb_log::segment_log::{RecordRoom, record_excess};
 use rtdb_text_epochs::epochs::SourceDeltas;
 use rtdb_typed_model::model::TableName;
 use rtdb_storage_encoding::schema::Framed;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 
 use crate::{
     index_derive::{self, UncountedRows}, record_effect::Effect, typed::derive::{self as typed_derive, RowHistories, TextPublication},
@@ -296,13 +296,14 @@ mod tests {
         model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value},
     };
     use rtdb_storage_encoding::{coord::{Cut, SpaceId, TimedCut}, id::Iid, position::{TransactionKey, TxId}, schema::Schema};
-    use rtdb_value::{
+    use {rtdb_storage_encoding::{
         id::TableRef,
         ordered::StructFields,
+        value::Value as Stored,
+}, rtdb_value::{
         time::Interval,
         timestamp::Timestamp,
-        value::Value as Stored,
-    };
+}};
 
     use super::*;
     use crate::typed::{cells, derive::TextIndexes};

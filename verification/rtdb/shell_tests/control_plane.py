@@ -1281,7 +1281,7 @@ class ControlPlaneShellTests(ShellCase):
              "FounderEditOutcome::Lowered => FounderOutcome::BoundLowered,",
              ("FounderEditOutcome::Lowered => FounderOutcome::Accepted(self.authority.clone()),",)),
             ("An operator raise keeps the exact client stamp and retry key under the Control principal",
-             "key: rtdb_value::ordered_hex::hex_bytes(&retry_key),",
+             "key: rtdb_storage_encoding::ordered_hex::hex_bytes(&retry_key),",
              ("key: Uuid::new_v4().to_string(),",)),
             ("Control reopens each authenticated CAS predecessor and refuses rollback or equivocation",
              "current.entry_revision().get(), &current == previous,", ("current.entry_revision().get(), true,",)),

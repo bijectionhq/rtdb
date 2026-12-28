@@ -1387,7 +1387,7 @@ fn an_operators_drop_names_the_quarantine_that_stands_and_a_repetition_names_wha
         assert_eq!(refused.code, rtdb_cell_registers::errors::DROP_QUARANTINE);
         let told = refused.message.unwrap();
         assert!(told.contains("read_quarantine") && told.contains("quarantine_digest"), "{told}");
-        assert!(!told.contains(&rtdb_value::ordered_hex::hex_bytes(&[9; 32])), "the operator reads the digest, and the refusal does not hand it over");
+        assert!(!told.contains(&rtdb_storage_encoding::ordered_hex::hex_bytes(&[9; 32])), "the operator reads the digest, and the refusal does not hand it over");
     }
     assert_eq!(DropScope::ordered(db, &serving, Some([9; 32])).unwrap_err().code, rtdb_cell_registers::errors::DROP_QUARANTINE);
     for named in [None, Some([9; 32])] {

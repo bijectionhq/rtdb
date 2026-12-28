@@ -8,7 +8,12 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ColumnReader;
 use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn, encoded_units}};
 use rtdb_domain::typed_tables::{ID, is_units, unit_columns};
-use {rtdb_storage_encoding::{time::EventOp, key_id::{KeyId, UNITS, attached}}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value}, rtdb_reclaim::unit_evidence::{Evidence, Met, evidence, settles}};
+use {
+    rtdb_storage_encoding::{time::EventOp, key_id::{KeyId, UNITS, attached}},
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::{id::TableRef, value::Value},
+    rtdb_reclaim::unit_evidence::{Evidence, Met, evidence, settles},
+};
 use rtdb_unit_store::unit_store::UnitStore;
 
 use super::{CatalogTrie, proto::publication, unit_set::{UnitSet, fingerprint, read_unit_set}};
@@ -269,7 +274,7 @@ mod tests {
     fn a_segment_unit_filter_collects_units_from_every_written_version() {
         use rtdb_format::{batch::build_event_batch, event::{DeleteUnits, StoredEvent, StoredOperation}};
         use rtdb_storage_encoding::id::Iid;
-        use rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp};
+        use {rtdb_storage_encoding::ordered::StructFields, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
         let event = |time, operation| StoredEvent {
             iid: Iid([1; 16]), system_from: Timestamp(time), operation, valid_time: Interval::ALL,
@@ -305,7 +310,7 @@ mod tests {
     fn a_put_with_damaged_units_is_refused_by_each_reader_of_its_file() {
         use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}};
         use rtdb_storage_encoding::id::Iid;
-        use rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp};
+        use {rtdb_storage_encoding::ordered::StructFields, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
         let memory = MemoryBudget::new(1 << 20);
         let page = |column: &str, cell: Value| {

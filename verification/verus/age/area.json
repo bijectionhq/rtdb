@@ -8,21 +8,21 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::age::age": "rust/crates/value/src/calendar/age.rs"
+    "proof::age::age": "rust/crates/storage-encoding/src/calendar/age.rs"
   },
   "controls": {
     "a_month_counts_on_its_day_alone": {
       "defect": "The month counts on its day before its clock is reached.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/age.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/age.rs",
           "find": "if months > 0 && (end_day < start_day || end_day == start_day && clock < 0) {",
           "replace": "if months > 0 && end_day < start_day {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/age.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/age.rs",
           "function": "age",
           "category": "postcondition not satisfied"
         }
@@ -32,14 +32,14 @@
       "defect": "A start on the 31st is moved to a day that a shorter month does not have.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/age.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/age.rs",
           "find": "let landing = if start_day <= month_before { start_day } else { month_before };",
           "replace": "let landing = start_day;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/age.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/age.rs",
           "function": "age",
           "category": "postcondition not satisfied"
         }
@@ -49,14 +49,14 @@
       "defect": "The nanoseconds of an age that runs backwards lead forwards.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/age.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/age.rs",
           "find": "} else if !forward && clock > 0 {",
           "replace": "} else if !forward && clock > 1_000_000_000 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/age.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/age.rs",
           "function": "age",
           "category": "postcondition not satisfied"
         }

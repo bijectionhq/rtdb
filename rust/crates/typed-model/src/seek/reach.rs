@@ -17,9 +17,9 @@ use crate::key_span::{apart, bytes};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::big_endian;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use {rtdb_storage_encoding::index_key::{below_successor, extends, extension_is_not_before, ordered_spec, split_extends, words_split}, rtdb_value::signed_word::{signed_spec, signed_words}};
+use {rtdb_storage_encoding::index_key::{below_successor, extends, extension_is_not_before, ordered_spec, split_extends, words_split}, rtdb_storage_encoding::signed_word::{signed_spec, signed_words}};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_storage_encoding::row_key::row_key_spec;
 #[cfg(all(verus_keep_ghost, typed_area))]

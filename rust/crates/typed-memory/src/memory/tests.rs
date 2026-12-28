@@ -7741,7 +7741,7 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
 
 mod table_versions {
     use super::*;
-    use {rtdb_value::id::TableRef, rtdb_domain::table_versions::{ObservedVersions, TableExpectation, VersionChange, VersionExpectation, VersionMask, VersionRefusal}};
+    use {rtdb_storage_encoding::id::TableRef, rtdb_domain::table_versions::{ObservedVersions, TableExpectation, VersionChange, VersionExpectation, VersionMask, VersionRefusal}};
 
     #[test]
     fn purge_excludes_remote_unaffected_and_previously_masked_events() {

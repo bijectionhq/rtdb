@@ -13,7 +13,7 @@ use std::cmp::Ordering;
 
 use rtdb_format::key_bound::is_point;
 #[cfg(verus_keep_ghost)]
-use {rtdb_storage_encoding::index_key::{ends_above, words_split}, rtdb_value::lex};
+use {rtdb_storage_encoding::index_key::{ends_above, words_split}, rtdb_scalar::lex};
 use rtdb_storage_encoding::{algebra::cut, id::Iid, index_key::KeySpan};
 use rtdb_value::{big_endian, lex_native};
 #[cfg(verus_keep_ghost)]

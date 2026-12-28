@@ -12,7 +12,7 @@ use rtdb_index::section::{Sign, SignedEntry, WideSummary};
 use rtdb_typed_model::{
     checkpoint::Catalog, instant::{Op, Reduction, Sample},
 };
-use {rtdb_value::id::TableRef, rtdb_domain::table_versions::TableVersions};
+use {rtdb_storage_encoding::id::TableRef, rtdb_domain::table_versions::TableVersions};
 use serde::{Serialize, de::DeserializeOwned};
 
 use super::{*, stats::StatsStep};

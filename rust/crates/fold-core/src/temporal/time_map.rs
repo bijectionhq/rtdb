@@ -3,7 +3,7 @@
 
 use rtdb_storage_encoding::id::{Iid, Place};
 use rtdb_storage_encoding::id::RECEIPTS_TABLE;
-use rtdb_value::{id::{EntityId, TableRef}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp};
+use {rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields}, rtdb_value::timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 pub use super::table_class::SCHEMA;

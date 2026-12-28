@@ -5,7 +5,7 @@
 
 use crate::error::public;
 use super::{Anomaly, HEAD_MOVED, SUSPENDED, reading};
-use crate::{ordered_hex::{hex_bytes, parse_hex_bytes}, text_lookup};
+use rtdb_scalar::{ordered_hex::{hex_bytes, parse_hex_bytes}, text_lookup};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

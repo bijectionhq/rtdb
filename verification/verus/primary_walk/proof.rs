@@ -5,6 +5,8 @@ extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 extern crate self as rtdb_format;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 
@@ -22,7 +24,7 @@ pub mod float_bits;
 #[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 pub mod scalar_order;
 
-#[path = "../../../rust/crates/value/src/flat_truth.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/flat_truth.rs"]
 pub mod flat_truth;
 
 #[path = "../../../rust/crates/storage-encoding/src/index_key/bound.rs"]

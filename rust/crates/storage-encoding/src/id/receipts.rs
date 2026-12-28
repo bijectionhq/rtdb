@@ -1,6 +1,6 @@
 //! The table retained across a restore.
 
-use rtdb_value::id::TableRef;
+use crate::id::TableRef;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

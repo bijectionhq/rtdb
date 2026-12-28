@@ -22,8 +22,8 @@ rtdb-format.workspace = true
 rtdb-ipc.workspace = true
 rtdb-observe.workspace = true
 rtdb-unit-store.workspace = true
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true

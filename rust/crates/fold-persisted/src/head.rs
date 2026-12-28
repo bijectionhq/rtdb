@@ -5,9 +5,11 @@ use rtdb_format::trie::TrieConfig;
 use rtdb_typed_model::bound;
 use {
     rtdb_storage_encoding::{coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
     rtdb_keys::lineage::LineageKeys,
-    rtdb_storage_encoding::object::ObjectRef, rtdb_storage_encoding::coord::SpaceId,
+    rtdb_storage_encoding::object::ObjectRef,
+    rtdb_storage_encoding::coord::SpaceId,
 };
 
 use rtdb_catalog::{CatalogTrie, TrieCatalog};
@@ -375,7 +377,7 @@ impl HeadState {
     /// This head with `placements`, the placement classes a global record of home's stream declared, in its table
     /// catalog ([`Snapshot::with_declared_placements`]); its cut is unchanged (SHARD-v1 V6, §7).
     pub fn with_declared_placements(
-        &self, placements: &std::collections::BTreeMap<rtdb_value::id::TableRef, rtdb_storage_encoding::id::PlacementClass>,
+        &self, placements: &std::collections::BTreeMap<rtdb_storage_encoding::id::TableRef, rtdb_storage_encoding::id::PlacementClass>,
     ) -> rtdb_value::error::Result<Self> {
         Ok(self.clone().with_snapshot(self.snapshot().with_declared_placements(placements)?))
     }
@@ -1144,8 +1146,10 @@ mod tests {
     use rtdb_format_keys::table_keys::TrieKey;
     use {
         rtdb_storage_encoding::coord::Version,
-        rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value},
-        rtdb_storage_encoding::object::{ObjectName, ObjectRef}, rtdb_catalog::publish::Publication,
+        rtdb_storage_encoding::{id::EntityId, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value},
+        rtdb_value::time::Interval,
+        rtdb_storage_encoding::object::{ObjectName, ObjectRef},
+        rtdb_catalog::publish::Publication,
     };
 
     use super::*;

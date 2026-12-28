@@ -56,7 +56,7 @@ use sha2::{Digest as _, Sha256};
 
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
 use rtdb_storage_encoding::{coord::{DatabaseId, LogCut, LogId, SpeculativeGeneration, TimedCut, Version}, hash::Digest};
-use rtdb_value::{error::Result as AnomalyResult, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::Result as AnomalyResult, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter};
 
 use rtdb_index::lifecycle::SectionCoverage;

@@ -1,5 +1,5 @@
 use rtdb_catalog::Decision;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 
 /// A decision at the paged catalog boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -16,7 +16,12 @@ use crate::read_capture_step::{
     needs_left_rows_reload, needs_residency_load, pin_precedes_time,
     residency_within_budget,
 };
-use {rtdb_domain::cut_selection::FloorHeld, rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut, Version}, rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, ordered::StructFields, id::TableRef}};
+use {
+    rtdb_domain::cut_selection::FloorHeld,
+    rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut, Version},
+    rtdb_value::error::{Anomaly, AnomalyCategory, Result},
+    rtdb_storage_encoding::{ordered::StructFields, id::TableRef},
+};
 
 /// A held head from which statements load their tables at the selected cut.
 #[derive(Clone, Debug)]
@@ -620,7 +625,12 @@ mod tests {
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
         use rtdb_format::event::StoredOperation;
         use rtdb_unit_store::cache::BufferPool;
-        use {rtdb_domain::scope::{ScopeFilter, ScopeTagColumn}, rtdb_storage_encoding::{position::{TransactionKey, TxId}, key_id::KeyId}, rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value}};
+        use {
+            rtdb_domain::scope::{ScopeFilter, ScopeTagColumn},
+            rtdb_storage_encoding::{position::{TransactionKey, TxId}, key_id::KeyId},
+            rtdb_storage_encoding::{ordered::StructFields, value::Value},
+            rtdb_value::{time::Interval, timestamp::Timestamp},
+        };
 
         let database = [9u8; 16];
         let base = CapturedHead::empty_in_memory(database);

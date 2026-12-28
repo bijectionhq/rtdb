@@ -19,7 +19,12 @@ use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, Scan, Schema};
 use rtdb_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, PredicateSelection};
 use rtdb_storage_encoding::algebra::cut;
-use {rtdb_storage_encoding::{time::{EventHeader, EventOp}, id::{Iid, StatsSeed}}, rtdb_value::{time::TemporalBounds, error::{Anomaly, Result}, timestamp::Timestamp, value::Value, zone::ZoneId}, rtdb_domain::scope::StatementScope};
+use {
+    rtdb_storage_encoding::{time::{EventHeader, EventOp}, id::{Iid, StatsSeed}},
+    rtdb_value::{time::TemporalBounds, error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::{value::Value, zone::ZoneId},
+    rtdb_domain::scope::StatementScope,
+};
 use rtdb_format_keys::table_keys::TrieKey;
 
 use crate::partition_step::{self, LeafMatchVerdict};
@@ -49,7 +54,7 @@ pub enum TextPredicate {
 }
 
 fn is_utf8_column(expr: &Expr) -> bool {
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
     let Expr::Column { data_type, .. } = expr else { return false };
     let scalar = match data_type { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
     *scalar == LogicalType::Scalar(ScalarType::Utf8)
@@ -282,7 +287,7 @@ impl MetadataStack {
 }
 
 fn summary_bytes(count: usize) -> Result<usize> {
-    rtdb_value::byte_sum::ByteSum::of(count).times(std::mem::size_of::<PageSummary>()).plus(256)
+    rtdb_storage_encoding::byte_sum::ByteSum::of(count).times(std::mem::size_of::<PageSummary>()).plus(256)
         .bytes_or(|| invalid(crate::errors::SCAN_SUMMARY_SIZE, "Scan summary capacity exceeds addressable memory"))
 }
 
@@ -520,7 +525,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             None => self.read.pushdowns.as_ref().is_none_or(|filters| filters.path_matches(&self.read.scan.columns, lower, upper, self.read.canonical_entity_iids)),
         }
     }
-    fn collect_live_pages(&self, table: &rtdb_value::id::TableRef, pages: &mut PageDescriptors) -> Result<usize> {
+    fn collect_live_pages(&self, table: &rtdb_storage_encoding::id::TableRef, pages: &mut PageDescriptors) -> Result<usize> {
         let mut live_segment_count = 0;
         for segment in self.read.snapshot.iter_segments(table) {
             let priority = live_segment_count;
@@ -1655,7 +1660,7 @@ fn initial_dependent_floor(hot_tries: &[&CatalogTrie], live_pages: &[Page], boun
 
 async fn extend_dependent_cold_tries(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    table: &rtdb_value::id::TableRef, pruning: PruningOptions, floor: Timestamp, cold_tries: &mut Vec<CatalogTrie>,
+    table: &rtdb_storage_encoding::id::TableRef, pruning: PruningOptions, floor: Timestamp, cold_tries: &mut Vec<CatalogTrie>,
 ) -> Result<()> {
     let bounds = pruning.bounds;
     let mut next_floor = floor;
@@ -1701,7 +1706,7 @@ async fn load_scan_cold_tries(
     snapshot: &Snapshot,
     storage: &Arc<BufferPool>,
     memory: &Arc<MemoryBudget>,
-    table: &rtdb_value::id::TableRef,
+    table: &rtdb_storage_encoding::id::TableRef,
     pruning: PruningOptions,
     hot_tries: &[&CatalogTrie],
     live_pages: &[Page],
@@ -1732,7 +1737,7 @@ fn trie_temporal(trie: &CatalogTrie) -> Option<TemporalSummary> {
 /// options, pruned strictly in memory without touching `BufferPool`.
 pub fn cold_archive_overlaps_scan(
     snapshot: &Snapshot,
-    table: &rtdb_value::id::TableRef,
+    table: &rtdb_storage_encoding::id::TableRef,
     bounds: TemporalBounds,
     projects_temporal_columns: bool,
     clamp_valid_time: bool,
@@ -1831,7 +1836,12 @@ mod pruning_tests {
     use rtdb_format_keys::table_keys::TableSlug;
     use rtdb_ipc::write_file;
     use rtdb_plan::{BinaryOp, ColumnId, QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
-    use {rtdb_storage_encoding::{coord::Version, object::PhysicalObjectName, key_id::KeyId}, rtdb_value::{id::TableRef, logical::{ListKind, LogicalType, ScalarType}, ordered::StructFields, time::Interval}, rtdb_domain::scope::{ScopeFilter}};
+    use {
+        rtdb_storage_encoding::{coord::Version, object::PhysicalObjectName, key_id::KeyId},
+        rtdb_storage_encoding::{id::TableRef, logical::{ListKind, LogicalType, ScalarType}, ordered::StructFields},
+        rtdb_value::time::Interval,
+        rtdb_domain::scope::{ScopeFilter},
+    };
 
     use crate::{
         JoinFilterBuild, PointRead, PointRowRead, PointVisitor, RangeMetadata,
@@ -2258,7 +2268,7 @@ mod pruning_tests {
             columns.push(Field {
                 id: ColumnId(3), name: "_valid_to".into(), qualifier: None, qualified_only: false, unnamed: false,
                 data_type: LogicalType::Scalar(ScalarType::Timestamp {
-                    unit: rtdb_value::logical::TimeUnit::Microsecond,
+                    unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond,
                     timezone: Some("UTC".into()),
                 }),
             });

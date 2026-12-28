@@ -4,11 +4,17 @@
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../rust/crates/scalar/src/varint.rs"]
 pub mod varint;
-#[path = "../../../rust/crates/value/src/submessage.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/submessage.rs"]
 pub mod submessage;
-#[path = "../../../rust/crates/value/src/proto_field.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/proto_field.rs"]
 pub mod proto_field;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
@@ -17,7 +23,7 @@ mod line;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 pub mod coord {
-    pub use crate::{cut::DatabaseId, line::Version};
+    pub use crate::database::{DatabaseId, Version};
 }
 
 #[path = "../../../rust/crates/fold-persisted/src/sections/fields.rs"]

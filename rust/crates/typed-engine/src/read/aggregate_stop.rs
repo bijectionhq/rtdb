@@ -7,7 +7,7 @@
 use std::cmp::Ordering;
 
 use rtdb_storage_encoding::index_key::{intersection, prefix_range};
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::index_key::{below_successor, extends, extension_is_not_before, lies_in, successor_spec};
 #[cfg(verus_keep_ghost)]

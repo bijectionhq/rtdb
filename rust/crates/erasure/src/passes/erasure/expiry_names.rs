@@ -14,7 +14,7 @@ use rtdb_fold_persisted::{HeadState, catalog::{PageCache, roots::FollowedSuccess
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
 use rtdb_typed_model::{erase::row_ends::ShownEnd, seek};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::id::{EntityId, TableRef};
+use rtdb_storage_encoding::id::{EntityId, TableRef};
 
 use super::super::collection::current_roots_unbounded;
 use super::{named_rows::{holds_erase, named_end}, *};
@@ -43,7 +43,7 @@ impl Collector {
         // The review runs all the same where the node has no room, as every reader of the ledgers does.
         let _charge = self.storage.options().memory.try_reserve(expiry_step::masks_bytes(masks.subjects(), erase_ledger::SUBJECT_BYTES as usize));
         let basis = image.head();
-        let flushed = basis.basis.version().transaction_key(basis.system_time);
+        let flushed = rtdb_storage_encoding::position::TransactionKey::from_version(basis.basis.version(), basis.system_time);
         let live = LiveIndex::new(flushed, rtdb_format::trie::TrieConfig::default());
         let followed = LineageScope::new(Arc::clone(self.storage.store()), self.storage.units().clone(), member).of(&image);
         let head = HeadState::from_parts(catalog, Arc::new(image), live, self.storage.lineage_keys(member).await?)?

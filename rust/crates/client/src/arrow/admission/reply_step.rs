@@ -4,7 +4,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 use std::cmp::Ordering;
 
 use super::request_step::Scalar;

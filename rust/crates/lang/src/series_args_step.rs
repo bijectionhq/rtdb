@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::logical::TimeUnit;
+use rtdb_storage_encoding::logical::TimeUnit;
 
 use crate::{date_shift::series_unit, series_step::{ZoneChoice, series_zone, signed_series}};
 

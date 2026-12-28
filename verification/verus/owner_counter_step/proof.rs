@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]

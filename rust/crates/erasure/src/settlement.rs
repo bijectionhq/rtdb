@@ -239,7 +239,7 @@ impl<'a> ErasureRecords<'a> {
         })).collect();
         let mut evidence = purge.progress;
         evidence.audited.extend(evidence.physical_reviews.iter().map(|(at, digest)| {
-            format!("review:{at:016x}:{}", rtdb_value::ordered_hex::hex_bytes(digest))
+            format!("review:{at:016x}:{}", rtdb_storage_encoding::ordered_hex::hex_bytes(digest))
         }));
         let routers_at = record_at(routers.iter().map(|retirement| evidence.router_retired_at.get(retirement).copied().map(Timestamp)));
         PurgeFacts {
@@ -748,7 +748,7 @@ fn coverage_proof(evidence: &EraseEvidence, database: Uuid) -> Option<Timestamp>
 #[async_trait::async_trait]
 impl rtdb_erase_ledger::coverage::ErasureCoverage for ProgressCoverage {
     async fn lines(
-        &self, store: &UnitStore, domain: &str, database: Uuid, table: &rtdb_value::id::TableRef, after: Version,
+        &self, store: &UnitStore, domain: &str, database: Uuid, table: &rtdb_storage_encoding::id::TableRef, after: Version,
         through: Version,
     ) -> Result<Vec<(u64, Option<Timestamp>)>> {
         // An erase that its ledger does not name yet cannot be told settled.

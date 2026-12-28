@@ -14,7 +14,7 @@ pub use rtdb_session::IidRange;
 use rtdb_session::{PartitionSliceSpec, connection::CallerOwner, session::QueryBasis};
 use rtdb_session::portable::{PortableBinding, Sealed, SessionStateKeyring};
 use rtdb_storage_encoding::{coord::Cut as LogCut, position::TimeBasis};
-use rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind}, instant_text::Instant, time::Interval, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind}, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::instant_text::Instant};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tonic::Status;
 
@@ -288,7 +288,7 @@ impl Binding<'_> {
 /// which decides `UPPER` and `LOWER`. A change of the SQL rules themselves is not in it.
 fn evaluation() -> String {
     let (major, minor, update) = char::UNICODE_VERSION;
-    format!("tzdb {} unicode {major}.{minor}.{update}", rtdb_value::zone::TZDB.sha256)
+    format!("tzdb {} unicode {major}.{minor}.{update}", rtdb_storage_encoding::zone::TZDB.sha256)
 }
 
 fn hex_bytes(bytes: &[u8; 32]) -> String {
@@ -413,7 +413,7 @@ fn decode_run_ticket(body: &[u8], binding: &Binding<'_>) -> Result<Ticket, Statu
     let sealed = Sealed::<QueryRun>::from_bytes(body.to_vec());
     let run = sealed.open(binding.keyring, &Binding::run_binding()).map_err(|_| invalid_ticket())?;
     if run.basis.partition.is_some() { return Err(invalid_ticket()); }
-    rtdb_value::zone::ZoneId::parse(&run.basis.timezone).map_err(|_| invalid_ticket())?;
+    rtdb_storage_encoding::zone::ZoneId::parse(&run.basis.timezone).map_err(|_| invalid_ticket())?;
     validate_run_basis(&run.basis)?;
     Ok(Ticket::Run(run))
 }
@@ -421,7 +421,7 @@ fn decode_run_ticket(body: &[u8], binding: &Binding<'_>) -> Result<Ticket, Statu
 fn decode_partition_run_ticket(body: &[u8], binding: &Binding<'_>) -> Result<Ticket, Status> {
     let sealed = Sealed::<QueryRun>::from_bytes(body.to_vec());
     let run = sealed.open(binding.keyring, &binding.partition_binding()).map_err(|_| invalid_ticket())?;
-    rtdb_value::zone::ZoneId::parse(&run.basis.timezone).map_err(|_| invalid_ticket())?;
+    rtdb_storage_encoding::zone::ZoneId::parse(&run.basis.timezone).map_err(|_| invalid_ticket())?;
     if !flight_step::partition_run_admitted(run.basis.partition.is_some(), run.basis.exact_cut().is_some()) {
         return Err(invalid_ticket());
     }
@@ -669,7 +669,7 @@ fn single_ascii_header<'a>(
 }
 
 pub(crate) fn timestamp(time: Timestamp) -> Result<String, Status> {
-    rtdb_value::instant_text::Instant::from(time).to_iso_string().map_err(status)
+    rtdb_storage_encoding::instant_text::Instant::from(time).to_iso_string().map_err(status)
 }
 
 #[cfg(test)]

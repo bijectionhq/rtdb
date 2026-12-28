@@ -11,7 +11,7 @@ use rtdb_format_keys::DataFormat;
 use rtdb_ipc::ArrowFileWriter;
 use rtdb_catalog::SegmentUnits;
 use rtdb_storage_encoding::{id::{Iid, StatsSeed}, time::EventOp};
-use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use tokio_util::sync::CancellationToken;
 use crate::compact::cold_tier::ColdTarget;
 use super::{MergeOutput, MergePages, OutputSchema, row_bytes};
@@ -557,7 +557,7 @@ fn write_metadata(
     }
 }
 
-fn deterministic_unit_salt(seed: StatsSeed, table: &TableRef, recency: Option<rtdb_value::calendar::CivilDate>) -> [u8; 32] {
+fn deterministic_unit_salt(seed: StatsSeed, table: &TableRef, recency: Option<rtdb_storage_encoding::calendar::CivilDate>) -> [u8; 32] {
     use sha2::{Digest as _, Sha256};
 
     let mut hash = Sha256::new_with_prefix(b"rtdb/compaction-zone-map-unit-salt/v1\0");

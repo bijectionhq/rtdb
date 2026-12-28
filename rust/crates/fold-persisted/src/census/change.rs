@@ -4,7 +4,7 @@
 //! [`CensusFold::apply`](super::CensusFold::apply).
 
 use rtdb_format::event::StoredOperation;
-use rtdb_value::{error::Result, id::TableRef};
+use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 
 use super::{RowSize, measure};
 

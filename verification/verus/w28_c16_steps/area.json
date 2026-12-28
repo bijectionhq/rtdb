@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the pairing of set members and the next standing.",
   "caller_sources": [
-    "rust/crates/value/src/order/matching.rs",
+    "rust/crates/storage-encoding/src/order/matching.rs",
     "rust/crates/cell-registers/src/standing/mod.rs"
   ],
   "flags": [
@@ -12,7 +12,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::matching_step::places": "rust/crates/value/src/order/matching_step.rs",
+    "proof::matching_step::places": "rust/crates/storage-encoding/src/order/matching_step.rs",
     "proof::next_step::passes_resume": "rust/crates/cell-registers/src/standing/next_step.rs",
     "proof::next_step::retiring_act": "rust/crates/cell-registers/src/standing/next_step.rs",
     "proof::next_step::order_time": "rust/crates/cell-registers/src/standing/next_step.rs",
@@ -35,14 +35,14 @@
       "defect": "No place is left for any member.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/matching_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/matching_step.rs",
           "find": "    rest\n}",
           "replace": "    Vec::new()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/matching_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/matching_step.rs",
           "function": "places",
           "category": "postcondition not satisfied"
         }

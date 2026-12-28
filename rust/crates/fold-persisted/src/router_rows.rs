@@ -13,13 +13,14 @@ use rtdb_index::router::{CommittedRouter, RouterCalibration, RouterModel, invali
 use rtdb_index::section::SectionKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::{coord::{TimedCut, Version}, id::Iid, stretch::Stretch};
-use rtdb_value::{
+use {rtdb_value::{
     error::Result,
+    timestamp::Timestamp,
+}, rtdb_storage_encoding::{
     id::{EntityId, TableRef},
     ordered::StructFields,
-    timestamp::Timestamp,
     value::Value,
-};
+}};
 
 use crate::{erasure::masked_router_sections, head::HeadState, persisted::ReadSet, snapshot::Snapshot};
 

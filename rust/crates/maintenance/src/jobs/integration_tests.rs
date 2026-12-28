@@ -10,7 +10,14 @@ use rtdb_index::section::SectionKey;
 use rtdb_catalog::TableCatalog;
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_storage_encoding::object::PhysicalObjectName;
-use {rtdb_storage_encoding::coord::Version, rtdb_value::{id::TableRef, timestamp::Timestamp}, rtdb_storage_encoding::object::{ObjectName, ObjectRef}, rtdb_storage_encoding::coord::SpaceId, rtdb_catalog::publish::Publication};
+use {
+    rtdb_storage_encoding::coord::Version,
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_value::timestamp::Timestamp,
+    rtdb_storage_encoding::object::{ObjectName, ObjectRef},
+    rtdb_storage_encoding::coord::SpaceId,
+    rtdb_catalog::publish::Publication,
+};
 
 fn name(seq: u64) -> ObjectName {
     PhysicalObjectName { database_id: uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7]), sequence: seq }.history_name()
@@ -146,7 +153,7 @@ async fn a_horizon_requires_every_live_file() {
 
 fn historical_file(seq: u64, day: u32) -> publication::File {
     let mut historical = file(seq, 1, &[]);
-    let date = rtdb_value::calendar::CivilDate::from_ymd(1970, 1, day).unwrap();
+    let date = rtdb_storage_encoding::calendar::CivilDate::from_ymd(1970, 1, day).unwrap();
     historical.trie_key = Some(TrieKey::new(1, Some(date), Vec::new(), Version(seq)).unwrap().to_string());
     historical
 }
@@ -271,7 +278,7 @@ async fn historical_consolidation_respects_intervening_sources_size_and_erase_fe
 #[tokio::test]
 async fn a_horizon_does_not_schedule_a_file_by_its_historical_partition() {
     let mut historical = file(1, 1, &[]);
-    let date = rtdb_value::calendar::CivilDate::from_ymd(1970, 1, 1).unwrap();
+    let date = rtdb_storage_encoding::calendar::CivilDate::from_ymd(1970, 1, 1).unwrap();
     historical.trie_key = Some(TrieKey::new(1, Some(date), Vec::new(), Version(1)).unwrap().to_string());
     let jobs = available_jobs_erasing(&catalog(vec![historical]), None, Some(Timestamp(25))).await.unwrap();
     assert!(jobs.is_empty());
@@ -401,7 +408,7 @@ async fn a_forks_inherited_files_above_level_zero_are_rewritten_alone_under_its_
 
 /// A file at `level` named for the last version `through`, dated `day` or undated.
 fn slot_file(seq: u64, level: i64, day: Option<u32>, through: u64) -> publication::File {
-    let date = day.map(|day| rtdb_value::calendar::CivilDate::from_ymd(1970, 1, day).unwrap());
+    let date = day.map(|day| rtdb_storage_encoding::calendar::CivilDate::from_ymd(1970, 1, day).unwrap());
     let key = TrieKey::new(level, date, Vec::new(), Version(through)).unwrap();
     publication::File { trie_key: Some(key.to_string()), ..file(seq, 1, &[]) }
 }
@@ -520,7 +527,7 @@ async fn a_later_roll_up_of_a_slot_leaves_a_table_that_every_head_can_open() {
     assert_eq!(taken(&jobs), [vec![1, 2]]);
     let next = Version(before.at().0 + 1);
     let publish = |planned: &TrieKey| {
-        let date = rtdb_value::calendar::CivilDate::from_ymd(1970, 1, 2).unwrap();
+        let date = rtdb_storage_encoding::calendar::CivilDate::from_ymd(1970, 1, 2).unwrap();
         let outputs: Vec<_> = [(7, None), (8, Some(date))].into_iter().map(|(seq, date)| {
             let key = TrieKey::new(1, date, Vec::new(), planned.through()).unwrap().beside(planned, 0).unwrap();
             publication::File { trie_key: Some(key.to_string()), ..file(seq, 1, &[]) }

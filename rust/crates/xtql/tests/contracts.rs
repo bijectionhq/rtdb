@@ -1,6 +1,6 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use rtdb_plan::{ApplyKind, BinaryOp, Binder, Catalog, Expr as PlanExpr, QualifiedTable, Relation, RelationNode, Statement, TableBinding, TemporalFilter};
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, id::TableRef, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, id::TableRef, value::Value}, rtdb_value::error::Result};
 use rtdb_xtql::{CompileOptions, EdnKind, Expr, Query, read};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -324,7 +324,7 @@ fn temporal_scan_bounds_admit_null_upper_endpoints() {
                                :for-valid-time :all-time :for-system-time :all-time})";
     let result = plan(source);
     let timestamp = LogicalType::Scalar(ScalarType::Timestamp {
-        unit: rtdb_value::logical::TimeUnit::Microsecond,
+        unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond,
         timezone: Some("UTC".into()),
     });
     let fields: BTreeMap<_, _> = result.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)).collect();
@@ -348,7 +348,7 @@ fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::
     rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
 
-fn compile_query(query: &rtdb_xtql::Query, catalog: &dyn rtdb_plan::Catalog, binder: &mut rtdb_plan::Binder, next_parameter: &mut usize, arguments: &[(usize, rtdb_value::logical::LogicalType)], timezone: &str) -> rtdb_value::error::Result<std::sync::Arc<rtdb_plan::Relation>> {
+fn compile_query(query: &rtdb_xtql::Query, catalog: &dyn rtdb_plan::Catalog, binder: &mut rtdb_plan::Binder, next_parameter: &mut usize, arguments: &[(usize, rtdb_storage_encoding::logical::LogicalType)], timezone: &str) -> rtdb_value::error::Result<std::sync::Arc<rtdb_plan::Relation>> {
     rtdb_xtql::compile_query_in(query, catalog, binder, next_parameter, arguments, timezone, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
 

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/geometry/src/spatial_read.rs",
     "rust/crates/geometry/src/utm.rs",
-    "rust/crates/value/src/value/opened.rs",
+    "rust/crates/storage-encoding/src/value/opened.rs",
     "rust/crates/blob/src/error.rs",
     "rust/crates/engine/src/node_assembly.rs",
     "rust/crates/resolve/src/resolver/mutation_plans.rs"
@@ -34,18 +34,18 @@
     "proof::utm_step::northing_sign": "rust/crates/geometry/src/utm/utm_step.rs",
     "proof::utm_step::is_north": "rust/crates/geometry/src/utm/utm_step.rs",
     "proof::utm_step::is_pole": "rust/crates/geometry/src/utm/utm_step.rs",
-    "proof::opened_step::append_entry": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::opened_step::append_entry": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
     "proof::laws::the_new_parent_is_the_root": "verification/verus/w23_c05_steps/laws.rs",
-    "proof::opened_step::root": "rust/crates/value/src/value/opened/opened_step.rs",
-    "proof::opened_step::signed_8": "rust/crates/value/src/value/opened/opened_step.rs",
-    "proof::opened_step::signed_16": "rust/crates/value/src/value/opened/opened_step.rs",
-    "proof::opened_step::signed_32": "rust/crates/value/src/value/opened/opened_step.rs",
-    "proof::opened_step::unsigned_8": "rust/crates/value/src/value/opened/opened_step.rs",
-    "proof::opened_step::unsigned_16": "rust/crates/value/src/value/opened/opened_step.rs",
-    "proof::opened_step::unsigned_32": "rust/crates/value/src/value/opened/opened_step.rs",
-    "proof::opened_step::float_16": "rust/crates/value/src/value/opened/opened_step.rs",
-    "proof::opened_step::float_32": "rust/crates/value/src/value/opened/opened_step.rs",
-    "proof::opened_step::float_64": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::opened_step::root": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
+    "proof::opened_step::signed_8": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
+    "proof::opened_step::signed_16": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
+    "proof::opened_step::signed_32": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
+    "proof::opened_step::unsigned_8": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
+    "proof::opened_step::unsigned_16": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
+    "proof::opened_step::unsigned_32": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
+    "proof::opened_step::float_16": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
+    "proof::opened_step::float_32": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
+    "proof::opened_step::float_64": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
     "proof::error_step::local_is_unknown": "rust/crates/blob/src/error/error_step.rs",
     "proof::error_step::either_is_unknown": "rust/crates/blob/src/error/error_step.rs",
     "proof::error_step::is_unknown": "rust/crates/blob/src/error/error_step.rs",
@@ -271,8 +271,8 @@
     },
     "w23_c05_parent_index": {
       "defect": "Refers to the entry after the appended parent.",
-      "mutate": [{"file":"rust/crates/value/src/value/opened/opened_step.rs","find":"    index\n}","replace":"    entries.len()\n}"}],
-      "expect": [{"file":"rust/crates/value/src/value/opened/opened_step.rs","function":"append_entry","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/storage-encoding/src/value/opened/opened_step.rs","find":"    index\n}","replace":"    entries.len()\n}"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/value/opened/opened_step.rs","function":"append_entry","category":"postcondition not satisfied"}]
     },
     "w23_c05_root_before_append": {
       "defect": "Computes the root using the length before appending the parent.",
@@ -283,14 +283,14 @@
       "defect": "Takes the first node for the root.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "find": "{ nodes - 1 } else { 0 }",
           "replace": "{ 0 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "function": "root",
           "category": "postcondition not satisfied"
         }
@@ -300,14 +300,14 @@
       "defect": "Records an 8-bit integer with the width of another type.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "find": "Held::Signed { bits: 8, value",
           "replace": "Held::Signed { bits: 64, value"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "function": "signed_8",
           "category": "postcondition not satisfied"
         }
@@ -317,14 +317,14 @@
       "defect": "Records a 16-bit integer with the width of another type.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "find": "Held::Signed { bits: 16, value",
           "replace": "Held::Signed { bits: 64, value"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "function": "signed_16",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "Records a 32-bit integer with the width of another type.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "find": "Held::Signed { bits: 32, value",
           "replace": "Held::Signed { bits: 64, value"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "function": "signed_32",
           "category": "postcondition not satisfied"
         }
@@ -351,14 +351,14 @@
       "defect": "Records an 8-bit integer with the width of another type.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "find": "Held::Unsigned { bits: 8, value",
           "replace": "Held::Unsigned { bits: 64, value"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "function": "unsigned_8",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +368,14 @@
       "defect": "Records a 16-bit integer with the width of another type.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "find": "Held::Unsigned { bits: 16, value",
           "replace": "Held::Unsigned { bits: 64, value"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "function": "unsigned_16",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "Records a 32-bit integer with the width of another type.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "find": "Held::Unsigned { bits: 32, value",
           "replace": "Held::Unsigned { bits: 64, value"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "function": "unsigned_32",
           "category": "postcondition not satisfied"
         }
@@ -402,14 +402,14 @@
       "defect": "Records a 16-bit float with the width of another type.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "find": "Held::Float { bits: 16, word",
           "replace": "Held::Float { bits: 32, word"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "function": "float_16",
           "category": "postcondition not satisfied"
         }
@@ -419,14 +419,14 @@
       "defect": "Records a 32-bit float with the width of another type.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "find": "Held::Float { bits: 32, word",
           "replace": "Held::Float { bits: 64, word"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "function": "float_32",
           "category": "postcondition not satisfied"
         }
@@ -436,14 +436,14 @@
       "defect": "Records a 64-bit float with the width of another type.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "find": "Held::Float { bits: 64, word",
           "replace": "Held::Float { bits: 32, word"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/opened/opened_step.rs",
           "function": "float_64",
           "category": "postcondition not satisfied"
         }

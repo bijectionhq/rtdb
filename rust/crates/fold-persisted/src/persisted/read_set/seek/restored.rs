@@ -6,7 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::walks::did;
+use rtdb_storage_encoding::walks::did;
 #[cfg(verus_keep_ghost)]
 use super::distinct::{equates, run, runs};
 #[cfg(verus_keep_ghost)]

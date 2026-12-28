@@ -257,7 +257,7 @@ mod tests {
                 ("ts".into(), OrderedField::Timestamp(1_234_567)),
             ]),
         };
-        let target = IndexTarget::unrouted(rtdb_value::id::TableRef::new("app", "orders"), 1, projection.clone());
+        let target = IndexTarget::unrouted(rtdb_storage_encoding::id::TableRef::new("app", "orders"), 1, projection.clone());
         let mut entries = Vec::new();
         signed(&target, (7, 100), &row, Sign::Plus, &[(500, 1500)], true, &mut entries);
         assert_eq!(entries.len(), 1);
@@ -337,7 +337,7 @@ mod tests {
             };
             let read = |kind| {
                 let projection = total(kind);
-                let target = IndexTarget::new(rtdb_value::id::TableRef::new("app", "readings"), 0, projection.clone(), &[]);
+                let target = IndexTarget::new(rtdb_storage_encoding::id::TableRef::new("app", "readings"), 0, projection.clone(), &[]);
                 let mut entries = Vec::new();
                 signed(&target, (2, 10), &row, Sign::Plus, &[(0, 100)], true, &mut entries);
                 let decoded = decode_projection_entry(&projection, &entries[0]).expect("decodes a total's entry");

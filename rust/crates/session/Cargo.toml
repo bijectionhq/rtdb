@@ -23,8 +23,8 @@ rtdb-database.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-schema-vocab.workspace = true
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 rtdb-seal.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-trust.workspace = true

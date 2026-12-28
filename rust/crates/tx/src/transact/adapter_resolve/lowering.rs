@@ -470,15 +470,15 @@ fn refusal_delete(
 
 /// The system columns every typed table declares, which redeclare a dropped table.
 fn system_schema() -> StructFields<LogicalType> {
-    StructFields::from([(typed::KEY_PREFIX.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))])
+    StructFields::from([(typed::KEY_PREFIX.to_owned(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary))])
 }
 
 /// The columns of an index table's entries: the storage key of the row each names, and, where the table is placed, the
 /// place cell the entry's own place is read from, as its rows' are.
 fn index_schema(placed: bool) -> StructFields<LogicalType> {
-    let mut schema = StructFields::from([(index::ROW_CELL.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
+    let mut schema = StructFields::from([(index::ROW_CELL.to_owned(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary))]);
     if placed {
-        schema.insert(typed::KEY_PREFIX.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary));
+        schema.insert(typed::KEY_PREFIX.to_owned(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary));
     }
     schema
 }

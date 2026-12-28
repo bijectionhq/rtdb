@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::PreparedSql;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{id::Keyword, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{id::Keyword, value::Value}, rtdb_value::timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -23,7 +23,7 @@ async fn shared_preparation_exposes_explain_schema_and_analyze_executes_during_o
     assert_eq!(read_value(batch.as_record_batch().schema().field(1), batch.as_record_batch().column(1).as_ref(), 0).unwrap(), Value::Keyword(Keyword::from_name("project")));
     drop(batch); drop(cursor); drop(plan);
 
-    let analyze = PreparedSql::prepare_typed("EXPLAIN ANALYZE SELECT 1 / $1 AS value", &context, vec!["public".into()], &[Some(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))], true).unwrap();
+    let analyze = PreparedSql::prepare_typed("EXPLAIN ANALYZE SELECT 1 / $1 AS value", &context, vec!["public".into()], &[Some(rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64))], true).unwrap();
     assert_eq!(analyze.prepared_schema().unwrap().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["depth", "op", "attributes", "total_time", "self_time", "time_to_first_page", "page_count", "row_count", "pushdowns", "peak_memory_bytes", "query_peak_memory_bytes"]);
     assert!(analyze.open_query(Arc::clone(&context), vec![Value::I64(0)]).await.is_err());
     let mut cursor = analyze.open_query(Arc::clone(&context), vec![Value::I64(1)]).await.unwrap();

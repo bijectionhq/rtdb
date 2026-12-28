@@ -1,9 +1,9 @@
 use rtdb_value::error::public;
 use std::collections::BTreeSet;
 
-use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::EntityId};
+use {rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result}, crate::id::EntityId};
 #[cfg(feature = "arrow")]
-use rtdb_value::value::Value;
+use crate::value::Value;
 use sha2::{Digest, Sha256};
 
 /// The stored column that carries a row's erasure attachments.

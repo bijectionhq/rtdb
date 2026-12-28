@@ -6,12 +6,12 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::decimal_row::fits;
+use rtdb_scalar::decimal_row::fits;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::decimal_row::{half, spelled};
+use rtdb_scalar::decimal_row::{half, spelled};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::limbs::{base, low, low_is_below_its_place, place};
+use rtdb_scalar::limbs::{base, low, low_is_below_its_place, place};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

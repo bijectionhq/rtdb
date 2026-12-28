@@ -9,7 +9,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::word_bits::{bit, marked, needed, no_bit_of_zero, one_form};
+use rtdb_scalar::word_bits::{bit, marked, needed, no_bit_of_zero, one_form};
 
 #[cfg(verus_keep_ghost)]
 verus! {

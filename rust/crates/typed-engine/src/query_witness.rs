@@ -16,7 +16,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 use bincode::Options;
 use rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest};
-use rtdb_value::{error::{IncorrectKind, Kind, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use rtdb_domain::scope::{RowAccess, ScopeFilter};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]

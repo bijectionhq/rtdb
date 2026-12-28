@@ -10,7 +10,7 @@ use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_plan::{PhysicalNode, PhysicalOperator, ScanPath};
 use rtdb_query_operators::trace::{OperatorCounter, OperatorFlag, OperatorObservation};
 use rtdb_query_scan::{JoinFilterBuild, JoinFilterHeaders, JoinFilterObservation, ScanCounts, ScanObservation};
-use rtdb_value::{error::Result, id::Keyword, logical::TimeUnit, ordered::StructFields, value::Value};
+use {rtdb_value::error::Result, rtdb_storage_encoding::{id::Keyword, logical::TimeUnit, ordered::StructFields, value::Value}};
 
 use crate::{QueryContext, invalid};
 

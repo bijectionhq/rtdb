@@ -15,7 +15,12 @@ use rtdb_typed_model::{
     filter::WitnessSelection,
     summary_witness::SummaryWitness,
 };
-use {rtdb_storage_encoding::{coord::{Cut as Basis, DatabaseId, TimedCut as Cut, Version as LogVersion}, hash::Digest}, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::scope::ScopeTagColumn};
+use {
+    rtdb_storage_encoding::{coord::{Cut as Basis, DatabaseId, TimedCut as Cut, Version as LogVersion}, hash::Digest},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::{LogicalType, TimeUnit}, ordered::StructFields, value::Value},
+    rtdb_domain::scope::ScopeTagColumn,
+};
 use sha2::{Digest as _, Sha256};
 
 use crate::errors::invalid_record;

@@ -26,7 +26,12 @@ use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, 
 use rtdb_ipc::ArrowFileWriter;
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
 use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
-use {rtdb_storage_encoding::{coord::DatabaseId, id::StatsSeed, time::EventOp}, rtdb_value::{calendar::CivilDate, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_reclaim::row_fate::{RowFate, RowRead, row_fate}};
+use {
+    rtdb_storage_encoding::{coord::DatabaseId, id::StatsSeed, time::EventOp},
+    rtdb_storage_encoding::calendar::CivilDate,
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_reclaim::row_fate::{RowFate, RowRead, row_fate},
+};
 use crate::failure::UnjudgedRow;
 use bijection_effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
@@ -970,7 +975,7 @@ impl SegmentCompactor {
     /// Ordinary merges must also observe predecessors outside the merge.
     #[expect(clippy::too_many_arguments, reason = "one task's rows, the outputs they go to and the histories they derive from")]
     async fn write_indexed_pages(
-        &self, projections: &OutputProjections<'_>, table: &rtdb_value::id::TableRef, outputs: &mut [MergeOutput],
+        &self, projections: &OutputProjections<'_>, table: &rtdb_storage_encoding::id::TableRef, outputs: &mut [MergeOutput],
         dealt: Dealt<PageEvent>,
         mut outside: BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
         later: BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
@@ -1000,7 +1005,7 @@ impl SegmentCompactor {
 
     /// Derives the index entries of every output, and moves what they hold past the limit to the store.
     async fn index_outputs(
-        &self, projections: &OutputProjections<'_>, table: &rtdb_value::id::TableRef, outputs: &mut [MergeOutput],
+        &self, projections: &OutputProjections<'_>, table: &rtdb_storage_encoding::id::TableRef, outputs: &mut [MergeOutput],
         output_events: Vec<(usize, Vec<rtdb_format::event::StoredEvent>)>,
         histories: &BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>, cancellation: &CancellationToken,
     ) -> Result<()> {
@@ -1030,7 +1035,7 @@ impl SegmentCompactor {
 
     /// Derives the index entries of one output from its events and the histories of their rows.
     async fn extend_sections(
-        &self, projections: &OutputProjections<'_>, table: &rtdb_value::id::TableRef, outputs: &mut [MergeOutput],
+        &self, projections: &OutputProjections<'_>, table: &rtdb_storage_encoding::id::TableRef, outputs: &mut [MergeOutput],
         (index, events): (usize, Vec<rtdb_format::event::StoredEvent>),
         histories: &BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>, cancellation: &CancellationToken,
     ) -> Result<()> {
@@ -1213,14 +1218,14 @@ impl MergeOutput {
     }
 
     #[cfg(test)]
-    pub(crate) fn normalize(self, table: &rtdb_value::id::TableRef, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
+    pub(crate) fn normalize(self, table: &rtdb_storage_encoding::id::TableRef, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
         cancellation: &CancellationToken) -> Result<layout::Normalized> {
         let target = config.target_for_output(self.recency, self.max_recency())?;
         self.normalize_with_target(table, target, target, memory, seed, cancellation)
     }
 
     /// Writes this output as `target`, or as `otherwise` when the cold form cannot hold one of its values.
-    pub(crate) fn normalize_with_target(mut self, table: &rtdb_value::id::TableRef, mut target: crate::compact::cold_tier::ColdTarget,
+    pub(crate) fn normalize_with_target(mut self, table: &rtdb_storage_encoding::id::TableRef, mut target: crate::compact::cold_tier::ColdTarget,
         otherwise: crate::compact::cold_tier::ColdTarget, memory: &Arc<MemoryBudget>, seed: StatsSeed,
         cancellation: &CancellationToken) -> Result<layout::Normalized> {
         loop {

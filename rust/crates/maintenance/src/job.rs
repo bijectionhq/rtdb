@@ -7,7 +7,12 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_catalog::ForkCap;
 use rtdb_store::ExpectedObject;
 use rtdb_format::trie::{FileClass, FileMeta};
-use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_storage_encoding::object::{ObjectName, ObjectRef}};
+use {
+    rtdb_storage_encoding::coord::Version,
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_storage_encoding::object::{ObjectName, ObjectRef},
+};
 
 use rtdb_fold_core::erasure::LineageErasures;
 
@@ -1379,7 +1384,7 @@ pub(crate) mod tests {
         use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_format::run_index::RunIndexRef;
         use rtdb_storage_encoding::{coord::SpaceId, object::PhysicalObjectName};
-        use rtdb_value::calendar::CivilDate;
+        use rtdb_storage_encoding::calendar::CivilDate;
 
         const DAY: i64 = 86_400_000_000;
         let table = TableRef::new("public", "events");

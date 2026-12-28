@@ -8,9 +8,9 @@ mod resolver_w29_step;
 mod operation_space_step;
 #[path = "../../../rust/crates/geometry/src/operations_w29_step.rs"]
 mod operations_w29_step;
-#[path = "../../../rust/crates/value/src/decimal_text_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/decimal_text_step.rs"]
 mod decimal_text_step;
-#[path = "../../../rust/crates/value/src/decimal_text_w29_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/decimal_text_w29_step.rs"]
 mod decimal_text_w29_step;
 
 mod laws;

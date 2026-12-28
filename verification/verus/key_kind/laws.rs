@@ -4,7 +4,7 @@ use crate::binding::{agrees, physical};
 use crate::column_type::ColumnKind;
 use crate::key_kind::{keyed, of_type};
 use crate::{WindowKeyLayout, layout_step::arrow_step, projection_step::layout_step};
-use crate::rtdb_value::logical::ScalarType;
+use crate::logical::ScalarType;
 use crate::scalar_table::{as_read, plain};
 use vstd::prelude::*;
 

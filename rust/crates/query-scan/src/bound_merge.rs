@@ -25,7 +25,11 @@ use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::ColumnBatch;
 use rtdb_storage_encoding::order::OrderBound;
-use rtdb_value::{error::Result, order::Direction, truth::Order};
+use {
+    rtdb_value::error::Result,
+    rtdb_scalar::truth::Order,
+    rtdb_storage_encoding::order::Direction,
+};
 
 use crate::{PartitionScan, ScanEvaluator, bound_tie::{Head, Turn, turn}, invalid};
 use bound_merge_step::{
@@ -155,7 +159,7 @@ mod tests {
     use super::*;
     use rtdb_columnar::Column;
     use rtdb_storage_encoding::id::Iid;
-    use rtdb_value::{order::OrderKey, value::Value};
+    use rtdb_storage_encoding::{order::OrderKey, value::Value};
 
     struct StubHead {
         batches: VecDeque<(ColumnBatch, Option<OrderBound>)>,
@@ -242,7 +246,7 @@ mod tests {
     impl ScanEvaluator for DummyEval {
         type Narrowing = DummyNarrowing;
         type Filter = DummyFilter;
-        fn zone(&self) -> rtdb_value::zone::ZoneId { rtdb_value::zone::ZoneId::utc() }
+        fn zone(&self) -> rtdb_storage_encoding::zone::ZoneId { rtdb_storage_encoding::zone::ZoneId::utc() }
         async fn evaluate_constant(&self, _: &rtdb_plan::Expr) -> Result<Value> { Ok(Value::Null) }
         async fn select_filter(&self, _: &Self::Filter, _: &ColumnBatch) -> Result<rtdb_columnar::PredicateSelection> {
             unreachable!()

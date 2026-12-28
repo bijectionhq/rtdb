@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/uri/uri_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/uri/uri_step.rs"]
 mod uri_step;
 #[path = "../../../rust/crates/telemetry/src/logging/template/template_step.rs"]
 mod template_step;

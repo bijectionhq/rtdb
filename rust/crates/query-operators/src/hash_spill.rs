@@ -398,7 +398,7 @@ mod tests {
     use super::*;
     use crate::aggregate::{AggregateWork, fixtures::{TestExecution, TestOptions}};
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+    use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value};
 
     #[tokio::test]
     async fn small_partition_writes_accumulate_to_full_frames_and_flush_the_tail() {

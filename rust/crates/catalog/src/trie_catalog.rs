@@ -8,7 +8,7 @@ use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
 use rtdb_storage_encoding::object::ObjectName;
 use rtdb_storage_encoding::{coord::Version, id::Iid};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 impl ForkCap {
     /// The valid-time window `[Timestamp::MIN, valid_time]` admitted by this cap, if bitemporally capped.

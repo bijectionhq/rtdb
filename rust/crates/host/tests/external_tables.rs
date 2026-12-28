@@ -12,7 +12,7 @@ use rtdb_session::{
     node_runtime::NodeServices, session::{AutonomousTxOptions, Session},
 };
 use rtdb_tx_contract::values::TxOp;
-use rtdb_value::{error::Result, id::TableRef, value::Value};
+use {rtdb_value::error::Result, rtdb_storage_encoding::{id::TableRef, value::Value}};
 
 #[path = "support/placed.rs"]
 mod placed;

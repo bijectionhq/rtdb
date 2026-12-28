@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, btree_map::Entry as MapEntry};
 use std::sync::Arc;
 
-use rtdb_value::proto_field::put_bytes;
+use rtdb_storage_encoding::proto_field::put_bytes;
 use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId, behind_schema};
 use rtdb_value::error::{Anomaly, Result};
 

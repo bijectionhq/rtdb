@@ -20,7 +20,8 @@ use super::{read_capture, read_files::{DatabaseFiles, ReadBudget}};
 use rtdb_fold_core::temporal::time_map;
 use {
     rtdb_storage_encoding::{id::Iid, coord::Version, coord::Cut as Basis},
-    rtdb_value::{id::{EntityId, TableRef}, error::Result, timestamp::Timestamp, value::Value},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value},
+    rtdb_value::{error::Result, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
 };
 use tokio_util::sync::CancellationToken;
@@ -311,7 +312,7 @@ fn event_bytes(event: &StoredEvent) -> Result<u64> {
 
 #[test]
 fn a_binary_identity_survives_an_invalid_put_and_a_delete() {
-    use rtdb_value::ordered::StructFields;
+    use rtdb_storage_encoding::ordered::StructFields;
 
     let put = |value| StoredOperation::Put(StructFields::from([("_id".into(), value)]));
     let mut event = StoredEvent {

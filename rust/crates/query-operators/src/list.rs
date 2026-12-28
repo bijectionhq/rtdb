@@ -13,7 +13,7 @@ use rtdb_eval::Program;
 use rtdb_lang::series::{IntegerSeries, Series, TemporalSeries};
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, ordinal_column, ordinal_column_by, pack_evaluated_column, poll_nested_batch, size_error};
 use rtdb_plan::OrdinalityScope;
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
 use crate::{expression_execution::ExpressionExecution, invalid, row_slice::{page_end, page_width}};
 

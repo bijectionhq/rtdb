@@ -5,12 +5,11 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_plan::{ColumnId, Expr, Field, Schema};
 use {rtdb_columnar::{BatchCursor, Column, ColumnBatch, periods::bounds}, crate::single_batch};
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType, TimeUnit},
     period_relation::Period,
-    timestamp::Timestamp,
     value::Value,
-};
+}, rtdb_value::timestamp::Timestamp};
 
 use super::{BatchExpressions, fixture_context};
 use crate::expression_execution::{ExpressionExecution, OuterRows};

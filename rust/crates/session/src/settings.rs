@@ -415,7 +415,7 @@ fn render_statement_timeout(timeout: Option<Duration>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::instant_text::Instant;
+    use rtdb_storage_encoding::instant_text::Instant;
 
     use super::*;
 

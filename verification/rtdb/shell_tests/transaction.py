@@ -729,7 +729,7 @@ class TransactionShellTests(ShellCase):
         self.check_forbidden_replacements(
             "shard-holder-reads", "the typed model has no table for retired held copies",
             "pub use rtdb_value::key_id::UNITS;",
-            ("pub use rtdb_value::key_id::UNITS; use rtdb_value::id::RETENTION_HOLD_TABLE;",),
+            ("pub use rtdb_value::key_id::UNITS; use rtdb_storage_encoding::id::RETENTION_HOLD_TABLE;",),
         )
         self.check_forbidden_replacements(
             "shard-holder-reads", "table identity has no special routing for retired held copies",
@@ -2668,8 +2668,8 @@ class TransactionShellTests(ShellCase):
              "Addressed::At(iid) => self.view.reads.note_placed(table, id, iid),",
              "Addressed::At(_) => Ok(()),"),
             ("key_placed_erase keys a home or id-placed row as key_placed does, a column-placed row at its named locality value, else only where the decision keyed it",
-             "rtdb_value::id::addressed(by, named, self.view.reads.placed_iid(table, id))",
-             "rtdb_value::id::addressed(by, named, Some(iids.table_iids().of(id)))"),
+             "rtdb_storage_encoding::id::addressed(by, named, self.view.reads.placed_iid(table, id))",
+             "rtdb_storage_encoding::id::addressed(by, named, Some(iids.table_iids().of(id)))"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2685,8 +2685,8 @@ class TransactionShellTests(ShellCase):
              "let named = locality.and_then(|locality| iids.of(id, Some(locality)));",
              "let named = locality.map(|_| iids.table_iids().of(id));"),
             (keying,
-             "rtdb_value::id::addressed(by, named, self.view.reads.placed_iid(table, id))",
-             "rtdb_value::id::addressed(by, named, Some(iids.table_iids().of(id)))"),
+             "rtdb_storage_encoding::id::addressed(by, named, self.view.reads.placed_iid(table, id))",
+             "rtdb_storage_encoding::id::addressed(by, named, Some(iids.table_iids().of(id)))"),
             (keying, "self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;\n                Ok(Some(iid))",
              "Ok(Some(iid))"),
             ("a delete by _id keys without a locality value and a DeletePlaced with its row's, each deleting at the keyed iid, else by _id",
@@ -5823,7 +5823,7 @@ class TransactionShellTests(ShellCase):
                 REPOSITORY.root, {**sources, changed: sources[changed].replace(original, replacement, 1)}, "form", form))
 
         writer, submit, model = form["writer"], "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-model/src/model.rs"
-        table, floor = "rust/crates/value/src/id/table.rs", "rust/crates/typed-model/src/generation_floor/floor.rs"
+        table, floor = "rust/crates/storage-encoding/src/id/table.rs", "rust/crates/typed-model/src/generation_floor/floor.rs"
         # What decides no byte may change under one name.
         for path, original, replacement in (
             (submit, "/// A whole row version, commit terms filled.", "/// Another comment."),

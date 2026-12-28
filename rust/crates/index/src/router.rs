@@ -3,7 +3,7 @@
 use std::{cmp::Ordering, collections::{BTreeMap, BinaryHeap}};
 
 use rtdb_storage_encoding::coord::Version;
-use rtdb_value::{error::{Anomaly, Result}, field::array as take, order::TotalF64};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{field::array as take, order::TotalF64}};
 
 use super::{
     direction::{Direction, direction},
@@ -283,7 +283,7 @@ impl<'a, T: Copy + Into<f32>> CosineProbe<'a, T> {
 
 fn cosine_from_products(dot: f64, stored_norm: f64, probe_length: f64) -> Option<f64> {
     let divisor = stored_norm.sqrt() * probe_length;
-    (divisor.is_finite() && divisor > 0.0).then(|| rtdb_value::cosine_range::distance(dot / divisor))
+    (divisor.is_finite() && divisor > 0.0).then(|| rtdb_storage_encoding::cosine_range::distance(dot / divisor))
 }
 
 /// Bound the opposite half-space. Rounding a unit projection to ±1

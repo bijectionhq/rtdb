@@ -14,7 +14,7 @@ use rtdb_trust::{
     rights::{Right, RightSet}
 };
 use rtdb_storage_encoding::coord::TerminalCut;
-use rtdb_value::{key_range::KeyRange, timestamp::Timestamp};
+use {rtdb_storage_encoding::key_range::KeyRange, rtdb_value::timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::*;

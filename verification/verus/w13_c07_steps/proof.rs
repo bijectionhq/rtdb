@@ -8,9 +8,9 @@ mod join_filters_step;
 mod analysis_step;
 #[path = "../../../rust/crates/query/src/catalog_relation/catalog_relation_step.rs"]
 mod catalog_relation_step;
-#[path = "../../../rust/crates/value/src/logical/logical_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/logical_step.rs"]
 mod logical_step;
-#[path = "../../../rust/crates/value/src/temporal_text/temporal_text_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs"]
 mod temporal_text_step;
 
 mod laws;

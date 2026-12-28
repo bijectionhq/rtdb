@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use rtdb_erasure::progress::EraseEvidence;
 use rtdb_index::generation::RouterRetirement;
 use rtdb_storage_encoding::{coord::Version, id::Iid};
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 use super::*;
 

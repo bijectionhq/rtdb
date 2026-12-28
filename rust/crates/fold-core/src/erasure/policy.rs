@@ -227,7 +227,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use rtdb_storage_encoding::id::Iid;
-    use rtdb_value::id::TableRef;
+    use rtdb_storage_encoding::id::TableRef;
 
     use super::*;
     use crate::erasure::ErasedSubjects;

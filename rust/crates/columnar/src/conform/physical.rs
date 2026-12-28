@@ -3,11 +3,11 @@ use arrow_array::{Array, ArrayRef, NullArray, PrimitiveArray, RunArray, UnionArr
 use arrow_buffer::{ArrowNativeType, Buffer, ScalarBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
-use rtdb_value::{logical::LogicalType as L, error::Result};
+use {rtdb_storage_encoding::logical::LogicalType as L, rtdb_value::error::Result};
 use crate::cell_ranges::{CellRange, CellRanges};
 use crate::interleave::{Padding, undefined_cells};
 use crate::{UnionPlaces, schema::run_width, union_legs::LegMap};
-use rtdb_value::{column_type::ColumnKind, scalar_table::signed_kind};
+use rtdb_storage_encoding::{column_type::ColumnKind, scalar_table::signed_kind};
 use crate::read_allocation::null_copy_bytes;
 use crate::values::pack_runs as pack_run_values;
 use crate::{copy_nullable_cells, copy_selected_cells, estimate_copy_cell_bytes, estimate_null_copy_cell_bytes, from_field, leg_name, to_field};
@@ -783,7 +783,7 @@ fn incompatible() -> rtdb_value::error::Anomaly { super::fault(crate::errors::PA
 fn union_relayout_copies_only_the_selected_children_of_a_nullable_list() {
     use arrow_array::cast::AsArray;
     use arrow_buffer::NullBuffer;
-    use rtdb_value::{logical::{ListKind, ScalarType}, value::Value};
+    use rtdb_storage_encoding::{logical::{ListKind, ScalarType}, value::Value};
 
     let width = 1 << 20;
     let element = L::from_legs([L::Scalar(ScalarType::I64), L::Scalar(ScalarType::FixedSizeBinary(width))]);

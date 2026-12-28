@@ -36,7 +36,7 @@ use rtdb_log::physical::Lsn;
 use rtdb_log::{ends::FreshEnd, SegmentLogError};
 use rtdb_history::lineage::ForkedBirth;
 use rtdb_storage_encoding::coord::WriterEpoch;
-use rtdb_value::walks;
+use rtdb_storage_encoding::walks;
 use crate::transact::{EntryBatch, PreparedAppend, ResolvedTransact, TransactState, TransactionRecord};
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_fold_persisted::live::{StagedWrite, coverage::{Cover, Covered}};
@@ -3823,7 +3823,7 @@ mod stream_index_tests {
             catalog::{roots, write_census_snapshot}, census::{CountedChange, RowSize, table_id}, meta::BranchTable, sections::CensusSnapshot,
         };
         use rtdb_storage_encoding::{coord::{Cut, TimedCut}, id::Iid};
-        use rtdb_value::{id::TableRef, time::Interval};
+        use {rtdb_storage_encoding::id::TableRef, rtdb_value::time::Interval};
 
         let catalogs = crate::follower::tests::test_catalogs();
         let database = Uuid::from_u128(42);
@@ -3885,7 +3885,7 @@ mod stream_index_tests {
             sections::CensusSnapshot,
         };
         use rtdb_storage_encoding::{coord::Version, id::Iid, schema::Framed};
-        use rtdb_value::{id::TableRef, time::Interval};
+        use {rtdb_storage_encoding::id::TableRef, rtdb_value::time::Interval};
 
         let database = Uuid::from_u128(42);
         let issuer = Uuid::from_u128(41);

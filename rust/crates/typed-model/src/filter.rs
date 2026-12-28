@@ -7,13 +7,14 @@
 //! keeps it unknown, and a row is selected only when the whole predicate is true. `IsNull` is the only test that asks
 //! for a `Null`. A guard is judged with exactly this meaning.
 
+use crate::model::ColumnRules;
 use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use rtdb_storage_encoding::row_key::row_key;
 use rtdb_value::timestamp::Timestamp;
-use rtdb_value::truth::Relation;
+use rtdb_scalar::truth::Relation;
 
 use super::ordered_merge::{keyset, page, position::{Ties, settle}};
 use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, ValidTime, Value};

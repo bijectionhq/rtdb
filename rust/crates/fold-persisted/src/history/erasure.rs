@@ -13,7 +13,7 @@ use rtdb_storage_encoding::coord::HOME_OWNER;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::coord::EraseBy};
 use rtdb_index::{projection::Projection, section::SectionKey};
 use rtdb_storage_encoding::algebra::cut;
-use rtdb_value::{error::Anomaly, id::TableRef};
+use {rtdb_value::error::Anomaly, rtdb_storage_encoding::id::TableRef};
 
 use rtdb_storage_encoding::coord::{TimedCut as Cut, Version};
 

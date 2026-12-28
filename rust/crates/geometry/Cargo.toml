@@ -13,10 +13,11 @@ doctest = false
 verify = true
 
 [features]
-verus = ["rtdb-value/verus"]
+verus = ["rtdb-storage-encoding/verus", "rtdb-value/verus"]
 bindings = ["dep:ts-rs"]
 
 [dependencies]
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 num-rational.workspace = true
 num-traits.workspace = true

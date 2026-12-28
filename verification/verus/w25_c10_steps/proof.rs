@@ -4,6 +4,8 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_plan;
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/plan/src/join_push.rs"]
 mod join_push;
 pub use join_push::JoinKind;
@@ -28,7 +30,7 @@ mod float_bits;
 pub mod scalar_order;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
-#[path = "../../../rust/crates/value/src/instant_text/instant.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/instant_text/instant.rs"]
 mod instant;
 mod instant_text { pub use crate::instant::Instant; }
 #[path = "../../../rust/crates/scalar/src/native_order.rs"]
@@ -41,21 +43,21 @@ mod lex;
 mod lex_native;
 #[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
 mod byte_order_keys;
-#[path = "../../../rust/crates/value/src/tree.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/tree.rs"]
 mod tree;
 #[path = "../../../rust/crates/scalar/src/decimal_order.rs"]
 mod decimal_order;
 #[path = "../../../rust/crates/scalar/src/float_as_decimal.rs"]
 mod float_as_decimal;
-#[path = "../../../rust/crates/value/src/order/local_time.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/local_time.rs"]
 mod local_time;
-#[path = "../../../rust/crates/value/src/order/key.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/key.rs"]
 mod key;
-#[path = "../../../rust/crates/value/src/order/settled.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/settled.rs"]
 mod settled;
-#[path = "../../../rust/crates/value/src/order/coefficient.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/coefficient.rs"]
 mod coefficient;
-#[path = "../../../rust/crates/value/src/order/number.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/number.rs"]
 mod number;
 
 /// The part of `order/node.rs` that `number.rs` names: how a sort places two keys without members. The law that reads it,

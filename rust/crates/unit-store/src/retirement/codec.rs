@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::admission::{Admission, RecoveryTarget};
-use rtdb_value::{submessage, varint};
+use {rtdb_storage_encoding::submessage, rtdb_scalar::varint};
 
 #[cfg(verus_keep_ghost)]
 use {super::admission::{counter_budget, fits_bucket}, vstd::{prelude::*, utf8}};

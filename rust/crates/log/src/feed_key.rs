@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use rtdb_value::key_bounds::KeyBounds;
+use rtdb_scalar::key_bounds::KeyBounds;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

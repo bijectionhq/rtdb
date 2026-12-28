@@ -1,13 +1,13 @@
 //! A page of integer cells compared in one pass, 64 rows to a word.
 //!
-//! The bit of a row is what the comparison says of that row alone, in the words of `rtdb_value::flat_truth`, so a page and a
+//! The bit of a row is what the comparison says of that row alone, in the words of `rtdb_storage_encoding::flat_truth`, so a page and a
 //! row cannot disagree. Which rows are null is not asked here: `TruthRows::compared` makes those unknown, whatever their
 //! cells hold. Timestamps of one unit are counts, and compare as the integers that they are.
 //! `verification/verus/flat_truth` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::flat_truth;
+use rtdb_storage_encoding::flat_truth;
 
 use crate::truth_rows::{Admits, decided_words, packed};
 // The names under which a call with a ghost argument reaches the two.
@@ -15,9 +15,9 @@ use crate::truth_rows::{Admits, decided_words, packed};
 use crate::truth_rows::{_VERUS_VERIFIED_decided_words, _VERUS_VERIFIED_packed};
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::flat_truth::{Flat, placed};
+use rtdb_storage_encoding::flat_truth::{Flat, placed};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::word_bits::{bit, needed, one};
+use rtdb_scalar::word_bits::{bit, needed, one};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -146,7 +146,7 @@ pub fn integers_beside<E, P: Fn() -> Result<(), E>>(
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-    use rtdb_value::truth::{Relation, compared};
+    use rtdb_scalar::truth::{Relation, compared};
 
     #[test]
     fn a_page_of_integers_compares_as_its_rows() {

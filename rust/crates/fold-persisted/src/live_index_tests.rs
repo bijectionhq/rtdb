@@ -1,4 +1,4 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
@@ -12,7 +12,8 @@ use crate::live::StagedWrite;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_storage_encoding::{coord::Version, position::{TransactionKey, TxId}},
-    rtdb_value::{id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType}, value::Value},
+    rtdb_value::{time::Interval, timestamp::Timestamp},
     rtdb_keys::lineage::LineageKeys,
 };
 
@@ -33,7 +34,7 @@ fn stored_event_copy_preserves_raw_decimal_and_retains_charge_after_index_releas
     use rtdb_format::event::StoredEvent;
     use crate::live::IndexBatch;
     use rtdb_storage_encoding::id::Iid;
-    use rtdb_value::decimal_text::DecimalValue;
+    use rtdb_storage_encoding::decimal_text::DecimalValue;
     let memory = MemoryBudget::new(16 << 20);
     for precision in [i32::MIN, 0, 1, 256, i32::MAX] {
         let value = Value::Decimal(DecimalValue::new(123i128.to_be_bytes().to_vec(), precision, i32::MAX, 128).unwrap());

@@ -15,7 +15,7 @@
 //! store keeps no plaintext unit once the erase is purged. Only an erase by unit writes the table: it lies in the
 //! reserved `xt` schema, which no transaction writes.
 
-use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
 use rtdb_storage_encoding::key_id::{KeyId, attached};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

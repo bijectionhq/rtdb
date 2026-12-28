@@ -283,13 +283,14 @@ mod tests {
     use rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier};
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_storage_encoding::coord::{Lsn, Version};
-    use rtdb_value::{
+    use {rtdb_value::{
         error::Anomaly,
+        timestamp::Timestamp,
+}, rtdb_storage_encoding::{
         id::{EntityId, TableRef},
         ordered::StructFields,
-        timestamp::Timestamp,
         value::Value,
-    };
+}};
 
     use super::*;
     use crate::{request::{PublicationRequest, Request, RequestKind}, transact::{Cell, Effects, HeadState, Row, RowEffect, GuardedWrite,

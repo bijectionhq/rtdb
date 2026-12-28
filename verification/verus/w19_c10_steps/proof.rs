@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/fold-persisted/src/partition_step.rs"]
 mod partition_step;
-#[path = "../../../rust/crates/value/src/tzdb_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/tzdb_step.rs"]
 mod tzdb_step;
 #[path = "../../../rust/crates/writer/src/pipeline/suspension_step.rs"]
 mod suspension_step;

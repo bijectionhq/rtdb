@@ -8,7 +8,7 @@ use rtdb_adapter_feeds::read_progress::{FeedActivity, FeedTouch, FeedWatch, Watc
 use bijection_effects::WallTime;
 use rtdb_typed_engine::interest::WitnessInterest;
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{id::TableRef, timestamp::Timestamp};
+use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
 
 use super::{InterestId, interval_step::{Told, Touch}, posting_step::Found, recheck_step::{Due, Roll, all_again, earliest, enter, judged, leave, no_roll, to_judge}, witness_step::{Depends, Watchers, disturbed, no_watchers, unwatch, watch as watch_table}};
 

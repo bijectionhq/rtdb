@@ -1098,7 +1098,7 @@ async fn a_total_counts_each_row_once_after_a_stop_inside_a_flush_group() {
         let found = sections.read().summary(&range, 1);
         (found.rows, found.sums)
     };
-    let filed = async |owner: &WriterCore, table: &rtdb_value::id::TableRef| {
+    let filed = async |owner: &WriterCore, table: &rtdb_storage_encoding::id::TableRef| {
         let head = owner.head();
         let tries = head.catalog().tries(table).await.unwrap();
         tries.files().iter().map(|file| file.descriptor.summary.as_ref().unwrap().metadata.as_ref().unwrap().row_count.unwrap()).sum::<i64>()
@@ -1489,7 +1489,7 @@ async fn counter_of(database: &WriterCore, id: &[u8]) -> Option<i64> {
 /// The census totals of `rows`, recounted from their stored cells as the census measures a row of a table without
 /// declared indexes: its storage key, and its document without `_id` or the written basis.
 fn recount<'a>(rows: impl Iterator<Item = &'a (Vec<u8>, StructFields<Value>)>) -> Totals {
-    use rtdb_value::canonical_size::document_bytes;
+    use rtdb_storage_encoding::canonical_size::document_bytes;
     rows.fold(Totals::default(), |mut total, (key, cells)| {
         let mut document = cells.clone();
         document.remove("_id");
@@ -4610,7 +4610,7 @@ async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retain
     use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::{KeySeek, ReadKey, seek_ranges};
     use {rtdb_tx::typed::cells, rtdb_typed_model::model::Defined};
-    use rtdb_value::id::TypedRange;
+    use rtdb_storage_encoding::id::TypedRange;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

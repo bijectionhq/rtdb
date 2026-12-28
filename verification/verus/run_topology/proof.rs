@@ -7,7 +7,9 @@ pub mod timestamp {
     pub struct Timestamp(pub i64);
 }
 
-#[path = "../../../rust/crates/value/src/field.rs"]
+extern crate self as rtdb_storage_encoding;
+
+#[path = "../../../rust/crates/storage-encoding/src/field.rs"]
 mod field;
 
 #[path = "../../../rust/crates/format/src/run_index/one_parent.rs"]

@@ -3,7 +3,9 @@
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_format;
 extern crate self as rtdb_value;
-#[path = "../../../rust/crates/value/src/sequence.rs"]
+extern crate self as rtdb_scalar;
+
+#[path = "../../../rust/crates/storage-encoding/src/sequence.rs"]
 pub mod sequence;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_tx_contract;
@@ -17,7 +19,7 @@ mod retry_identity;
 #[path = "../../../rust/crates/scalar/src/varint.rs"]
 mod varint;
 
-#[path = "../../../rust/crates/value/src/submessage.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/submessage.rs"]
 mod submessage;
 
 #[path = "../../../rust/crates/tx/src/transact/receipts/body.rs"]

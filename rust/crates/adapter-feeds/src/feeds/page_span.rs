@@ -13,7 +13,7 @@ use rtdb_typed_model::changes::{owed, WriterChangeCursor};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::lex_native::compare;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex::before;
+use rtdb_scalar::lex::before;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 

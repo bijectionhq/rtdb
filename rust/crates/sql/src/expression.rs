@@ -5,12 +5,11 @@ use rtdb_plan::{
     PercentileKind, Relation, ScalarId as B, Schema, SortExpr, SqlNotice, SubscriptBase, UnaryOp, Unresolved,
 };
 use rtdb_sql_syntax::{Lexer, Span, ast, ast::ExprKind as K};
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
     order::PredicateOrder,
     value::Value,
-};
+}};
 
 use crate::PrepareOptions;
 use crate::bind::{error, grammar_rejected, identifier, identifiers, ordinal, unsupported};
@@ -736,7 +735,7 @@ impl ExpressionBinder<'_, '_> {
             return Err(error("PG_SLEEP requires one argument"));
         };
         let target = CastTarget::Duration {
-            unit: rtdb_value::logical::TimeUnit::Millisecond,
+            unit: rtdb_storage_encoding::logical::TimeUnit::Millisecond,
             precision: None,
         };
         let source = Expr::written_cast(source, target)?;
@@ -787,16 +786,16 @@ impl ExpressionBinder<'_, '_> {
                 self.cast_target(data_type)?,
             ),
             ast::DataType::Uri => {
-                rtdb_value::uri::UriParts::parse(value).map_err(|failure| {
+                rtdb_storage_encoding::uri::UriParts::parse(value).map_err(|failure| {
                     error(format!("Cannot parse uri: {}", failure.message.as_deref().unwrap_or("null")))
                 })?;
                 Expr::Literal(Value::Uri(value.to_owned()))
             }
             ast::DataType::Keyword => {
-                Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::parse(value)?))
+                Expr::Literal(Value::Keyword(rtdb_storage_encoding::id::Keyword::parse(value)?))
             }
             ast::DataType::Duration(None) => Expr::DurationLiteral(
-                rtdb_value::temporal_text::DurationLiteral::parse(value).map_err(|message| {
+                rtdb_storage_encoding::temporal_text::DurationLiteral::parse(value).map_err(|message| {
                     error(format!("Cannot parse duration: {value} - failed with message {message}"))
                 })?,
             ),
@@ -1167,7 +1166,7 @@ fn trunc_field(expression: &ast::Expr) -> Result<String> {
 }
 
 fn sum_inputs(ty: LogicalType) -> Option<(SumInputs, ScalarType)> {
-    use rtdb_value::logical::ScalarType as S;
+    use rtdb_storage_encoding::logical::ScalarType as S;
     let mut common: Option<(SumInputs, S)> = None;
     for leg in &ty.legs() {
         let scalar = match leg {
@@ -1205,7 +1204,7 @@ pub(crate) fn aggregate_type(function: &AggregateFunction, argument: &LogicalTyp
 /// The type of an SQL SUM. A total can have more digits than its input, so a decimal one declares every digit that its
 /// width holds.
 fn sum_type(output: LogicalType) -> LogicalType {
-    use rtdb_value::logical::ScalarType as S;
+    use rtdb_storage_encoding::logical::ScalarType as S;
     match output {
         LogicalType::Maybe(total) => sum_type(*total).maybe(),
         LogicalType::Scalar(S::Decimal { precision, scale, bit_width }) => {
@@ -1247,7 +1246,7 @@ fn catalog_constant(names: &[rtdb_plan::Identifier], args: Option<&[ast::CallArg
 fn reject_array_concat(left: &LogicalType, right: &LogicalType) -> Result<()> {
     use ScalarType as S;
     for operand in [left, right] {
-        let LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } = operand else { continue; };
+        let LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List, element } = operand else { continue; };
         let element = match element.as_ref() {
             LogicalType::Scalar(S::I8) => "<Int(8, true)>".into(),
             LogicalType::Scalar(S::I16) => "<Int(16, true)>".into(),
@@ -1385,7 +1384,7 @@ pub(crate) fn call(id: B, args: Vec<Expr>) -> Result<Expr> {
 /// The operands of SQL `+ - * / %`. A REAL that can meet an integer is computed as a DOUBLE, because a REAL cannot hold
 /// every INTEGER. The types of the two operands decide it, not the values of a row.
 fn arithmetic_operands(left: Expr, right: Expr) -> Result<(Expr, Expr)> {
-    use rtdb_value::logical::ScalarType as S;
+    use rtdb_storage_encoding::logical::ScalarType as S;
     let holds = |expr: &Expr, wanted: fn(&S) -> bool| expr.data_type().legs().iter().any(|leg| matches!(leg, LogicalType::Scalar(scalar) if wanted(scalar)));
     let real: fn(&S) -> bool = |scalar| matches!(scalar, S::F32);
     let integer: fn(&S) -> bool = |scalar| matches!(scalar, S::I8 | S::I16 | S::I32 | S::I64);

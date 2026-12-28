@@ -213,7 +213,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
     if !rtdb_catalog::page_names::readback::names_publication(root.name.seq, root_publish.through.0, &root.digest, &root_publish.root) {
         return Err(refused(&"the catalog object does not name its published cut and digest"));
     }
-    let flushed = root_publish.frontier.transaction_key(root_publish.t_through)
+    let flushed = rtdb_storage_encoding::position::TransactionKey::from_version(root_publish.frontier, root_publish.t_through)
         .ok_or_else(|| refused(&"a published position exceeds the transaction id range"))?;
     let head = HeadState::install_with(root, &catalogs.store, Arc::clone(&catalogs.cache),
         LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone(), catalogs.head_codec(), Some(catalogs.charge()),
@@ -305,7 +305,7 @@ async fn open_inherited_catalog(
     let cut = Cut { basis: selected.cut(), system_time: recorded };
     let catalog = parent_head.catalog().reincarnate(database_id(database), publication.frontier)?
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
-    let tx_id = publication.frontier.tx_id().ok_or_else(|| refused(&"the fork's version exceeds the transaction id range"))?;
+    let tx_id = rtdb_storage_encoding::position::TxId::from_version(publication.frontier).ok_or_else(|| refused(&"the fork's version exceeds the transaction id range"))?;
     let edge = ForkEdge { predecessor: database_id(parent), through: pin.root_lsn, frontier: publication.frontier, evidence: pin.root };
     let root = BirthRoot { version: publication.frontier, time: publication.t_through };
     let mut meta = DbHead::fork_child_at_root_with_valid_time(parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn, root, Some(cut), pin.cap.or(selected.effective_cap()), valid_time, edge, catalogs.fold_meta_limits)
@@ -379,7 +379,7 @@ fn succeed_loss(
 
 async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &str| install_refused(detail);
-    let tx_id = fork.frontier.tx_id().ok_or_else(|| refused("the fork's version exceeds the transaction id range"))?;
+    let tx_id = rtdb_storage_encoding::position::TxId::from_version(fork.frontier).ok_or_else(|| refused("the fork's version exceeds the transaction id range"))?;
     let owner = fork.catalog_owner();
     let catalog = catalogs.install(fork.catalog_root()).await?;
     let meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused("the fork root records no head"))?;
@@ -453,7 +453,7 @@ pub async fn open_imported_birth(
     let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
     let publish = &imported.root_publish;
     let version = imported.birth_version();
-    let flushed = version.transaction_key(publish.t_through)
+    let flushed = rtdb_storage_encoding::position::TransactionKey::from_version(version, publish.t_through)
         .ok_or_else(|| refused(&"the imported cut exceeds the transaction id range"))?;
     let mut catalog = catalogs.install(imported.catalog_root()).await?;
     if !catalog.matches_publication(publish).map_err(|error| refused(&error))? {
@@ -650,7 +650,12 @@ mod tests {
     use rtdb_storage_encoding::position::TxId;
     use rtdb_storage_encoding::coord::TimedCut as Cut;
     use crate::meta::{BranchTable, HeadLimits};
-    use {rtdb_budget::memory::MemoryBudget, rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{id::TableRef, timestamp::Timestamp}};
+    use {
+        rtdb_budget::memory::MemoryBudget,
+        rtdb_storage_encoding::coord::Cut as Basis,
+        rtdb_storage_encoding::id::TableRef,
+        rtdb_value::timestamp::Timestamp,
+    };
 
     use super::*;
 
@@ -699,7 +704,7 @@ mod tests {
     fn table_versions_survive_a_checkpoint_and_restores_advance_every_one() -> Result<()> {
         use crate::{BaseHead, history::{Restore, TableVersionHistory, VersionMask}};
         use rtdb_storage_encoding::{coord::{Cut as Basis, TimedCut}, schema::Schema};
-        use rtdb_value::{id::TableRef, timestamp::Timestamp};
+        use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
 
         let inventory = base_inventory();
         let cut = |position: u64| TimedCut { basis: Basis::new([1; 16], position), system_time: Timestamp(position as i64 * 10) };
@@ -813,7 +818,7 @@ mod tests {
     #[test]
     fn never_placed_open_admits_the_pinned_schema_identities() {
         use rtdb_history::admission::AdmittedSchemas;
-        use rtdb_value::ordered_hex::hex_bytes;
+        use rtdb_storage_encoding::ordered_hex::hex_bytes;
 
         let pins: serde_json::Value = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"), "/../../../verification/rtdb/shells/placed-only-descriptors-frozen.json",
@@ -987,7 +992,7 @@ mod tests {
         use rtdb_format::{event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory};
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_storage_encoding::{object::PhysicalObjectName, time::EventPosition};
-        use rtdb_value::{logical::TimeUnit, ordered::StructFields, time::Interval, value::Value};
+        use {rtdb_storage_encoding::{logical::TimeUnit, ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
         let catalogs = catalogs();
         let parent = parent_meta().advance(Cut { basis: Basis::new(*PARENT.as_bytes(), 3), system_time: Timestamp(200) }).unwrap();

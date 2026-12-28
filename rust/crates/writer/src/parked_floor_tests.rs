@@ -2,7 +2,7 @@ use rtdb_log::physical::Head;
 use rtdb_value::timestamp::Timestamp;
 use crate::pipeline::test_support::{Cell as TestCell, DATABASE};
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
-use {rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
 
 fn put(key: u8, id: i64, text: &str) -> GuardedWrite {
     GuardedWrite {

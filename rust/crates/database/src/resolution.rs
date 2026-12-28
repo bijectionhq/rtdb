@@ -62,7 +62,7 @@ mod tests {
         use rtdb_domain::claim::evidence::ClaimBinding;
         use rtdb_domain::claim::footprint::ClaimFootprint;
         use rtdb_storage_encoding::coord::Cut;
-        use rtdb_value::id::{EntityId, TableRef};
+        use rtdb_storage_encoding::id::{EntityId, TableRef};
 
         let table = TableRef::new("public", "docs");
         let catalog = vec![CatalogEffect::Declare {

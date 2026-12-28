@@ -5,7 +5,12 @@ use rtdb_domain::claim::reads::ClaimReads;
 use rtdb_observe::SpanContext;
 use rtdb_query::{OverlaidCapture, PreparedQuery, QueryContext, QueryCursor};
 use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
-use {rtdb_storage_encoding::id::Iid, rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::Interval, timestamp::Timestamp, value::Value}, rtdb_domain::scope::DecisionScope};
+use {
+    rtdb_storage_encoding::id::Iid,
+    rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::TableRef, value::Value},
+    rtdb_domain::scope::DecisionScope,
+};
 
 use super::{ResolveContext, TransactionWrites, open_read_query, time_value};
 

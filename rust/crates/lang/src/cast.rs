@@ -6,7 +6,7 @@
 //! - Session-zone temporal targets and `regclass`/`regproc` casts are `Volatility::Stable`, never
 //!   folded at bind, and resolve `regclass`/`regproc` at run time through `ctx.names`.
 
-use rtdb_value::{coercion::Width, error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType}};
+use {rtdb_storage_encoding::{coercion::Width, logical::{ListKind, LogicalType, ScalarType}}, rtdb_value::error::{Anomaly, Result}};
 use serde::{Deserialize, Serialize};
 use crate::cast_step;
 use crate::cast_table::{Cast, Kind, cast_of, is_total_for_rows, qualified_interval_of};

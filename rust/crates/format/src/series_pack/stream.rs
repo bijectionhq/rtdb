@@ -8,11 +8,11 @@
 #![allow(unexpected_cfgs)]
 
 use super::float_frame::{Encoding, Misread, read_page, write_page};
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 #[cfg(verus_keep_ghost)]
 use super::float_frame::{page_parts, proper_page, stored_page, tag_of};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::field::taken;
+use rtdb_storage_encoding::field::taken;
 #[cfg(verus_keep_ghost)]
 use vstd::{bytes::*, prelude::*};
 

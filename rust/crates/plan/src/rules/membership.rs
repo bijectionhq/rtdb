@@ -2,7 +2,7 @@
 //! can fail, asked one by one above it.
 
 use std::sync::Arc;
-use rtdb_value::{error::Result, logical::LogicalType, value::Value};
+use {rtdb_value::error::Result, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 use crate::{BinaryOp, ColumnId, Expr, Ids, NamedExpr, Relation, RelationNode, Schema};
 use crate::can_fail::infallible;
 use crate::tests_beneath::{self, Candidate, IdDomain, id_source, needle, point_operand, scalar_domain};

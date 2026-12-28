@@ -16,7 +16,7 @@ use rtdb_plan::TableBinding;
 use rtdb_query_operators::{expression_execution::ExpressionContext, spill::{SpillFile, SpillReader, SpillRegion}};
 use rtdb_domain::region_answer::RegionServed;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use tokio_util::sync::CancellationToken;
 
 use crate::invalid;
@@ -95,7 +95,7 @@ impl Observation {
 /// and the guard a delivery of its answer is checked against.
 #[derive(Clone)]
 pub struct ReadSettings<V = rtdb_domain::scope::ScopeFilter> {
-    pub clock: rtdb_value::instant_text::Instant,
+    pub clock: rtdb_storage_encoding::instant_text::Instant,
     pub pinned: bool,
     pub timezone: String,
     /// What `current_user` and the functions of the search path answer.
@@ -114,7 +114,7 @@ pub struct ReadSettings<V = rtdb_domain::scope::ScopeFilter> {
 impl<V> ReadSettings<V> {
     /// Reads at the observed instant under the caller's supplied scope, with no cap or token. `delivery_guard`
     /// judges each delivery of the answer.
-    pub fn at(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, asker: rtdb_lang::Asker, reader_scope: V, delivery_guard: DeliveryGuard) -> Self {
+    pub fn at(clock: impl Into<rtdb_storage_encoding::instant_text::Instant>, timezone: impl Into<String>, asker: rtdb_lang::Asker, reader_scope: V, delivery_guard: DeliveryGuard) -> Self {
         Self {
             clock: clock.into(), pinned: false, timezone: timezone.into(), asker, system_time_cap: None,
             default_valid_time: None, default_valid_time_range: None, scan_iid_range: None, snapshot_token: None,
@@ -130,7 +130,7 @@ impl<V> ReadSettings<V> {
 /// token is cleared.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatementSettings {
-    pub clock: Option<(rtdb_value::instant_text::Instant, bool)>,
+    pub clock: Option<(rtdb_storage_encoding::instant_text::Instant, bool)>,
     pub system_time_cap: Option<Timestamp>,
     pub clears_snapshot_token: bool,
 }
@@ -160,7 +160,7 @@ pub struct QueryContext {
     pub(crate) scan_demand: ScanDemand,
     pub catalog: CatalogSnapshot,
     pub memory: Arc<MemoryBudget>,
-    pub current_time: rtdb_value::instant_text::Instant,
+    pub current_time: rtdb_storage_encoding::instant_text::Instant,
     pub default_valid_time: Option<Timestamp>,
     pub default_valid_time_range: Option<rtdb_value::time::Interval>,
     pub scan_iid_range: Option<(rtdb_storage_encoding::id::Iid, rtdb_storage_encoding::id::Iid)>,
@@ -187,7 +187,7 @@ pub struct QueryContext {
 }
 
 fn session_env(timezone: &str, database: &str, asker: rtdb_lang::Asker) -> Result<Arc<rtdb_lang::SessionEnv>> {
-    let zone = rtdb_value::zone::ZoneId::parse(timezone)?;
+    let zone = rtdb_storage_encoding::zone::ZoneId::parse(timezone)?;
     let Some(bytes) = context_step::session_budget_bytes(32) else {
         return Err(invalid(rtdb_value::errors::OVERFLOW_ERROR, "Session memory budget overflow"));
     };
@@ -202,7 +202,7 @@ fn session_env(timezone: &str, database: &str, asker: rtdb_lang::Asker) -> Resul
     )
 }
 
-fn statement_instant(current_time: rtdb_value::instant_text::Instant, pinned: bool) -> rtdb_lang::StatementInstant {
+fn statement_instant(current_time: rtdb_storage_encoding::instant_text::Instant, pinned: bool) -> rtdb_lang::StatementInstant {
     match context_step::statement_instant_mode(pinned) {
         context_step::InstantMode::Pinned => rtdb_lang::StatementInstant::pinned(current_time),
         context_step::InstantMode::Observed => rtdb_lang::StatementInstant::observed_instant(current_time, None),
@@ -305,7 +305,7 @@ impl QueryContext {
     /// its delivery, so only tests build one; a serving path names its guard to [`QueryContext::hosted`].
     #[cfg(any(test, feature = "test-support"))]
     pub fn new(
-        catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>,
+        catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_storage_encoding::instant_text::Instant>,
         timezone: impl Into<String>, reader_scope: impl Into<rtdb_domain::scope::StatementScope>, options: QueryOptions,
         parent_cancellation: &CancellationToken,
     ) -> Result<Arc<Self>> {
@@ -317,7 +317,7 @@ impl QueryContext {
     #[allow(clippy::too_many_arguments)]
     pub fn observed(
         catalog: CatalogSnapshot, observation: Observation, memory: Arc<MemoryBudget>,
-        current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>,
+        current_time: impl Into<rtdb_storage_encoding::instant_text::Instant>, timezone: impl Into<String>,
         reader_scope: impl Into<rtdb_domain::scope::StatementScope>, options: QueryOptions, parent_cancellation: &CancellationToken,
     ) -> Result<Arc<Self>> {
         Self::hosted(catalog, QueryHost::detached(), observation, ReadSettings::at(current_time, timezone, rtdb_lang::Asker::in_public(Some("xtdb")), reader_scope, DeliveryGuard::Unguarded(Unguarded::Internal)), memory, options, parent_cancellation, parent_cancellation)
@@ -764,7 +764,7 @@ mod accelerator_tests {
         let input = Arc::new(rtdb_plan::Relation::scan(scan.clone())?);
         let zero = Arc::new(rtdb_plan::Relation::new(
             input.schema().clone(), rtdb_plan::RelationNode::Limit {
-                input, offset: None, fetch: Some(rtdb_plan::Expr::Literal(rtdb_value::value::Value::I64(0))),
+                input, offset: None, fetch: Some(rtdb_plan::Expr::Literal(rtdb_storage_encoding::value::Value::I64(0))),
             },
         )?);
         let open = async |parts| {
@@ -801,7 +801,7 @@ mod accelerator_tests {
     async fn repeated_caps_survive_residency_narrowing_and_private_writes() -> Result<()> {
         use rtdb_fold_persisted::{live::TransactionBuffer, read::{AdmittedCut, DatabaseCapture, over_bare_snapshot, with_own_writes}};
         use rtdb_storage_encoding::position::{TransactionKey, TxId};
-        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
         let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
         let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
@@ -930,7 +930,7 @@ impl ExpressionContext for QueryContext {
     }
     fn session_env(&self) -> &rtdb_lang::SessionEnv { &self.session_env }
     fn statement_instant(&self) -> rtdb_lang::StatementInstant { self.statement_instant }
-    fn current_time(&self) -> rtdb_value::instant_text::Instant { self.current_time }
+    fn current_time(&self) -> rtdb_storage_encoding::instant_text::Instant { self.current_time }
     fn timezone(&self) -> &str { &self.timezone }
     fn entropy(&self) -> Option<&dyn bijection_effects::Entropy> { self.host.entropy.as_deref() }
     fn monotonic(&self) -> Option<&dyn bijection_effects::Monotonic> { self.host.monotonic.as_deref() }
@@ -976,7 +976,7 @@ impl MemoryDatabase {
         &self,
         key: rtdb_storage_encoding::position::TransactionKey,
         table: TableRef,
-        document: rtdb_value::ordered::StructFields<rtdb_value::value::Value>,
+        document: rtdb_storage_encoding::ordered::StructFields<rtdb_storage_encoding::value::Value>,
         valid: rtdb_value::time::Interval,
         memory: &Arc<MemoryBudget>,
     ) {

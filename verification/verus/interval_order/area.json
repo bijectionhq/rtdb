@@ -1,20 +1,20 @@
 {
   "summary": "Which two intervals may be compared: of one unit, with a length each. An interval of days that has months has no length, so its key is a place in a sort and nothing else. The same is asked of every pair of keys that a comparison reads (compared::refused against key_refusal), and where it is not refused, the place of the keys is the order of the lengths. OrderKey has no Ord, so a caller either sorts or compares. That the walk over the members of a collection asks about each pair is read and not proved.",
   "caller_sources": [
-    "rust/crates/value/src/order.rs"
+    "rust/crates/storage-encoding/src/order.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::interval::refused": "rust/crates/value/src/order/interval.rs",
-    "proof::interval::length_key": "rust/crates/value/src/order/interval.rs",
+    "proof::interval::refused": "rust/crates/storage-encoding/src/order/interval.rs",
+    "proof::interval::length_key": "rust/crates/storage-encoding/src/order/interval.rs",
     "proof::laws::a_comparison_has_two_lengths": "verification/verus/interval_order/laws.rs",
     "proof::laws::a_refusal_has_no_side": "verification/verus/interval_order/laws.rs",
     "proof::laws::a_month_is_never_so_many_days": "verification/verus/interval_order/laws.rs",
-    "proof::compared::is_interval": "rust/crates/value/src/order/compared.rs",
-    "proof::compared::refused": "rust/crates/value/src/order/compared.rs",
-    "proof::compared::month_day_key": "rust/crates/value/src/order/compared.rs",
+    "proof::compared::is_interval": "rust/crates/storage-encoding/src/order/compared.rs",
+    "proof::compared::refused": "rust/crates/storage-encoding/src/order/compared.rs",
+    "proof::compared::month_day_key": "rust/crates/storage-encoding/src/order/compared.rs",
     "proof::laws::a_compared_place_is_the_order_of_the_lengths": "verification/verus/interval_order/laws.rs",
     "proof::laws::a_key_is_refused_as_its_interval": "verification/verus/interval_order/laws.rs",
     "proof::laws::only_intervals_are_refused": "verification/verus/interval_order/laws.rs"
@@ -24,14 +24,14 @@
       "defect": "A month in the second interval is not seen.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "find": "if a != 0 || b != 0 {",
           "replace": "if a != 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "function": "refused",
           "category": "postcondition not satisfied"
         }
@@ -41,14 +41,14 @@
       "defect": "Two units are taken for one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "find": "        _ => Some(Refused::Units),",
           "replace": "        _ => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "function": "refused",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "Two day-time intervals are compared.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "find": "(Interval::DayTime, Interval::DayTime) => Some(Refused::DayTime),",
           "replace": "(Interval::DayTime, Interval::DayTime) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "function": "refused",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
       "defect": "An interval with months orders by its days alone.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "find": "if months == 0 { Some(days as i128",
           "replace": "if months <= 0 { Some(days as i128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "function": "length_key",
           "category": "postcondition not satisfied"
         }
@@ -92,14 +92,14 @@
       "defect": "A day of an interval has 23 hours in its key.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "find": "days as i128 * 86_400_000_000_000",
           "replace": "days as i128 * 82_800_000_000_000"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "function": "length_key",
           "category": "postcondition not satisfied"
         }
@@ -109,12 +109,12 @@
       "defect": "The rule compares an interval with months.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "find": "    } else if length(left) is None || length(right) is None {\n        Some(Refused::Months)\n",
           "replace": "    } else if false {\n        Some(Refused::Months)\n"
         },
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "find": "            if a != 0 || b != 0 { Some(Refused::Months) } else { None },",
           "replace": "            None,"
         }
@@ -141,12 +141,12 @@
       "defect": "The rule asks the first interval alone for its length.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "find": "length(left) is None || length(right) is None",
           "replace": "length(left) is None"
         },
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "find": "if a != 0 || b != 0 {",
           "replace": "if a != 0 {"
         }
@@ -173,12 +173,12 @@
       "defect": "The rule compares two day-time intervals, which have no length.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "find": "    } else if left is DayTime {\n        Some(Refused::DayTime)\n    } else if length(left) is None",
           "replace": "    } else if left is DayTime {\n        None\n    } else if length(left) is None"
         },
         {
-          "file": "rust/crates/value/src/order/interval.rs",
+          "file": "rust/crates/storage-encoding/src/order/interval.rs",
           "find": "(Interval::DayTime, Interval::DayTime) => Some(Refused::DayTime),",
           "replace": "(Interval::DayTime, Interval::DayTime) => None,"
         }
@@ -195,14 +195,14 @@
       "defect": "A key with months beside one of days is compared by its place.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/compared.rs",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
           "find": "        | (OrderKey::IntervalDayNanos(_), OrderKey::IntervalMonthDayNano { .. }) => Some(Refused::Months),",
           "replace": "        => Some(Refused::Months),\n        (OrderKey::IntervalDayNanos(_), OrderKey::IntervalMonthDayNano { .. }) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/compared.rs",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
           "function": "refused",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +212,14 @@
       "defect": "Keys of two units are compared by their families.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/compared.rs",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
           "find": "_ => if is_interval(left) && is_interval(right) { Some(Refused::Units) } else { None },",
           "replace": "_ => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/compared.rs",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
           "function": "refused",
           "category": "postcondition not satisfied"
         }
@@ -229,14 +229,14 @@
       "defect": "A key that is no interval is refused beside one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/compared.rs",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
           "find": "if is_interval(left) && is_interval(right)",
           "replace": "if is_interval(left) || is_interval(right)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/compared.rs",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
           "function": "refused",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "An interval with months gets the key of its days.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/compared.rs",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
           "find": "        None => OrderKey::IntervalMonthDayNano { months, days, nanos },",
           "replace": "        None => OrderKey::IntervalDayNanos(days as i128),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/compared.rs",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
           "function": "month_day_key",
           "category": "postcondition not satisfied"
         }
@@ -263,14 +263,14 @@
       "defect": "An interval of months is not seen as one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/compared.rs",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
           "find": "    matches!(key, OrderKey::IntervalYearMonth(_) | OrderKey::IntervalDayTime { .. }",
           "replace": "    matches!(key, OrderKey::IntervalDayTime { .. }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/compared.rs",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
           "function": "is_interval",
           "category": "postcondition not satisfied"
         }
@@ -280,12 +280,12 @@
       "defect": "The rule itself lets two keys with months be compared, and the code follows it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/compared.rs",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
           "find": "} else if length_of(left) is None || length_of(right) is None {",
           "replace": "} else if length_of(left) is None && length_of(right) is Some {"
         },
         {
-          "file": "rust/crates/value/src/order/compared.rs",
+          "file": "rust/crates/storage-encoding/src/order/compared.rs",
           "find": "        (OrderKey::IntervalMonthDayNano { .. }, OrderKey::IntervalMonthDayNano { .. })\n        | (OrderKey::IntervalMonthDayNano { .. }, OrderKey::IntervalDayNanos(_))\n        | (OrderKey::IntervalDayNanos(_), OrderKey::IntervalMonthDayNano { .. }) => Some(Refused::Months),",
           "replace": "        (OrderKey::IntervalMonthDayNano { .. }, OrderKey::IntervalMonthDayNano { .. }) => None,\n        (OrderKey::IntervalMonthDayNano { .. }, OrderKey::IntervalDayNanos(_)) => Some(Refused::Months),\n        (OrderKey::IntervalDayNanos(_), OrderKey::IntervalMonthDayNano { .. }) => None,"
         }

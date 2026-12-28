@@ -3,10 +3,7 @@ use rtdb_value::error::public;
 use crate::sql_step;
 use rtdb_plan::{Expr, Identifier, SqlNotice, Unresolved};
 use rtdb_sql_syntax::ast;
-use rtdb_value::{
-    error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, Result, RouteRefusal},
-    value::Value as SqlValue,
-};
+use {rtdb_value::error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, Result, RouteRefusal}, rtdb_storage_encoding::value::Value as SqlValue};
 use serde_json::{Map, Value};
 
 pub(crate) struct PlanningDiagnostic {

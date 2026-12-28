@@ -6,7 +6,7 @@
 
 use super::path::ObjectKey;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{byte_order_keys::{byte_order, lawful_by}, text_order::{texts_compare_by_their_bytes, two_texts}};
+use {rtdb_scalar::byte_order_keys::{byte_order, lawful_by}, rtdb_scalar::text_order::{texts_compare_by_their_bytes, two_texts}};
 use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use vstd::{

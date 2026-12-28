@@ -1278,7 +1278,7 @@ async fn numeric_parameters_keep_numeric_result_types_through_integer_arithmetic
     assert_eq!(oids, [1700, 1700, 20]);
 
     use rtdb_pg_codec::{Format, SessionEnvironment, encode_value, read_value};
-    use rtdb_value::pg_type::PgType;
+    use rtdb_storage_encoding::pg_type::PgType;
     for (portal, format, inputs, expected) in [
         ("binary", Format::Binary, ["1.5", "2.5"], ["1.5", "3.5"]),
         ("text", Format::Text, ["123456789012345678901234567890123.001", "-2.005"], ["123456789012345678901234567890123.001", "-1.005"]),
@@ -3484,7 +3484,7 @@ async fn sync_answers_before_the_finished_transaction_releases_its_portals() {
 fn canonical_pgwire_arguments_fingerprint_as_their_rows() {
     use rtdb_columnar::FundedBatch;
     use rtdb_pg_codec::Format;
-    use rtdb_value::pg_type::PgType;
+    use rtdb_storage_encoding::pg_type::PgType;
     use rtdb_tx_contract::{write_intent::WriteIntent, values::{SqlArguments, TxOp}};
     use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 
@@ -3583,7 +3583,7 @@ async fn a_bind_refused_for_its_argument_slots_publishes_no_portal_and_keeps_its
     client.send(b'B', &bind).await;
     client.send(b'H', &[]).await;
     assert_eq!(client.receive().await.0, b'2', "the statement survived the refusal");
-    let slots = nulls.len() * std::mem::size_of::<rtdb_value::value::Value>();
+    let slots = nulls.len() * std::mem::size_of::<rtdb_storage_encoding::value::Value>();
     assert!(memory.used_bytes() - before >= slots, "the portal holds its {} argument slots: {}", nulls.len(), memory.used_bytes() - before);
     let mut close = vec![b'P'];
     close.extend_from_slice(&cstring("candidate"));

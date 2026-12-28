@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/format/src/trie/leaf_merge_step.rs"]
 mod leaf_merge_step;
 #[path = "../../../rust/crates/format/src/trie/leaf_sort_step.rs"]

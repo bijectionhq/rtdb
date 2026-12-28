@@ -393,7 +393,7 @@ impl crate::metrics::Registry {
 pub(crate) fn nanos(time: WallTime) -> u64 {
     trace_step::unix_nanos(time.as_micros())
 }
-fn size(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(overflow) }
+fn size(left: usize, right: usize) -> Result<usize> { rtdb_storage_encoding::byte_sum::ByteSum::of(left).plus(right).bytes_or(overflow) }
 fn overflow() -> Anomaly { Anomaly::from_code(crate::metrics::errors::SIZE, "Trace allocation size overflow") }
 
 #[cfg(test)]

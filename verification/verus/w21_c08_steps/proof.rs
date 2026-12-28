@@ -4,6 +4,8 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 #[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
@@ -19,9 +21,9 @@ mod selection;
 #[path = "../../../rust/crates/typed-engine/src/ordered_merge/candidate.rs"]
 mod candidate;
 
-#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/time_unit.rs"]
 pub mod time_unit;
-#[path = "../../../rust/crates/value/src/logical/scalar_type.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/scalar_type.rs"]
 pub mod scalar_type;
 pub mod logical {
     pub use crate::{scalar_type::{IntervalUnit, ScalarType}, time_unit::TimeUnit};

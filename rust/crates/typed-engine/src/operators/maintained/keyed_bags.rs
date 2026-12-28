@@ -9,7 +9,7 @@ use rtdb_typed_model::maintained::Refusal;
 use std::collections::BTreeMap;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{comparison::{comparison, same}, lookup::stands};
+use rtdb_scalar::{comparison::{comparison, same}, lookup::stands};
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::btree::*};
 

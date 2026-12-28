@@ -5,7 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::compare_step::{Compared, compare};
-use {crate::cut_selection::{CutSelection, select_epoch}, rtdb_value::id::TableRef};
+use {crate::cut_selection::{CutSelection, select_epoch}, rtdb_storage_encoding::id::TableRef};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

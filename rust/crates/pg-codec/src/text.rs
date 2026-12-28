@@ -1,7 +1,7 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::{borrow::Cow, collections::BTreeMap};
-use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::{IntervalUnit, ScalarType, TimeUnit}, period_relation::Period, value::Value};
-use rtdb_value::temporal_text::iso_interval;
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{decimal_text::DecimalValue, logical::{IntervalUnit, ScalarType, TimeUnit}, period_relation::Period, value::Value}};
+use rtdb_storage_encoding::temporal_text::iso_interval;
 use crate::{arrays::visit_array, PgType, errors::iso_refused};
 
 mod column;
@@ -103,11 +103,11 @@ fn unread_type(kind: Unsupported) -> TextReader {
 }
 
 fn read_date(text: &str) -> Result<Value> {
-    Ok(Value::calendar_date(rtdb_value::calendar::CivilDate::parse_iso(text)?, rtdb_value::calendar::DateUnit::Day))
+    Ok(Value::calendar_date(rtdb_storage_encoding::calendar::CivilDate::parse_iso(text)?, rtdb_storage_encoding::calendar::DateUnit::Day))
 }
 
 fn read_time(text: &str) -> Result<Value> {
-    Ok(Value::Time { value: rtdb_value::calendar::parse_iso_local_time(text)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
+    Ok(Value::Time { value: rtdb_storage_encoding::calendar::parse_iso_local_time(text)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
 }
 
 fn read_interval(text: &str) -> Result<Value> {
@@ -127,7 +127,7 @@ fn read_period(text: &str) -> Result<Value> {
 }
 
 fn read_value_array(element: PgType, text: &str) -> Result<Value> {
-    let mut list = rtdb_value::list_value::ListBuilder::with_capacity(0);
+    let mut list = rtdb_storage_encoding::list_value::ListBuilder::with_capacity(0);
     visit_array(text, |value| {
         list.push(value.map_or(Ok(Value::Null), |text| read_typed(element, &text))?);
         Ok(())
@@ -158,7 +158,7 @@ where
         FloatWord::NotANumber => T::nan(),
         FloatWord::Digits => text.parse::<T>().map_err(invalid)?,
     };
-    text_step::unless_lost(rtdb_value::numeric::text_is_lost(text, value), value)
+    text_step::unless_lost(rtdb_storage_encoding::numeric::text_is_lost(text, value), value)
         .ok_or_else(|| crate::errors::numeric_overflow("The value is outside the range of its floating-point type"))
 }
 
@@ -247,15 +247,15 @@ fn bytea_text_decode_accepts_postgres_forms_and_rejects_invalid_digits() {
 }
 
 pub(super) fn local_timestamp_micros(text: &str) -> Result<i64> {
-    let (value, timezone) = rtdb_value::sql_time::parse_sql_timestamp_micros(text)?;
+    let (value, timezone) = rtdb_storage_encoding::sql_time::parse_sql_timestamp_micros(text)?;
     if timezone.is_some() { return Err(invalid("Invalid PostgreSQL local timestamp")); }
     Ok(value)
 }
 
 pub(super) fn zoned_timestamp_micros(text: &str) -> Result<(i64, String)> {
-    let (value, zone) = rtdb_value::sql_time::parse_sql_timestamp_micros(text)?;
+    let (value, zone) = rtdb_storage_encoding::sql_time::parse_sql_timestamp_micros(text)?;
     let zone = zone.ok_or_else(|| invalid("Zoned timestamp requires an offset or region"))?;
-    Ok((value, rtdb_value::zone::ZoneId::parse(&zone)?.to_string()))
+    Ok((value, rtdb_storage_encoding::zone::ZoneId::parse(&zone)?.to_string()))
 }
 
 fn timestamp(text: &str) -> Result<Value> {
@@ -340,7 +340,7 @@ fn json_tag(kind: &str, raw: &str, read_set: impl FnOnce() -> Result<Value>) -> 
         "xt:double" => json_double(raw),
         "xt:decimal" => decimal(&json_text(raw)?),
         "xt:instant" => json_instant(raw),
-        "xt:keyword" => Ok(Value::Keyword(rtdb_value::id::Keyword::from_name(json_text(raw)?))),
+        "xt:keyword" => Ok(Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name(json_text(raw)?))),
         "xt:set" => json_set(read_set()?),
         _ => Err(Anomaly::from_code(crate::errors::UNSUPPORTED_JSON_LD_VALUE, format!("JSON-LD {kind} cannot be imported as a native document value"))),
     }

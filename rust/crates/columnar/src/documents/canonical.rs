@@ -5,7 +5,7 @@ use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Field, Fields, UnionFields, UnionMode};
 use crate::{ArrowCell, arrow_relayout_bound, from_field, leg_name, relayout_arrow_column};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{logical::LogicalType, ordered::OrderedSet, error::Result};
+use {rtdb_storage_encoding::{logical::LogicalType, ordered::OrderedSet}, rtdb_value::error::Result};
 
 #[path = "canonical_step.rs"]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -139,7 +139,7 @@ fn holds_union(field: &Field) -> bool {
 
 fn selectable_elements(physical: ArrowCell<'_>, packed_null_bytes: bool) -> bool {
     let Some((field, array, range)) = physical.sequence_range() else { return true; };
-    let packed = packed_null_bytes && step::packs(is_list(physical), rtdb_value::list_value::ListValue::supports_numeric_arrow(field));
+    let packed = packed_null_bytes && step::packs(is_list(physical), rtdb_storage_encoding::list_value::ListValue::supports_numeric_arrow(field));
     let map = matches!(physical.field.data_type(), DataType::Map(..));
     range.map(|row| ArrowCell { field, array, row }).all(|child| {
         !(map && step::refuses_key(key_is_null(child))) && (!packed || clean_packed_null(child))
@@ -148,7 +148,7 @@ fn selectable_elements(physical: ArrowCell<'_>, packed_null_bytes: bool) -> bool
 }
 
 fn is_list(cell: ArrowCell<'_>) -> bool {
-    matches!(cell.sequence_kind(), Some(rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::FixedSizeList(_)))
+    matches!(cell.sequence_kind(), Some(rtdb_storage_encoding::logical::ListKind::List | rtdb_storage_encoding::logical::ListKind::FixedSizeList(_)))
 }
 
 /// Whether the key of a map entry is null. None where the entry has no key that can be read.

@@ -8,6 +8,8 @@ pub mod id {
     pub struct Iid(pub [u8; 16]);
 }
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 

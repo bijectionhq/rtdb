@@ -20,7 +20,7 @@ use rtdb_catalog::{ColdEraseSettlement, ColdManifestSummary, ColdPlan, PublishRe
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::coord::Version;
-use rtdb_value::{error::Result, id::TableRef};
+use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

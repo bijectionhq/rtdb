@@ -1,4 +1,4 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::{borrow::Cow, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -7,7 +7,7 @@ use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, FixedSizeL
 use arrow_buffer::{BooleanBuffer, MutableBuffer, NullBuffer, ScalarBuffer};
 use arrow_data::transform::MutableArrayData;
 use arrow_schema::{DataType, Field, Fields, UnionMode};
-use rtdb_value::{error::{Anomaly, Result}, list_value::{ListBuilder, ListValue}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType}, period_relation::Period, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{list_value::{ListBuilder, ListValue}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType}, period_relation::Period, value::Value}};
 
 use crate::{EntityIdRef, cell_ranges::{CellRange, CellRanges}, entity_id::borrow_id_scalar, from_field, leg_name, raw_cell::{self, Raw}, to_field, union_legs::LegPicks, values_step};
 
@@ -87,7 +87,7 @@ fn join_normal_maybe(inner: &LogicalType) -> bool {
     matches!(inner, LogicalType::Scalar(_) | LogicalType::List { .. } | LogicalType::Struct(_)) && join_normal(inner)
 }
 
-fn join_normal_union(legs: &rtdb_value::ordered::OrderedSet<LogicalType>) -> bool {
+fn join_normal_union(legs: &rtdb_storage_encoding::ordered::OrderedSet<LogicalType>) -> bool {
     let non_null = legs.iter().filter(|leg| **leg != LogicalType::Null).count();
     if !values_step::union_non_null_leg_count_valid(non_null) { return false; }
     let mut structs = 0usize;
@@ -149,7 +149,7 @@ fn covers_list_leg(leg: &LogicalType, kind: ListKind, values: &ListValue, whole:
     let LogicalType::List { kind: expected, element } = leg else { return false; };
     if *expected != kind { return false; }
     match values.view() {
-        rtdb_value::list_value::ListView::Values(items) => items.iter().all(|item| covers(element, item)),
+        rtdb_storage_encoding::list_value::ListView::Values(items) => items.iter().all(|item| covers(element, item)),
         _ => matches!(whole.logical_type(), LogicalType::List { element: actual, .. } if element.join(&actual) == **element),
     }
 }
@@ -444,9 +444,9 @@ fn decode_bytes_or_text_scalar(scalar: &ScalarType, raw: Raw<'_>) -> Result<Valu
             Value::Decimal(DecimalValue { unscaled, precision: *precision, scale: *scale, bit_width: *bit_width })
         }
         (Utf8, Raw::Text(text)) => Value::Utf8(text.to_owned()),
-        (Keyword, Raw::Text(text)) => Value::Keyword(rtdb_value::id::Keyword::from_name(text)),
+        (Keyword, Raw::Text(text)) => Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name(text)),
         (Uri, Raw::Text(text)) => {
-            rtdb_value::uri::UriParts::parse(text)?;
+            rtdb_storage_encoding::uri::UriParts::parse(text)?;
             Value::Uri(text.to_owned())
         }
         (Binary, Raw::Bytes(bytes)) => Value::Binary(bytes.to_vec()),
@@ -588,10 +588,10 @@ fn packable_list_children(field: &Field, array: &dyn Array) -> bool {
 
 pub(crate) fn numeric_list_span<'a>(
     field: &'a Field, array: &'a dyn Array, range: std::ops::Range<usize>, element: &LogicalType,
-) -> Option<rtdb_value::numeric_list::NumericSpan<'a>> {
+) -> Option<rtdb_storage_encoding::numeric_list::NumericSpan<'a>> {
     if &from_field(field).ok()? != element { return None; }
     if !numeric_aliases_agree(field, array, range.clone(), element)? { return None; }
-    rtdb_value::numeric_list::NumericSpan::selected(field, array, range)
+    rtdb_storage_encoding::numeric_list::NumericSpan::selected(field, array, range)
 }
 
 fn numeric_aliases_agree(
@@ -677,7 +677,7 @@ fn check_union_child_offset(
     }
 }
 
-pub fn repack_numeric_list(span: &rtdb_value::numeric_list::NumericSpan<'_>, signed: bool) -> Option<ListValue> {
+pub fn repack_numeric_list(span: &rtdb_storage_encoding::numeric_list::NumericSpan<'_>, signed: bool) -> Option<ListValue> {
     let mut builder = ListBuilder::with_capacity(span.len());
     for value in span.iter() {
         if !builder.try_push_numeric(if signed { value.signed() } else { value }) { return None; }
@@ -696,7 +696,7 @@ fn find_scalar_representative<'a>(
     array: &'a dyn Array,
     range: std::ops::Range<usize>,
 ) -> Result<ScalarRepresentative<'a>> {
-    use rtdb_value::scalar_list::ScalarList;
+    use rtdb_storage_encoding::scalar_list::ScalarList;
     let mut representative: Option<&'a Field> = None;
     for row in range {
         let cell = (crate::ArrowCell { field, array, row }).physical()?;
@@ -717,7 +717,7 @@ fn find_scalar_representative<'a>(
 }
 
 fn scalar_fields_compatible(first: &Field, second: &Field) -> bool {
-    use rtdb_value::scalar_list::ScalarList;
+    use rtdb_storage_encoding::scalar_list::ScalarList;
     first.data_type() == second.data_type()
         && (first.metadata() == second.metadata() || ScalarList::supported_type(first) == ScalarList::supported_type(second))
 }
@@ -746,7 +746,7 @@ fn collect_scalar_list_cells<'a>(
 pub fn repack_scalar_list(
     field: &Field, array: &dyn Array, range: std::ops::Range<usize>, signed: bool, reserve: impl FnOnce() -> Result<()>,
 ) -> Result<Option<ListValue>> {
-    use rtdb_value::scalar_list::ScalarList;
+    use rtdb_storage_encoding::scalar_list::ScalarList;
     let supported_root = ScalarList::supported_type(field).is_some()
         || matches!(field.data_type(), DataType::Union(_, UnionMode::Dense) | DataType::RunEndEncoded(..));
     if !values_step::repack_range_valid(field.data_type() == array.data_type(), range.start, range.end, array.len(), supported_root) {
@@ -771,7 +771,7 @@ struct ScalarListLeg<'a> {
 }
 
 fn validate_mixed_scalar_rows(field: &Field, array: &dyn Array, range: std::ops::Range<usize>) -> Result<bool> {
-    use rtdb_value::scalar_list::ScalarList;
+    use rtdb_storage_encoding::scalar_list::ScalarList;
     for row in range {
         let cell = (crate::ArrowCell { field, array, row }).physical()?;
         if cell.is_undefined()? || !cell.is_null()? && ScalarList::leaf_type(cell.field).is_none() { return Ok(false); }
@@ -799,7 +799,7 @@ fn mixed_leg_source<'a>(
 }
 
 fn mixed_row_types(cell: crate::ArrowCell<'_>, signed: bool) -> Result<(LogicalType, LogicalType)> {
-    use rtdb_value::scalar_list::ScalarList;
+    use rtdb_storage_encoding::scalar_list::ScalarList;
     let raw_type = if cell.is_null()? { LogicalType::Null }
         else { ScalarList::leaf_type(cell.field).ok_or_else(layout_error)? };
     let ty = if signed { crate::execution_type(&raw_type) } else { raw_type.clone() };
@@ -942,7 +942,7 @@ pub(crate) fn run_overflow() -> Anomaly { Anomaly::from_code(crate::errors::RUN_
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::list_value::ListView;
+    use rtdb_storage_encoding::list_value::ListView;
     use arrow_array::{Decimal128Array, Int16Array, Int32Array, Int64Array, RunArray, StringArray, UInt32Array, UInt64Array, types::Int32Type};
     use arrow_buffer::{OffsetBuffer, i256};
 
@@ -1066,7 +1066,7 @@ mod tests {
 
     #[test]
     fn floating_list_cells_keep_arrow_through_row_storage_and_reassembly() {
-        use rtdb_value::list_value::{ListValue, ListView};
+        use rtdb_storage_encoding::list_value::{ListValue, ListView};
         let nan = f32::from_bits(0x7fc00001);
         let float = ListValue::from_f32(Float32Array::from(vec![Some(-0.0), None, Some(nan)]));
         for input in [Value::List(float.clone()), Value::FixedSizeList(float.clone())] {
@@ -1101,9 +1101,9 @@ mod tests {
     #[test]
     fn annotated_numeric_children_repack_their_selected_legs_in_observed_order() {
         let label = std::collections::HashMap::from([("label".into(), "sample".into())]);
-        let decimal = rtdb_value::decimal_arrow::with_decimal_parameters(
+        let decimal = rtdb_storage_encoding::decimal_arrow::with_decimal_parameters(
             Field::new("decimal-12--400-128", DataType::Decimal128(12, 1), false).with_metadata(label.clone()),
-            rtdb_value::decimal_arrow::DecimalParameters { precision: 12, scale: -400, bit_width: 128 },
+            rtdb_storage_encoding::decimal_arrow::DecimalParameters { precision: 12, scale: -400, bit_width: 128 },
         ).unwrap();
         let tags = arrow_schema::UnionFields::try_new([7, 2, 4], [
             decimal,
@@ -1120,7 +1120,7 @@ mod tests {
         let list = ListArray::try_new(item, OffsetBuffer::new(vec![0, 1, 5].into()), Arc::new(child), None).unwrap();
         let field = Field::new("v", list.data_type().clone(), false);
         let span = crate::ArrowCell { field: &field, array: &list, row: 1 }.numeric_list_span().unwrap();
-        assert!(matches!(span.get(1), Some(rtdb_value::numeric_list::NumericCell::U32(u32::MAX))));
+        assert!(matches!(span.get(1), Some(rtdb_storage_encoding::numeric_list::NumericCell::U32(u32::MAX))));
         let expected = Value::list(vec![
             Value::F32(nan), Value::U32(u32::MAX), Value::Null,
             Value::Decimal(DecimalValue::new(123_i128.to_be_bytes().to_vec(), 12, -400, 128).unwrap()),
@@ -1152,14 +1152,14 @@ mod tests {
         let field = Field::new("v", list.data_type().clone(), false);
         let first = crate::ArrowCell { field: &field, array: &list, row: 0 };
         assert!(first.numeric_list_span().is_none());
-        assert_eq!(first.numeric_list_span_range(2..3).unwrap().get(0), Some(rtdb_value::numeric_list::NumericCell::U32(u32::MAX)));
+        assert_eq!(first.numeric_list_span_range(2..3).unwrap().get(0), Some(rtdb_storage_encoding::numeric_list::NumericCell::U32(u32::MAX)));
 
         let expected = Value::list(vec![Value::U32(u32::MAX), Value::U32(u32::MAX), Value::F64(-0.0), Value::F64(-0.0), Value::Null]);
         let decoded = read_value(&field, &list, 1).unwrap();
         assert_eq!(decoded, expected);
         let span = crate::ArrowCell { field: &field, array: &list, row: 1 }.numeric_list_span().unwrap();
-        assert!(matches!(span.get(2), Some(rtdb_value::numeric_list::NumericCell::F64(v)) if v.to_bits() == (-0.0_f64).to_bits()));
-        assert_eq!(span.get(4), Some(rtdb_value::numeric_list::NumericCell::Null));
+        assert!(matches!(span.get(2), Some(rtdb_storage_encoding::numeric_list::NumericCell::F64(v)) if v.to_bits() == (-0.0_f64).to_bits()));
+        assert_eq!(span.get(4), Some(rtdb_storage_encoding::numeric_list::NumericCell::Null));
     }
 
     #[test]
@@ -1175,8 +1175,8 @@ mod tests {
         let list = ListArray::try_new(item, OffsetBuffer::new(vec![0, 1, 4].into()), Arc::new(child), None).unwrap();
         let field = Field::new("v", list.data_type().clone(), false);
         let value = read_value(&field, &list, 1).unwrap();
-        let expected = Value::list(vec![Value::Keyword(rtdb_value::id::Keyword::from_name("b")), Value::Null,
-            Value::Keyword(rtdb_value::id::Keyword::from_name("a"))]);
+        let expected = Value::list(vec![Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name("b")), Value::Null,
+            Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name("a"))]);
         assert_eq!(value, expected);
         let Value::List(packed) = &value else { panic!("expected list"); };
         let (child, _) = packed.packed_column().expect("expected Arrow child");
@@ -1197,7 +1197,7 @@ mod tests {
         let item = Arc::new(Field::new("item", child.data_type().clone(), true));
         let list = ListArray::try_new(item, OffsetBuffer::new(vec![0, 4].into()), Arc::new(child), None).unwrap();
         let field = Field::new("v", list.data_type().clone(), false);
-        let keyword = Value::Keyword(rtdb_value::id::Keyword::from_name("tag"));
+        let keyword = Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name("tag"));
         let expected = Value::list(vec![Value::U32(u32::MAX), Value::Null, keyword.clone(), Value::U32(4)]);
         let logical = expected.logical_type();
         let raw = read_value(&field, &list, 0).unwrap();

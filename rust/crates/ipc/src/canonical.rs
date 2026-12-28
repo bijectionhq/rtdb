@@ -19,11 +19,11 @@ use arrow_schema::{ArrowError, DataType, Field, IntervalUnit, Schema, TimeUnit, 
 use flatbuffers::{FlatBufferBuilder, ForwardsUOffset, UnionWIPOffset, Vector, WIPOffset};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{run_ends_within, runs_of_rows};
-use rtdb_value::decimal_arrow::{
+use rtdb_storage_encoding::decimal_arrow::{
     INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY, decimal_field_parameters,
 };
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY};
+use rtdb_storage_encoding::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY};
 
 use super::{buffer_of, canonical_step, child_of, column_shape::ColumnShape, invalid, patch_room::stores_bitmap, slice_rules::{cleaned_last_byte, moved_offset}, zeros};
 

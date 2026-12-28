@@ -4,7 +4,7 @@ use super::*;
 use crate::maintenance::due_kind::FAILING_AFTER;
 use crate::maintenance::due_queue::RefusedDatabases;
 use rtdb_storage_encoding::coord::Lsn;
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 struct MockExecutor {
     head: Mutex<HeadFireState>,

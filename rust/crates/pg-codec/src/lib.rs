@@ -23,13 +23,13 @@ mod text;
 pub mod transit;
 
 pub use output::{ArrowWrite, CellEncoder, Format, SessionEnvironment, encode, encode_arrow, encode_error, encode_timestamp, encode_value, integer_in_range, write_arrow_cell};
-use rtdb_value::pg_type::PgType;
+use rtdb_storage_encoding::pg_type::PgType;
 pub use text::{read_text, read_text_column};
 pub use text::{read_tstzrange, text_value_reader, tstzrange_field};
 
 use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{error::{Anomaly, Result}, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::value::Value};
 pub(crate) use crate::errors::{LIST_OFFSET_OVERFLOW, invalid, size_error};
 
 pub struct DecodedValue { value: Value, _reservation: Arc<MemoryReservation> }

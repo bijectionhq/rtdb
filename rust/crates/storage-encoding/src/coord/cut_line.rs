@@ -43,23 +43,6 @@ pub fn order(one_log: bool, left: u64, right: u64) -> Option<Ordering> {
     else { Some(Ordering::Greater) }
 }
 
-/// The sixteen bytes of a database identity, or none for any other length.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is Some) == (bytes@.len() == 16),
-    out matches Some(database) ==> database@ == bytes@,
-))]
-pub fn database(bytes: &[u8]) -> Option<[u8; 16]> {
-    if bytes.len() != 16 { return None; }
-    let b = bytes;
-    let out = [
-        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-        b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15],
-    ];
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ =~= bytes@); }
-    Some(out)
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == basis_spec(database@, version)))]
 pub fn encode(database: [u8; 16], version: u64) -> [u8; 24] {
     let d = database;

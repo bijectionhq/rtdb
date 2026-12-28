@@ -4,7 +4,7 @@
     "rust/crates/query/src/join.rs",
     "rust/crates/budget/src/traffic_lane.rs",
     "rust/crates/cell/src/passes.rs",
-    "rust/crates/value/src/order.rs"
+    "rust/crates/storage-encoding/src/order.rs"
   ],
   "flags": [
     "--edition",
@@ -30,10 +30,10 @@
     "proof::laws::a_request_takes_only_the_lane_it_spells": "verification/verus/w25_c10_steps/laws.rs",
     "proof::due_step::news_of": "rust/crates/cell-registers/src/passes/due_step.rs",
     "proof::due_step::rests_first": "rust/crates/cell-registers/src/passes/due_step.rs",
-    "proof::number::compare": "rust/crates/value/src/order/number.rs",
-    "proof::number::beside_double": "rust/crates/value/src/order/number.rs",
-    "proof::number::beside_decimal": "rust/crates/value/src/order/number.rs",
-    "proof::number::written": "rust/crates/value/src/order/number.rs",
+    "proof::number::compare": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::number::beside_double": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::number::beside_decimal": "rust/crates/storage-encoding/src/order/number.rs",
+    "proof::number::written": "rust/crates/storage-encoding/src/order/number.rs",
     "proof::laws::a_partial_count_overflows_only_with_the_whole": "verification/verus/w25_c10_steps/laws.rs",
     "proof::laws::integers_stand_by_value": "verification/verus/w25_c10_steps/laws.rs",
     "proof::laws::the_order_of_numbers_reverses": "verification/verus/w25_c10_steps/laws.rs"
@@ -226,14 +226,14 @@
       "defect": "The order of a double and an integer is not turned round.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/number.rs",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
           "find": "Some(scalar_order::reversed(scalar_order::int_float(b, a)))",
           "replace": "Some(scalar_order::int_float(b, a))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/number.rs",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
           "function": "compare",
           "category": "postcondition not satisfied"
         }
@@ -243,14 +243,14 @@
       "defect": "A decimal with places is read as a whole number.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/number.rs",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
           "find": "    if places != 0 { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/number.rs",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
           "function": "beside_double",
           "category": "postcondition not satisfied"
         }
@@ -260,14 +260,14 @@
       "defect": "The two decimals change places.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/number.rs",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
           "find": "        (Some(one), Some(other)) => decimal_order::decimals(one, left_places, other, right_places),",
           "replace": "        (Some(one), Some(other)) => decimal_order::decimals(other, right_places, one, left_places),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/number.rs",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
           "function": "beside_decimal",
           "category": "postcondition not satisfied"
         }
@@ -277,14 +277,14 @@
       "defect": "The places of a binary fraction are dropped.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/number.rs",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
           "find": "of_five: true, times }), times as i64)",
           "replace": "of_five: true, times }), 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/number.rs",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
           "function": "written",
           "category": "postcondition not satisfied"
         }

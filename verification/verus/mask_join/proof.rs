@@ -3,12 +3,17 @@
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 pub mod line;
 pub mod coord {
-    pub use crate::line::Version;
+    pub use crate::database::Version;
 }
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;

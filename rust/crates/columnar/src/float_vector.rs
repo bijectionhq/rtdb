@@ -10,7 +10,7 @@ use arrow_buffer::{NullBufferBuilder, ScalarBuffer};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use crate::{ArrowCell, copy_nullable_cells, estimate_copy_cell_bytes, estimate_null_copy_cell_bytes, from_field, leg_name};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, list_value::{ListValue, ListView}, error::Result, value::Value};
+use {rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType}, list_value::{ListValue, ListView}, value::Value}, rtdb_value::error::Result};
 
 use crate::{Column, raw_cell::{self, Raw}, scalar_layout, size_error, union_legs::LegPicks, values_funded::list_end};
 
@@ -262,7 +262,7 @@ fn output_row(cell: ArrowCell<'_>, logical: LogicalType) -> Option<OutputRow<'_>
 fn scalar_row<'a>(cell: ArrowCell<'a>, scalar: &ScalarType, logical: &LogicalType) -> Option<OutputRow<'a>> {
     if !cell.has_scalar_storage(scalar) { return None; }
     if *scalar == ScalarType::Uri {
-        rtdb_value::uri::UriParts::parse(cell.array.as_string::<i32>().value(cell.row)).ok()?;
+        rtdb_storage_encoding::uri::UriParts::parse(cell.array.as_string::<i32>().value(cell.row)).ok()?;
     }
     let LogicalType::Scalar(mut scalar) = crate::execution_type(nonnull(logical)) else { return None; };
     if let (ScalarType::FixedSizeBinary(width), DataType::FixedSizeBinary(actual)) = (&mut scalar, cell.field.data_type()) {
@@ -546,7 +546,7 @@ fn append_sequence<'a>(
         if *kind == ListKind::TimestampTzRange {
             let OutputRow::Scalar(_, scalar @ ScalarType::Timestamp { .. }) = &mut row else { return None; };
             *scalar = ScalarType::Timestamp {
-                unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()),
+                unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()),
             };
         }
         selections.push(row);

@@ -3,7 +3,7 @@ use std::time::Duration;
 use rtdb_effects::system::monotonic;
 use rtdb_domain::scope::ScopeTagColumn;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, GuardedWrite, Row, RowEffect, Window};
-use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value}, rtdb_value::timestamp::Timestamp};
 use rtdb_writer::WriterHandle;
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::MaskingMarkRegisters};
 use uuid::Uuid;

@@ -14,13 +14,12 @@ use rtdb_lang::{
 use rtdb_plan::{
     BinaryOp, ColumnId, Expr, Schema, SubscriptBase, UnaryOp, parameters::ParameterIndex,
 };
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
     order::PredicateOrder,
     temporal_text::DurationLiteral,
     value::Value,
-};
+}};
 
 use crate::selection::SelectionNode;
 

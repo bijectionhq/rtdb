@@ -374,7 +374,7 @@ pub(super) mod tests {
     use rtdb_ipc::write_file;
     use rtdb_unit_store::unit_name::UnitName;
     use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, position::TxId, time::EventPosition};
-    use rtdb_value::{calendar::CivilDate, time::Interval};
+    use {rtdb_storage_encoding::calendar::CivilDate, rtdb_value::time::Interval};
 
     use super::*;
     use crate::live::LiveIndex;

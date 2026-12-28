@@ -4,13 +4,20 @@ extern crate self as logkeeper_contract;
 extern crate self as logkeeper_law;
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+extern crate self as rtdb_storage_encoding;
+#[path = "../../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../../rust/crates/scalar/src/varint.rs"]
 mod varint;
 
-#[path = "../../../../rust/crates/value/src/submessage.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/submessage.rs"]
 mod submessage;
 
-#[path = "../../../../rust/crates/value/src/sequence.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/sequence.rs"]
 pub mod sequence;
 
 #[path = "../../../../rust/crates/tx/src/transact/receipts/body.rs"]

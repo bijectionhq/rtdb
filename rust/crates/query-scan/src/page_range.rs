@@ -5,7 +5,7 @@
 use rtdb_format::iid_native::before;
 use rtdb_storage_encoding::id::Iid;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

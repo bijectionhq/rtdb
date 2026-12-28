@@ -1,7 +1,7 @@
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_pg_codec::{Format, decode, read_text};
-use rtdb_value::pg_type::PgType;
-use rtdb_value::{logical::TimeUnit, value::Value};
+use rtdb_storage_encoding::pg_type::PgType;
+use rtdb_storage_encoding::{logical::TimeUnit, value::Value};
 
 #[test]
 fn interval_text_preserves_java_period_and_duration_component_grammar() {

@@ -3,7 +3,7 @@ use arrow_array::{Array, ArrayRef, Int32Array, Int64Array, ListArray, RecordBatc
 use arrow_buffer::NullBuffer;
 use rtdb_arrow_ipc::{CompressionType, writer::IpcWriteOptions};
 use arrow_schema::{Field, Schema};
-use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value};
 
 fn batch() -> RecordBatch {
     let integers: ArrayRef = Arc::new(Int64Array::from((0..9).map(|row| (row % 2 == 0).then_some(row as i64)).collect::<Vec<_>>()));

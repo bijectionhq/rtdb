@@ -75,7 +75,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_catalog::proto::publication;
 use rtdb_storage_encoding::object::published_object_key;
-use rtdb_value::ordered_hex::{parse_simple_uuid, parse_u64_hex16};
+use rtdb_storage_encoding::ordered_hex::{parse_simple_uuid, parse_u64_hex16};
 use rtdb_catalog::CatalogTrie;
 use rtdb_catalog::{FollowedFile, PatchedBy, Successors};
 use rtdb_blob::{Walked, key::ObjectKey};
@@ -777,7 +777,7 @@ pub enum ErasureIncident {
     /// carries a unit that the erase at `position` of `issuer` closed. That erase stays open until an erase by id takes them,
     /// and everything else that it covers is rewritten. No other erase waits for it.
     UnitsUnread {
-        issuer: Uuid, position: u64, erase_by: Timestamp, table: rtdb_value::id::TableRef, file: ObjectKey, rows: usize,
+        issuer: Uuid, position: u64, erase_by: Timestamp, table: rtdb_storage_encoding::id::TableRef, file: ObjectKey, rows: usize,
         first: Vec<rtdb_fold_persisted::persisted::UnreadRow>,
     },
     /// An erase job or its audit reached `object`, a file's object stored unsealed. No puncture makes it unreadable,

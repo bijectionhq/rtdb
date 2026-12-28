@@ -14,7 +14,7 @@ use rtdb_schema_vocab::index_declaration::IndexDeclaration;
 use rtdb_index::{router::CommittedRouter, section::{IndexRead, SectionKey}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::{coord::Version, index_key::KeyRange};
-use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 struct ScanCharge(Admission);
 

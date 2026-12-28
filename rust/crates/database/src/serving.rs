@@ -21,7 +21,12 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_tx_contract::receipt::Receipt;
-use {rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut, Version}, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+use {
+    rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut, Version},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::{EntityId, TableRef},
+    rtdb_domain::scope::ScopeFilter,
+};
 use rtdb_domain::{
     tenant::TenantMember,
 };

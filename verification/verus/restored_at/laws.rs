@@ -1,6 +1,6 @@
 // What the readers of a restore rely on (`rtdb_fold_persisted::history::restore`, `rtdb_tx::log_entry`).
 use crate::{interval::RestoreLink, restored_at::{cap_time, restored}};
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_value::{database::Version, timestamp::Timestamp};
 use vstd::prelude::*;
 
 verus! {

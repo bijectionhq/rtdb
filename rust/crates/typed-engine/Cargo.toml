@@ -22,10 +22,12 @@ verus = [
     "rtdb-text/verus",
     "rtdb-typed-model/verus",
     "rtdb-storage-encoding/verus",
+    "rtdb-scalar/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-scalar.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-ord.workspace = true

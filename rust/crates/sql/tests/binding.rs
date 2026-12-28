@@ -1,10 +1,10 @@
 use rtdb_value::error::public;
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_plan::*;
 use rtdb_sql::{PrepareOptions};
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, id::TableRef, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, id::TableRef, value::Value}, rtdb_value::error::Result};
 
 struct Fixture;
 
@@ -249,7 +249,7 @@ fn typed_declarations_bind_native_columns_and_allow_untyped_neighbors() {
     let Statement::Ddl(rtdb_plan::Ddl::CreateTable { columns, .. }) = statement else {
         panic!("Expected a table declaration");
     };
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
     assert_eq!(columns, vec![
         ("_id".into(), LogicalType::Scalar(ScalarType::Utf8).maybe()),
         ("ExactName".into(), LogicalType::Scalar(ScalarType::I64).maybe()),
@@ -477,8 +477,8 @@ fn promoting_sum_and_minmax_use_the_argument_computation_type() {
     let integer = LogicalType::Scalar(ScalarType::I32);
     let mixed = LogicalType::join_all([&integer, &LogicalType::Scalar(ScalarType::F64)]);
     let duration = LogicalType::join_all([
-        &LogicalType::Scalar(ScalarType::Duration(rtdb_value::logical::TimeUnit::Second)),
-        &LogicalType::Scalar(ScalarType::Duration(rtdb_value::logical::TimeUnit::Nanosecond)),
+        &LogicalType::Scalar(ScalarType::Duration(rtdb_storage_encoding::logical::TimeUnit::Second)),
+        &LogicalType::Scalar(ScalarType::Duration(rtdb_storage_encoding::logical::TimeUnit::Nanosecond)),
     ]);
     for (sql, argument, expected) in [
         ("SELECT sum($1) FROM docs", integer.clone(), integer.clone().maybe()),
@@ -486,7 +486,7 @@ fn promoting_sum_and_minmax_use_the_argument_computation_type() {
         ("SELECT min($1) FROM docs", mixed.clone(), LogicalType::Scalar(ScalarType::F64).maybe()),
         ("SELECT max($1) FROM docs", mixed, LogicalType::Scalar(ScalarType::F64).maybe()),
         ("SELECT avg($1) FROM docs", integer, LogicalType::Scalar(ScalarType::F64).maybe()),
-        ("SELECT avg($1) FROM docs", duration, LogicalType::Scalar(ScalarType::Duration(rtdb_value::logical::TimeUnit::Nanosecond)).maybe()),
+        ("SELECT avg($1) FROM docs", duration, LogicalType::Scalar(ScalarType::Duration(rtdb_storage_encoding::logical::TimeUnit::Nanosecond)).maybe()),
     ] {
         let options = PrepareOptions { parameter_types: BTreeMap::from([(0, argument)]), ..Default::default() };
         let Statement::Query(query) = prepare(sql, &Fixture, &options).unwrap().statement else { panic!("Expected query") };

@@ -17,7 +17,7 @@ use arrow_array::{
 };
 use arrow_buffer::{NullBuffer, OffsetBuffer};
 use arrow_schema::{DataType, Field};
-use rtdb_value::{error::Result, logical::LogicalType};
+use {rtdb_value::error::Result, rtdb_storage_encoding::logical::LogicalType};
 use crate::PgType;
 use step::{ArrayKind, Layout, Scalar};
 
@@ -53,9 +53,9 @@ fn scalar_column<'a>(
         Scalar::Big => primitive::<Int64Type>(count, cell, |text| text.parse().map_err(invalid)),
         Scalar::Real => primitive::<Float32Type>(count, cell, float32),
         Scalar::Double => primitive::<Float64Type>(count, cell, float),
-        Scalar::Time => primitive::<Time64NanosecondType>(count, cell, |text| Ok(rtdb_value::calendar::parse_iso_local_time(text)? as i64)),
+        Scalar::Time => primitive::<Time64NanosecondType>(count, cell, |text| Ok(rtdb_storage_encoding::calendar::parse_iso_local_time(text)? as i64)),
         Scalar::Duration => primitive::<DurationMicrosecondType>(count, cell, |text| {
-            rtdb_value::temporal_text::iso_interval::duration_micros(text).map_err(crate::errors::iso_refused)
+            rtdb_storage_encoding::temporal_text::iso_interval::duration_micros(text).map_err(crate::errors::iso_refused)
         }),
     }
 }

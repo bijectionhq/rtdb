@@ -12,7 +12,7 @@ use super::page::refine;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::page::{comes_after, refined, reversed};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

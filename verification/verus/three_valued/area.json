@@ -8,7 +8,7 @@
     "rust/crates/query-operators/src/truth_rows.rs",
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/query-operators/src/mark.rs",
-    "rust/crates/value/src/order.rs",
+    "rust/crates/storage-encoding/src/order.rs",
     "rust/crates/lang/src/value_ops.rs",
     "rust/crates/lang/src/functions/comparison.rs",
     "rust/crates/lang/src/functions/comparison/execution.rs",

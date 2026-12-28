@@ -9,7 +9,9 @@ use rtdb_storage_encoding::index_key::{KeyRange, KeyRanges};
 use rtdb_format::{event::{StoredEvent, StoredOperation}, zone_map::ZoneMapQuery};
 use {
     rtdb_storage_encoding::{id::Iid, time::NewestEvent, coord::Cut as Basis},
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess,
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::{EntityId, TableRef, TypedRange},
+    rtdb_domain::scope::RowAccess,
     rtdb_storage_encoding::coord::{TimedCut as Cut, Version},
 };
 

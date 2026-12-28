@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/decimal_text_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/decimal_text_step.rs"]
 mod decimal_text_step;
 #[path = "../../../rust/crates/adapter-services/src/protocol/change_feed_step.rs"]
 mod change_feed_step;

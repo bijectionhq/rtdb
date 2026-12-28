@@ -464,7 +464,7 @@ impl ControlPlane {
         let cover = self.desk.require_placed_caller(placed, &order, &request.audience, proof, self.chain_judge(pool)).await?;
         let canonical = serde_json::to_vec(&request)
             .map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::REQUEST_FINGERPRINT, error.to_string()))?;
-        let fingerprint = rtdb_value::ordered_hex::hex_bytes(&Sha256::digest(canonical));
+        let fingerprint = rtdb_storage_encoding::ordered_hex::hex_bytes(&Sha256::digest(canonical));
         let owner = RetryId::new(&order.principal, order.key.as_bytes());
         self.desk.refuse_ended_unborn(db, &owner, &fingerprint).await?;
         let unborn = self.desk.records().named(self.desk.cell(), db).await?.is_none();
@@ -866,7 +866,7 @@ impl ControlPlane {
         }
         let issued_at_millis = Self::parse_retire_pool_stamp(&retry_key)?;
         let principal = rtdb_trust::actor::retirement_principal(permit.actor().revocation_principal());
-        let key = ReceiptKey { issued_at_millis, principal, key: rtdb_value::ordered_hex::hex_bytes(&retry_key) };
+        let key = ReceiptKey { issued_at_millis, principal, key: rtdb_storage_encoding::ordered_hex::hex_bytes(&retry_key) };
         self.advance_operator(permit).await?;
         self.desk.retire_pool(pool, mode, &key, self.wall.now().as_millis(), budget).await
     }
@@ -947,7 +947,7 @@ impl ControlPlane {
                 let receipt = ReceiptKey {
                     issued_at_millis,
                     principal: caller.principal().to_owned(),
-                    key: rtdb_value::ordered_hex::hex_bytes(&retry_key),
+                    key: rtdb_storage_encoding::ordered_hex::hex_bytes(&retry_key),
                 };
                 self.require_operator(operator).await?;
                 let authority = self.raise_stale_work_bound(caller, founder, expected_revision, bound_micros, &receipt).await?;

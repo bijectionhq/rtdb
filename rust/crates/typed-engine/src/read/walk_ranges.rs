@@ -10,7 +10,7 @@ use rtdb_typed_model::key_span::disjoint;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use {crate::key_walk::{holds, leads, owed}, rtdb_typed_model::key_span::{apart, bytes}};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::lex::{self, before};
+use rtdb_scalar::lex::{self, before};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

@@ -702,7 +702,7 @@ mod tests {
         let leaf = MemoryBlobStore::content_tagged("invalid-admission");
         let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
         let mut exhausted = vec![10, 0];
-        rtdb_value::varint::append(&mut exhausted, u64::MAX);
+        rtdb_scalar::varint::append(&mut exhausted, u64::MAX);
         exhausted.push(1);
         for (index, invalid) in [
             vec![10, 0, 0, 1],

@@ -9,9 +9,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::coercion::Refusal::code": "rust/crates/value/src/errors/coercion.rs",
-    "proof::coercion::Refusal::message": "rust/crates/value/src/errors/coercion.rs",
-    "proof::coercion::Refusal::anomaly": "rust/crates/value/src/errors/coercion.rs",
+    "proof::coercion::Refusal::code": "rust/crates/storage-encoding/src/coercion_refusal.rs",
+    "proof::coercion::Refusal::message": "rust/crates/storage-encoding/src/coercion_refusal.rs",
+    "proof::coercion::Refusal::anomaly": "rust/crates/storage-encoding/src/coercion_refusal.rs",
     "proof::code::Code::new": "rust/crates/value/src/error/code.rs",
     "proof::public::Detail::number": "rust/crates/value/src/error/public.rs",
     "proof::anomaly::Anomaly::with_known": "rust/crates/value/src/error/anomaly.rs",
@@ -22,8 +22,8 @@
     "proof::anomaly::Anomaly::is_not_here": "rust/crates/value/src/error/report.rs",
     "proof::anomaly::Anomaly::overload": "rust/crates/value/src/error/report.rs",
     "proof::reservation_order::reservation_order_refusal": "rust/crates/tx-contract/src/reservation/order.rs",
-    "proof::key_range::KeyRange::new": "rust/crates/value/src/errors/key_range.rs",
-    "proof::key_range::KeyRange::bounded": "rust/crates/value/src/errors/key_range.rs",
+    "proof::key_range::KeyRange::new": "rust/crates/storage-encoding/src/key_range_refusal.rs",
+    "proof::key_range::KeyRange::bounded": "rust/crates/storage-encoding/src/key_range_refusal.rs",
     "proof::anomaly::Anomaly::class": "rust/crates/value/src/error/report.rs",
     "proof::anomaly::Anomaly::has_detail": "rust/crates/value/src/error/report.rs",
     "proof::anomaly::Anomaly::received_code": "rust/crates/value/src/error/report.rs",
@@ -81,14 +81,14 @@
       "defect": "An unsigned value above the signed limit reports arithmetic overflow.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/errors/coercion.rs",
+          "file": "rust/crates/storage-encoding/src/coercion_refusal.rs",
           "find": "errors_step::by_refusal(self, OVERFLOW_ERROR, UNSIGNED_RANGE, INVALID_DATE)",
           "replace": "errors_step::by_refusal(self, UNSIGNED_RANGE, OVERFLOW_ERROR, INVALID_DATE)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/errors/coercion.rs",
+          "file": "rust/crates/storage-encoding/src/coercion_refusal.rs",
           "function": "code",
           "category": "postcondition not satisfied"
         }
@@ -98,14 +98,14 @@
       "defect": "The unsigned range diagnostic loses its explanation of the signed limit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/errors/coercion.rs",
+          "file": "rust/crates/storage-encoding/src/coercion_refusal.rs",
           "find": "            \"The value is above the largest signed integer of its width\",",
           "replace": "            \"data exception - overflow error\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/errors/coercion.rs",
+          "file": "rust/crates/storage-encoding/src/coercion_refusal.rs",
           "function": "message",
           "category": "postcondition not satisfied"
         }
@@ -115,14 +115,14 @@
       "defect": "Numeric failures produce calendar anomalies.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/errors/coercion.rs",
+          "file": "rust/crates/storage-encoding/src/coercion_refusal.rs",
           "find": "Anomaly::from_code(self.code(), self.message())",
           "replace": "Anomaly::from_code(INVALID_DATE, self.message())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/errors/coercion.rs",
+          "file": "rust/crates/storage-encoding/src/coercion_refusal.rs",
           "function": "anomaly",
           "category": "postcondition not satisfied"
         }
@@ -319,14 +319,14 @@
       "defect": "Drops the upper bound before validating a decoded range.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/errors/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range_refusal.rs",
           "find": "Self::checked(start, end)",
           "replace": "Self::checked(start, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/errors/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range_refusal.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -336,14 +336,14 @@
       "defect": "Accepts an empty or reversed upper endpoint as unbounded.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/errors/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range_refusal.rs",
           "find": "Self::new(start, Some(end))",
           "replace": "Self::new(start, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/errors/key_range.rs",
+          "file": "rust/crates/storage-encoding/src/key_range_refusal.rs",
           "function": "bounded",
           "category": "postcondition not satisfied"
         }
