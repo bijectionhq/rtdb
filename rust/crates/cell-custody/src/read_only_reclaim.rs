@@ -2,13 +2,11 @@
 
 use std::sync::Arc;
 
-use logkeeper_proto::{Head, Versioned};
 use rtdb_catalog::Successors;
 use rtdb_fold_persisted::{
     catalog::{roots::{FollowedSuccessors, SuccessorSource}, successors::ReadOnlySuccessors},
-    domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim},
+    domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim, EndedDatabase},
 };
-use rtdb_log::{DatabaseLog, PoolLog, ended::LogEnded};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
@@ -35,7 +33,7 @@ impl DomainReclaim for ReadOnlyReclaim {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::READ_ONLY_DOMAIN, "A read follower cannot publish roots"))
     }
 
-    async fn collect(&self, _: &Arc<dyn DomainFloor>, _: &DatabaseLog, _: &Versioned<Head>) -> Result<()> {
+    async fn collect(&self, _: &Arc<dyn DomainFloor>, _: &Arc<dyn rtdb_log::RtdbLog>, _: Uuid) -> Result<()> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::READ_ONLY_DOMAIN, "A read follower never collects its storage domain"))
     }
 
@@ -55,7 +53,7 @@ impl DomainReclaim for ReadOnlyReclaim {
     /// The standing only throttles writes, and a read follower admits none.
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
 
-    async fn dispose_ended(&self, _: &Arc<dyn DomainFloor>, _: &PoolLog, _: LogEnded) -> Result<DisposalProgress> {
+    async fn dispose_ended(&self, _: &Arc<dyn DomainFloor>, _: &Arc<dyn rtdb_log::RtdbLog>, _: EndedDatabase) -> Result<DisposalProgress> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::READ_ONLY_DOMAIN, "A read follower disposes of no database"))
     }
 }
