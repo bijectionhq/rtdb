@@ -935,8 +935,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   - [ ] Run `cargo test --locked -p rtdb-log seat` and `cargo test --locked -p rtdb-writer recovery` to check the segment cursor used by live settlement and reseal.
 
 - [ ] fix(features): separate owned value helpers from Arrow (unverified)
-  - [ ] Run `cargo test --locked -p rtdb-storage-encoding --no-default-features --features owned attachments_require_a_list_of_binaries`, `cargo test --locked -p rtdb-domain --no-default-features --features owned scope_labels_require_nonempty_binary_cells` and `cargo test --locked -p rtdb-storage-encoding --features arrow key_id::`.
-  - [ ] Run `cargo check --locked -p rtdb-keys -p rtdb-host -p rtdb-sim --all-targets`, `cargo test --locked -p rtdb-keys --test identity`, `cargo check --locked -p rtdb-adapter-feeds -p rtdb-database -p rtdb-fold-persisted -p rtdb-tx` and `cargo check --locked -p rtdb-cell-custody -p rtdb-keys-fs --features verus`.
+  - [ ] Run `cargo test --locked -p rtdb-domain --no-default-features --features owned scope_labels_require_nonempty_binary_cells`.
+  - [ ] Run `cargo check --locked -p rtdb-keys -p rtdb-host -p rtdb-sim --all-targets`, `cargo check --locked -p rtdb-adapter-feeds -p rtdb-database -p rtdb-fold-persisted -p rtdb-tx` and `cargo check --locked -p rtdb-cell-custody -p rtdb-keys-fs --features verus`.
     Confirm Arrow isolation at each library default and qualify the affected Verus areas, feature combinations and shell controls with `python3 verification/verify_queue.py --emit-commands`.
 
 - [ ] fix(manifests): validate feature targets and restore production imports (unverified)
@@ -6953,8 +6953,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - **Toolchain fixes for Verus 0.2026.11.20 in the area `retained_watch_ack`, carried over from the local commit 44b64793df.** `seat_step` holds its taken credentials in an `ISet`, since `Set::new` of this vstd gives an `Option`. The seat transitions whose contracts name restricted specification functions are `pub(crate)`, since a public contract may not name them. `pending_history` hides `order::ordered` outside the two places that need it. The matching controls of `retained_watch_ack` and of the link area `seat_machine` follow. Not run: both areas with their controls, the build.
   Already passed on these inputs: `link/seat_machine`.
 - `fix(lang)`: AGE counts no month whose clock is not reached, FORMAT writes arguments that are not text, SPLIT_PART takes an empty delimiter as none, and a decade before year 0 rounds down. A Python model of AGE over 400,000 pairs of days found no broken non-negative age after the fix. Nothing was compiled. Owes `cargo test --locked -p rtdb-sql --test strings`, `--test temporal_functions` and `-p rtdb-lang`.
-- `tidy(keys)` a keyring read asks the primary once: `Keyrings::stored` is gone, because `KeyHome::read` answers absence from the primary alone. Not run: the build and the tests of `rtdb-keys`, among them `an_absence_in_the_secondary_is_not_a_missing_keyring_while_the_primary_is_out`.
-  Checks: `cargo test --locked -p rtdb-keys`.
 - `fix(typed)!`: a range test over a column of lists, structs, vectors, points or geometries is refused (`filter/kind.rs::ranged`, area `filter_meaning`, one control more). Not run: the area, its index tables, `cargo test --locked -p rtdb-typed-model -p rtdb-typed-engine operand`, and the shared vector `operand_kinds` on both engines.
   Already passed on these inputs: `verus/filter_meaning`.
 - `fix(cell)`: a maintenance pass over an awake database records the masks of its ancestors' erases (`residency.rs maintain_held`). Only the pruning of a history and a wake did so before, so a fork that stayed busy never reflected an erase of exact versions: its feeds never named the erased row, and the purge waited for it. Not run: any test. Owed: a cell test in which a fork that stays awake gets the marker.
@@ -10782,7 +10780,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes the area `settled_names` (4 functions, 6 laws, 6 controls), the shells `synced-answers` and `staging-disposal` with their planted errors, and the build and tests of `rtdb-store-fs` (new: 5 in `names`) and `rtdb-blob`.
   Read, not proved: the premises of the area, that is, the body of `RootGuard` (locks and file calls), that nothing but the sweep of the stage removes a directory, and that no caller keeps durable objects under the prefix of the leases.
 - **What a keyring's slot says, and which key of a pool seals (keys, 2026-12-25, by reading).** `keyrings/ring_step.rs` reads the slot of a keyring, the end of a change and the name of an ordinal, `keyrings/ggm/tiles.rs` checks what a withdrawal punctures, `family_key_run.rs` orders the making of a family's key and of a custody group's, and `kek_run.rs` the use of a pool's key.
-  Owes the areas `ring_step`, `tree_tiles`, `family_key_run` and `kek_run` with their controls, the areas `swap_answer` and `puncture_cover` again, the shells `page-successors` and `placed-erase-receipt` with their planted errors, and the build of the workspace and the tests of `rtdb-keys`.
+  Owes the planted errors of the shells `page-successors` and `placed-erase-receipt`, and the build of the workspace.
 - **One damaged record of a cell holds back only its own database (cell-records, cell, host, adapter-server, 2026-12-25, by reading).** `records/damaged/step.rs` tells a record that is absent, one that the store did not give and one that does not decode apart (RECORD-APART-1 to -3). A damaged receipt no longer stops the start of every node of its pool: the node starts and raises `rtdb_receipt_damaged_total`. A damaged hold on a pool is released by its key, and a hold that fails holds back no other. A page of a route snapshot names the databases whose route does not decode in the new field `RouteSnapshotPage.unread`, lists all others, and the balancer passes over them and says so.
   Owes the new area `record_apart` (6 functions, 7 controls), a build with the generated messages, the tests of `rtdb-cell-records` (new: `a_damaged_receipt_is_told_and_does_not_hide_a_legacy_one`, `a_damaged_hold_is_released_by_its_key_and_hides_no_other`, `a_damaged_route_is_told_as_unread_and_hides_no_other`, `a_pool_stays_while_a_route_that_may_name_it_does_not_decode`), of `rtdb-cell`, `rtdb-host` and `rtdb-adapter-server`, the shells `route-journal` (5 new rules) and `seal-evidence` with their planted errors, and `persisted.py --write` for the new names of the wire.
   By hand, no contract: a key of the route index that names no database still stops the listing, because nobody could be told which database is missing. The incident of a receipt names its key and not its database, which only the lost bytes name.
@@ -10875,7 +10873,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - test(geometry): 35 functions of the crate had planted errors that an assert or an invariant meets first, so none broke the contract. Each has one more control now, which answers wrongly at once and declares the postcondition. Owes the controls of the 12 areas `angular_sectors`, `arc_signs`, `box_sides`, `box_tree`, `cell_curve`, `cover_reach`, `pole_angles`, `polygon_regions`, `seam_cuts`, `spatial_candidates`, `spatial_key` and `topology_matrix`.
 - `Lune::beside` rests on `arcs::direction` keeping two neighbouring longitudes in their order. A sample of 159,600 neighbouring pairs in Python showed none turned round, which is no proof.
 - **Which pool's key opens a family's key, and which ordinal an object has (keys, 2026-12-25, by reading).** `pool_lineage/envelope.rs` writes and reads the envelope of a family's key, and `keyrings/ordinal_step.rs` gives out the ordinals of a publication's keyring.
-  Owes the areas `pool_envelope` and `ordinal_step` with their controls, the shells `placed-erase-receipt` and `keyring-lease`, and the build of the workspace and the tests of `rtdb-keys`.
+  Owes the build of the workspace.
 - Where a seek starts in a stored section, the cells above a leaf, and the instant of a write (index, areas `section_fences`, `cells_reaching`, `slice_instant`).
   `key_run.rs` holds the seek over the restarts and the cut of a part in two, `spatial/reaching.rs` the keys of the cells that start before the leaves of a read, `derive/instant.rs` whether ended slices hold the time of a write. `decode_projection_entry` and `next_valid_boundary` had no caller outside of tests and are gone.
   Read, not proved: that a restart stores its whole key. The decoders refuse a prefix, an order or an offset that does not agree.
@@ -12369,7 +12367,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Source and diff inspection only.
 
 - `refactor(index): share wide coefficient arithmetic without requiring Arrow (unverified)`
-  - [ ] Run `cargo test --locked -p rtdb-storage-encoding --no-default-features exact_sum::coefficient::` and `cargo test --locked -p rtdb-storage-encoding --features arrow exact_sum::coefficient::`.
   - [ ] Run `cargo test --locked -p rtdb-index total::`, `cargo test --locked -p rtdb-index section::`, `cargo test --locked -p rtdb-index-witness a_clamped_total`, `cargo test --locked -p rtdb-text-epochs partials::` and `cargo test --locked -p rtdb-fold-persisted grouped_measures_preserve_both_signed_extrema`.
     Check both coefficient layouts against 32-byte witness and checkpoint round trips, signed cancellation, digest wraparound and final overflow policy.
     Confirm the manually updated lock edges with `cargo metadata --locked --format-version 1`.
@@ -13360,21 +13357,22 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - [ ] fix(storage-encoding): say what the exact rescale of a decimal sum promises (unverified)
   `signed_size`, `DecimalSum::at_scale` and `DecimalSum::fits_scale` promised `true`. They promise the sign and the size, the exact quotient, and that a scale fits only where no digit is lost.
-  - [ ] Run `python3 verification/in_place.py rust/crates/scalar --verify`, whose `tens_add` moved from `wide.rs` to `tens.rs`.
-  - [ ] Run `python3 verification/in_place.py rust/crates/storage-encoding --verify`, and with `--controls` the new `a_negative_total_shows_its_raw_limbs`, `a_lowered_total_loses_its_sign` and `a_sum_fits_where_a_digit_is_lost`.
-  - [ ] Run the Verus areas `decimal_row`, `decimal_sum`, `decimal_total`, `maintained_total` and `whole_part`.
-  - [ ] Run `python3 -B verification/vacuity_audit.py --check`.
+  - [ ] The Verus areas `decimal_sum` and `maintained_total` do not compile. They mount `exact_sum.rs`, whose children no longer lie beside it and which itself uses `num_bigint`.
+    The state of the decimal sum needs a file of its own that an area can mount, as `decimal_total` mounts `state.rs`.
+  - [ ] Run `python3 -B verification/vacuity_audit.py --check`. On 2026-12-29 it refused one place, the `admit` of `router_retirement` in `rust/crates/tx/src/transact/outcome/outcome_step.rs`.
 - **fix(verification): four shell laws over the reads of a database follow the code that moved to `adapter-feeds` and `erasure` (2026-12-28, by reading).** Two of them forbade a call in `rust/crates/database/src` alone, while the code that can make it had left for `rust/crates/adapter-feeds/src`; both crates are read now.
   Each planted error of these laws stands once in the source, and the expression of its law refuses it.
   Nothing was compiled, tested or proved. Owes `python3 -B verification/rtdb/shell_gate.py --selftest`.
 
-- [ ] tidy(storage-encoding): give the trait that opens a value its own name (unverified)
-  `tree::Node` is `TreeNode`, so `KeyNode::count` and `KeyNode::member` no longer share a trait name with the IID trie. By reading, 16 functions of the crate stay open, all in `keyed.rs`.
-  - [ ] Run the Verus areas `flat_key`, `vector_hash`, `value_identity`, `w24_c15_steps`, `w25_c10_steps` and `w27_c07_steps`.
-  - [ ] Run `python3 verification/in_place.py <crate> --verify` for `rust/crates/storage-encoding`, `rust/crates/columnar` and `rust/crates/query-operators`. The edit outdated the record of `columnar`.
-  - [ ] Run `python3 -B verification/rtdb/shell_gate.py --selftest`: the law of the owned key in `keyed-adapters` repeated that of the borrowed one, and now has two planted errors of its own.
+- [ ] The keyed collections of `rtdb-storage-encoding`: what stays open (2026-12-29).
   - [ ] The 13 adapters of `keyed::believed` answer for contracts that hold of every key and every map. `BTreeMap::get` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
     The other nine, `first_where` and those of `imbl`, call code for which `vstd` states nothing. They need a contract that we assume of the library, or a collection of our own.
+  - [ ] No law says yet what a clone of `Address` or of `SectionKey` keeps. Both hold more than bytes and belong to the callers of `rtdb-storage-encoding`.
+  - [ ] Four Verus areas that mount `keyed.rs` or run beside it fail for code of other crates.
+    The baseline of `w16_c04_steps` fails at `replica_scope` of `native-api`, whose `==` on `&str` and `&[u8]` shows no equal views.
+    `w10_ffcv_steps` calls `seek_versions_mode` of `fold-persisted` with an argument that is gone.
+    The baselines of `live_install` and `read_pieces` pass. The control `new_groups_omit_empty_input` also breaks an invariant of `install`, and `unread_changes_are_retired` does not compile.
+  - [ ] Run `cargo test --locked -p rtdb-fold-persisted live::install`.
 - **fix(adapter-services): a hosted caller is compared with the audience of a birth again, and a query is refused by its size before it is decoded (2026-12-28, by reading).** `0a3eb5ae2d` replaced `binding.access.admits(Some(member))` with `is_allowed()` in `reaches_born` and `account_acts`, as it did for label access. `AttachmentAccess` has no such method, so the crate could not compile there. `48b818d6ff` renamed the read route to QUERY and gave it `checked_codec()`, which copies and decodes a frame before its byte limit is asked. QUERY has `read_codec()` again.
   Two laws of `lifecycle-receipts` and one of `read-consistency` hold with that. The law on who ends a suspension no longer names `Custody::Managed`, which `ec7d5c86a8` retired. Three planted errors are new: two drop the audience, and one makes every account an operator.
   Nothing was compiled, tested or proved. The three laws and their planted errors were compared with the source by text search. Owes `cargo test --locked -p rtdb-adapter-services lifecycle`, `cargo test --locked -p rtdb-adapter-services protocol::decode::data`, `python3 -B verification/preflight.py --all`, and `python3 verification/rtdb/shell_gate.py` with `--selftest`.
@@ -13401,21 +13399,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved. The laws and planted errors were compared with the source by text search. Owes `python3 -B verification/rtdb/shell_gate.py --selftest`.
 - **fix(history): a scope job that names no erase is refused (2026-12-28, by reading).** `ScopeJobWire` read a missing `erase` as 0. Its writer always states the field, and the law of `error-as-answer` forbids the default.
   Nothing was compiled, tested or proved. Owes `cargo test --locked -p rtdb-history attachment::due` and `cargo test --locked -p rtdb-cell due_queue`.
-
-- [ ] refactor(storage-encoding): promise of a borrowed key what holds of every key type (unverified)
-  `stored_key`, `stored_pair` and the trait `KeyOf` promised the stored key only where a clone is equal in structure, which no `Vec<u8>` can show. They promise without a premise that the key they hand over is the caller's own or a clone of its borrowed component (`Lent`).
-  The laws of `keyed_index` say what follows: a key of bytes keeps its bytes, alone and behind a prefix, and a faithful clone is the stored key.
-  - [ ] Run the Verus areas `keyed_index`, `one_table`, `w16_c04_steps` and `w19_c03_steps`, and the others that mount `keyed.rs`: `census_rows`, `live_install`, `missed_erases`, `named_versions`, `read_pieces`, `receipt_published` and `retirement_names`.
-  - [ ] Run the seven new controls of `keyed_index`. Two older ones, which edited the contract of the trait and so broke three impls at once, are replaced by errors in one body each.
-  - [ ] Run `python3 verification/in_place.py rust/crates/storage-encoding --verify`.
-  - [ ] Run `python3 -B verification/rtdb/shell_gate.py --selftest` for `keyed-adapters`.
-  - [ ] No law says yet what a clone of `Address` or of `SectionKey` keeps. Both hold more than bytes and belong to `rtdb-storage-encoding`'s callers.
-
-- [ ] refactor(storage-encoding): ask only a map that is changed to promise a change (unverified)
-  `Tables` only reads, and `Edited` replaces an entry. No shipped code replaced an entry of a `BTreeMap` through the trait, so that adapter and its unchecked promise are gone; 13 adapters of `keyed::believed` stay open.
-  The unit test of `live/install.rs` implemented the trait of another crate for `BTreeMap`, which rustc refuses. It uses `imbl::OrdMap` as production does.
-  - [ ] Run `cargo test --locked -p rtdb-storage-encoding keyed` and `cargo test --locked -p rtdb-fold-persisted live::install`.
-  - [ ] Run the Verus areas `one_table`, `live_install`, `census_rows` and `read_pieces`.
 
 - **fix(adapter-feeds,fold-persisted,embedded,series): a series feed goes on inside the commit of an erase, and four paths of expiry, page shifts and series memory (2026-12-28, by reading).** A page whose cursor lies inside a commit no longer asks for the mark of that commit, whose erases the head that gave the cursor had. An erase after the commit still ends the feed.
   An expiry page reads the rows of the entries in its window alone. An embedded sweep that leaves nothing due behind a passed entry lets the next one start over. A shift of series pages removes every old page of the values that it moves before it adds a new one. A refused `Reduction::begin`, `BucketFold::finish` or `Accumulator::finish` returns what it had charged.
@@ -13486,3 +13469,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   `tools/crate-graph/ideal.py` forbids the thirteen severed edges. It reports each as different from the table in `dev/architecture/README.md` until the lane that owns that file adds the rows. The links to the old paths in `dev/architecture/{history,log,storage}.md`, `TRACE.md` and `RTDB/Writer/RecordCharge.lean` wait for the same lane.
 - **refactor(frame-evidence): decide under contract which tag a seal opens, how an append proof is cut and what a writer's seal shows (2026-12-29, by reading).** `a6f9f849b6` added four functions without a contract. `check::opens_tag` now compares the tag at its index and gives the whole batch to Logkeeper's fold, `commit_proof_step::packet_parts` cuts an append proof with the proved reader of `rtdb-storage-encoding`, and `check::by_writer` grades a seal without votes. It has no error to tell, so `writer_only` and the step `graded` are gone. `BatchOpening::opens`, `append_packet` and `rtdb_lower_bound` are reviewed shells. Logkeeper marks `BatchSeal::matches_tag_slice` as external, so no contract of RTDB speaks of that fold.
   Nothing was compiled, tested or proved, and the counts in `TRACE.md` were written by hand. Owes `cargo test --locked -p rtdb-frame-evidence writer_evidence`, `cargo test --locked -p rtdb-frame-evidence commit_proof`, the areas `w29_c11_steps` (which now mounts `storage-encoding/src/field.rs`) and `packet_cover` with their controls, `python3 -B verification/in_place.py rust/crates/frame-evidence --verify`, `python3 verification/rtdb/shell_gate.py` with `--selftest` for the two laws of `seal-evidence` that follow the new text, and `python3 -B verification/rtdb/census.py`.
+
+- [ ] The Verus areas that mount `rtdb-keys` (2026-12-29): all pass with their controls but three, which other crates broke.
+  - [ ] `keyed_message` lacks the module `keyed_hmac` of `rtdb-crypto`.
+  - [ ] `w21_c13_steps` reads the field `standalone`, which `genesis_step::Birth` no longer has.
+  - [ ] `w41_c07_steps` names `submit_w41_step::selecting`, which is gone.

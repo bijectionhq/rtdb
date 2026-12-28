@@ -1382,7 +1382,7 @@
       }
     },
     "rust/crates/columnar": {
-      "source": "113c964f7b2c41c6ba9dd24944530679ab214ea8ff95ab61e602df1c66a5abc5",
+      "source": "cf43ec990383854bc8c084dd9fe8f5c63a171ba9b5d05bf0ebc224ac5c17b1d3",
       "functions": {
         "rust/crates/columnar/src/apply/apply_step.rs": {
           "30": "rtdb_columnar::apply::apply_step::end_after",
@@ -7492,7 +7492,7 @@
       }
     },
     "rust/crates/keys": {
-      "source": "b9bb0f4db8358acbc5e165ba1fc50421eb8a82029543c7e8b1622deb22aca587",
+      "source": "603c8cbc5c246040e2cdbd1f26f0b322c5d839a04d9a7594bf69e22713b468d3",
       "functions": {
         "rust/crates/keys/src/bucket/bucket_step.rs": {
           "11": "rtdb_keys::bucket::bucket_step::is_in_step",
@@ -7762,6 +7762,22 @@
           "22": "rtdb_keys::service::service_step::next_identity",
           "28": "rtdb_keys::service::service_step::same_service",
           "37": "rtdb_keys::service::service_step::fill_key"
+        },
+        "rust/crates/keys/src/unit/locator.rs": {
+          "32": "rtdb_keys::unit::locator::encode",
+          "60": "rtdb_keys::unit::locator::decode"
+        },
+        "rust/crates/keys/src/unit/unit_step.rs": {
+          "18": "rtdb_keys::unit::unit_step::pages_fit",
+          "27": "rtdb_keys::unit::unit_step::stored_end",
+          "33": "rtdb_keys::unit::unit_step::range_within",
+          "45": "rtdb_keys::unit::unit_step::unit_range",
+          "51": "rtdb_keys::unit::unit_step::chunk_joins",
+          "60": "rtdb_keys::unit::unit_step::chunk_after",
+          "66": "rtdb_keys::unit::unit_step::layout_tiles",
+          "75": "rtdb_keys::unit::unit_step::cursor_start",
+          "84": "rtdb_keys::unit::unit_step::body_start",
+          "93": "rtdb_keys::unit::unit_step::seal_capacity"
         }
       }
     },
@@ -9178,7 +9194,7 @@
       }
     },
     "rust/crates/query-operators": {
-      "source": "52d79538b55cd11441e23c5c1cca03adf5999f8472532197d81738c207b2955f",
+      "source": "0b580716f7203d1509d08bd1cc8d28c7ec2f0851fc93891bd0b5bfc6b6b8cb8e",
       "functions": {
         "rust/crates/query-operators/src/aggregate/aggregate_step.rs": {
           "27": "rtdb_query_operators::aggregate::aggregate_step::factory_count_matches",
@@ -10805,7 +10821,7 @@
       }
     },
     "rust/crates/scalar": {
-      "source": "afd4a3ff3af2d2522cd37a23163379e790458732202541ae86257019799c85b5",
+      "source": "5123d80940060f8e51cbdbf098cd9481fad542077138ac9ca81cb0e2d3fdeb5b",
       "functions": {
         "rust/crates/scalar/src/arithmetic.rs": {
           "45": "rtdb_scalar::arithmetic::whole"
@@ -11081,15 +11097,15 @@
           "269": "rtdb_scalar::whole_part::rounded_over"
         },
         "rust/crates/scalar/src/wide.rs": {
-          "120": "rtdb_scalar::wide::of",
-          "136": "rtdb_scalar::wide::times_plus",
-          "198": "rtdb_scalar::wide::sum",
-          "249": "rtdb_scalar::wide::difference",
-          "300": "rtdb_scalar::wide::at_least",
-          "330": "rtdb_scalar::wide::product",
-          "390": "rtdb_scalar::wide::ten_to",
-          "416": "rtdb_scalar::wide::raised",
-          "462": "rtdb_scalar::wide::divides"
+          "107": "rtdb_scalar::wide::of",
+          "123": "rtdb_scalar::wide::times_plus",
+          "185": "rtdb_scalar::wide::sum",
+          "236": "rtdb_scalar::wide::difference",
+          "287": "rtdb_scalar::wide::at_least",
+          "317": "rtdb_scalar::wide::product",
+          "377": "rtdb_scalar::wide::ten_to",
+          "403": "rtdb_scalar::wide::raised",
+          "449": "rtdb_scalar::wide::divides"
         },
         "rust/crates/scalar/src/window_target.rs": {
           "94": "rtdb_scalar::window_target::lead",
@@ -11836,7 +11852,7 @@
       }
     },
     "rust/crates/storage-encoding": {
-      "source": "82f504553663678973bfb05848b33a18e647c55fd5be99c5ac46db5a14b2cbb1",
+      "source": "c3dc8fafb0afa631318e3c2c4e514cb98b3872427f9abae9cce8f1b9abb8fd56",
       "functions": {
         "rust/crates/storage-encoding/src/algebra/cut.rs": {
           "178": "rtdb_storage_encoding::algebra::cut::partition_within",
@@ -12205,18 +12221,18 @@
           "211": "rtdb_storage_encoding::exact_sum::coefficients::CoefficientSum::add_integer",
           "220": "rtdb_storage_encoding::exact_sum::coefficients::CoefficientSum::integer",
           "243": "rtdb_storage_encoding::exact_sum::DecimalSum::default",
-          "326": "rtdb_storage_encoding::exact_sum::DecimalSum::empty",
-          "338": "rtdb_storage_encoding::exact_sum::ten_power",
-          "361": "rtdb_storage_encoding::exact_sum::abs_i128",
-          "374": "rtdb_storage_encoding::exact_sum::abs_i64",
-          "394": "rtdb_storage_encoding::exact_sum::DecimalSum::aligned",
-          "428": "rtdb_storage_encoding::exact_sum::DecimalSum::changed",
-          "490": "rtdb_storage_encoding::exact_sum::DecimalSum::at_scale",
-          "499": "rtdb_storage_encoding::exact_sum::DecimalSum::fits_scale",
-          "534": "rtdb_storage_encoding::exact_sum::DecimalSum::merge",
-          "540": "rtdb_storage_encoding::exact_sum::DecimalSum::contributors",
-          "543": "rtdb_storage_encoding::exact_sum::DecimalSum::is_empty",
-          "584": "rtdb_storage_encoding::exact_sum::signed_size"
+          "416": "rtdb_storage_encoding::exact_sum::DecimalSum::empty",
+          "428": "rtdb_storage_encoding::exact_sum::ten_power",
+          "451": "rtdb_storage_encoding::exact_sum::abs_i128",
+          "464": "rtdb_storage_encoding::exact_sum::abs_i64",
+          "484": "rtdb_storage_encoding::exact_sum::DecimalSum::aligned",
+          "518": "rtdb_storage_encoding::exact_sum::DecimalSum::changed",
+          "585": "rtdb_storage_encoding::exact_sum::DecimalSum::at_scale",
+          "637": "rtdb_storage_encoding::exact_sum::DecimalSum::fits_scale",
+          "672": "rtdb_storage_encoding::exact_sum::DecimalSum::merge",
+          "678": "rtdb_storage_encoding::exact_sum::DecimalSum::contributors",
+          "681": "rtdb_storage_encoding::exact_sum::DecimalSum::is_empty",
+          "733": "rtdb_storage_encoding::exact_sum::signed_size"
         },
         "rust/crates/storage-encoding/src/exact_sum/coefficients.rs": {
           "128": "rtdb_storage_encoding::exact_sum::coefficients::sign_of",
@@ -12620,25 +12636,25 @@
           "110": "rtdb_storage_encoding::key_span::entry_row"
         },
         "rust/crates/storage-encoding/src/keyed.rs": {
-          "267": "rtdb_storage_encoding::keyed::map_probe",
-          "280": "rtdb_storage_encoding::keyed::map_replace",
-          "290": "rtdb_storage_encoding::keyed::set_probe",
-          "303": "rtdb_storage_encoding::keyed::set_enter",
-          "316": "rtdb_storage_encoding::keyed::set_leave",
-          "327": "rtdb_storage_encoding::keyed::stored_key",
-          "336": "rtdb_storage_encoding::keyed::stored_pair",
-          "371": "rtdb_storage_encoding::keyed::first_passing",
-          "422": "rtdb_storage_encoding::keyed::first_in_bounds",
-          "547": "rtdb_storage_encoding::keyed::change_one",
-          "577": "rtdb_storage_encoding::keyed::alter"
+          "292": "rtdb_storage_encoding::keyed::map_probe",
+          "305": "rtdb_storage_encoding::keyed::map_replace",
+          "315": "rtdb_storage_encoding::keyed::set_probe",
+          "328": "rtdb_storage_encoding::keyed::set_enter",
+          "341": "rtdb_storage_encoding::keyed::set_leave",
+          "351": "rtdb_storage_encoding::keyed::stored_key",
+          "360": "rtdb_storage_encoding::keyed::stored_pair",
+          "395": "rtdb_storage_encoding::keyed::first_passing",
+          "446": "rtdb_storage_encoding::keyed::first_in_bounds",
+          "566": "rtdb_storage_encoding::keyed::change_one",
+          "596": "rtdb_storage_encoding::keyed::alter"
         },
         "rust/crates/storage-encoding/src/keyed/conversion.rs": {
-          "11": "rtdb_storage_encoding::keyed::conversion::impl&%0::with_ref",
-          "12": "rtdb_storage_encoding::keyed::conversion::impl&%0::into_stored",
-          "19": "rtdb_storage_encoding::keyed::conversion::impl&%1::with_ref",
-          "20": "rtdb_storage_encoding::keyed::conversion::impl&%1::into_stored",
-          "27": "rtdb_storage_encoding::keyed::conversion::impl&%2::T::with_ref",
-          "28": "rtdb_storage_encoding::keyed::conversion::impl&%2::T::into_stored"
+          "9": "rtdb_storage_encoding::keyed::conversion::impl&%0::with_ref",
+          "10": "rtdb_storage_encoding::keyed::conversion::impl&%0::into_stored",
+          "15": "rtdb_storage_encoding::keyed::conversion::impl&%1::with_ref",
+          "16": "rtdb_storage_encoding::keyed::conversion::impl&%1::into_stored",
+          "21": "rtdb_storage_encoding::keyed::conversion::impl&%2::T::with_ref",
+          "22": "rtdb_storage_encoding::keyed::conversion::impl&%2::T::into_stored"
         },
         "rust/crates/storage-encoding/src/keyed_index.rs": {
           "64": "rtdb_storage_encoding::keyed_index::renote",
@@ -12707,6 +12723,24 @@
           "113": "rtdb_storage_encoding::logical::time_unit::containing_second",
           "120": "rtdb_storage_encoding::logical::time_unit::shifted",
           "136": "rtdb_storage_encoding::logical::time_unit::floor_micros"
+        },
+        "rust/crates/storage-encoding/src/merkle/opening.rs": {
+          "37": "rtdb_storage_encoding::merkle::opening::subtree",
+          "159": "rtdb_storage_encoding::merkle::opening::opens",
+          "196": "rtdb_storage_encoding::merkle::opening::rebuild"
+        },
+        "rust/crates/storage-encoding/src/merkle/opening_step.rs": {
+          "13": "rtdb_storage_encoding::merkle::opening::opening_step::is_before",
+          "22": "rtdb_storage_encoding::merkle::opening::opening_step::is_leaf",
+          "31": "rtdb_storage_encoding::merkle::opening::opening_step::next_unused"
+        },
+        "rust/crates/storage-encoding/src/merkle/shape.rs": {
+          "22": "rtdb_storage_encoding::merkle::shape::split"
+        },
+        "rust/crates/storage-encoding/src/merkle_bounds.rs": {
+          "9": "rtdb_storage_encoding::merkle_bounds::range_proof_end",
+          "23": "rtdb_storage_encoding::merkle_bounds::tree_root_valid",
+          "32": "rtdb_storage_encoding::merkle_bounds::merkle_run_end"
         },
         "rust/crates/storage-encoding/src/near_list.rs": {
           "153": "rtdb_storage_encoding::near_list::join",
@@ -12819,12 +12853,12 @@
           "25": "rtdb_storage_encoding::order::matching::matching_step::places"
         },
         "rust/crates/storage-encoding/src/order/node.rs": {
-          "467": "rtdb_storage_encoding::order::node::KeyNode::count",
-          "478": "rtdb_storage_encoding::order::node::KeyNode::member",
-          "502": "rtdb_storage_encoding::order::node::decide",
-          "543": "rtdb_storage_encoding::order::node::equal",
-          "566": "rtdb_storage_encoding::order::node::same_bytes",
-          "580": "rtdb_storage_encoding::order::node::kinds"
+          "470": "rtdb_storage_encoding::order::node::KeyNode::count",
+          "481": "rtdb_storage_encoding::order::node::KeyNode::member",
+          "505": "rtdb_storage_encoding::order::node::decide",
+          "546": "rtdb_storage_encoding::order::node::equal",
+          "569": "rtdb_storage_encoding::order::node::same_bytes",
+          "583": "rtdb_storage_encoding::order::node::kinds"
         },
         "rust/crates/storage-encoding/src/order/node_step.rs": {
           "24": "rtdb_storage_encoding::order::node::node_step::field_name",
@@ -12837,10 +12871,10 @@
           "76": "rtdb_storage_encoding::order::node::node_step::pair_heads"
         },
         "rust/crates/storage-encoding/src/order/number.rs": {
-          "299": "rtdb_storage_encoding::order::number::beside_double",
-          "319": "rtdb_storage_encoding::order::number::beside_decimal",
-          "337": "rtdb_storage_encoding::order::number::written",
-          "379": "rtdb_storage_encoding::order::number::compare"
+          "305": "rtdb_storage_encoding::order::number::beside_double",
+          "325": "rtdb_storage_encoding::order::number::beside_decimal",
+          "343": "rtdb_storage_encoding::order::number::written",
+          "385": "rtdb_storage_encoding::order::number::compare"
         },
         "rust/crates/storage-encoding/src/order/number_step.rs": {
           "21": "rtdb_storage_encoding::order::number::number_step::negative",
@@ -13018,6 +13052,16 @@
           "44": "rtdb_storage_encoding::reach::reach",
           "56": "rtdb_storage_encoding::reach::limit_of"
         },
+        "rust/crates/storage-encoding/src/read_token_step.rs": {
+          "23": "rtdb_storage_encoding::read_token::read_token_step::locator_width",
+          "30": "rtdb_storage_encoding::read_token::read_token_step::record_overhead",
+          "38": "rtdb_storage_encoding::read_token::read_token_step::token_overhead",
+          "46": "rtdb_storage_encoding::read_token::read_token_step::sealed_limit",
+          "53": "rtdb_storage_encoding::read_token::read_token_step::witness_limit",
+          "60": "rtdb_storage_encoding::read_token::read_token_step::cursor_limit",
+          "67": "rtdb_storage_encoding::read_token::read_token_step::payload_fits",
+          "74": "rtdb_storage_encoding::read_token::read_token_step::handle_width"
+        },
         "rust/crates/storage-encoding/src/record_reader_step.rs": {
           "30": "rtdb_storage_encoding::record_reader::record_reader_step::field_failure",
           "37": "rtdb_storage_encoding::record_reader::record_reader_step::field",
@@ -13036,6 +13080,21 @@
           "69": "rtdb_storage_encoding::request_limit::admitted_limit",
           "83": "rtdb_storage_encoding::request_limit::ranked_window",
           "94": "rtdb_storage_encoding::request_limit::is_whole_list"
+        },
+        "rust/crates/storage-encoding/src/restore_interval.rs": {
+          "106": "rtdb_storage_encoding::restore_interval::UndoneSpan::valid",
+          "113": "rtdb_storage_encoding::restore_interval::UndoneSpan::contains",
+          "124": "rtdb_storage_encoding::restore_interval::UndoneSpan::reaches",
+          "135": "rtdb_storage_encoding::restore_interval::UndoneSpan::advance",
+          "159": "rtdb_storage_encoding::restore_interval::UndoneSpan::retained_prefix",
+          "192": "rtdb_storage_encoding::restore_interval::RestoreMark::span",
+          "201": "rtdb_storage_encoding::restore_interval::RestoreMark::cap_time_micros",
+          "211": "rtdb_storage_encoding::restore_interval::RestoreMark::link",
+          "221": "rtdb_storage_encoding::restore_interval::RestoreLink::span",
+          "230": "rtdb_storage_encoding::restore_interval::RestoreLink::mark",
+          "241": "rtdb_storage_encoding::restore_interval::RestoreLink::below_floor",
+          "253": "rtdb_storage_encoding::restore_interval::RestoreLink::checked_time",
+          "275": "rtdb_storage_encoding::restore_interval::RestoreLink::follows"
         },
         "rust/crates/storage-encoding/src/row_key/key.rs": {
           "34": "rtdb_storage_encoding::row_key::key::row_key_into",
@@ -13446,7 +13505,8 @@
         },
         "rust/crates/storage-encoding/src/zone/yearly.rs": {
           "508": "rtdb_storage_encoding::zone::yearly::falls_in",
-          "542": "rtdb_storage_encoding::zone::yearly::offset_at"
+          "542": "rtdb_storage_encoding::zone::yearly::offset_at",
+          "596": "rtdb_storage_encoding::zone::yearly::is_calm"
         },
         "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs": {
           "24": "rtdb_storage_encoding::zone::yearly::yearly_step::counts_from_end",
