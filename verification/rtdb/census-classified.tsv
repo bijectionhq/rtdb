@@ -40231,7 +40231,7 @@ rust/crates/typed-model/src/submit/ordinal.rs	named_mutation	shell	gives the mut
 rust/crates/typed-model/src/submit/ordinal.rs	refusal	shell	finds the site of a refusal and passes on its cause
 rust/crates/typed-model/src/submit/ordinal.rs	validate	shell	rewrites each submitted ordinal with mutation and propagates a missing slot
 rust/crates/typed-model/src/submit/recorded.rs	commit	shell	hashes the tag, the blinding and the key of a part in one order
-rust/crates/typed-model/src/submit/recorded.rs	denied_units	shell	gathers the units of the arm that a bound denied
+rust/crates/typed-model/src/submit/recorded.rs	denied_units	shell	Projects the refusal disclosure and gathers submitted mutation units with new_units for a bound denial.
 rust/crates/typed-model/src/submit/recorded.rs	eq	shell	keeps the comparison from the optimizer; recorded_step::difference and is_same decide
 rust/crates/typed-model/src/submit/recorded.rs	note	shell	adds the effect of one operation to its own list
 rust/crates/typed-model/src/submit/recorded.rs	of	shell	gathers the effects of an arm; recorded_step::named_place refuses a receipt without an edit

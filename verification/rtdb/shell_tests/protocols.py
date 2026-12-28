@@ -2096,7 +2096,12 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("change-feed", bound, original, (replacement,))
         self.check_rejected_replacements(
             "change-feed", "the exposed positioned page counts one delivery per ordered receipt and interest",
-            "delivery::charge(deliveries, most, last == Some(key))", ("delivery::charge(deliveries, most, false)",),
+            "delivery::charge(*deliveries, most, last == Some(key))", ("delivery::charge(*deliveries, most, false)",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "the exposed positioned page counts one delivery per ordered receipt and interest",
+            "admit_entries(entries, at, after, resume, limit, &mut deliveries)",
+            ("admit_entries(entries, at, after, resume, limit, &mut 0)",),
         )
         self.check_rejected_replacements(
             "change-feed", "the exposed positioned page counts one delivery per ordered receipt and interest",
