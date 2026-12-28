@@ -96,13 +96,9 @@ fn window_order_matches(provided: &[SortExpr], columns: &[ColumnId], partition: 
         .collect();
     let mut asked = Vec::with_capacity(columns.len());
     for (at, id) in columns.iter().enumerate() {
-        let (descending, nulls_first) = match physical_step::order_slot(at, partition) {
-            None => (false, false),
-            Some(slot) => {
-                let key = order_by.get(slot)?;
-                (key.descending, key.nulls_first)
-            }
-        };
+        let (descending, nulls_first) = physical_step::order_flags_step(at, partition, |slot| {
+            order_by.get(slot).map(|key| (key.descending, key.nulls_first))
+        })?;
         asked.push(Key { column: Some(id.0), descending, nulls_first });
     }
     Some(sorted_by(&sorted, &asked, partition))

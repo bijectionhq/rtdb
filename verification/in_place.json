@@ -75218,6 +75218,7 @@
         "rtdb_plan::physical_step::mark_name_step": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::numeric_kind": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::numeric_order": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical_step::order_flags_step": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::order_slot": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::order_step": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::replayable_limit": "rust/crates/plan/src/physical_step.rs",
@@ -75258,6 +75259,7 @@
         "rtdb_plan::relation_step::window_expressions_nonempty": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::relation_step::window_offset_valid": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::rewrite::edges::changed_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
+        "rtdb_plan::rewrite::edges::map_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
         "rtdb_plan::rewrite::edges::parent_step": "rust/crates/plan/src/rewrite/edges.rs",
         "rtdb_plan::row_estimate::group_product": "rust/crates/plan/src/row_estimate.rs",
         "rtdb_plan::row_estimate::join_cardinality": "rust/crates/plan/src/row_estimate.rs",
@@ -75859,6 +75861,12 @@
           "find": "ChildInputs::Pair(_, _) => Lowering::Binary,",
           "replace": "ChildInputs::Pair(_, _) => Lowering::Unary,"
         },
+        "physical_partition_inherits_descending_order": {
+          "function": "rtdb_plan::physical_step::order_flags_step",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "None => Some((false, false)),",
+          "replace": "None => Some((true, false)),"
+        },
         "physical_project_inherits_an_unmapped_key": {
           "function": "rtdb_plan::physical_step::order_step",
           "file": "rust/crates/plan/src/physical_step.rs",
@@ -76351,6 +76359,12 @@
           "file": "rust/crates/plan/src/rules_step.rs",
           "find": "    Some((left.child, right.child))",
           "replace": "    Some((right.child, left.child))"
+        },
+        "plan_rewrite_maps_right_edge_first": {
+          "function": "rtdb_plan::rewrite::edges::map_inputs_step",
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "let (mid, first) = map(state, left)?;\n            let (end, second) = map(mid, right)?;",
+          "replace": "let (mid, first) = map(state, right)?;\n            let (end, second) = map(mid, left)?;"
         },
         "plan_rewrite_rebuilds_an_unchanged_unary": {
           "function": "rtdb_plan::rewrite::edges::changed_inputs_step",

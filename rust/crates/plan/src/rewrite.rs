@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use crate::node_walk::ChildInputs;
 use crate::{ColumnId, Relation, RelationNode};
 use crate::rules_step::{Mapped, highest_column};
 use rtdb_value::error::Result;
@@ -18,16 +17,11 @@ pub fn with_children(relation: &Arc<Relation>, f: impl FnMut(&Arc<Relation>) -> 
 /// The operator of the relation over the inputs that `f` gives, or `None` where each of them is the old one.
 #[allow(clippy::expect_used, reason = "The rewrite maps each edge of this same node without changing its arity.")]
 pub fn over_children(relation: &Relation, mut f: impl FnMut(&Arc<Relation>) -> Result<Arc<Relation>>) -> Result<Option<RelationNode>> {
-    let mut map = |child: &Arc<Relation>| -> Result<Mapped<Arc<Relation>>> {
-        let mapped = f(child)?;
-        Ok(Mapped { reused: Arc::ptr_eq(&mapped, child), child: mapped })
-    };
     let node = relation.node();
-    let mapped = match node.rewrite_inputs_step() {
-        ChildInputs::Leaf => ChildInputs::Leaf,
-        ChildInputs::One(child) => ChildInputs::One(map(child)?),
-        ChildInputs::Pair(left, right) => ChildInputs::Pair(map(left)?, map(right)?),
-    };
+    let (_, mapped) = edges::map_inputs_step(&mut f, node.rewrite_inputs_step(), |rewrite, child| -> Result<_> {
+        let mapped = rewrite(child)?;
+        Ok((rewrite, Mapped { reused: Arc::ptr_eq(&mapped, child), child: mapped }))
+    })?;
     let changes = edges::changed_inputs_step(mapped);
     Ok(changes.map(|edges| node.clone().rewrite_step(edges)
         .expect("mapped edges retain the rewrite arity of this operator")))

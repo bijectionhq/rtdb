@@ -275,6 +275,33 @@ pub(crate) fn order_slot(at: usize, partition: usize) -> Option<usize> {
     at.checked_sub(partition)
 }
 
+/// Partition keys use neutral flags. A missing order key cannot certify a sorted prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires at >= partition ==> call_requires(read, ((at - partition) as usize,)),
+    ensures
+        at < partition ==> out == Some((false, false)),
+        at >= partition ==> call_ensures(read, ((at - partition) as usize,), out),
+))]
+pub(crate) fn order_flags_step<F: FnOnce(usize) -> Option<(bool, bool)>>(
+    at: usize, partition: usize, read: F,
+) -> Option<(bool, bool)> {
+    match order_slot(at, partition) {
+        None => Some((false, false)),
+        Some(slot) => read(slot),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn partition_flags_do_not_consume_order_keys_or_hide_missing_ones() {
+    let keys = [(true, false), (false, true)];
+    let read = |slot: usize| keys.get(slot).copied();
+    assert_eq!(order_flags_step(1, 2, |_| panic!()), Some((false, false)));
+    assert_eq!(order_flags_step(2, 2, read), Some((true, false)));
+    assert_eq!(order_flags_step(3, 2, read), Some((false, true)));
+    assert_eq!(order_flags_step(4, 2, read), None);
+}
+
 /// Stack reserve and fresh stack size for one recursive lowering call, in bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.0 == 131072, out.1 == 2097152, out.1 == 16 * out.0,

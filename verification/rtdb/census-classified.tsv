@@ -26356,7 +26356,7 @@ rust/crates/plan/src/physical.rs	replayable	shell	Follows reread until the proje
 rust/crates/plan/src/physical.rs	scan_replay_source	shell	Checks literal time bounds only for a scan_candidate
 rust/crates/plan/src/physical.rs	schema	shell	Borrows the schema of the stored relation.
 rust/crates/plan/src/physical.rs	trace_keys	shell	Resolves direct projection sources for columns selected by resolve_projection
-rust/crates/plan/src/physical.rs	window_order_matches	shell	Uses order_slot to construct the partition prefix and direction keys for sorted_by
+rust/crates/plan/src/physical.rs	window_order_matches	shell	Supplies sort flags to order_flags_step and compares the resulting key sequence with sorted_by
 rust/crates/plan/src/physical.rs	with_inputs	shell	Materializes the shape_step result from lowered children, attaching the selected scan path, filter limit, window order or join evidence.
 rust/crates/plan/src/pushdown.rs	column	shell	Looks up the copied source and both schema positions for source_column and hands_down
 rust/crates/plan/src/pushdown.rs	filter_carry	shell	Projects the physical operator and expression metadata into filter_passes, is_whole_sort and carry, retaining the borrowed outputs for copies
@@ -26443,7 +26443,7 @@ rust/crates/plan/src/relation.rs	with_ordinality	shell	thin planner relation she
 rust/crates/plan/src/rewrite.rs	after	shell	Folds schema fields and expression references with highest_column and requests a fresh ID from next_u32
 rust/crates/plan/src/rewrite.rs	exhausted	shell	Builds the fixed QUERY_TOO_LARGE anomaly for column identifier exhaustion
 rust/crates/plan/src/rewrite.rs	next	shell	Returns the saved ColumnId after next_u32 succeeds and leaves the counter untouched on refusal
-rust/crates/plan/src/rewrite.rs	over_children	shell	Maps rewrite_inputs_step edges in order and installs the ordered changes from changed_inputs_step through rewrite_step
+rust/crates/plan/src/rewrite.rs	over_children	shell	Supplies map_inputs_step with the rewrite callback and pointer comparison, then installs changed_inputs_step edges through rewrite_step
 rust/crates/plan/src/rewrite.rs	with_children	shell	Supplies parent_step with the original Arc and the schema validator for the operator from over_children
 rust/crates/plan/src/rules.rs	all_of	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	apply_stack	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
