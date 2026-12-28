@@ -177,7 +177,7 @@ class TransactionShellTests(ShellCase):
             (disclosure, "let name = visible.map(ToString::to_string);", "let name = Some(table.to_string());"),
             (disclosure, "None => refused,", "None => refused.with_table(table),"),
             (timing, "step::early(tx.receipt.system_time.0, tx.census_moment.0)", "false"),
-            (timing, "check(before, position, tx, Occasion::Recorded)?", "check(before, position, tx, Occasion::BeforeAppend)?"),
+            (timing, "check(before, position, tx, Some(reports))?", "check(before, position, tx, None)?"),
         ):
             self.check_rejected_replacements("version-time", law, original, (mutant,))
 
@@ -3698,14 +3698,14 @@ class TransactionShellTests(ShellCase):
              "lowering_w35_step::table_placement((self.placed)(&table), declared)",
              ("lowering_w35_step::table_placement(false, declared)", "lowering_w35_step::table_placement((self.placed)(&table), false)")),
             (f"a delete of a row of a placed table names its key's place as its locality value ({v})",
-             "locality: rtdb_value::place::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(place)),",
-             ("locality: rtdb_value::place::split_key(key).filter(|_| false).map(|(place, _)| entity_id(place)),",)),
+             "locality: rtdb_value::place::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(&place)),",
+             ("locality: rtdb_value::place::split_key(key).filter(|_| false).map(|(place, _)| entity_id(&place)),",)),
             (f"an index entry of a placed table carries the place cell its locality is read from ({v})",
-             "if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }", ("", "if false { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }")),
+             "if placed { cells.insert(typed::KEY_PREFIX.to_owned(), Value::Binary(place)); }", ("", "if false { cells.insert(typed::KEY_PREFIX.to_owned(), Value::Binary(place)); }")),
             (f"an erase of an index entry of a placed table names its row's place ({v})",
              "let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {", ("let erase = |index, key: Vec<u8>, place: Vec<u8>| if false {",)),
             (f"a record declares only the placements its frame's defines declare ({v})",
-             "|| tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))", ("", "|| false")),
+             "if tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class)) {", ("if false {",)),
             (f"a decision prefetches a typed row at the iid of the place its key carries ({v})",
              "let typed_row = |table: &TableRef, key: &[u8]| typed_row(lineage_keys, &class(table), table, key, meta.head().system_time);",
              ("let typed_row = |table: &TableRef, key: &[u8]| point(lineage_keys, table, &entity_id(key));",)),
