@@ -111431,6 +111431,7 @@
         "rtdb_unit_store::lineage::fork_fence::gate::gate_step::settles_more": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_step::stops_all": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_step::wakes_recovery": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::lease_opening": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::interval_elapsed": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::view_current": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::recovered_extent": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
@@ -113415,6 +113416,41 @@
           "file": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
           "find": "!link && listed\n",
           "replace": "listed\n"
+        },
+        "w33_c09_gate_newer_tenure": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::lease_opening",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "    if stored > epoch {\n        return LeaseOpening::Fenced;",
+          "replace": "    if stored < epoch {\n        return LeaseOpening::Fenced;",
+          "defect": "Lets an older writer replace a newer lease."
+        },
+        "w33_c09_gate_first_sequence": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::lease_opening",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "None => return LeaseOpening::Write { seq: 1, expected: None },",
+          "replace": "None => return LeaseOpening::Write { seq: 0, expected: None },",
+          "defect": "Starts a missing lease at sequence zero."
+        },
+        "w33_c09_gate_reused_sequence": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::lease_opening",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "Some(next) => LeaseOpening::Write { seq: next, expected: Some(tag) },",
+          "replace": "Some(_next) => LeaseOpening::Write { seq, expected: Some(tag) },",
+          "defect": "Reuses the sequence of the lease being replaced."
+        },
+        "w33_c09_gate_dropped_tag": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::lease_opening",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "Some(next) => LeaseOpening::Write { seq: next, expected: Some(tag) },",
+          "replace": "Some(next) => LeaseOpening::Write { seq: next, expected: None },",
+          "defect": "Opens over a stored lease without comparing its tag."
+        },
+        "w33_c09_gate_exhaustion": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::lease_opening",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "None => LeaseOpening::Exhausted,",
+          "replace": "None => LeaseOpening::Write { seq: 1, expected: Some(tag) },",
+          "defect": "Restarts an exhausted lease sequence at one."
         },
         "w33_c09_gate_expiry_boundary": {
           "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::interval_elapsed",

@@ -23,7 +23,7 @@ mod gate_step;
 use gate_step::Lease;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod gate_w33_step;
-use gate_w33_step::EraserAction;
+use gate_w33_step::{EraserAction, LeaseOpening};
 
 /// L: the lease interval, one setting everywhere (H.15.11).
 pub const FENCE_LEASE: Duration = Duration::from_secs(1);
@@ -533,12 +533,15 @@ impl FenceGate {
 
     /// The lease that this gate opens over `previous`, and the tag that its write expects.
     fn opening<'a>(&self, previous: Option<&'a (FenceLease, Tag)>) -> Result<(FenceLease, Option<&'a Tag>)> {
-        let opening = |seq| FenceLease { epoch: self.epoch, seq, state: FenceLeaseState::Opening { sent_through: Lsn(self.sent_through().0) } };
-        Ok(match previous {
-            Some((lease, _)) if lease.epoch > self.epoch => return Err(fenced()),
-            Some((lease, tag)) => (opening(rtdb_value::counter::next_u64(lease.seq, malformed)?), Some(tag)),
-            None => (opening(1), None),
-        })
+        let observed = previous.map(|(lease, tag)| (lease.epoch, lease.seq, tag));
+        match gate_w33_step::lease_opening(self.epoch, observed) {
+            LeaseOpening::Write { seq, expected } => {
+                let state = FenceLeaseState::Opening { sent_through: Lsn(self.sent_through().0) };
+                Ok((FenceLease { epoch: self.epoch, seq, state }, expected))
+            }
+            LeaseOpening::Fenced => Err(fenced()),
+            LeaseOpening::Exhausted => Err(malformed()),
+        }
     }
 
     /// Announces the lease before the slot is read (H.8). It CASes over a lower epoch's record in any state, over
@@ -808,6 +811,25 @@ mod tests {
 
     async fn stored(gate: &FenceGate) -> FenceLease {
         FenceLease::read(&gate.store, FAMILY, STREAM).await.unwrap().unwrap().0
+    }
+
+    #[test]
+    fn opening_advances_the_observed_lease_without_crossing_a_newer_epoch() {
+        let gate = gate(Duration::ZERO);
+        gate.sent_through.store(9, Ordering::Release);
+        let state = FenceLeaseState::Opening { sent_through: Lsn(9) };
+        assert_eq!(gate.opening(None).unwrap(), (FenceLease { epoch: 1, seq: 1, state }, None));
+
+        let ended = FenceLeaseState::Ended { last: Lsn(4) };
+        let previous = |epoch, seq| (FenceLease { epoch, seq, state: ended }, Tag("observed".into()));
+        for epoch in [0, 1] {
+            let held = previous(epoch, u64::MAX - 1);
+            assert_eq!(gate.opening(Some(&held)).unwrap(), (FenceLease { epoch: 1, seq: u64::MAX, state }, Some(&held.1)));
+            assert_eq!(gate.opening(Some(&previous(epoch, u64::MAX))).unwrap_err().code, malformed().code);
+        }
+        for seq in [1, u64::MAX] {
+            assert_eq!(gate.opening(Some(&previous(2, seq))).unwrap_err().code, fenced().code);
+        }
     }
 
     #[test]

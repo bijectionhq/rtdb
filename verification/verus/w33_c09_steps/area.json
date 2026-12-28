@@ -28,6 +28,7 @@
     "proof::replication_w33_step::advance": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
     "proof::routes_w33_step::settles_absence": "rust/crates/cell-registers/src/records/routes/routes_w33_step.rs",
     "proof::head_evidence_w33_step::bound_to": "rust/crates/cell/src/head_evidence_w33_step.rs",
+    "proof::gate_w33_step::lease_opening": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
     "proof::gate_w33_step::interval_elapsed": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
     "proof::gate_w33_step::view_current": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
     "proof::gate_w33_step::recovered_extent": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
@@ -252,6 +253,91 @@
         {
           "file": "rust/crates/cell/src/head_evidence_w33_step.rs",
           "function": "bound_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_newer_tenure": {
+      "defect": "Lets an older writer replace a newer lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "    if stored > epoch {\n        return LeaseOpening::Fenced;",
+          "replace": "    if stored < epoch {\n        return LeaseOpening::Fenced;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "lease_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_first_sequence": {
+      "defect": "Starts a missing lease at sequence zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "None => return LeaseOpening::Write { seq: 1, expected: None },",
+          "replace": "None => return LeaseOpening::Write { seq: 0, expected: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "lease_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_reused_sequence": {
+      "defect": "Reuses the sequence of the lease being replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "Some(next) => LeaseOpening::Write { seq: next, expected: Some(tag) },",
+          "replace": "Some(_next) => LeaseOpening::Write { seq, expected: Some(tag) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "lease_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_dropped_tag": {
+      "defect": "Opens over a stored lease without comparing its tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "Some(next) => LeaseOpening::Write { seq: next, expected: Some(tag) },",
+          "replace": "Some(next) => LeaseOpening::Write { seq: next, expected: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "lease_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_exhaustion": {
+      "defect": "Restarts an exhausted lease sequence at one.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "None => LeaseOpening::Exhausted,",
+          "replace": "None => LeaseOpening::Write { seq: 1, expected: Some(tag) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "lease_opening",
           "category": "postcondition not satisfied"
         }
       ]

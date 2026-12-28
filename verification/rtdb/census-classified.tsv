@@ -40642,7 +40642,7 @@ rust/crates/unit-store/src/lineage/fork_fence/gate.rs	lacks_one_of	shell	compare
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	lease	shell	projects the stand for gate_step
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	long_standing	shell	tells one fence once; gate_step::is_told_now decides
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	open_lease	shell	repeats one conditional write of the lease
-rust/crates/unit-store/src/lineage/fork_fence/gate.rs	opening	shell	compares the epochs and counts the sequence of the next lease
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	opening	shell	passes the observed epoch, sequence and tag to lease_opening and attaches the sent extent or maps the refusal
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	owed_marks	shell	collects the marks of removed publications; is_still_published and owed_mark decide
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	publish_view	shell	writes the lease where it does not state the generation
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	read_marks	shell	reads each mark in order; keeps_closures decides whether its closures are read again
