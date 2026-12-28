@@ -1374,3 +1374,36 @@ fn constructive_geometries_agree_in_arrow_and_rows() {
         }
     }
 }
+
+#[test]
+fn geometry_bounds_and_part_accessors_agree_in_arrow_and_rows() {
+    use rtdb_lang::ScalarId as S;
+
+    let effects = DeterministicEffects::new(Seed(16), FaultPlan::empty()).unwrap().effects();
+    let budget = MemoryBudget::new(32 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let ty = LogicalType::Scalar(ScalarType::Utf8).maybe();
+    let schema = Schema::new(vec![Field { data_type: ty.clone(), ..int_field(0, "wkt") }]).unwrap();
+    let rows = [
+        Value::Utf8("MULTIPOINT((170 10),(-170 20))".into()),
+        Value::Utf8("POINT EMPTY".into()),
+        Value::Utf8("GEOMETRYCOLLECTION(POINT(1 2),LINESTRING(0 0,1 0,1 1))".into()),
+        Value::Null,
+    ];
+    let batch = typed_batch(&[(&ty, &rows)], &budget);
+    let g = builtin_call(S::StGeomFromText, vec![Expr::column(ColumnId(0), ty)]);
+    let part2 = builtin_call(S::StGeometryN, vec![g.clone(), Expr::Literal(Value::I64(2))]);
+    for expr in [
+        builtin_call(S::StXMin, vec![g.clone()]),
+        builtin_call(S::StYMin, vec![g.clone()]),
+        builtin_call(S::StXMax, vec![g.clone()]),
+        builtin_call(S::StYMax, vec![g.clone()]),
+        builtin_call(S::StNumGeometries, vec![g.clone()]),
+        builtin_call(S::StNPoints, vec![g.clone()]),
+        builtin_call(S::StAsText, vec![part2]),
+        builtin_call(S::StGeometryN, vec![g, Expr::Literal(Value::I64(0))]),
+    ] {
+        assert_arrow_row_parity(&expr, &schema, &batch, &ctx);
+    }
+}

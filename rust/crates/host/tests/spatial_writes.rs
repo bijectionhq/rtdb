@@ -584,6 +584,23 @@ async fn sql_spatial_aggregates_distinguish_missing_groups_empty_support_and_sea
         ST_GeomFromText('POLYGON((0 0,2 0,2 2,0 2,0 0))'),
         ST_GeomFromText('POLYGON((1 1,3 1,3 3,1 3,1 1))')
     )) FROM parcels").await, [vec![Value::Bool(true)]]);
+    // Pure read-only geometry accessors over SQL.
+    assert_eq!(rows(&mut session, "SELECT
+        ST_XMin(g), ST_YMin(g), ST_XMax(g), ST_YMax(g),
+        ST_NumGeometries(g), ST_NPoints(g),
+        ST_AsText(ST_GeometryN(g, 2)), ST_GeometryN(g, 3), ST_GeometryN(g, 0)
+        FROM (VALUES (ST_GeomFromText('MULTIPOINT((170 10),(-170 20))'))) t(g)").await, [vec![
+        Value::F64(170.0), Value::F64(10.0), Value::F64(-170.0), Value::F64(20.0),
+        Value::I64(2), Value::I64(2),
+        Value::Utf8("POINT(-170 20)".into()), Value::Null, Value::Null,
+    ]]);
+    assert_eq!(rows(&mut session, "SELECT
+        ST_XMin(g), ST_YMin(g), ST_XMax(g), ST_YMax(g),
+        ST_NumGeometries(g), ST_NPoints(g), ST_GeometryN(g, 1)
+        FROM (VALUES (ST_GeomFromText('POINT EMPTY'))) t(g)").await, [vec![
+        Value::Null, Value::Null, Value::Null, Value::Null,
+        Value::I64(0), Value::I64(0), Value::Null,
+    ]]);
     drop(session);
     placed.stop().await;
 }

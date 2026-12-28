@@ -37790,7 +37790,11 @@ rust/crates/lang/src/functions/spatial/execution.rs	envelope_area	shell	builds a
 rust/crates/lang/src/functions/spatial/execution.rs	envelope_bounds	shell	computes minimal longitude span and great-elliptic latitude bounds for ST_Envelope
 rust/crates/lang/src/functions/spatial/execution.rs	envelope_parallel	shell	Splits long lines by edges and uses an enclosing area when split_fits_step refuses the shared endpoints.
 rust/crates/lang/src/functions/spatial/execution.rs	envelope_side	shell	subdivides an envelope edge at safe angular steps
+rust/crates/lang/src/functions/spatial/execution.rs	eval_bound	shell	reads the requested envelope bound ordinate or SQL NULL for empty or null geometry
 rust/crates/lang/src/functions/spatial/execution.rs	eval_constructor	shell	propagates nulls and converts SQL arguments for geometry constructors
+rust/crates/lang/src/functions/spatial/execution.rs	eval_geometry_n	shell	validates the 1-based part index and encodes the selected member or SQL NULL
+rust/crates/lang/src/functions/spatial/execution.rs	eval_npoints	shell	returns the total coordinate count across a decoded geometry
+rust/crates/lang/src/functions/spatial/execution.rs	eval_num_geometries	shell	returns the top-level part count of a decoded geometry
 rust/crates/lang/src/functions/spatial/execution.rs	eval_ordinate	shell	Projects a point if present and wraps the coordinate chosen by ordinate or SQL NULL.
 rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_dispatch	shell	Projects the operands in region_and_operation order and applies valid_bounds, spatial_null and ordered before evaluating the predicate.
 rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_distance	shell	Uses distance_pair to route a pair to ST_Distance and other calls to spatial dispatch.
@@ -37812,6 +37816,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	extend_arcs	shell	Accumulate
 rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	completes a streaming spatial reduction into its canonical geometry
 rust/crates/lang/src/functions/spatial/execution.rs	finish_extent	shell	builds and validates the canonical envelope geometry from accumulated extent state
 rust/crates/lang/src/functions/spatial/execution.rs	full_band	shell	constructs bounding parallels or complementary hemispheres for a complete turn
+rust/crates/lang/src/functions/spatial/execution.rs	geometry_part	shell	extracts a 0-based top-level geometry member as a standalone Geometry value
 rust/crates/lang/src/functions/spatial/execution.rs	include_poles	shell	extends the latitude bounds through each contained pole and records a full turn
 rust/crates/lang/src/functions/spatial/execution.rs	is_envelope_band	shell	recognizes already-expanded envelope bands and polar caps to keep ST_Envelope idempotent
 rust/crates/lang/src/functions/spatial/execution.rs	is_null	shell	recognizes both null-like value variants
@@ -37819,6 +37824,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	longitude	shell	normalizes a
 rust/crates/lang/src/functions/spatial/execution.rs	longitude_cover	shell	selects the complement of the widest gap while retaining the original longitudes
 rust/crates/lang/src/functions/spatial/execution.rs	merge_spans	shell	sorts and coalesces overlapping longitude intervals in place
 rust/crates/lang/src/functions/spatial/execution.rs	new	shell	initializes an empty streaming extent accumulator
+rust/crates/lang/src/functions/spatial/execution.rs	num_geometries	shell	counts top-level geometry parts for ST_NumGeometries
 rust/crates/lang/src/functions/spatial/execution.rs	parallel_samples	shell	Orders longitudes cyclically, using merge_seam_step before removing duplicate endpoints.
 rust/crates/lang/src/functions/spatial/execution.rs	polygon_poles	shell	checks whether each pole remains inside every ring under the geometry work budget
 rust/crates/lang/src/functions/spatial/execution.rs	reduce	shell	Acquires the work lease, skips empty extents via release_empty, streams each member into the reduction and formats the canonical geometry.

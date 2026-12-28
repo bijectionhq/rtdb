@@ -16,7 +16,8 @@ pub use execution::GeometryInput;
 use execution::{
     eval_spatial_match, eval_spatial_distance, eval_st_topology, eval_st_contains, eval_st_intersects,
     eval_st_within, eval_st_distance, eval_st_dwithin, tagged, envelope, eval_st_unary, eval_st_measure,
-    eval_st_geomfromwkb, eval_constructor, eval_ordinate, eval_st_buffer, eval_st_overlay,
+    eval_st_geomfromwkb, eval_constructor, eval_ordinate, eval_bound, eval_num_geometries,
+    eval_geometry_n, eval_npoints, eval_st_buffer, eval_st_overlay,
 };
 #[cfg(feature = "eval")]
 use rtdb_geometry::{centroid, measure::Measurement, operations::Overlay, predicates::TopologyPredicate, spatial_read::geometry_error, wkt};
@@ -104,6 +105,14 @@ pub fn defs() -> Vec<FunctionDef> {
             ScalarType::Binary, callback!(|a, c| eval_constructor(ScalarId::StMakeEnvelope, a, c))),
         definition(ScalarId::StX, "st_x", unary(), ScalarType::F64, callback!(|a, c| eval_ordinate(a, c, spatial_step::Axis::X))),
         definition(ScalarId::StY, "st_y", unary(), ScalarType::F64, callback!(|a, c| eval_ordinate(a, c, spatial_step::Axis::Y))),
+        definition(ScalarId::StXMin, "st_xmin", unary(), ScalarType::F64, callback!(|a, c| eval_bound(a, c, 0))),
+        definition(ScalarId::StYMin, "st_ymin", unary(), ScalarType::F64, callback!(|a, c| eval_bound(a, c, 1))),
+        definition(ScalarId::StXMax, "st_xmax", unary(), ScalarType::F64, callback!(|a, c| eval_bound(a, c, 2))),
+        definition(ScalarId::StYMax, "st_ymax", unary(), ScalarType::F64, callback!(|a, c| eval_bound(a, c, 3))),
+        definition(ScalarId::StNumGeometries, "st_numgeometries", unary(), ScalarType::I64, callback!(eval_num_geometries)),
+        definition(ScalarId::StGeometryN, "st_geometryn", Params::fixed([TypePattern::Binary, TypePattern::Int]),
+            ScalarType::Binary, callback!(eval_geometry_n)),
+        definition(ScalarId::StNPoints, "st_npoints", unary(), ScalarType::I64, callback!(eval_npoints)),
         definition(ScalarId::StIsEmpty, "st_isempty", unary(), ScalarType::Bool,
             callback!(|a, c| eval_st_unary(a, c, |g, _| Ok(Value::Bool(g.is_empty()))))),
         definition(ScalarId::StGeometryType, "st_geometrytype", unary(), ScalarType::Utf8,
@@ -188,6 +197,73 @@ mod construction_tests {
         assert_eq!(call("st_equals", &[crossing, point(180., 0.)]).unwrap(), Value::Bool(true));
         let difference = call("st_symdifference", &[a.clone(), a]).unwrap();
         assert_eq!(call("st_isempty", &[difference]).unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn geometry_bounds_part_counts_indexing_and_vertex_counts() {
+        let p = point(-12.5, 34.25);
+        assert_eq!(call("st_xmin", std::slice::from_ref(&p)).unwrap(), Value::F64(-12.5));
+        assert_eq!(call("st_ymin", std::slice::from_ref(&p)).unwrap(), Value::F64(34.25));
+        assert_eq!(call("st_xmax", std::slice::from_ref(&p)).unwrap(), Value::F64(-12.5));
+        assert_eq!(call("st_ymax", std::slice::from_ref(&p)).unwrap(), Value::F64(34.25));
+        assert_eq!(call("st_numgeometries", std::slice::from_ref(&p)).unwrap(), Value::I64(1));
+        assert_eq!(call("st_npoints", std::slice::from_ref(&p)).unwrap(), Value::I64(1));
+        assert_eq!(call("st_geometryn", &[p.clone(), Value::I64(1)]).unwrap(), p);
+        assert_eq!(call("st_geometryn", &[p.clone(), Value::I64(0)]).unwrap(), Value::Null);
+        assert_eq!(call("st_geometryn", &[p.clone(), Value::I64(2)]).unwrap(), Value::Null);
+        assert_eq!(call("st_geometryn", &[p.clone(), Value::I64(-1)]).unwrap(), Value::Null);
+        assert_eq!(call("st_geometryn", &[p.clone(), Value::Null]).unwrap(), Value::Null);
+        assert_eq!(call("st_geometryn", &[Value::Null, Value::I64(1)]).unwrap(), Value::Null);
+        assert_eq!(call("st_geometryn", &[Value::Binary(vec![0]), Value::Null]).unwrap(), Value::Null);
+        assert!(call("st_geometryn", &[Value::Binary(vec![0]), Value::I64(0)]).is_err());
+
+        // Antimeridian span preserves directed west and east bounds.
+        let seam = wkt("MULTIPOINT((170 10),(-170 20))");
+        assert_eq!(call("st_xmin", std::slice::from_ref(&seam)).unwrap(), Value::F64(170.));
+        assert_eq!(call("st_ymin", std::slice::from_ref(&seam)).unwrap(), Value::F64(10.));
+        assert_eq!(call("st_xmax", std::slice::from_ref(&seam)).unwrap(), Value::F64(-170.));
+        assert_eq!(call("st_ymax", std::slice::from_ref(&seam)).unwrap(), Value::F64(20.));
+        assert_eq!(call("st_numgeometries", std::slice::from_ref(&seam)).unwrap(), Value::I64(2));
+        assert_eq!(call("st_npoints", std::slice::from_ref(&seam)).unwrap(), Value::I64(2));
+        assert_eq!(call("st_geometryn", &[seam.clone(), Value::I64(1)]).unwrap(), point(170., 10.));
+        assert_eq!(call("st_geometryn", &[seam.clone(), Value::I64(2)]).unwrap(), point(-170., 20.));
+        assert_eq!(call("st_geometryn", &[seam, Value::I64(3)]).unwrap(), Value::Null);
+
+        // MultiLineString, MultiPolygon with hole, and nested GeometryCollection.
+        let mls = wkt("MULTILINESTRING((0 0,1 0,1 1),(2 0,3 0))");
+        assert_eq!(call("st_numgeometries", std::slice::from_ref(&mls)).unwrap(), Value::I64(2));
+        assert_eq!(call("st_npoints", std::slice::from_ref(&mls)).unwrap(), Value::I64(5));
+        assert_eq!(call("st_geometryn", &[mls, Value::I64(2)]).unwrap(), wkt("LINESTRING(2 0,3 0)"));
+
+        let mp = wkt("MULTIPOLYGON(((0 0,4 0,4 4,0 4,0 0),(1 1,1 2,2 2,2 1,1 1)),((10 0,11 0,11 1,10 1,10 0)))");
+        assert_eq!(call("st_numgeometries", std::slice::from_ref(&mp)).unwrap(), Value::I64(2));
+        assert_eq!(call("st_npoints", std::slice::from_ref(&mp)).unwrap(), Value::I64(15));
+        assert_eq!(call("st_geometryn", &[mp, Value::I64(2)]).unwrap(), wkt("POLYGON((10 0,11 0,11 1,10 1,10 0))"));
+
+        let gc = wkt("GEOMETRYCOLLECTION(POINT(1 2),MULTIPOINT((3 4),(5 6)),POINT EMPTY)");
+        assert_eq!(call("st_numgeometries", std::slice::from_ref(&gc)).unwrap(), Value::I64(3));
+        assert_eq!(call("st_npoints", std::slice::from_ref(&gc)).unwrap(), Value::I64(3));
+        assert_eq!(call("st_geometryn", &[gc.clone(), Value::I64(2)]).unwrap(), wkt("MULTIPOINT((3 4),(5 6))"));
+        assert_eq!(call("st_geometryn", &[gc, Value::I64(3)]).unwrap(), wkt("POINT EMPTY"));
+
+        // Empties and NULLs.
+        for empty_wkt in ["POINT EMPTY", "LINESTRING EMPTY", "POLYGON EMPTY", "MULTIPOINT EMPTY", "GEOMETRYCOLLECTION EMPTY"] {
+            let empty = wkt(empty_wkt);
+            for name in ["st_xmin", "st_ymin", "st_xmax", "st_ymax"] {
+                assert_eq!(call(name, std::slice::from_ref(&empty)).unwrap(), Value::Null, "{name} {empty_wkt}");
+            }
+            assert_eq!(call("st_numgeometries", std::slice::from_ref(&empty)).unwrap(), Value::I64(0), "{empty_wkt}");
+            assert_eq!(call("st_npoints", std::slice::from_ref(&empty)).unwrap(), Value::I64(0), "{empty_wkt}");
+            assert_eq!(call("st_geometryn", &[empty, Value::I64(1)]).unwrap(), Value::Null, "{empty_wkt}");
+        }
+        let empty_member_gc = wkt("GEOMETRYCOLLECTION(POINT EMPTY)");
+        assert_eq!(call("st_xmin", std::slice::from_ref(&empty_member_gc)).unwrap(), Value::Null);
+        assert_eq!(call("st_numgeometries", std::slice::from_ref(&empty_member_gc)).unwrap(), Value::I64(1));
+        assert_eq!(call("st_npoints", std::slice::from_ref(&empty_member_gc)).unwrap(), Value::I64(0));
+        assert_eq!(call("st_geometryn", &[empty_member_gc, Value::I64(1)]).unwrap(), wkt("POINT EMPTY"));
+        for name in ["st_xmin", "st_ymin", "st_xmax", "st_ymax", "st_numgeometries", "st_npoints"] {
+            assert_eq!(call(name, &[Value::Null]).unwrap(), Value::Null, "{name}");
+        }
     }
 }
 

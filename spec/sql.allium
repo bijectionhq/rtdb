@@ -51,6 +51,10 @@
 -- West -180 and east 180 specify a complete turn, while the reverse pair has zero width.
 -- The result is a closed polygon using the area envelope rules, including polar caps and the two-hemisphere collection for the whole Earth.
 -- ST_X and ST_Y return the longitude and latitude of a nonempty point and return null for an empty point or any non-point.
+-- ST_XMin, ST_YMin, ST_XMax and ST_YMax return the directed west, south, east and north envelope bounds of a nonempty geometry and return null for empty or null geometry.
+-- ST_NumGeometries returns 0 for an empty geometry, 1 for a single nonempty Point, LineString or Polygon, and the top-level member count for multi-geometries and collections.
+-- ST_GeometryN extracts the 1-based top-level member as canonical tagged geometry and returns null when any argument is null or the index is outside 1..=ST_NumGeometries.
+-- ST_NPoints returns the total vertex count across all parts, rings and nested collections, or 0 for an empty geometry.
 -- ST_IsEmpty tests whether the geometry has no positions, including collections of empty members.
 -- ST_GeometryType retains the declared kind even for empties and returns ST_Point, ST_LineString, ST_Polygon, ST_MultiPoint, ST_MultiLineString, ST_MultiPolygon or ST_GeometryCollection.
 -- Each spatial constructor, formatter and accessor returns null if any argument is null.

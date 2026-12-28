@@ -9,7 +9,7 @@ use rtdb_geometry::{
 };
 use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS, geometry_error, invalid};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
-    numeric::number,
+    numeric::{integer, number},
     spatial_geometry::SpatialValue,
     value::Value,
 }};
@@ -804,6 +804,71 @@ pub(super) fn eval_ordinate(args: &[Value], ctx: &EvalContext<'_>, axis: spatial
         };
         Ok(spatial_step::ordinate(axis, point).map_or(Value::Null, Value::F64))
     })
+}
+
+pub(super) fn eval_bound(args: &[Value], ctx: &EvalContext<'_>, index: usize) -> Result<Value> {
+    eval_st_unary(args, ctx, |g, work| {
+        let bounds = envelope_bounds(g, work)?;
+        Ok(bounds.and_then(|b| b.get(index).copied()).map_or(Value::Null, Value::F64))
+    })
+}
+
+fn num_geometries(geometry: &Geometry) -> usize {
+    match (&geometry.coords, geometry.kind) {
+        (Coords::Empty, _) => 0,
+        (Coords::Point(_), _) => 1,
+        (Coords::Points(points), _) => usize::from(!points.is_empty()),
+        (Coords::Lines(rings), Kind::Polygon) => usize::from(!rings.is_empty()),
+        (Coords::Lines(lines), _) => lines.len(),
+        (Coords::MultiPoint(points), _) => points.len(),
+        (Coords::Polygons(polygons), _) => polygons.len(),
+        (Coords::Collection(members), _) => members.len(),
+    }
+}
+
+pub(super) fn eval_num_geometries(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_st_unary(args, ctx, |g, _| Ok(Value::I64(num_geometries(g) as i64)))
+}
+
+fn geometry_part(geometry: &Geometry, index: usize) -> Option<Geometry> {
+    let space = geometry.space.clone();
+    match (&geometry.coords, geometry.kind) {
+        (Coords::Empty, _) => None,
+        (Coords::Point(_), _) => (index == 0).then(|| geometry.clone()),
+        (Coords::Points(points), _) => (index == 0 && !points.is_empty()).then(|| geometry.clone()),
+        (Coords::Lines(rings), Kind::Polygon) => (index == 0 && !rings.is_empty()).then(|| geometry.clone()),
+        (Coords::MultiPoint(points), _) => {
+            let point = *points.get(index)?;
+            Some(Geometry::new(Kind::Point, point.map_or(Coords::Empty, Coords::Point), space))
+        }
+        (Coords::Lines(lines), _) => {
+            let line = lines.get(index)?.clone();
+            let coords = if line.is_empty() { Coords::Empty } else { Coords::Points(line) };
+            Some(Geometry::new(Kind::LineString, coords, space))
+        }
+        (Coords::Polygons(polygons), _) => {
+            let rings = polygons.get(index)?.clone();
+            let coords = if rings.is_empty() { Coords::Empty } else { Coords::Lines(rings) };
+            Some(Geometry::new(Kind::Polygon, coords, space))
+        }
+        (Coords::Collection(members), _) => members.get(index).cloned(),
+    }
+}
+
+pub(super) fn eval_geometry_n(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [value, index] = args else { return Err(invalid("ST_GeometryN expects a geometry and a 1-based index")); };
+    if spatial_step::pair_null(is_null(value), is_null(index)) { return Ok(Value::Null); }
+    let Some(n) = integer(index) else { return Err(invalid("ST_GeometryN requires an integer index")); };
+    eval_st_unary(std::slice::from_ref(value), ctx, |geometry, work| {
+        if n < 1 { return Ok(Value::Null); }
+        let Ok(zero_based) = usize::try_from(n - 1) else { return Ok(Value::Null); };
+        let Some(part) = geometry_part(geometry, zero_based) else { return Ok(Value::Null); };
+        tagged_result(part, work)
+    })
+}
+
+pub(super) fn eval_npoints(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_st_unary(args, ctx, |g, _| Ok(Value::I64(g.position_count() as i64)))
 }
 
 #[cfg(test)]
