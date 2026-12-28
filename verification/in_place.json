@@ -1,9 +1,6 @@
 {
   "crates": {
     "rust/crates/adapter-api": {
-      "in_part": [
-        "rust/crates/adapter-api/src/typed.rs"
-      ],
       "areas_only": [
         "rust/crates/adapter-api/src/carried.rs"
       ],
@@ -318,8 +315,8 @@
         "rtdb_adapter_api::typed::changes::changes_step::stream_end": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::take_image": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::transition_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
-        "rtdb_adapter_api::typed::compare_op_step": "rust/crates/adapter-api/src/typed.rs",
-        "rtdb_adapter_api::typed::compare_tag_step": "rust/crates/adapter-api/src/typed.rs",
+        "rtdb_adapter_api::typed::comparison_step::operator": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+        "rtdb_adapter_api::typed::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -554,15 +551,15 @@
           "defect": "Expose a diagnostic code as a missing feature on an ordinary refusal."
         },
         "adapter_strict_upper_bound_inclusive": {
-          "function": "rtdb_adapter_api::typed::compare_tag_step",
-          "file": "rust/crates/adapter-api/src/typed.rs",
+          "function": "rtdb_adapter_api::typed::comparison_step::tag",
+          "file": "rust/crates/adapter-api/src/typed/comparison_step.rs",
           "find": "Compare::Lt => 2,",
           "replace": "Compare::Lt => 3,",
           "defect": "Encode a strict upper bound as inclusive."
         },
         "adapter_unknown_operator_as_eq": {
-          "function": "rtdb_adapter_api::typed::compare_op_step",
-          "file": "rust/crates/adapter-api/src/typed.rs",
+          "function": "rtdb_adapter_api::typed::comparison_step::operator",
+          "file": "rust/crates/adapter-api/src/typed/comparison_step.rs",
           "find": "5 => Some(Compare::Ge),\n        _ => None,",
           "replace": "5 => Some(Compare::Ge),\n        _ => Some(Compare::Eq),",
           "defect": "Accept an unknown operator as equality."

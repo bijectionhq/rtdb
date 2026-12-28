@@ -55,7 +55,7 @@ fn column_filter(filter: &Filter) -> Option<proto::filter::Filter> {
     Some(match filter {
         Filter::Compare { column, op, value } => Wire::Compare(WireCompare {
             column: Some(column_to_wire(column)),
-            op: Some(super::compare_tag_step(*op)),
+            op: Some(super::comparison_step::tag(*op)),
             value: Some(value_to_wire(value)),
         }),
         Filter::In { column, values } => Wire::In(In {

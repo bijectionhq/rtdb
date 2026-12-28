@@ -1,6 +1,8 @@
 {
-  "summary": "A comparison of a typed filter holds of the same operands as the comparison of the value crate that it is read as, so a filter over rows and one over values keep the same rows.",
+  "summary": "The adapter preserves the truth of each typed comparison across the wire, and the typed filter and value comparison keep the same rows.",
   "caller_sources": [
+    "rust/crates/adapter-api/src/typed.rs",
+    "rust/crates/adapter-api/src/typed/encode.rs",
     "rust/crates/typed-model/src/filter.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs",
     "rust/crates/typed-model/src/operators/seek.rs"
@@ -9,7 +11,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::term::relation": "rust/crates/typed-model/src/seek/term.rs"
+    "proof::term::relation": "rust/crates/typed-model/src/seek/term.rs",
+    "proof::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+    "proof::comparison_step::operator": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+    "proof::wire_comparison": "verification/verus/compare_relation/proof.rs"
   },
   "controls": {
     "an_equal_value_fails_at_most": {
@@ -42,6 +47,57 @@
         {
           "file": "rust/crates/typed-model/src/seek/term.rs",
           "function": "expiry_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_strict_upper_bound_inclusive": {
+      "defect": "Encode a strict upper bound as inclusive.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+          "find": "Compare::Lt => 2,",
+          "replace": "Compare::Lt => 3,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+          "function": "tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_unknown_operator_as_eq": {
+      "defect": "Accept an unknown operator as equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+          "find": "5 => Some(Compare::Ge),\n        _ => None,",
+          "replace": "5 => Some(Compare::Ge),\n        _ => Some(Compare::Eq),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+          "function": "operator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wire_comparison_ignores_order": {
+      "defect": "Evaluate the received comparison as though the operands were always equal.",
+      "mutate": [
+        {
+          "file": "verification/verus/compare_relation/proof.rs",
+          "find": "Some(term::holds(decoded, ordering))",
+          "replace": "Some(term::holds(decoded, Ordering::Equal))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compare_relation/proof.rs",
+          "function": "wire_comparison",
           "category": "postcondition not satisfied"
         }
       ]

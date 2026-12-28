@@ -451,7 +451,7 @@ rust/crates/adapter-api/src/typed.rs	coverage_to_wire	shell	thin wire-codec wrap
 rust/crates/adapter-api/src/typed.rs	covered_by_box	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_aggregate_measure	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_column_def	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	decode_compare_op	shell	Requires field presence before compare_op_step admits a comparison tag.
+rust/crates/adapter-api/src/typed.rs	decode_compare_op	shell	Requires field presence before comparison_step::operator admits a comparison tag.
 rust/crates/adapter-api/src/typed.rs	decode_composite_column_type	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_composite_value	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_compound_filter	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -695,7 +695,7 @@ rust/crates/adapter-api/src/typed/encode.rs	aggregate_shape	shell	Copies aggrega
 rust/crates/adapter-api/src/typed/encode.rs	aggregate_to_wire	shell	maps each measure
 rust/crates/adapter-api/src/typed/encode.rs	area_to_wire	shell	one wire form for each area
 rust/crates/adapter-api/src/typed/encode.rs	check_continuation	shell	Projects requested and sealed cut coordinates and renders the continuation verdict.
-rust/crates/adapter-api/src/typed/encode.rs	column_filter	shell	Encodes the column comparisons or spatial area and delegates non-column forms to compound_filter.
+rust/crates/adapter-api/src/typed/encode.rs	column_filter	shell	Uses comparison_step::tag for comparisons, encodes the other column forms and leaves compound forms to compound_filter.
 rust/crates/adapter-api/src/typed/encode.rs	column_to_wire	shell	projects each column variant into the matching protobuf oneof
 rust/crates/adapter-api/src/typed/encode.rs	component_to_wire	shell	maps the parts of a component
 rust/crates/adapter-api/src/typed/encode.rs	compound_filter	shell	Projects keyset bounds, recursive Boolean terms and membership residuals.

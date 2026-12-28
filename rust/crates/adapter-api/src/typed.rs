@@ -12,9 +12,6 @@ use rtdb_typed_model::read::{CursorCut, CursorCuts, Described, DescribedStage, R
 use rtdb_typed_model::submit::Mutation;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed_model::{
@@ -60,6 +57,8 @@ macro_rules! spatial_relations {
     };
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod comparison_step;
 mod encode;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod total_frame;
@@ -628,50 +627,9 @@ const _: () = {
     assert!(Wire::Gt as i32 == 4 && Wire::Ge as i32 == 5);
 };
 
-#[cfg(verus_keep_ghost)]
-verus! {
-spec fn comparison_code(op: Compare, tag: i32) -> bool {
-    ||| op is Eq && tag == 0
-    ||| op is Ne && tag == 1
-    ||| op is Lt && tag == 2
-    ||| op is Le && tag == 3
-    ||| op is Gt && tag == 4
-    ||| op is Ge && tag == 5
-}
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures comparison_code(op, out)))]
-fn compare_tag_step(op: Compare) -> i32 {
-    match op {
-        Compare::Eq => 0,
-        Compare::Ne => 1,
-        Compare::Lt => 2,
-        Compare::Le => 3,
-        Compare::Gt => 4,
-        Compare::Ge => 5,
-    }
-}
-
-/// Zero is equality. Only an absent field is missing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> (0 <= tag && tag <= 5),
-    out matches Some(op) ==> comparison_code(op, tag),
-))]
-fn compare_op_step(tag: i32) -> Option<Compare> {
-    match tag {
-        0 => Some(Compare::Eq),
-        1 => Some(Compare::Ne),
-        2 => Some(Compare::Lt),
-        3 => Some(Compare::Le),
-        4 => Some(Compare::Gt),
-        5 => Some(Compare::Ge),
-        _ => None,
-    }
-}
-
 fn decode_compare_op(raw: Option<i32>) -> Result<Compare, Status> {
     let tag = present("filter.op", raw).map_err(field_refused)?;
-    compare_op_step(tag).ok_or_else(|| invalid("unknown compare operator"))
+    comparison_step::operator(tag).ok_or_else(|| invalid("unknown compare operator"))
 }
 
 fn decode_keyset_filter(bound: &proto::filter::KeysetBound) -> Result<Filter, Status> {
