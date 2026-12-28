@@ -162,6 +162,16 @@ def matches(code):
         yield from ALL.finditer(code, lo, hi)
 
 
+def publication_barrier(code, match):
+    """The local publication module imports fs and opens directories for sync on the caller's task."""
+    if match.group().startswith('use ') and re.match(r'\s*::\s*\{\s*self\s*,\s*File\s*,\s*OpenOptions\s*\}', code[match.end():]):
+        return True
+    if not re.fullmatch(r'File\s*::\s*(?:open|options)', match.group()):
+        return False
+    sync = re.search(r'\bfn\s+sync_directory\s*\(', code)
+    return sync is not None and sync.start() < match.start() < cg.item_end(code, sync.start())
+
+
 def check_file(crate_name, rel_path, source_file):
     """Return a list of (crate_name, rel_path, line, kind, snippet) violations."""
     kinds = forbidden(crate_name)
@@ -182,6 +192,9 @@ def check_file(crate_name, rel_path, source_file):
         if m.lastgroup == 'host_effects' and assembly and assembly.span(1) == m.span():
             continue
         if crate_name == 'rtdb-blob' and m.lastgroup == 'fs' and re.match(r'\s*::\s*File\s*[,;]', source_file.code[m.end():]):
+            continue
+        if (crate_name == 'rtdb-blob' and rel == 'rust/crates/blob/src/durable.rs'
+                and m.lastgroup == 'fs' and publication_barrier(source_file.code, m)):
             continue
         if m.lastgroup == 'net' and ADDRESS_ONLY.match(source_file.code, m.end()):
             continue
@@ -387,6 +400,14 @@ def selftest():
                        'logkeeper_effects::Host::new()', 'use logkeeper_effects::{Entropy, Host};',
                        'bijection_effects::Host::new()', 'use bijection_effects::{Entropy, Host};'):
             mutants.append((source, crate, 'src/lib.rs', source, 'host_effects'))
+    durable = 'rust/crates/blob/src/durable.rs'
+    directory_sync = 'fn sync_directory(path: &Path) { File::open(path); }'
+    mutants += [
+        ('directory open outside publication', 'rtdb-blob', 'rust/crates/blob/src/upload.rs', directory_sync, 'fs'),
+        ('second open after sync', 'rtdb-blob', durable, directory_sync + ' fn load() { File::open(path); }', 'fs'),
+        ('creation during sync', 'rtdb-blob', durable, directory_sync.replace('open', 'create'), 'fs'),
+        ('async publication', 'rtdb-blob', durable, 'tokio::fs::read(path)', 'tokio_fs'),
+    ]
     constructors = [
         ('rtdb-client', 'rust/crates/client/src/connections.rs',
          'pub fn system() -> Self { let effects = rtdb_effects::system::effects(); Self(effects) }'),
@@ -402,6 +423,8 @@ def selftest():
         ('host port', 'rtdb-effects', 'src/system.rs', 'logkeeper_effects::Host::new()', cg.PROD, ()),
         ('test helper', 'rtdb-store', 'src/lib.rs',
          '#[cfg(any(test, feature = "test-support"))] fn helper() { rtdb_effects::system::monotonic(); }', cg.PROD, ()),
+        ('directory sync', 'rtdb-blob', durable, 'use std::{fs::{self, File, OpenOptions}}; ' + directory_sync, cg.PROD, ()),
+        ('Windows directory sync', 'rtdb-blob', durable, directory_sync.replace('open(path)', 'options()'), cg.PROD, ()),
         ('borrowed file', 'rtdb-blob', 'src/profile.rs', 'use std::fs::File;', cg.PROD, ()),
 
         ('address group', 'rtdb-domain', 'src/lib.rs', 'use std::{fmt, net::{SocketAddr, SocketAddrV6}};', cg.PROD, ()),
