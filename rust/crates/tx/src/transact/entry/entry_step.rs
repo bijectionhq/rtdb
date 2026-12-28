@@ -163,3 +163,39 @@ pub(super) fn definitions_at<F, T>(floor: F, defines: Vec<T>) -> Option<(F, Vec<
 pub(super) fn carried_definitions<T>(floor: i64, minimum: i64, defines: T) -> Result<T, ()> {
     if floor != minimum { Err(()) } else { Ok(defines) }
 }
+
+/// The caller checks the series cut before asking whether the receipt can carry its qualifiers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ((series ==> (framed && !refused)) && (bound ==> recorded)),
+))]
+pub(super) fn qualifiers_admitted(series: bool, framed: bool, refused: bool, bound: bool, recorded: bool) -> bool {
+    (!series || (framed && !refused)) && (!bound || recorded)
+}
+
+/// Refusals carry no application events. Instant edits suffice without inspecting the rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires (!refused && !instant) ==> call_requires(rows, ()),
+    ensures
+        refused ==> !out,
+        !refused && instant ==> out,
+        !refused && !instant ==> call_ensures(rows, (), out),
+))]
+pub(super) fn application_events<F: FnOnce() -> bool>(refused: bool, instant: bool, rows: F) -> bool {
+    if refused { return false; }
+    if instant { return true; }
+    rows()
+}
+
+/// Closing units must reduce the charge and install a new release ledger without a decision time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires (!timed && after < before && ledger && changed) ==> call_requires(closes, ()),
+    ensures
+        timed || after >= before || !ledger || !changed ==> !out,
+        !timed && after < before && ledger && changed ==> call_ensures(closes, (), out),
+))]
+pub(super) fn erasure_release<F: FnOnce() -> bool>(
+    timed: bool, before: u64, after: u64, ledger: bool, changed: bool, closes: F,
+) -> bool {
+    if timed || after >= before || !ledger || !changed { return false; }
+    closes()
+}

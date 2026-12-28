@@ -404,7 +404,7 @@ impl ResolvedTransact {
         // Only a selected adapter erase writes local markers. A family resolution
         // authenticates the issuer, position and exact digest list in its own ticket.
         let has_marker = self.effects.iter().any(|effect| matches!(effect,
-            Effect::Put { table, .. } if *table == crate::erased_units::marker_table()
+            Effect::Put { table, .. } if crate::erased_units::is_marker_table(table)
         ));
         if !entry_step::marker_put_admitted(self.adapter_frame.is_some(), has_marker) {
             return Err(invalid_record());
@@ -433,11 +433,14 @@ impl ResolvedTransact {
         self.check_owed_effects()?;
         if let Some(delta) = &self.metadata.instant_series {
             delta.require_cut(self.receipt.timed_cut())?;
-            if self.adapter_frame.is_none() || matches!(self.receipt.outcome, super::Outcome::Refused { .. }) {
-                return Err(invalid_record());
-            }
         }
-        if self.receipt.decision.is_some() && self.decision_outcome().is_none() { return Err(invalid_record()); }
+        if !entry_step::qualifiers_admitted(
+            self.metadata.instant_series.is_some(), self.adapter_frame.is_some(),
+            matches!(self.receipt.outcome, super::Outcome::Refused { .. }),
+            self.receipt.decision.is_some(), self.decision_outcome().is_some(),
+        ) {
+            return Err(invalid_record());
+        }
         Ok(())
     }
 
@@ -466,9 +469,11 @@ impl ResolvedTransact {
 
     /// Fresh recording and reopening select the same non-refused application events.
     pub(super) fn carries_application_events(&self) -> bool {
-        !matches!(self.receipt.outcome, super::Outcome::Refused { .. })
-            && (!self.metadata.instant_edits().is_empty()
-                || self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some()))
+        entry_step::application_events(
+            matches!(self.receipt.outcome, super::Outcome::Refused { .. }),
+            !self.metadata.instant_edits().is_empty(),
+            || self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some()),
+        )
     }
 
 }
@@ -479,11 +484,11 @@ impl ResolvedTransact {
     /// The only staging edit allowed by a non-Publish closing decision.
     pub(crate) fn has_erasure_staging_release(&self) -> bool {
         self.staging_settlement().is_some_and(|edit| {
-            edit.decision_time().is_none()
-                && edit.next.charged_bytes() < edit.predecessor.charged_bytes()
-                && edit.next.release_ledger().is_some()
-                && edit.next.release_ledger() != edit.predecessor.release_ledger()
-                && !crate::record_effect::closed_by(&self.effects).is_empty()
+            entry_step::erasure_release(
+                edit.decision_time().is_some(), edit.predecessor.charged_bytes(), edit.next.charged_bytes(),
+                edit.next.release_ledger().is_some(), edit.next.release_ledger() != edit.predecessor.release_ledger(),
+                || !crate::record_effect::closed_by(&self.effects).is_empty(),
+            )
         })
     }
 

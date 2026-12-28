@@ -101,7 +101,10 @@
     "proof::pipeline_step::drop_precedes": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::entry_step::globals_after": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::definitions_at": "rust/crates/tx/src/transact/entry/entry_step.rs",
-    "proof::entry_step::carried_definitions": "rust/crates/tx/src/transact/entry/entry_step.rs"
+    "proof::entry_step::carried_definitions": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::qualifiers_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::application_events": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::erasure_release": "rust/crates/tx/src/transact/entry/entry_step.rs"
   },
   "controls": {
     "tx_home_counter": {
@@ -1460,6 +1463,57 @@
         {
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
           "function": "carried_definitions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_qualifiers_admitted": {
+      "defect": "A decision binding survives without a recorded outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    (!series || (framed && !refused)) && (!bound || recorded)",
+          "replace": "    !series || (framed && !refused)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "qualifiers_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_application_events": {
+      "defect": "A refusal carrying instant edits reports application events.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if refused { return false; }",
+          "replace": "    if refused { return instant; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "application_events",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_erasure_release": {
+      "defect": "An edit that leaves the charge unchanged claims a release.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if timed || after >= before || !ledger || !changed { return false; }",
+          "replace": "    if timed || after >= before || !ledger || !changed { return after == before; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "erasure_release",
           "category": "postcondition not satisfied"
         }
       ]
