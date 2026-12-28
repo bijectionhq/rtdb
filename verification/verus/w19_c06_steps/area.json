@@ -68,7 +68,9 @@
     "proof::laws::a_shorter_period_can_be_counted": "verification/verus/w19_c06_steps/laws.rs",
     "proof::schema_step::emitted_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
+    "proof::schema_step::aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::equality_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::call_result_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
     "dependent_scope_omits_input": {
@@ -732,6 +734,40 @@
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "function": "aggregate_step",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "compare_non_equality_operands": {
+      "defect": "Every binary call requires comparable operands even when the operator is not equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if equality && types.len() == 2 { Some((&types[0], &types[1])) } else { None }",
+          "replace": "if types.len() == 2 { Some((&types[0], &types[1])) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "equality_pair_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "infer_before_checking_types": {
+      "defect": "Eager overload resolution calls the inference callback even when the declared type applies.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if agrees { Ok(declared()) } else { infer() }",
+          "replace": "let inferred = infer();\n    if agrees { Ok(declared()) } else { inferred }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "call_result_step",
+          "category": "precondition not satisfied"
         }
       ]
     }

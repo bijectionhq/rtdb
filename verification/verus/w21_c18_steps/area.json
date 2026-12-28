@@ -84,7 +84,8 @@
     "proof::laws::every_deletion_has_exactly_one_denial": "verification/verus/w21_c18_steps/laws.rs",
     "proof::laws::a_local_restore_defers_to_history": "verification/verus/w21_c18_steps/laws.rs",
     "proof::laws::both_restore_endpoints_still_consult_the_ancestor": "verification/verus/w21_c18_steps/laws.rs",
-    "proof::literals_step::pending_step": "rust/crates/query-operators/src/literals/literals_step.rs"
+    "proof::literals_step::pending_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::evaluate_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
     "values_gather_ignores_ragged_row": {
@@ -1085,6 +1086,23 @@
         {
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "function": "scratch_bytes_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_evaluation_on_borrow_miss": {
+      "defect": "A singleton that could not borrow its value skips evaluation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "*input = ColumnInput::Borrow(cell);\n                false\n            }\n            None => true,",
+          "replace": "*input = ColumnInput::Borrow(cell);\n                false\n            }\n            None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "evaluate_step",
           "category": "postcondition not satisfied"
         }
       ]
