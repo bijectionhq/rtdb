@@ -417,7 +417,7 @@ impl<A: Clone> DerivedFootprint<A> {
     pub fn total_time(&self) -> Option<TotalTime> { self.total_time }
 
     pub fn summary_section(&self) -> Option<&SectionKey> {
-        self.summary_projection().map(|(section, _)| section)
+        self.live_summary().map(|(section, _)| section)
     }
 
     /// The clock at which the summary over `section` was read at `cut`.
@@ -432,16 +432,9 @@ impl<A: Clone> DerivedFootprint<A> {
         &self, cut: TimedCut, valid: ValidSlice, slices: impl IntoIterator<Item = SignedEntry>,
         kept: impl IntoIterator<Item = KeptCount>,
     ) -> Option<SummaryClock> {
-        let (section, keys) = self.summary_projection()?;
+        let (section, _, keys) = self.summary_projection()?;
         let frame = self.summary_frame(section, cut);
         Some(SummaryClock::new(section.clone(), Arc::clone(keys), frame, valid, slices, kept))
-    }
-
-    fn summary_for_kept(&self) -> Option<(&SectionKey, &A, &Arc<Footprint>)> {
-        self.projections.iter().find_map(|projection| match projection.sections.as_ref() {
-            Sections::Summary(section, summary) => Some((section, summary, &projection.keys)),
-            _ => None,
-        })
     }
 
     fn kept_valid_until(&self, valid: ValidSlice) -> i64 {
@@ -473,7 +466,7 @@ impl<A: Clone> DerivedFootprint<A> {
         &self, writes: &IndexDelta, valid: ValidSlice,
         mut kept_at: impl FnMut(&SectionKey, &[u8], Timestamp, u64) -> Option<u64>,
     ) -> Vec<KeptCount> where A: SummaryMatch {
-        let Some((section, summary, keys)) = self.summary_for_kept() else { return Vec::new(); };
+        let Some((section, summary, keys)) = self.summary_projection() else { return Vec::new(); };
         if !summary.receives_kept_counts() { return Vec::new(); }
         let valid_until = self.kept_valid_until(valid);
         let mut observed = BTreeSet::new();
@@ -484,7 +477,7 @@ impl<A: Clone> DerivedFootprint<A> {
     }
 
     pub fn summary_places(&self) -> impl Iterator<Item = Vec<u8>> {
-        self.summary_projection().into_iter().flat_map(|(_, keys)| keys.ranges())
+        self.summary_projection().into_iter().flat_map(|(_, _, keys)| keys.ranges())
             .filter_map(|(lo, _)| split_ordered_component(lo).map(|(place, _)| place))
     }
 
@@ -899,6 +892,21 @@ mod tests {
         assert_eq!(ranges, vec![(section, interval)]);
         let encoded = witness_encoding().serialize(&held).unwrap();
         assert!(!encoded.windows(b"private input".len()).any(|bytes| bytes == b"private input"));
+    }
+
+    #[test]
+    fn the_first_summary_supplies_its_own_section_value_and_places() {
+        let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
+        let other = SectionKey { generation: 2, ..section.clone() };
+        let footprint = DerivedFootprint::ranges(other.clone(), vec![prefix_range(ordered_component(b"ordinary"))])
+            .combine(DerivedFootprint::summary(section.clone(), vec![prefix_range(ordered_component(b"first"))], 11))
+            .combine(DerivedFootprint::summary(other, vec![prefix_range(ordered_component(b"last"))], 22));
+        assert_eq!(footprint.live_summary(), Some((&section, &11)));
+        assert_eq!(footprint.summary_section(), Some(&section));
+        assert_eq!(footprint.summary_places().collect::<Vec<_>>(), [b"first".to_vec()]);
+        let held = footprint.into_answer_ranges();
+        assert!(held.live_summary().is_none());
+        assert!(held.summary_places().next().is_none());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 {
-  "summary": "What a held answer keeps of the read that made it. Its digest needs the ranges, the label epochs and the instant of the read, and not the values of a summary. The live matcher goes back on exactly those ranges, and is refused where no part or more than one has ranges over its section. The judge of an expiry reads the instant that the read judged at, and a census that passed the check is never overlooked beside another part.",
+  "summary": "What a held answer keeps of the read that made it. Its digest needs the ranges, the label epochs and the instant of the read, and not the values of a summary. The live matcher goes back on exactly those ranges, and is refused where no part or more than one has ranges over its section. The judge of an expiry reads the instant that the read judged at. The summary clock and kept counts take their ranges from the same projection as the live summary.",
   "caller_sources": [
     "rust/crates/index-witness/src/witness.rs",
     "rust/crates/index/src/section.rs",
@@ -32,7 +32,7 @@
     "proof::laws::a_held_summary_is_live_again": "verification/verus/answer_footprint/laws.rs",
     "proof::laws::an_unclear_section_is_refused": "verification/verus/answer_footprint/laws.rs",
     "proof::laws::a_judged_instant_is_read_back": "verification/verus/answer_footprint/laws.rs",
-    "proof::laws::no_census_is_overlooked": "verification/verus/answer_footprint/laws.rs",
+    "proof::laws::a_held_answer_has_no_summary_projection": "verification/verus/answer_footprint/laws.rs",
     "proof::parts::earliest": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::laws::no_part_was_judged_earlier": "verification/verus/answer_footprint/laws.rs",
     "proof::parts::Sections::ranged": "rust/crates/index-witness/src/witness/parts.rs",
@@ -81,8 +81,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-witness/src/witness/parts.rs",
-          "find": "                Some((section, &self.projections[i].keys))\n",
-          "replace": "                { let _ = section; None }\n"
+          "find": "                Some((section, summary, &self.projections[i].keys))\n",
+          "replace": "                { let _ = (section, summary); None }\n"
         }
       ],
       "expect": [
@@ -132,8 +132,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-witness/src/witness/parts.rs",
-          "find": "                Some((section, summary))\n",
-          "replace": "                { let _ = (section, summary); None }\n"
+          "find": "        Some((section, summary))\n",
+          "replace": "        { let _ = (section, summary); None }\n"
         }
       ],
       "expect": [

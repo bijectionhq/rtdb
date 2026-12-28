@@ -14,9 +14,7 @@ pub mod error {
 pub mod footprint { pub type Footprint = crate::Payload<1>; }
 pub mod epochs { pub type TextEpochs = crate::Payload<2>; }
 type MembershipRange = Payload<3>;
-type PlaceCensusPremise = Payload<4>;
-type PlaceCensusRangePremise = Payload<5>;
-type TotalTime = Payload<6>;
+type TotalTime = Payload<4>;
 
 mod refusal {
     use vstd::prelude::*;

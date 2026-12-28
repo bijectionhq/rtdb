@@ -20797,7 +20797,6 @@ rust/crates/identity/src/trust.rs	validate	shell	checks_client picks the verifie
 rust/crates/identity/src/trust.rs	verify	shell	validate and certified decide; open callees: validate (this file), leaf (identity/src/certificate.rs)
 rust/crates/index-witness/src/footprint.rs	commit	shell	footprint_step::left_band and rechecks decide; gathers what the commit wrote
 rust/crates/index-witness/src/footprint.rs	contains_candidate	shell	Passes the key to Spans::contains on the candidate ranges and returns its membership result unchanged.
-rust/crates/index-witness/src/footprint.rs	contains_candidate	shell	delegates candidate membership to Spans::contains
 rust/crates/index-witness/src/footprint.rs	cover_places	shell	containing_place gives the cover of each range; tells whether one changed
 rust/crates/index-witness/src/footprint.rs	fold	shell	footprint_step::tallied and still_fits decide; visits each statistic once
 rust/crates/index-witness/src/footprint.rs	keys	shell	wraps the candidate ranges
@@ -20829,13 +20828,12 @@ rust/crates/index-witness/src/witness.rs	compact_witness_encoding	shell	thin wit
 rust/crates/index-witness/src/witness.rs	cover_places	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	decode	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	decode_as	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	decode_projections	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	due	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	encode	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	exact_vector_ranges	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	first_epoch_change	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	kept_count_for_entry	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	kept_counts	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
+rust/crates/index-witness/src/witness.rs	kept_counts	shell	Uses summary_projection for the section, value and ranges, then collects matching retractions through kept_count_for_entry.
 rust/crates/index-witness/src/witness.rs	kept_valid_until	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	keys	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	keys_at	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
@@ -20852,8 +20850,6 @@ rust/crates/index-witness/src/witness.rs	next	shell	thin witness wrapper delegat
 rust/crates/index-witness/src/witness.rs	ordered_member	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	ordered_member_value	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	parts_at	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	place_census	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	place_census_range	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	ranges	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	read_places	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	receives_kept_counts	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
@@ -20864,10 +20860,9 @@ rust/crates/index-witness/src/witness.rs	rows	shell	thin witness wrapper delegat
 rust/crates/index-witness/src/witness.rs	schedule	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	sections	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	summary	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	summary_clock	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	summary_for_kept	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
+rust/crates/index-witness/src/witness.rs	summary_clock	shell	Passes the first summary projection and its frame to SummaryClock with the supplied slices and kept counts.
 rust/crates/index-witness/src/witness.rs	summary_frame	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	summary_places	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
+rust/crates/index-witness/src/witness.rs	summary_places	shell	Decodes places from the lower bounds of the ranges selected by summary_projection.
 rust/crates/index-witness/src/witness.rs	try_encode	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	try_encode_as	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	visit_partitioned_ranges	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step

@@ -333,31 +333,24 @@ impl<A> DerivedFootprint<A> {
             && *self.parts()[i].sections == Sections::Summary(*live.0, *live.1),
     ))]
     pub fn live_summary(&self) -> Option<(&SectionKey, &A)> {
+        let (section, summary, _) = self.summary_projection()?;
+        Some((section, summary))
+    }
+
+    /// The clock and kept counts use the same section and ranges as the first live summary.
+    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
+        out is None ==> none_summed(self.parts()),
+        out matches Some(live) ==> exists|i: int| #[trigger] first_summed(self.parts(), i)
+            && *self.parts()[i].sections == Sections::Summary(*live.0, *live.1)
+            && self.parts()[i].keys == *live.2,
+    ))]
+    pub(super) fn summary_projection(&self) -> Option<(&SectionKey, &A, &Arc<Footprint>)> {
         let i = self.first_summary()?;
         match &*self.projections[i].sections {
             Sections::Summary(section, summary) => {
                 #[cfg(all(verus_keep_ghost, answer_footprint_model))]
                 proof! { assert(first_summed(self.parts(), i as int)); }
-                Some((section, summary))
-            }
-            _ => None,
-        }
-    }
-
-    /// The section of the live summary, with the ranges that it was read over.
-    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
-        out is None ==> none_summed(self.parts()),
-        out matches Some(live) ==> exists|i: int| #[trigger] first_summed(self.parts(), i)
-            && (*self.parts()[i].sections matches Sections::Summary(section, _) && section == *live.0)
-            && self.parts()[i].keys == *live.1,
-    ))]
-    pub(super) fn summary_projection(&self) -> Option<(&SectionKey, &Arc<Footprint>)> {
-        let i = self.first_summary()?;
-        match &*self.projections[i].sections {
-            Sections::Summary(section, _) => {
-                #[cfg(all(verus_keep_ghost, answer_footprint_model))]
-                proof! { assert(first_summed(self.parts(), i as int)); }
-                Some((section, &self.projections[i].keys))
+                Some((section, summary, &self.projections[i].keys))
             }
             _ => None,
         }

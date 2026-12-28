@@ -1,5 +1,5 @@
 // What a held answer, its live matcher and its judge rely on: which ranges they share, at what instant the read judged
-// expiry, and that a census is never judged together with something else.
+// expiry, and which live values the held answer drops.
 
 use crate::{parts::*, section::SectionKey, timestamp::Timestamp};
 use vstd::prelude::*;
@@ -109,14 +109,18 @@ fn kept_rows_reach_their_section_alone<A>(part: &Sections<A>, section: &SectionK
     assert(nothing == 0);
 }
 
-// LAW: a footprint that passed the check has no census that its judge overlooks: either the premise is found, or there is none.
-fn no_census_is_overlooked<A>(footprint: &DerivedFootprint<A>)
-    requires alone(footprint.parts()),
-{
-    let (whole, page) = (footprint.place_census_premise(), footprint.place_census_range_premise());
-    assert(whole is None && page is None ==> forall|i: int| 0 <= i < footprint.parts().len()
-        ==> !(*(#[trigger] footprint.parts()[i]).sections).censused());
-    assert(whole is Some ==> page is None);
+// LAW: a digest keeps the ranges of every projection but offers no live summary to a clock or a kept-count transfer.
+fn a_held_answer_has_no_summary_projection<A>(live: DerivedFootprint<A>) {
+    let held = live.into_answer_ranges();
+    let projection = held.summary_projection();
+    assert forall|i: int| !(#[trigger] first_summed(held.parts(), i)) by {
+        if 0 <= i < held.parts().len() { assert(!(*held.parts()[i].sections is Summary)); }
+    }
+    assert(projection is None);
+    assert forall|i: int| 0 <= i < live.parts().len() implies
+        (#[trigger] held.parts()[i]).keys == live.parts()[i].keys by {
+        assert(held.parts()[i].answers(live.parts()[i]));
+    }
 }
 
 }
