@@ -3463,8 +3463,8 @@ class WriterShellTests(ShellCase):
              "None => {\n                self.require_unfenced(request)?;\n                self.require_fresh_transaction_order(request, order).await?;\n                self.require_fresh_premises(premises)?;\n                Ok(None)",
              "None => {\n                Ok(None)"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
-             "let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {\n                epoch, grant, options: attempt, reply,",
-             "let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {\n                epoch: 0, grant, options: attempt, reply,"),
+             "let submitted = self.order(request.clone(), claims, |reply| Origin::Typed {\n                epoch, grant, options: attempt, reply,",
+             "let submitted = self.order(request.clone(), claims, |reply| Origin::Typed {\n                epoch: 0, grant, options: attempt, reply,"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              ".open_adapter_witnesses(database, self.tokens.as_ref(), holds, &self.answer_floor, options.is_writer_bound)).await;",
              ").await;"),
@@ -3474,6 +3474,11 @@ class WriterShellTests(ShellCase):
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "() = self.input.closed() => return Err(lost(asked::Loss::Unanswered(asked::Asked::Write))),",
              "() = self.input.closed() => return Err(self.unsent(asked::Asked::Write)),"),
+            ("the actor orders typed submits, erases included, in its write queue behind every write before them",
+             ".with_expected_incarnation(expected_incarnation)", ".with_expected_incarnation(None)"),
+            ("the actor orders typed submits, erases included, in its write queue behind every write before them",
+             "self.order_adapter(epoch, request, grant, options, looked_up).await",
+             "self.order_adapter(epoch, request, None, options, looked_up).await"),
         ):
             self.check_rejected_replacements("adapter-erase", law, original, (replacement,))
 
@@ -4851,6 +4856,9 @@ class WriterShellTests(ShellCase):
              "let mut planned = stage_ordered(writer, decision, other_grant, writer_epoch, stream, family_mask_read)?"),
             ("the local grant ends in the same frame and bounds its append",
              "write.admit_before = Some(ticket.lapse());", ""),
+            ("a deferred hosted submission orders again after progress or the blocking lapse",
+             "RefusalAction::Wait => self.reorder(reordering, applied, error).await?,",
+             "RefusalAction::Wait => return Ok(Attempt::Answered(Err(error))),"),
             ("a deferred hosted submission orders again after progress or the blocking lapse",
              "result = applied.local_changed() => if result.is_err() { return Err(expired) },", ""),
             ("withdrawing a published tail ends its speculative generation",
