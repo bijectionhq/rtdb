@@ -1,5 +1,5 @@
 {
-  "summary": "What a record that is written once may become, and how long a prepared seal is kept. The first writer of a prepared seal wins, and the same write again changes nothing (once, the_first_record_stays). Prepared seals are let go only below the head that stands, and none is made over a head that was sealed since (retires, may_prepare, no_draft_returns_below_the_line). A changed record counts as written only if its own put landed (swapped), and an empty one as soon as any is there (provisioned). A parked cut is a birth only with the sealed first batch of this very segment (birth_cut).",
+  "summary": "What a record that is written once may become, and how long a prepared seal is kept. The first writer of a prepared seal wins, and the same write again changes nothing (once, the_first_record_stays). Prepared seals are let go only below the head that stands, and none is made over a head that was sealed since (retires, may_prepare, no_draft_returns_below_the_line). A changed record counts as written only if its own put landed (swapped), and an empty one as soon as any is there (provisioned).",
   "flags": [
     "--edition",
     "2024",
@@ -17,8 +17,7 @@
     "proof::laws::the_first_record_stays": "verification/verus/seal_draft/laws.rs",
     "proof::laws::no_draft_returns_below_the_line": "verification/verus/seal_draft/laws.rs",
     "proof::draft_step::provisioned": "rust/crates/log/src/scoped_head/draft_step.rs",
-    "proof::draft_step::swapped": "rust/crates/log/src/scoped_head/draft_step.rs",
-    "proof::draft_step::birth_cut": "rust/crates/log/src/scoped_head/draft_step.rs"
+    "proof::draft_step::swapped": "rust/crates/log/src/scoped_head/draft_step.rs"
   },
   "controls": {
     "another_record_counts_as_the_same": {
@@ -157,36 +156,36 @@
         }
       ]
     },
-    "the_birth_of_another_segment_is_taken": {
-      "defect": "The proof of another segment shows that a cut is the birth.",
+    "a_retry_replaces_the_first_seal": {
+      "defect": "A matching retry is allowed to create the first record again.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/draft_step.rs",
-          "find": "} else if same_segment && stamped {",
-          "replace": "} else if stamped {"
+          "find": "Some(true) => Once::Again,",
+          "replace": "Some(true) => Once::First,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/scoped_head/draft_step.rs",
-          "function": "birth_cut",
+          "function": "once",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_birth_without_its_stamp_is_taken": {
-      "defect": "A cut that the first batch does not carry is told as the birth.",
+    "a_lost_create_does_not_establish_presence": {
+      "defect": "A competing create wins but the marker is reported absent.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/draft_step.rs",
-          "find": "} else if same_segment && stamped {",
-          "replace": "} else if same_segment {"
+          "find": "Put::Landed | Put::Lost => After::Written,",
+          "replace": "Put::Landed => After::Written,\n        Put::Lost => After::Failed,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/scoped_head/draft_step.rs",
-          "function": "birth_cut",
+          "function": "provisioned",
           "category": "postcondition not satisfied"
         }
       ]
