@@ -856,8 +856,8 @@ mod tests {
     #[test]
     fn retired_owner_scope_field_is_refused_before_feed_admission() {
         let live = nested_fields(&[1, 10, 4], &[]);
-        assert!(proto::ChangesCommand::decode(live.clone()).is_ok());
-        let status = decode_checked_request::<proto::ChangesCommand>(live, &DecodeMemory::alone()).unwrap_err();
+        assert!(rtdb_adapter_api::v1::ChangesRequest::decode(live.clone()).is_ok());
+        let status = decode_checked_request::<rtdb_adapter_api::v1::ChangesRequest>(live, &DecodeMemory::alone()).unwrap_err();
         let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
         assert!(matches!(refusal.reason().as_ref(), Some(proto::Reason::InvalidRequest(_))));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);

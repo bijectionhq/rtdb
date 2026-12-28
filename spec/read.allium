@@ -1,4 +1,7 @@
 -- allium: 3
+-- Changes consumes one command per ChangesRequest and emits one outcome per ChangesFrame.
+-- A scan is the sole command on its stream.
+-- A subscription starts with Open and accepts only interest and authority commands after that.
 -- Query admits one v1 QueryRequest for one database.
 -- A request with both statement inputs and structured query options is refused before execution.
 -- Each QueryFrame directly carries a page, a lookup, a refusal, an Arrow IPC message or the final statement trailer.

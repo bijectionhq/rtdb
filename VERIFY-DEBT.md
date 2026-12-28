@@ -12270,3 +12270,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `dev/check-static.sh`, `dev/lint-vocabulary.sh` and the proof, codegen, lint and crate checks from `python3 verification/verify_queue.py --since 5e0e6faac1634a33d4452b9699ca5fb451a52bc6 --emit-commands`.
     Check descriptor names and byte ownership, request field and page budgets, old envelope refusal, statement and table page admission, continuation, replica routing, and the Verus wire checks.
     Source inspection only. Query planners and physical executors remain separate.
+
+- [ ] refactor(api): share one changes command stream and frame model (unverified)
+  - [ ] Regenerate v1 bindings via `cargo check --locked -p rtdb-adapter-services -p rtdb-client -p rtdb-native-api --all-targets`.
+  - [ ] Run `cargo test --locked -p rtdb-adapter-api changes_accepts_direct_commands`, `cargo test --locked -p rtdb-adapter-services feed_codec`, `cargo test --locked -p rtdb-client feed`, `cargo test --locked -p rtdb-host sealed_changes` and `cargo test --locked -p rtdb-host v1_contract`.
+  - [ ] Run `dev/check-static.sh`, `dev/lint-vocabulary.sh` and checks selected by `python3 verification/verify_queue.py --since a7b9d9fe7f6237a7b3b5390fcac3edd4c5faa900 --emit-commands`.
+    Qualify descriptor and tag retirement, relay and delivery proofs, scan trailers and restore markers, subscription command order and rejection of additional commands after a scan.
+    No build, test, lint, generation or proof executed.

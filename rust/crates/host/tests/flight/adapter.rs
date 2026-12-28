@@ -624,7 +624,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
         }), &[]).await;
     let mut client = Data::connect(&receiver.server, Some("rtdb:secret")).await;
     let table = proto::Table { schema: "app".into(), name: "owner_rows".into() };
-    use proto::{changes_command::Command, changes_reply::Outcome};
+    use rtdb_adapter_api::v1::{changes_request::Command, changes_frame::Outcome};
     let commands = [
         Command::Open(proto::ChangesOpen {
             database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), after: opening.version,
@@ -644,7 +644,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     ];
     let (send, received) = futures::channel::mpsc::unbounded();
     for command in commands {
-        send.unbounded_send(proto::ChangesCommand { command: Some(command) }).unwrap();
+        send.unbounded_send(rtdb_adapter_api::v1::ChangesRequest { command: Some(command) }).unwrap();
     }
     let request = client.request(received);
     let mut replies = client.client.changes(request).await.unwrap().into_inner();
@@ -1455,7 +1455,8 @@ async fn a_cell_directory_read_is_unimplemented_where_no_directory_route_is_serv
 
 mod writer_scope {
     use super::*;
-    use proto::{changes_reply, Reason, WriterEpochStale, refusal::{Gone}};
+    use rtdb_adapter_api::v1::changes_frame;
+    use proto::{Reason, WriterEpochStale, refusal::{Gone}};
     use rtdb_history::attachment::placement::AttachmentGeneration;
     use rtdb_session::serving::Attachment;
     use rtdb_cell::maintenance::due_store::DueStore;
@@ -1534,23 +1535,23 @@ mod writer_scope {
     /// The first answer past its registrations of a typed change feed of `tenant`, opened by `open` under no writer
     /// epoch, with one interest in every place of `app.rows` under the stream's own (configured) credentials and
     /// its own writer epoch `epoch`.
-    async fn scoped_changes(client: &mut Data, epoch: u64, open: proto::ChangesOpen) -> changes_reply::Outcome {
-        use proto::changes_command::Command;
+    async fn scoped_changes(client: &mut Data, epoch: u64, open: proto::ChangesOpen) -> changes_frame::Outcome {
+        use rtdb_adapter_api::v1::changes_request::Command;
         let open = proto::ChangesOpen { database: "tenant".into(), ..open };
         let interest = proto::Interest { id: Some(1), target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table()), ..Default::default() })) };
         let authority = proto::InterestAuthority { writer_epoch: Some(epoch), ..Default::default() };
         let registration = proto::RegisterInterest { interest: Some(interest), authority_handle: Some(1) };
         let (commands, received) = futures::channel::mpsc::unbounded();
-        commands.unbounded_send(proto::ChangesCommand { command: Some(Command::Open(open)) }).unwrap();
-        commands.unbounded_send(proto::ChangesCommand { command: Some(Command::RegisterAuthority(
+        commands.unbounded_send(rtdb_adapter_api::v1::ChangesRequest { command: Some(Command::Open(open)) }).unwrap();
+        commands.unbounded_send(rtdb_adapter_api::v1::ChangesRequest { command: Some(Command::RegisterAuthority(
             proto::RegisterAuthority { handle: Some(1), credential: Some(authority) },
         )) }).unwrap();
-        commands.unbounded_send(proto::ChangesCommand { command: Some(Command::RegisterInterest(registration)) }).unwrap();
+        commands.unbounded_send(rtdb_adapter_api::v1::ChangesRequest { command: Some(Command::RegisterInterest(registration)) }).unwrap();
         let request = client.request(received);
         let mut replies = client.client.changes(request).await.unwrap().into_inner();
         loop {
             let outcome = replies.message().await.unwrap().expect("the feed answers").outcome.unwrap();
-            if !matches!(outcome, changes_reply::Outcome::Registered(_) | changes_reply::Outcome::AuthorityRegistered(_)) {
+            if !matches!(outcome, changes_frame::Outcome::Registered(_) | changes_frame::Outcome::AuthorityRegistered(_)) {
                 drop(commands);
                 return outcome;
             }
@@ -1594,7 +1595,7 @@ mod writer_scope {
         }
 
         let reply = scoped_changes(&mut client, epoch + 1, typed_changes()).await;
-        assert!(matches!(reply, changes_reply::Outcome::AuthorityRefused(proto::AuthorityRefused { handle: 1, refusal: Some(refused) })
+        assert!(matches!(reply, changes_frame::Outcome::AuthorityRefused(proto::AuthorityRefused { handle: 1, refusal: Some(refused) })
             if refused.reason() == Some(stale)), "the stale epoch refuses the interest, not the feed");
         let matching = scoped_read(&mut client, "tenant", epoch, typed_read()).await;
         assert!(matches!(matching, rtdb_adapter_api::v1::query_frame::Outcome::Page(page) if page.answers.len() == 1));
@@ -1642,7 +1643,7 @@ mod writer_scope {
         let reply = scoped_read(&mut client, "tenant", epoch, typed_read()).await;
         assert!(matches!(reply, rtdb_adapter_api::v1::query_frame::Outcome::Refusal(refused) if matches!(refused.reason(), Some(Reason::Unavailable(_)))));
         let reply = scoped_changes(&mut client, epoch, typed_changes()).await;
-        assert!(matches!(reply, changes_reply::Outcome::AuthorityRefused(proto::AuthorityRefused { handle: 1, refusal: Some(refused) })
+        assert!(matches!(reply, changes_frame::Outcome::AuthorityRefused(proto::AuthorityRefused { handle: 1, refusal: Some(refused) })
             if matches!(refused.reason(), Some(Reason::Unavailable(_)))));
         running.stop().await;
     }
@@ -1654,7 +1655,7 @@ mod writer_scope {
         let (running, epoch, writer, _) = start(&cell, &registers).await;
         define(&writer).await;
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        assert!(matches!(scoped_changes(&mut client, epoch, typed_changes()).await, changes_reply::Outcome::Page(_)));
+        assert!(matches!(scoped_changes(&mut client, epoch, typed_changes()).await, changes_frame::Outcome::Page(_)));
         running.stop().await;
     }
 }

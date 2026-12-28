@@ -144,9 +144,9 @@ impl Adapter {
         })
     }
 
-    fn notice(outcome: wire::changes_reply::Outcome) -> rules::Notice<wire::RowChangePage, Option<wire::Cut>> {
+    fn notice(outcome: rtdb_adapter_api::v1::changes_frame::Outcome) -> rules::Notice<wire::RowChangePage, Option<wire::Cut>> {
         use rules::Notice;
-        use wire::changes_reply::Outcome;
+        use rtdb_adapter_api::v1::changes_frame::Outcome;
         match outcome {
             Outcome::AuthorityRegistered(entry) => Notice::Authority(entry.handle),
             Outcome::Registered(entry) => Notice::Registered(entry.id, entry.after),
@@ -160,14 +160,14 @@ impl Adapter {
     }
 
     async fn subscribe(&mut self, after: u64, target: wire::interest::Target, positioned: bool)
-        -> Result<(tokio::sync::mpsc::Sender<wire::ChangesCommand>, tonic::Streaming<wire::ChangesReply>)> {
-        use wire::changes_command::Command;
+        -> Result<(tokio::sync::mpsc::Sender<rtdb_adapter_api::v1::ChangesRequest>, tonic::Streaming<rtdb_adapter_api::v1::ChangesFrame>)> {
+        use rtdb_adapter_api::v1::changes_request::Command;
         let (send, receive) = tokio::sync::mpsc::channel(3);
-        send.send(wire::ChangesCommand { command: Some(Command::Open(self.open(after, positioned))) }).await?;
+        send.send(rtdb_adapter_api::v1::ChangesRequest { command: Some(Command::Open(self.open(after, positioned))) }).await?;
         send.send(typed::changes::register_authority(1, wire::InterestAuthority {
             writer_epoch: self.target.writer_epoch,
         })).await?;
-        send.send(wire::ChangesCommand {
+        send.send(rtdb_adapter_api::v1::ChangesRequest {
             command: Some(Command::RegisterInterest(wire::RegisterInterest {
                 interest: Some(wire::Interest { id: Some(1), target: Some(target) }),
                 authority_handle: Some(1),
@@ -201,7 +201,7 @@ impl Adapter {
                 Action::Deliver(page) => {
                     retiring = self.deliver(&page, through, registration.as_ref(), &projection, &mut observed)?;
                     if retiring {
-                        send.send(wire::ChangesCommand { command: Some(wire::changes_command::Command::Unregister(1)) }).await?;
+                        send.send(rtdb_adapter_api::v1::ChangesRequest { command: Some(rtdb_adapter_api::v1::changes_request::Command::Unregister(1)) }).await?;
                     }
                 }
                 Action::Reject => return Err("unexpected changes outcome".into()),
@@ -396,7 +396,7 @@ impl Runner for Adapter {
     }
 
     async fn sealed_indexed_changes(&mut self, after: u64, selection: &Selection) -> Result<SealedWindow> {
-        use wire::changes_reply::Outcome;
+        use rtdb_adapter_api::v1::changes_frame::Outcome;
 
         let range = wire::SealedRange {
             until: Some(wire::sealed_range::Until::Terminal(wire::Empty {})),
@@ -407,8 +407,8 @@ impl Runner for Adapter {
             database_id: Bytes::copy_from_slice(&self.target.id), after, limit_groups: 32,
             until: Some(wire::changes_open::Until::Sealed(range)), ..Default::default()
         };
-        let request = self.request(futures::stream::iter([wire::ChangesCommand {
-            command: Some(wire::changes_command::Command::Open(open)),
+        let request = self.request(futures::stream::iter([rtdb_adapter_api::v1::ChangesRequest {
+            command: Some(rtdb_adapter_api::v1::changes_request::Command::Open(open)),
         }]));
         let reply = self.data.changes(request).await?.into_inner().message().await?.ok_or("a sealed range gave no page")?;
         match reply.outcome.ok_or("missing sealed changes outcome")? {

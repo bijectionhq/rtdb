@@ -206,7 +206,7 @@ async fn sealed_changes(
     heads: &BoundHeads,
     (open, range): SealedOpen,
 ) -> std::result::Result<proto::RowChangePage, Reason> {
-    use proto::changes_reply::Outcome;
+    use rtdb_adapter_api::v1::changes_frame::Outcome;
     let page = DecodedSealedChanges::page(&open, &range).unwrap();
     match verbs::sealed_page(heads, page).await.unwrap().reply().unwrap().outcome.clone().unwrap() {
         Outcome::Page(page) => Ok(page),
@@ -1361,7 +1361,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, KeySource, KeyInputs},
         interest::Selection, model::{IndexDef, IndexKind},
     };
-    use proto::changes_reply::Outcome;
+    use rtdb_adapter_api::v1::changes_frame::Outcome;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({

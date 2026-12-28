@@ -134,8 +134,8 @@ mod tests {
     fn changes_refuses_retired_delivery_evidence() {
         let mut bytes = Vec::new();
         encode(102, &Vec::new(), &mut bytes);
-        let status = check_reply_fields::<data::ChangesReply>(&bytes).unwrap_err();
-        assert_unread(status, "rtdb.v1.tables.ChangesReply", 102, data::RefusalEffect::MayHaveApplied);
+        let status = check_reply_fields::<crate::v1::ChangesFrame>(&bytes).unwrap_err();
+        assert_unread(status, "rtdb.v1.ChangesFrame", 102, data::RefusalEffect::MayHaveApplied);
     }
 
     #[test]
@@ -271,11 +271,11 @@ mod tests {
         let mut page = Vec::new();
         encode(11, &retired, &mut page);
         let mut reply = Vec::new();
-        encode(1, &page, &mut reply);
-        encode(2, &Vec::new(), &mut reply);
+        encode(22, &page, &mut reply);
+        encode(23, &Vec::new(), &mut reply);
 
-        assert!(data::ChangesReply::decode(reply.as_slice()).is_ok());
-        assert!(check_request_fields::<data::ChangesReply>(&reply).is_err());
+        assert!(crate::v1::ChangesFrame::decode(reply.as_slice()).is_ok());
+        assert!(check_request_fields::<crate::v1::ChangesFrame>(&reply).is_err());
     }
 }
 
@@ -296,13 +296,28 @@ mod placed_wire_tests {
     }
 
     #[test]
+    fn changes_accepts_direct_commands_and_rejects_retired_envelopes() {
+        use crate::v1::{ChangesRequest, changes_request::Command};
+
+        for command in [Command::Scan(Default::default()), Command::Open(Default::default())] {
+            let request = ChangesRequest { command: Some(command) };
+            let bytes = request.encode_to_vec();
+            assert!(check_request_fields::<ChangesRequest>(&bytes).is_ok());
+            assert_eq!(ChangesRequest::decode(bytes.as_slice()).unwrap(), request);
+        }
+        for retired in [[10, 0], [18, 0]] {
+            assert!(check_request_fields::<ChangesRequest>(&retired).is_err());
+        }
+    }
+
+    #[test]
     fn changes_refuses_the_retired_certificate_reuse_flag() {
         let retired_open = [13 << 3, 1];
         let mut command = Vec::new();
-        prost::encoding::bytes::encode(1, &retired_open.to_vec(), &mut command);
+        prost::encoding::bytes::encode(22, &retired_open.to_vec(), &mut command);
 
-        assert!(check_request_fields::<data::ChangesCommand>(&[10, 0]).is_ok());
-        let refusal = check_request_fields::<data::ChangesCommand>(&command).unwrap_err();
+        assert!(check_request_fields::<crate::v1::ChangesRequest>(&[0xb2, 1, 0]).is_ok());
+        let refusal = check_request_fields::<crate::v1::ChangesRequest>(&command).unwrap_err();
         assert_eq!(refusal.code(), rtdb_wire::status::Code::InvalidArgument);
         assert!(refusal.message().contains("rtdb.v1.tables.ChangesOpen"));
     }

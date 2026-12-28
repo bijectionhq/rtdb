@@ -124,19 +124,20 @@ impl Streamed for rtdb_adapter_api::v1::QueryRequest {
     }
 }
 
-impl Streamed for v1::ChangesRequest {
+impl Streamed for rtdb_adapter_api::v1::ChangesScan {
     type Trailer = v1::ChangesTrailer;
     async fn frames(mut self, client: &mut V1) -> std::result::Result<(MetadataMap, Vec<Frame<v1::ChangesTrailer>>), Status> {
-        use v1::changes_frame::Frame as Reply;
+        use rtdb_adapter_api::v1::changes_frame::Outcome as Reply;
         if self.database.is_empty() { self.database = client.database.clone(); }
         let request = client.call(self);
         let response = client.native.changes(request).await?;
         let metadata = response.metadata().clone();
-        let frames: Vec<v1::ChangesFrame> = response.into_inner().try_collect().await?;
-        Ok((metadata, frames.into_iter().map(|frame| match frame.frame.expect("a change frame") {
+        let frames: Vec<rtdb_adapter_api::v1::ChangesFrame> = response.into_inner().try_collect().await?;
+        Ok((metadata, frames.into_iter().map(|frame| match frame.outcome.expect("a change frame") {
             Reply::ArrowIpc(bytes) => Frame::Ipc(bytes),
-            Reply::Restored(_) => Frame::Restored,
+            Reply::ScanRestored(_) => Frame::Restored,
             Reply::Trailer(trailer) => Frame::Trailer(trailer),
+            other => panic!("unexpected scan frame {other:?}"),
         }).collect()))
     }
 }
@@ -1767,7 +1768,7 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
     let start = query(&mut reader, input("SELECT n FROM wire_changes"))
         .await
         .1;
-    let request = v1::ChangesRequest {
+    let request = rtdb_adapter_api::v1::ChangesScan {
         tables: vec!["wire_changes".into()],
         after: start.basis.clone(),
         images: v1::Images::Both as i32,
@@ -1861,7 +1862,7 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
         (v1::Order::Ascending, earlier.system_time_micros, &["public.wire_a", "public.wire_a", "public.wire_z"][..]),
         (v1::Order::Descending, later.system_time_micros, &["public.wire_a", "public.wire_a"][..]),
     ] {
-        let mut request = v1::ChangesRequest {
+        let mut request = rtdb_adapter_api::v1::ChangesScan {
                         tables: vec!["wire_z".into(), "wire_a".into()],
             after: start.basis.clone(),
             until: later.basis.clone(),
@@ -1910,7 +1911,7 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
         error(status, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
     }
 
-    let mut request = v1::ChangesRequest {
+    let mut request = rtdb_adapter_api::v1::ChangesScan {
                 tables: vec!["wire_a".into()],
         after: start.basis,
         limit: 1,

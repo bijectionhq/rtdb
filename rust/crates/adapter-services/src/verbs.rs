@@ -358,13 +358,13 @@ pub fn change_feed<P: ChangeFeedPort>(
     bound: DatabaseId,
     open: DecodedChangesOpen,
     port: Arc<P>,
-    commands: impl Stream<Item = Result<proto::ChangesCommand, Status>> + Send + 'static,
+    commands: impl Stream<Item = Result<rtdb_adapter_api::v1::ChangesRequest, Status>> + Send + 'static,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> BoxStream<'static, Result<FeedFrame, Status>> {
-    use proto::{changes_command::Command, changes_reply::Outcome as Reply};
+    use rtdb_adapter_api::v1::{changes_request::Command, changes_frame::Outcome as Reply};
 
     enum Step {
-        Command(Option<Result<proto::ChangesCommand, Status>>),
+        Command(Option<Result<rtdb_adapter_api::v1::ChangesRequest, Status>>),
         Lapsed(WallTime),
         Advanced(Outcome<()>),
         FloorRaised(Outcome<u64>),
@@ -372,7 +372,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         Read,
     }
     let database_id = to_wire(open.database);
-    let reply = move |outcome| proto::ChangesReply { database_id: database_id.clone(), outcome: Some(outcome) };
+    let reply = move |outcome| rtdb_adapter_api::v1::ChangesFrame { database_id: database_id.clone(), outcome: Some(outcome) };
     let refused = |reason| Reply::Refusal(settled_refusal(reason));
     let ended = |id, refusal| Reply::Ended(proto::InterestEnded {
         id, refusal: Some(refusal),
@@ -493,7 +493,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         pending_invalidations.keep(|id| interests.target(id).is_some());
                         yield FeedFrame::Control(reply(Reply::Unregistered(id)));
                     }
-                    Some(Command::Open(_)) | None => Err(invalid_request_status("A change feed is opened once, by its first command"))?,
+                    Some(Command::Open(_) | Command::Scan(_)) | None => Err(invalid_request_status("A change feed is opened once, by its first command"))?,
                 },
                 Step::Lapsed(at) => {
                     for handle in interests.lapsed(at) {
@@ -1135,7 +1135,7 @@ pub struct SealedFeedStep {
 
 impl SealedFeedStep {
     /// The reply that the frame carries.
-    pub fn reply(&self) -> Option<&proto::ChangesReply> {
+    pub fn reply(&self) -> Option<&rtdb_adapter_api::v1::ChangesFrame> {
         match &self.frame {
             FeedFrame::Control(reply) => Some(reply),
             FeedFrame::Released(replies) => replies.value().first(),
@@ -1168,8 +1168,8 @@ pub(crate) fn sealed_feed_step(
     request: SealedChangeRange, report: &ReadReport, answer: Outcome<(Cleared<crate::protocol::SealedChangeResponse>, InterestIndex)>,
 ) -> Result<SealedFeedStep, Status> {
     use crate::protocol::SealedChangeResponse;
-    use proto::changes_reply::Outcome;
-    let reply = |outcome| proto::ChangesReply { database_id: to_wire(request.database), outcome: Some(outcome), ..Default::default() };
+    use rtdb_adapter_api::v1::changes_frame::Outcome;
+    let reply = |outcome| rtdb_adapter_api::v1::ChangesFrame { database_id: to_wire(request.database), outcome: Some(outcome), ..Default::default() };
     let (response, interests) = match answer {
         Ok(answer) => answer,
         Err(reason) => return Ok(SealedFeedStep {

@@ -11,7 +11,6 @@
 //! database name and the writer epoch are typed request fields.
 //! An answer that ends without its gRPC status is an error here (`whole_stream`), never the end of a whole one.
 
-use futures::StreamExt;
 use crate::{rpc::{self, Projection}, v1};
 use tonic::{
     IntoRequest, IntoStreamingRequest, Response, Status,
@@ -225,11 +224,11 @@ where
     /// interest, and a final refusal or restore marker.
     pub async fn changes(
         &mut self,
-        commands: impl IntoStreamingRequest<Message = data::ChangesCommand>,
-    ) -> Result<Response<Streaming<data::ChangesReply>>, Status> {
-        let request = commands.into_streaming_request().map(|commands| commands.map(rpc::interest).boxed());
+        commands: impl IntoStreamingRequest<Message = crate::v1::ChangesRequest>,
+    ) -> Result<Response<Streaming<crate::v1::ChangesFrame>>, Status> {
+        let request = commands.into_streaming_request();
         self.ready().await?;
-        self.inner.streaming(request, PathAndQuery::from_static(rtdb_paths::CHANGES), Projection::new(rpc::changes)).await
+        self.inner.streaming(request, PathAndQuery::from_static(rtdb_paths::CHANGES), CheckedReplyCodec::new()).await
     }
 
     /// Consume exactly one keyed answer and its final status. Preserve relay evidence on the response.
@@ -412,7 +411,7 @@ mod tests {
         let (paths, service) = recording();
         let mut client = RtdbClient::new(service);
         assert_eq!(
-            client.changes(futures::stream::iter([data::ChangesCommand::default()])).await.unwrap_err().code(),
+            client.changes(futures::stream::iter([crate::v1::ChangesRequest::default()])).await.unwrap_err().code(),
             tonic::Code::Unimplemented,
         );
         client.read(crate::v1::QueryRequest::default()).await.unwrap_err();

@@ -9,8 +9,8 @@ use rtdb_wire::whole_stream::WholeAnswers;
 use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder};
 use tonic_prost::ProstEncoder;
 
-use super::{MAX_MESSAGE_BYTES, RelayWitness, Request, Response, Status, Stream, Streaming, checked_codec, rtdb_paths, proto, relay_read_deadline};
-use rtdb_adapter_api::v1::{ChangesRequest, ChangesFrame, changes_frame::Frame};
+use super::{MAX_MESSAGE_BYTES, RelayWitness, Request, Response, Status, Stream, Streaming, checked_codec, rtdb_paths, relay_read_deadline};
+use rtdb_adapter_api::v1::{ChangesRequest, ChangesFrame};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_codec_w45_step;
@@ -23,8 +23,8 @@ pub(crate) struct Delivery {
 }
 
 impl Delivery {
-    pub(super) fn changes(reply: proto::ChangesReply, witness: Option<RelayWitness>) -> Self {
-        Self { reply: ChangesFrame { frame: Some(Frame::Changes(reply)) }, witness }
+    pub(super) fn changes(reply: ChangesFrame, witness: Option<RelayWitness>) -> Self {
+        Self { reply, witness }
     }
 
     pub(crate) fn public(self) -> Result<ChangesFrame, Status> {
@@ -124,7 +124,10 @@ mod tests {
         for size in 0..PREFIX_BYTES {
             assert!(read_prefix(&mut &frame[..size]).is_err());
         }
-        let reply = ChangesFrame { frame: Some(Frame::Changes(Default::default())) };
+        let reply = ChangesFrame {
+            database_id: Default::default(),
+            outcome: Some(rtdb_adapter_api::v1::changes_frame::Outcome::Trailer(Default::default())),
+        };
         reply.encode(&mut frame).unwrap();
         let mut bytes = frame.as_slice();
         assert_eq!(read_prefix(&mut bytes).unwrap(), witness);

@@ -246,7 +246,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     assert_eq!(left, right);
     assert_eq!((before_access.opens(), after_access.opens()), opens_before);
     assert!(
-        matches!(right.outcome, Some(data::changes_reply::Outcome::Refusal(refusal))
+        matches!(right.outcome, Some(rtdb_adapter_api::v1::changes_frame::Outcome::Refusal(refusal))
         if refusal.work.is_empty())
     );
     let visible = verbs::sealed_page(&private.bind(owner, None), DecodedSealedChanges::page(&open, &range).unwrap())
@@ -258,7 +258,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     assert!(
         matches!(
             &visible.outcome,
-            Some(data::changes_reply::Outcome::Page(page))
+            Some(rtdb_adapter_api::v1::changes_frame::Outcome::Page(page))
                 if page.groups.iter().any(|group| group.at == Some(row_cut) && !group.events.is_empty())
         ),
         "{visible:?}"

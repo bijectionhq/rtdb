@@ -387,30 +387,6 @@ enum Images {
   IMAGES_AFTER = 3;
   IMAGES_BOTH = 4;
 }
-message ChangesRequest {
-  // A request with a branch is refused rtdb/invalid-request. So is one with 11 (custody_release_evidence).
-  reserved 1;
-  reserved "branch";
-  repeated string tables = 2;
-  // Exclusive lower bound. Omission selects the beginning of history.
-  Basis after = 3;
-  // Inclusive upper bound. Omission selects the available head.
-  Basis until = 4;
-  Order order = 5;
-  Images images = 6;
-  // Maximum number of whole system-time groups.
-  uint32 limit = 7;
-  optional uint64 wait_millis = 8;
-  // Requires the changes.progress-only capability and IMAGES_NONE.
-  // Return the schema and normal coverage trailer with no row batches.
-  bool progress_only = 9;
-  // Append the native applied_position to each row on an unscoped route.
-  // Positions are comparable within the issuing database id and branch.
-  bool observe_applied_positions = 10;
-  reserved 11;
-  // The database whose changes are read.
-  string database = 12;
-}
 message ChangesTrailer {
   reserved 3;
   // For ascending pages this is the next exclusive lower bound.
@@ -425,13 +401,4 @@ message ChangesRestored {
   Basis position = 1;
   int64 cap_micros = 2;
   Basis at = 3;
-}
-message ChangesFrame {
-  oneof frame {
-    // One encapsulated Arrow IPC stream message.
-    bytes arrow_ipc = 1;
-    ChangesTrailer trailer = 2;
-    // Field 4, not 3: decoded as a ChangesTrailer, field 3 would read as a custody_release_proof.
-    ChangesRestored restored = 4;
-  }
 }

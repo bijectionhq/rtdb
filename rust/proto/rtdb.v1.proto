@@ -177,15 +177,91 @@ message BatchReceipt {
   tables.SubmitReply terminal = 2;
 }
 
+message ChangesScan {
+  // A request with a branch is refused rtdb/invalid-request. So is one with 11 (custody_release_evidence).
+  reserved 1;
+  reserved "branch";
+  repeated string tables = 2;
+  // Exclusive lower bound. Omission selects the beginning of history.
+  .rtdb.v1.sql.Basis after = 3;
+  // Inclusive upper bound. Omission selects the available head.
+  .rtdb.v1.sql.Basis until = 4;
+  .rtdb.v1.sql.Order order = 5;
+  .rtdb.v1.sql.Images images = 6;
+  // Maximum number of whole system-time groups.
+  uint32 limit = 7;
+  optional uint64 wait_millis = 8;
+  // Requires the changes.progress-only capability and IMAGES_NONE.
+  // Return the schema and normal coverage trailer with no row batches.
+  bool progress_only = 9;
+  // Append the native applied_position to each row on an unscoped route.
+  // Positions are comparable within the issuing database id and branch.
+  bool observe_applied_positions = 10;
+  reserved 11;
+  // The database whose changes are read.
+  string database = 12;
+}
+
 message ChangesRequest {
-  oneof request {
-    sql.ChangesRequest scan = 1;
-    tables.ChangesCommand interest = 2;
+  reserved 1, 2, 5, 6, 11;
+  reserved "register", "renew_interest";
+  oneof command {
+    // The first command, and only the first.
+    .rtdb.v1.tables.ChangesOpen open = 22;
+    // A bounded scan is the only command on its stream.
+    ChangesScan scan = 23;
+    // Adds an interest under its own authority, matched against every batch
+    // after the position its InterestRegistered names. An id already live is
+    // refused InvalidRequest in InterestRefused.
+    .rtdb.v1.tables.RegisterInterest register_interest = 4;
+    // Drops the live interest with this id; an id not live is acknowledged
+    // alike.
+    uint64 unregister = 3;
+    .rtdb.v1.tables.RegisterAuthority register_authority = 7;
+    .rtdb.v1.tables.RenewAuthority renew_authority = 8;
+    // Unused or absent handles are acknowledged. A handle with interests is refused.
+    uint64 unregister_authority = 9;
   }
 }
+
 message ChangesFrame {
-  oneof frame {
-    sql.ChangesFrame arrow = 1;
-    tables.ChangesReply changes = 2;
+  reserved 102;
+  reserved 12, 13, 14;
+  reserved 101;
+  reserved "answer_deadline_nanos";
+  reserved 7;
+  reserved "renewed";
+  bytes database_id = 100;
+  reserved 1, 2;
+  oneof outcome {
+    bytes arrow_ipc = 30;
+    .rtdb.v1.sql.ChangesTrailer trailer = 31;
+    .rtdb.v1.sql.ChangesRestored scan_restored = 32;
+    // The next page starts at the previous page's complete or partial cursor,
+    // or at the open's cursor for the first page.
+    .rtdb.v1.tables.RowChangePage page = 22;
+    // Ends the feed.
+    .rtdb.v1.tables.Refusal refusal = 23;
+    // Ends the feed.
+    .rtdb.v1.tables.ChangesRestored restored = 3;
+    .rtdb.v1.tables.InterestRegistered registered = 4;
+    .rtdb.v1.tables.InterestRefused interest_refused = 5;
+    // The interest with this id is no longer live.
+    uint64 unregistered = 6;
+    .rtdb.v1.tables.InterestEnded ended = 8;
+    // The database's restorable floors rose. The feed goes on.
+    .rtdb.v1.tables.RestorableFloorsAdvanced floors_advanced = 9;
+    // The durable collection boundary advanced. The feed goes on.
+    .rtdb.v1.tables.RetainedFloorAdvanced retained_floor_advanced = 10;
+    .rtdb.v1.tables.WitnessInvalidated witness_invalidated = 11;
+    .rtdb.v1.tables.AuthorityRegistered authority_registered = 15;
+    .rtdb.v1.tables.AuthorityRenewed authority_renewed = 16;
+    .rtdb.v1.tables.AuthorityRefused authority_refused = 17;
+    uint64 authority_unregistered = 18;
+    .rtdb.v1.tables.AuthorityEnded authority_ended = 19;
+    // A page of a SealedRange with indexed interests.
+    .rtdb.v1.tables.IndexedSealedChangesPage indexed_page = 20;
+    // Ends the feed of a SealedRange with indexed interests.
+    .rtdb.v1.tables.SealedChangesRegistryChanged registry_changed = 21;
   }
 }

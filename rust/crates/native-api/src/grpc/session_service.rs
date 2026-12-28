@@ -357,7 +357,7 @@ impl NativeService {
         self.v1_query(call, body).await
     }
 
-    async fn changes(&self, request: Request<proto::ChangesRequest>) -> Result<Response<Output<proto::ChangesFrame>>, Status> {
+    async fn changes(&self, request: Request<rtdb_adapter_api::v1::ChangesScan>) -> Result<Response<Output<rtdb_adapter_api::v1::ChangesFrame>>, Status> {
         let body = request.get_ref();
         let call = self.call(&request, body.database.clone(), body.encoded_len())?;
         let body = request.into_inner();
@@ -399,8 +399,8 @@ pub(crate) fn query_ipc(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result
 }
 
 /// The reply frame carrying one Arrow IPC message of a change page.
-pub(crate) fn changes_ipc(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<proto::ChangesFrame, Status> {
-    Ok(proto::ChangesFrame { frame: Some(proto::changes_frame::Frame::ArrowIpc(frames::encapsulate(frame, memory)?)) })
+pub(crate) fn changes_ipc(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<rtdb_adapter_api::v1::ChangesFrame, Status> {
+    Ok(rtdb_adapter_api::v1::ChangesFrame { database_id: Default::default(), outcome: Some(rtdb_adapter_api::v1::changes_frame::Outcome::ArrowIpc(frames::encapsulate(frame, memory)?)) })
 }
 
 impl rtdb_adapter_api::rpc::Statements for NativeService {
@@ -408,7 +408,7 @@ impl rtdb_adapter_api::rpc::Statements for NativeService {
         Box::pin(self.query(request))
     }
 
-    fn changes(&self, request: Request<proto::ChangesRequest>) -> Answer<'_, Output<proto::ChangesFrame>> {
+    fn changes(&self, request: Request<rtdb_adapter_api::v1::ChangesScan>) -> Answer<'_, Output<rtdb_adapter_api::v1::ChangesFrame>> {
         Box::pin(self.changes(request))
     }
 

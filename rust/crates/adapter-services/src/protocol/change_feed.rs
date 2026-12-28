@@ -103,13 +103,13 @@ pub fn changes_read_refusal(
 
 /// A control reply or a batch from one checked page or floor observation.
 pub enum FeedFrame {
-    Control(proto::ChangesReply),
-    Released(Cleared<Vec<proto::ChangesReply>>),
+    Control(rtdb_adapter_api::v1::ChangesFrame),
+    Released(Cleared<Vec<rtdb_adapter_api::v1::ChangesFrame>>),
 }
 
 impl FeedFrame {
     /// A control reply contains no database answer.
-    pub fn control(&self) -> Option<&proto::ChangesReply> {
+    pub fn control(&self) -> Option<&rtdb_adapter_api::v1::ChangesFrame> {
         change_feed_step::control_reply(match self {
             Self::Control(reply) => change_feed_step::Frame::Control(reply),
             Self::Released(..) => change_feed_step::Frame::Released,
@@ -118,12 +118,13 @@ impl FeedFrame {
 }
 
 /// Whether the reply needs the page's authority and closure checks.
-pub fn answers(reply: &proto::ChangesReply) -> bool {
+pub fn answers(reply: &rtdb_adapter_api::v1::ChangesFrame) -> bool {
     use change_feed_step::Event;
-    use proto::changes_reply::Outcome;
+    use rtdb_adapter_api::v1::changes_frame::Outcome;
     change_feed_step::requires_release(match &reply.outcome {
         None => Event::Missing,
-        Some(Outcome::Page(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)) => Event::Page,
+        Some(Outcome::Page(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
+            | Outcome::ArrowIpc(_) | Outcome::Trailer(_) | Outcome::ScanRestored(_)) => Event::Page,
         Some(Outcome::Refusal(_)) => Event::Refusal,
         Some(Outcome::Restored(_)) => Event::Restored,
         Some(Outcome::Registered(_)) => Event::Registered,
@@ -223,7 +224,7 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use proto::changes_reply::Outcome;
+    use rtdb_adapter_api::v1::changes_frame::Outcome;
     use rtdb_domain::scope::ScopeFilter;
 
     #[test]
@@ -236,7 +237,7 @@ mod tests {
 
     #[test]
     fn a_witness_or_floor_observation_needs_the_same_release_as_a_page() {
-        let answer = |outcome| answers(&proto::ChangesReply { outcome, ..Default::default() });
+        let answer = |outcome| answers(&rtdb_adapter_api::v1::ChangesFrame { outcome, ..Default::default() });
         for outcome in [
             Outcome::Page(Default::default()), Outcome::Restored(Default::default()),
             Outcome::FloorsAdvanced(Default::default()), Outcome::RetainedFloorAdvanced(Default::default()),

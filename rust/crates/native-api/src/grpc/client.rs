@@ -88,14 +88,14 @@ where
     }
 
     /// One page of the change feed: its Arrow IPC messages, a restore marker when one falls in it, then one trailer.
-    pub async fn changes(&mut self, request: impl IntoRequest<proto::ChangesRequest>) -> Result<Response<Streaming<proto::ChangesFrame>>, Status> {
+    pub async fn changes(&mut self, request: impl IntoRequest<rtdb_adapter_api::v1::ChangesScan>) -> Result<Response<Streaming<rtdb_adapter_api::v1::ChangesFrame>>, Status> {
         self.ready().await?;
         let request = request.into_request().map(|scan| futures::stream::iter([v1::ChangesRequest {
-            request: Some(v1::changes_request::Request::Scan(scan)),
+            command: Some(v1::changes_request::Command::Scan(scan)),
         }]));
-        self.inner.streaming(request, PathAndQuery::from_static(rtdb_paths::CHANGES), Projection::new(|reply: v1::ChangesFrame| {
-            let v1::changes_frame::Frame::Arrow(frame) = reply.frame? else { return None };
-            Some(frame)
-        })).await
+        self.inner.streaming(
+            request, PathAndQuery::from_static(rtdb_paths::CHANGES),
+            rtdb_adapter_api::evidence::retired_wire::CheckedReplyCodec::new(),
+        ).await
     }
 }

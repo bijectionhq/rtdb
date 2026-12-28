@@ -19,9 +19,9 @@ use crate::{v1::tables as proto, status::{field_refused, invalid_request_status}
 use changes_step::{Kind, Statement, Taken};
 
 /// Register a credential on a feed before registering interests under its handle.
-pub fn register_authority(handle: u64, credential: proto::InterestAuthority) -> proto::ChangesCommand {
-    proto::ChangesCommand {
-        command: Some(proto::changes_command::Command::RegisterAuthority(proto::RegisterAuthority {
+pub fn register_authority(handle: u64, credential: proto::InterestAuthority) -> crate::v1::ChangesRequest {
+    crate::v1::ChangesRequest {
+        command: Some(crate::v1::changes_request::Command::RegisterAuthority(proto::RegisterAuthority {
             handle: Some(handle), credential: Some(credential),
         })),
     }

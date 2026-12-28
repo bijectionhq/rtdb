@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.extern_path(format!(".{package}"), *module);
     }
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
-    config.bytes([".rtdb.v1.QueryRequest.database_id", ".rtdb.v1.QueryRequest.identity.database_id", ".rtdb.v1.QueryFrame", ".rtdb.v1.tables", ".rtdb.admin.observation.v1", ".rtdb.peer.directory.v1"]);
+    config.bytes([".rtdb.v1.QueryRequest.database_id", ".rtdb.v1.QueryRequest.identity.database_id", ".rtdb.v1.QueryFrame", ".rtdb.v1.ChangesFrame", ".rtdb.v1.tables", ".rtdb.admin.observation.v1", ".rtdb.peer.directory.v1"]);
     config.enable_type_names();
     config.skip_source_info();
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?);

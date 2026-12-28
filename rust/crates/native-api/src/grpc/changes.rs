@@ -46,8 +46,8 @@ impl NativeService {
     pub async fn v1_changes(
         &self,
         call: NativeCall,
-        request: proto::ChangesRequest,
-    ) -> Result<Response<Output<proto::ChangesFrame>>, Status> {
+        request: rtdb_adapter_api::v1::ChangesScan,
+    ) -> Result<Response<Output<rtdb_adapter_api::v1::ChangesFrame>>, Status> {
         let database = self.wire_database(&call, proto::Layer::Merged, Right::Read)?;
         self.applied_changes(call, database, request).await
     }
@@ -56,7 +56,7 @@ impl NativeService {
         &self,
         call: &NativeCall,
         database: &Arc<Database>,
-        request: proto::ChangesRequest,
+        request: rtdb_adapter_api::v1::ChangesScan,
     ) -> Result<OpenedChanges, Status> {
         let admitted = self.admit_attached(call, database, Right::Read)?;
         if *admitted.reader_scope() != rtdb_domain::scope::ScopeFilter::Unrestricted {
@@ -78,15 +78,15 @@ impl NativeService {
         &self,
         call: NativeCall,
         database: Arc<Database>,
-        request: proto::ChangesRequest,
-    ) -> Result<Response<Output<proto::ChangesFrame>>, Status> {
+        request: rtdb_adapter_api::v1::ChangesScan,
+    ) -> Result<Response<Output<rtdb_adapter_api::v1::ChangesFrame>>, Status> {
         let observe_positions = request.observe_applied_positions;
         let OpenedChanges { page, images, deliver_rows, delivery, headers } =
             self.open_changes(&call, &database, request).await?;
         let schema = change_schema(observe_positions);
         let service = self.clone();
         let memory = Arc::clone(call.memory());
-        let stream: Output<proto::ChangesFrame> = Box::pin(async_stream::try_stream! {
+        let stream: Output<rtdb_adapter_api::v1::ChangesFrame> = Box::pin(async_stream::try_stream! {
             let through = page.through;
             let check_page = || async {
                 delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
@@ -121,12 +121,12 @@ impl NativeService {
     }
 }
 
-fn change_trailer(through: Basis, reach: Reach) -> proto::ChangesFrame {
+fn change_trailer(through: Basis, reach: Reach) -> rtdb_adapter_api::v1::ChangesFrame {
     let trailer = proto::ChangesTrailer { through: Some(through.into()), complete: reach == Reach::Whole };
-    proto::ChangesFrame { frame: Some(proto::changes_frame::Frame::Trailer(trailer)) }
+    rtdb_adapter_api::v1::ChangesFrame { database_id: Default::default(), outcome: Some(rtdb_adapter_api::v1::changes_frame::Outcome::Trailer(trailer)) }
 }
 
-fn decode_changes(request: proto::ChangesRequest, database_id: [u8; 16]) -> Result<(Changes, bool), Status> {
+fn decode_changes(request: rtdb_adapter_api::v1::ChangesScan, database_id: [u8; 16]) -> Result<(Changes, bool), Status> {
     let tables = tables(&request.tables)?;
     let read_basis = |basis: proto::Basis| {
         let cut = Basis::from_bytes(&basis.value).map_err(|_| cursor_expired())?;
@@ -216,10 +216,10 @@ fn change_batch(
         .map_err(|error| status::map_status(Status::internal(error.to_string())))
 }
 
-fn restored_frame(database_id: [u8; 16], mark: RestoreMark) -> proto::ChangesFrame {
+fn restored_frame(database_id: [u8; 16], mark: RestoreMark) -> rtdb_adapter_api::v1::ChangesFrame {
     let RestoreMark { position, cap, at } = mark;
-    proto::ChangesFrame {
-        frame: Some(proto::changes_frame::Frame::Restored(restored_message(RestoredForm {
+    rtdb_adapter_api::v1::ChangesFrame {
+        database_id: database_id.to_vec().into(), outcome: Some(rtdb_adapter_api::v1::changes_frame::Outcome::ScanRestored(restored_message(RestoredForm {
             position: Basis::new(database_id, position).into(),
             cap_micros: cap.0,
             at: Basis::new(database_id, at).into(),
@@ -350,7 +350,7 @@ mod tests {
     #[test]
     fn change_bounds_include_the_advertised_limits_and_reject_a_reversed_interval() {
         let database = [7; 16];
-        let request = |position| proto::ChangesRequest {
+        let request = |position| rtdb_adapter_api::v1::ChangesScan {
             tables: vec!["public.events".into()],
             after: Some(Basis::new(database, 3).into()),
             until: Some(Basis::new(database, position).into()),

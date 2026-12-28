@@ -2,7 +2,7 @@
 use bytes::Bytes;
 use futures::{StreamExt, stream};
 use rtdb_adapter_api::{
-    v1::tables::{self as proto, changes_reply::Outcome, Reason},
+    v1::{changes_frame::Outcome, tables::{self as proto, Reason}},
     typed::{self, changes::{HostedChange, InterestChange}},
 };
 use rtdb_client_api::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
@@ -38,7 +38,7 @@ pub(crate) enum Heard {
     Failed(Anomaly),
 }
 
-pub(crate) type Commands = stream::BoxStream<'static, proto::ChangesCommand>;
+pub(crate) type Commands = stream::BoxStream<'static, rtdb_adapter_api::v1::ChangesRequest>;
 
 /// How a feed begins, whatever it follows.
 pub(crate) struct Opening<'a> {
@@ -52,8 +52,8 @@ impl Opening<'_> {
     /// Opens a feed under one authority, which has the first number, and sends `rest` after that.
     pub(crate) fn send(
         self, mut client: rtdb_adapter_api::RtdbClient<Channel>, token: Option<BearerToken>, address: impl FnOnce(&mut Request<Commands>), rest: Commands,
-    ) -> futures::future::BoxFuture<'static, Result<Streaming<proto::ChangesReply>, Anomaly>> {
-        let open = proto::ChangesCommand { command: Some(proto::changes_command::Command::Open(proto::ChangesOpen {
+    ) -> futures::future::BoxFuture<'static, Result<Streaming<rtdb_adapter_api::v1::ChangesFrame>, Anomaly>> {
+        let open = rtdb_adapter_api::v1::ChangesRequest { command: Some(rtdb_adapter_api::v1::changes_request::Command::Open(proto::ChangesOpen {
             database_id: Bytes::copy_from_slice(&self.id.0), database: self.database.to_owned(), after: self.after.0,
             limit_groups: self.limit_commits, until: Some(proto::changes_open::Until::of(None)), ..Default::default()
         })) };
@@ -67,8 +67,8 @@ impl Opening<'_> {
     }
 }
 
-fn registration(id: u64, selection: &Selection) -> proto::ChangesCommand {
-    proto::ChangesCommand { command: Some(proto::changes_command::Command::RegisterInterest(proto::RegisterInterest {
+fn registration(id: u64, selection: &Selection) -> rtdb_adapter_api::v1::ChangesRequest {
+    rtdb_adapter_api::v1::ChangesRequest { command: Some(rtdb_adapter_api::v1::changes_request::Command::RegisterInterest(proto::RegisterInterest {
         interest: Some(proto::Interest { id: Some(id), target: Some(proto::interest::Target::Selection(typed::selection_to_wire(selection))) }),
         authority_handle: Some(ONLY),
     })) }
@@ -83,7 +83,7 @@ struct Cursor {
 
 pub(crate) struct LiveFeed {
     cursor: Cursor,
-    replies: Streaming<proto::ChangesReply>,
+    replies: Streaming<rtdb_adapter_api::v1::ChangesFrame>,
 }
 
 impl LiveFeed {
@@ -145,7 +145,8 @@ fn reply_of(outcome: Outcome) -> Reply<proto::RowChangePage, proto::ChangesResto
             Reply::AuthorityEnded(refusal)
         }
         Outcome::Unregistered(_) | Outcome::AuthorityUnregistered(_)
-        | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_) => Reply::Unasked,
+        | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
+        | Outcome::ArrowIpc(_) | Outcome::Trailer(_) | Outcome::ScanRestored(_) => Reply::Unasked,
         Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
         | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_) => Reply::Quiet,
     }
@@ -156,7 +157,7 @@ fn restored(restored: &proto::ChangesRestored) -> Heard {
 }
 
 impl Cursor {
-    fn hear(&mut self, reply: proto::ChangesReply) -> Heard {
+    fn hear(&mut self, reply: rtdb_adapter_api::v1::ChangesFrame) -> Heard {
         if let Err(foreign) = answers::from_database(self.id, &reply.database_id) { return Heard::Failed(foreign); }
         let Some(outcome) = reply.outcome else { return Heard::Failed(malformed()) };
         self.apply(step::act(reply_of(outcome), ONLY, self.follow.after.0, self.window.ready()))
@@ -277,15 +278,15 @@ mod tests {
         Cursor { id: ID, follow: Follow { selection, after: Version(after), limit_commits: 0 }, window: FeedWindow::new(after, std::num::NonZeroUsize::MIN) }
     }
 
-    fn reply(outcome: Outcome) -> proto::ChangesReply {
-        proto::ChangesReply { database_id: ID.0.to_vec().into(), outcome: Some(outcome), ..Default::default() }
+    fn reply(outcome: Outcome) -> rtdb_adapter_api::v1::ChangesFrame {
+        rtdb_adapter_api::v1::ChangesFrame { database_id: ID.0.to_vec().into(), outcome: Some(outcome), ..Default::default() }
     }
 
-    fn registered(after: u64) -> proto::ChangesReply {
+    fn registered(after: u64) -> rtdb_adapter_api::v1::ChangesFrame {
         reply(Outcome::Registered(proto::InterestRegistered { id: ONLY, after, ..Default::default() }))
     }
 
-    fn page(after: u64, through: u64, left_out: Left) -> proto::ChangesReply {
+    fn page(after: u64, through: u64, left_out: Left) -> rtdb_adapter_api::v1::ChangesFrame {
         reply(Outcome::Page(proto::RowChangePage {
             after, left_out: Some(left_out),
             through: Some(proto::Cut { database_id: ID.0.to_vec().into(), position: Some(through), time_micros: Some(5) }),
@@ -362,7 +363,7 @@ mod tests {
 
     #[test]
     fn a_reply_of_another_database_ends_the_feed() {
-        let foreign = proto::ChangesReply { database_id: vec![8; 16].into(), ..registered(3) };
+        let foreign = rtdb_adapter_api::v1::ChangesFrame { database_id: vec![8; 16].into(), ..registered(3) };
         assert!(matches!(cursor(3).hear(foreign), Heard::Failed(_)));
     }
 }

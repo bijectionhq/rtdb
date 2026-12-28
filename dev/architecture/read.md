@@ -1,5 +1,9 @@
 # Read subsystem
 
+ChangesRequest carries a scan, an opening cursor, or an interest or authority command.
+ChangesFrame directly carries row pages, subscription decisions, invalidations, Arrow data and scan progress.
+The private relay witness travels outside that public frame.
+
 Both SQL and structured clients submit the same rtdb.v1.QueryRequest and consume rtdb.v1.QueryFrame.
 The adapter checks the whole message and its byte budget before selecting the planner.
 An empty program or a mixture of statement and structured options is invalid.

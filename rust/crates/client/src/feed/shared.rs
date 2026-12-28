@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use bijection_effects::{Monotonic, Tick};
 use futures::{FutureExt, StreamExt, channel::mpsc, future::BoxFuture};
-use rtdb_adapter_api::v1::tables::{self as proto, changes_reply::Outcome};
+use rtdb_adapter_api::v1::{changes_frame::Outcome, tables as proto};
 use rtdb_client_api::{COMMANDS_IN_FLIGHT, CursorEnd, Feed, InterestEvent, InterestPage, InterestStream, Notice};
 use rtdb_typed_model::{changes::ChangeGroup, interest::{ChangeProjection, Selection}};
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
@@ -18,17 +18,17 @@ use super::{Commands, Heard, Read, end, ended, event, gap, lost, read_page, regi
 use shared_step::{Ends, Joined};
 use crate::{answers::{self, malformed}, retry::may_repeat};
 
-type Opened = Result<Streaming<proto::ChangesReply>, Anomaly>;
+type Opened = Result<Streaming<rtdb_adapter_api::v1::ChangesFrame>, Anomaly>;
 
 /// A feed that is on its way, or open.
 enum Replies {
     Opening(BoxFuture<'static, Opened>),
-    Open(Streaming<proto::ChangesReply>),
+    Open(Streaming<rtdb_adapter_api::v1::ChangesFrame>),
 }
 
 impl Replies {
     /// The opening is kept between two waits, so a wait that is given up does not begin it anew.
-    async fn next(&mut self) -> Result<Option<proto::ChangesReply>, Anomaly> {
+    async fn next(&mut self) -> Result<Option<rtdb_adapter_api::v1::ChangesFrame>, Anomaly> {
         loop {
             match self {
                 Self::Opening(opening) => {
@@ -45,7 +45,7 @@ pub(crate) struct SharedFeed {
     clock: Arc<dyn Monotonic>,
     patience: Duration,
     /// It has room for every command that the peer has not answered.
-    commands: mpsc::Sender<proto::ChangesCommand>,
+    commands: mpsc::Sender<rtdb_adapter_api::v1::ChangesRequest>,
     replies: Replies,
     /// When the next answer is due. None while nothing was asked.
     due: Option<Tick>,
@@ -75,7 +75,7 @@ impl SharedFeed {
     }
 
     /// A feed that has ended takes no command, and says so in its next notice. One that is sent more than it has room for ends.
-    fn send(&mut self, command: proto::ChangesCommand) {
+    fn send(&mut self, command: rtdb_adapter_api::v1::ChangesRequest) {
         if self.commands.try_send(command).is_err_and(|refused| refused.is_full()) { self.commands.close_channel(); }
     }
 
@@ -90,7 +90,7 @@ impl SharedFeed {
     }
 
     /// The next answer is due from here on.
-    fn heard(&mut self, reply: Result<Option<proto::ChangesReply>, Anomaly>) -> Option<Notice> {
+    fn heard(&mut self, reply: Result<Option<rtdb_adapter_api::v1::ChangesFrame>, Anomaly>) -> Option<Notice> {
         let notice = match reply {
             Ok(Some(reply)) => self.cursor.hear(reply),
             Ok(None) => Some(Notice::Broken(ended())),
@@ -114,7 +114,7 @@ impl InterestStream for SharedFeed {
     }
 
     fn unregister(&mut self, id: u64) {
-        self.send(proto::ChangesCommand { command: Some(proto::changes_command::Command::Unregister(id)) });
+        self.send(rtdb_adapter_api::v1::ChangesRequest { command: Some(rtdb_adapter_api::v1::changes_request::Command::Unregister(id)) });
     }
 
     async fn next(&mut self) -> Notice {
@@ -137,11 +137,11 @@ fn told(heard: Heard) -> Option<Notice> {
 }
 
 impl SharedCursor {
-    fn hear(&mut self, reply: proto::ChangesReply) -> Option<Notice> {
+    fn hear(&mut self, reply: rtdb_adapter_api::v1::ChangesFrame) -> Option<Notice> {
         self.read(reply).unwrap_or_else(|anomaly| Some(Notice::Failed(anomaly)))
     }
 
-    fn read(&mut self, reply: proto::ChangesReply) -> Result<Option<Notice>, Anomaly> {
+    fn read(&mut self, reply: rtdb_adapter_api::v1::ChangesFrame) -> Result<Option<Notice>, Anomaly> {
         answers::from_database(self.id, &reply.database_id)?;
         Ok(match reply.outcome.ok_or_else(malformed)? {
             Outcome::Registered(registered) => Some(self.registered(&registered)?),
@@ -198,7 +198,8 @@ impl SharedCursor {
             Outcome::AuthorityRefused(proto::AuthorityRefused { refusal, .. }) => told(end(self.id, refusal)),
             // The one authority of the feed lapsed. The next feed has a fresh one, and says so if that is refused too.
             Outcome::AuthorityEnded(_) => Some(Notice::Broken(ended())),
-            Outcome::AuthorityUnregistered(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
+            Outcome::ArrowIpc(_) | Outcome::Trailer(_) | Outcome::ScanRestored(_)
+            | Outcome::AuthorityUnregistered(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
             | Outcome::Registered(_) | Outcome::InterestRefused(_) | Outcome::Unregistered(_) | Outcome::Ended(_)
             | Outcome::Page(_) | Outcome::Restored(_) => return Err(malformed()),
             Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
@@ -237,15 +238,15 @@ mod tests {
         }
     }
 
-    fn reply(outcome: Outcome) -> proto::ChangesReply {
-        proto::ChangesReply { database_id: ID.0.to_vec().into(), outcome: Some(outcome), ..Default::default() }
+    fn reply(outcome: Outcome) -> rtdb_adapter_api::v1::ChangesFrame {
+        rtdb_adapter_api::v1::ChangesFrame { database_id: ID.0.to_vec().into(), outcome: Some(outcome), ..Default::default() }
     }
 
-    fn registered(id: u64, after: u64) -> proto::ChangesReply {
+    fn registered(id: u64, after: u64) -> rtdb_adapter_api::v1::ChangesFrame {
         reply(Outcome::Registered(proto::InterestRegistered { id, after, ..Default::default() }))
     }
 
-    fn page(after: u64, through: u64, left_out: Left) -> proto::ChangesReply {
+    fn page(after: u64, through: u64, left_out: Left) -> rtdb_adapter_api::v1::ChangesFrame {
         reply(Outcome::Page(proto::RowChangePage {
             after, left_out: Some(left_out),
             through: Some(proto::Cut { database_id: ID.0.to_vec().into(), position: Some(through), time_micros: Some(5) }),

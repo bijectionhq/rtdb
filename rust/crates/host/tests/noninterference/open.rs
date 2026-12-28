@@ -388,7 +388,7 @@ async fn applied_position(world: &World) -> u64 {
 
 async fn scoped_feed_refusals(world: &World) -> (Refusal, Refusal) {
     let mut native = NativeClient::new(world.grpc.clone());
-    let request = authenticated(READER, native::ChangesRequest {
+    let request = authenticated(READER, rtdb_adapter_api::v1::ChangesScan {
         database: MAIN.into(),
         limit: 1,
         progress_only: true,
@@ -400,8 +400,8 @@ async fn scoped_feed_refusals(world: &World) -> (Refusal, Refusal) {
     assert_eq!(error.context.get("feature").and_then(serde_json::Value::as_str), Some(rtdb_trust::principal::ROW_VISIBILITY));
 
     let mut data = RtdbClient::new(world.grpc.clone());
-    let open = data::ChangesCommand {
-        command: Some(data::changes_command::Command::Open(data::ChangesOpen {
+    let open = rtdb_adapter_api::v1::ChangesRequest {
+        command: Some(rtdb_adapter_api::v1::changes_request::Command::Open(data::ChangesOpen {
             database: MAIN.into(),
             database_id: database_id(MAIN).to_vec().into(),
             limit_groups: 1,

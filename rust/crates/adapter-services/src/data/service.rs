@@ -1513,7 +1513,7 @@ impl RtdbService {
     /// attachment before it leaves.
     async fn changes(&self, request: Request<Streaming<v1::ChangesRequest>>) -> Result<Response<Replies<Delivery>>, Status> {
         self.require_features(request.metadata())?;
-        use proto::changes_command::Command;
+        use rtdb_adapter_api::v1::changes_request::Command;
         let admitted = Admitted::of(&request)?;
         // A caller-supplied delegation header alone cannot select the peer codec.
         let peer = admitted.origin().relayed || request.extensions().get::<rtdb_grpc::origin::CellIngressConnection>().is_some();
@@ -1528,10 +1528,9 @@ impl RtdbService {
             require_owner_scope(origin.authorized_pool.is_some(), false)?;
             return Ok(Response::new(futures::stream::empty().boxed()));
         };
-        use v1::changes_request::Request as Input;
         let invalid = || invalid_request_status("Changes needs one scan or an interest stream");
-        let first = match first.request.ok_or_else(invalid)? {
-            Input::Scan(scan) => {
+        let first = match first.command.ok_or_else(invalid)? {
+            Command::Scan(scan) => {
                 require_owner_scope(origin.authorized_pool.is_some(), false)?;
                 if run_until(&admitted, self.0.monotonic.as_ref(), deadline, commands.message(), RefusalEffect::NotApplied).await??.is_some() { return Err(invalid()); }
                 let request = Request::from_parts(metadata, extensions, scan);
@@ -1541,16 +1540,13 @@ impl RtdbService {
                     answer.metadata_mut().remove(DELEGATION_HEADER);
                     witness
                 } else { None };
-                return Ok(answer.map(|frames| frames.map_ok(move |arrow| Delivery {
-                    reply: v1::ChangesFrame { frame: Some(v1::changes_frame::Frame::Arrow(arrow)) },
-                    witness: witness.clone(),
-                }).boxed()));
+                return Ok(answer.map(|frames| frames.map_ok(move |reply| Delivery { reply, witness: witness.clone() }).boxed()));
             }
-            Input::Interest(command) => command,
+            command => v1::ChangesRequest { command: Some(command) },
         };
-        let commands = commands.and_then(move |next| futures::future::ready(match next.request {
-            Some(Input::Interest(command)) => Ok(command),
-            _ => Err(invalid()),
+        let commands = commands.and_then(move |next| futures::future::ready(match next.command {
+            Some(Command::Scan(_)) | None => Err(invalid()),
+            Some(command) => Ok(v1::ChangesRequest { command: Some(command) }),
         })).boxed();
         require_owner_scope(origin.authorized_pool.is_some(),
             matches!(first.command.as_ref(), Some(Command::Open(open)) if open.owner_scope.is_some()))?;
@@ -1558,10 +1554,10 @@ impl RtdbService {
     }
 
     async fn open_changes(
-        &self, admitted: Admitted, metadata: MetadataMap, first: proto::ChangesCommand,
-        commands: Replies<proto::ChangesCommand>, deadline: Option<Tick>,
+        &self, admitted: Admitted, metadata: MetadataMap, first: rtdb_adapter_api::v1::ChangesRequest,
+        commands: Replies<rtdb_adapter_api::v1::ChangesRequest>, deadline: Option<Tick>,
     ) -> Result<Response<Replies<Delivery>>, Status> {
-        use proto::changes_command::Command;
+        use rtdb_adapter_api::v1::changes_request::Command;
         let Some(Command::Open(open)) = first.command.as_ref() else {
             return Err(invalid_request_status("A change feed is opened by its first command"));
         };
@@ -1576,8 +1572,8 @@ impl RtdbService {
     }
 
     async fn route_live_changes(
-        &self, admitted: Admitted, metadata: MetadataMap, first: proto::ChangesCommand, open: DecodedChangesOpen,
-        commands: Replies<proto::ChangesCommand>, deadline: Option<Tick>,
+        &self, admitted: Admitted, metadata: MetadataMap, first: rtdb_adapter_api::v1::ChangesRequest, open: DecodedChangesOpen,
+        commands: Replies<rtdb_adapter_api::v1::ChangesRequest>, deadline: Option<Tick>,
     ) -> Result<Response<Replies<Delivery>>, Status> {
         let origin = admitted.origin();
         if let Some(scope) = &open.owner_scope {
@@ -1604,7 +1600,7 @@ impl RtdbService {
 
     fn finish_owner_scoped_changes(
         &self, admitted: Admitted, open: DecodedChangesOpen, port: OwnerFeedPort,
-        commands: Replies<proto::ChangesCommand>, deadline: Option<Tick>,
+        commands: Replies<rtdb_adapter_api::v1::ChangesRequest>, deadline: Option<Tick>,
     ) -> Result<Replies<Delivery>, Status> {
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
         let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
@@ -1625,7 +1621,7 @@ impl RtdbService {
     #[allow(clippy::too_many_arguments)]
     async fn serve_writer_changes(
         &self, admitted: Admitted, call: ReadCall, held: Held, open: DecodedChangesOpen,
-        commands: Replies<proto::ChangesCommand>, deadline: Option<Tick>,
+        commands: Replies<rtdb_adapter_api::v1::ChangesRequest>, deadline: Option<Tick>,
     ) -> Result<Response<Replies<Delivery>>, Status> {
         let floors = match &self.0.routes {
             DataRoutes::Pool(routes) => Some((Arc::clone(&routes.heads), to_wire(open.database))),
@@ -1667,14 +1663,14 @@ impl RtdbService {
 
     /// Relays a change feed to the writer's node: the open read ahead first, then each command as it arrives.
     async fn relay_changes(
-        &self, admitted: Admitted, peer: CellChannel, metadata: MetadataMap, first: proto::ChangesCommand,
-        commands: Replies<proto::ChangesCommand>, deadline: Option<Tick>,
+        &self, admitted: Admitted, peer: CellChannel, metadata: MetadataMap, first: rtdb_adapter_api::v1::ChangesRequest,
+        commands: Replies<rtdb_adapter_api::v1::ChangesRequest>, deadline: Option<Tick>,
     ) -> Result<Response<Replies<Delivery>>, Status> {
         let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
         let channel = relay_channel(peer).await?;
         let effect = RefusalEffect::NotApplied;
         let (rest, mut failed) = forwarded_commands(commands);
-        let forwarded = futures::stream::once(std::future::ready(first)).chain(rest).map(rpc::interest);
+        let forwarded = futures::stream::once(std::future::ready(first)).chain(rest);
         let mut request = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
         request.metadata_mut().insert(DELEGATION_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
         let anchor = RelayAnchor::sample(&self.0.monotonic);
@@ -2045,7 +2041,7 @@ mod tests {
 
     #[tokio::test]
     async fn floor_advances_cannot_enter_the_feed_as_control_frames() {
-        use proto::changes_reply::Outcome;
+        use rtdb_adapter_api::v1::changes_frame::Outcome;
 
         for outcome in [
             Outcome::FloorsAdvanced(proto::RestorableFloorsAdvanced {
@@ -2055,7 +2051,7 @@ mod tests {
                 at: 7, retained: Some(proto::RetainedFloor::default()), interests: vec![1],
             }),
         ] {
-            let frame = FeedFrame::Control(proto::ChangesReply {
+            let frame = FeedFrame::Control(rtdb_adapter_api::v1::ChangesFrame {
                 database_id: to_wire(DatabaseId([4; 16])), outcome: Some(outcome),
             });
             let feed = futures::stream::iter([Ok(frame)]).boxed();
@@ -2126,8 +2122,8 @@ mod tests {
         let session = relay_session().await;
         let open = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: i64::MAX };
         let past = RelayWitness { floor_us: 10, ceiling_us: 10, deadline_us: 5 };
-        let frame = |witness| Ok::<_, Status>(Delivery::changes(proto::ChangesReply {
-                outcome: Some(proto::changes_reply::Outcome::Page(Default::default())),
+        let frame = |witness| Ok::<_, Status>(Delivery::changes(rtdb_adapter_api::v1::ChangesFrame {
+                outcome: Some(rtdb_adapter_api::v1::changes_frame::Outcome::Page(Default::default())),
                 ..Default::default()
             }, witness));
         let monotonic = rtdb_effects::system::monotonic();
