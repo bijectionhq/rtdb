@@ -129,7 +129,8 @@ message DropTable {
 message UniqueCondition {
   Table table = 1;
   string index = 2;
-  bytes place = 3;
+  reserved 3;
+  bytes partition_key = 5;
   repeated TypedValue values = 4;
 }
 

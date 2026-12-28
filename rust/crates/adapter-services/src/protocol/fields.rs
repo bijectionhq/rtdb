@@ -249,7 +249,7 @@ fn event_images(event: &proto::RowEvent, ids_only: bool) -> bool {
     let shown = match event.event {
         Some(Event::Put(_)) => step::Shown::Put,
         Some(Event::Delete(_)) => step::Shown::Delete,
-        Some(Event::ErasedAddress(_)) => step::Shown::ErasedAddress(event.place.len(), event.id.len()),
+        Some(Event::ErasedAddress(_)) => step::Shown::ErasedAddress(event.primary_key.len()),
         Some(Event::Touched(_) | Event::Erased(_) | Event::Schema(_) | Event::ErasedRange(_) | Event::InstantSeries(_))
         | None => step::Shown::Other,
     };
@@ -375,8 +375,7 @@ mod tests {
         for ids_only in [false, true] {
             assert!(event_images(&address, ids_only));
             let key = bytes::Bytes::from_static(b"k");
-            assert!(!event_images(&proto::RowEvent { place: key.clone(), ..address.clone() }, ids_only));
-            assert!(!event_images(&proto::RowEvent { id: key, ..address.clone() }, ids_only));
+            assert!(!event_images(&proto::RowEvent { primary_key: key, ..address.clone() }, ids_only));
             assert!(!event_images(&proto::RowEvent { before: vec![0], ..address.clone() }, ids_only));
         }
     }

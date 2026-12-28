@@ -990,8 +990,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             rows_named_later: false,
             interest: Some(interest),
             table: Some(items()),
-            place: Bytes::from_static(b"home"),
-            id: Bytes::from_static(b"a"),
+            primary_key: rtdb_storage_encoding::row_key::row_key(b"home", b"a").into(),
             event: Some(proto::row_event::Event::Touched(proto::Empty {})),
             before: Vec::new(),
             writer_receipt: Some(proto::ChangeWriterReceipt {
@@ -1195,7 +1194,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
         transition: None,
         replaced: 0,
         rows_named_later: false,
-        interest: Some(1), table: Some(items()), place: Bytes::from_static(b"home"), id: Bytes::from_static(b"a"),
+        interest: Some(1), table: Some(items()), primary_key: rtdb_storage_encoding::row_key::row_key(b"home", b"a").into(),
         event: Some(proto::row_event::Event::Put(0)), before: vec![0],
         writer_receipt: Some(proto::ChangeWriterReceipt {
             commit: Some(cut(1)), event_key: Bytes::from_static(&[7; 32]),
@@ -1294,7 +1293,7 @@ async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
     let (commands, mut replies) = open_feed(&backend, open, 1 << 20);
     let rows = proto::interest::KeyedRows {
         table: at_home().table,
-        place: Bytes::from_static(b"home"),
+        partition_key: Bytes::from_static(b"home"),
         range: Some(proto::CoordinateRange { start: Some(17), end: 100 }),
         ids_only: false,
     };
@@ -1317,7 +1316,7 @@ async fn a_keyed_registration_starts_at_the_feed_cursor() {
     let (commands, mut replies) = open_feed(&backend, open, 1 << 20);
     let selection = proto::interest::KeyedRows {
         table: at_home().table,
-        place: Bytes::from_static(b"home"),
+        partition_key: Bytes::from_static(b"home"),
         range: Some(proto::CoordinateRange { start: Some(17), end: 100 }),
         ids_only: false,
     };
@@ -1811,8 +1810,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         rows_named_later: false,
         interest: Some(interest),
         table: Some(proto::Table { schema: "app".into(), name: table.into() }),
-        place: Bytes::from_static(b"public"),
-        id: Bytes::from_static(b"a"),
+        primary_key: rtdb_storage_encoding::row_key::row_key(b"public", b"a").into(),
         event: Some(event),
         before: Vec::new(),
         writer_receipt: Some(proto::ChangeWriterReceipt { commit: Some(cut(7)), event_key: Bytes::from_static(&[7; 32]) }),

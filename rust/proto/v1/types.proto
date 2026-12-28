@@ -339,8 +339,8 @@ message InstantSeriesEdit {
     }
   }
   Table table = 1;
-  bytes place = 2;
-  bytes series_id = 3;
+  reserved 2, 3;
+  bytes primary_key = 9;
   oneof op {
     Sample put = 4;
     sint64 point_micros = 5;

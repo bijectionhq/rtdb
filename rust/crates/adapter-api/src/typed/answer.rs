@@ -770,7 +770,7 @@ pub fn ranked_footprint(
 pub fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint<Bytes>, Status> {
     use proto::read_footprint::Dependency;
     let derived = match footprint.dependency.as_ref() {
-        Some(Dependency::PlaceWide(_) | Dependency::Unwitnessed(_)) => None,
+        Some(Dependency::PartitionWide(_) | Dependency::Unwitnessed(_)) => None,
         Some(Dependency::Derived(sealed)) if !sealed.is_empty() => Some(sealed.clone()),
         _ => return Err(invalid("a read footprint requires a dependency")),
     };
@@ -980,7 +980,7 @@ mod tests {
             series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
         };
         let Some(proto::answer::Answer::Nearest(wire)) =
-            sealed_answer_to_wire(&answer, FootprintWitness::PlaceWide, None, &MemoryBudget::new(1 << 20)).unwrap().answer
+            sealed_answer_to_wire(&answer, FootprintWitness::PartitionWide, None, &MemoryBudget::new(1 << 20)).unwrap().answer
         else {
             panic!("expected nearest answer");
         };
@@ -1099,8 +1099,8 @@ mod tests {
         let columnar = ColumnarRows { batch: batch.clone(), resume: resume.clone() };
 
         let memory = MemoryBudget::new(1 << 20);
-        let wire_row = sealed_answer_to_wire(&row_answer, FootprintWitness::PlaceWide, None, &memory).unwrap();
-        let wire_col = columnar_answer_to_wire(&empty_holder, &columnar, FootprintWitness::PlaceWide, None, &memory).unwrap();
+        let wire_row = sealed_answer_to_wire(&row_answer, FootprintWitness::PartitionWide, None, &memory).unwrap();
+        let wire_col = columnar_answer_to_wire(&empty_holder, &columnar, FootprintWitness::PartitionWide, None, &memory).unwrap();
         assert_eq!(wire_col, wire_row, "columnar IPC bytes must match row path byte-for-byte");
 
         let decoded_row = answer(&def, &wire_row).unwrap();
@@ -1117,7 +1117,7 @@ mod tests {
         assert!(answer(&other, &wire_col).is_err());
 
         let vacant = ColumnarRows { batch: RecordBatch::new_empty(arrow_read_schema(&def)), resume: None };
-        let empty = columnar_answer_to_wire(&empty_holder, &vacant, FootprintWitness::PlaceWide, None, &memory).unwrap();
+        let empty = columnar_answer_to_wire(&empty_holder, &vacant, FootprintWitness::PartitionWide, None, &memory).unwrap();
         assert!(answer(&def, &empty).is_ok());
         assert!(answer(&other, &empty).is_err());
 
@@ -1129,11 +1129,11 @@ mod tests {
             row_system_from: Some(vec![Some(123_456)]),
             ..row_answer.clone()
         };
-        let sf_wire_row = sealed_answer_to_wire(&sf_row_answer, FootprintWitness::PlaceWide, None, &memory).unwrap();
+        let sf_wire_row = sealed_answer_to_wire(&sf_row_answer, FootprintWitness::PartitionWide, None, &memory).unwrap();
         let sf_wire_col = columnar_answer_to_wire(
             &empty_holder,
             &ColumnarRows { batch: sf_batch, resume: resume.clone() },
-            FootprintWitness::PlaceWide,
+            FootprintWitness::PartitionWide,
             None,
             &memory,
         ).unwrap();
@@ -1147,7 +1147,7 @@ mod tests {
         }
 
         let sf_vacant = ColumnarRows { batch: RecordBatch::new_empty(sf_schema), resume: None };
-        let sf_empty = columnar_answer_to_wire(&empty_holder, &sf_vacant, FootprintWitness::PlaceWide, None, &memory).unwrap();
+        let sf_empty = columnar_answer_to_wire(&empty_holder, &sf_vacant, FootprintWitness::PartitionWide, None, &memory).unwrap();
         assert_eq!(answer(&def, &sf_empty).unwrap().row_system_from, Some(Vec::new()));
     }
 

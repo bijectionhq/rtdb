@@ -27,7 +27,7 @@ theorem link_permits_record (unwitnessed recorded : Bool) :
 
 def dependencyOf : FootprintEvidence → Dependency
   | .Derived => .derived
-  | .PlaceWide => .placeWide
+  | .PartitionWide => .placeWide
   | .Unwitnessed => .unwitnessed
 
 theorem link_permits_footprint (unwitnessed : Bool) (dependency : Option FootprintEvidence) :

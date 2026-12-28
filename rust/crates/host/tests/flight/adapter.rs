@@ -602,7 +602,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let verified = verify_owner_change_page(&page, database.0, opening.version, &selection, rtdb_storage_encoding::coord::HOME_OWNER, &mut state).unwrap();
     assert_eq!(verified.version, ceiling.version);
     assert_eq!(verified.owner_page.unwrap().time, Some(receipt.system_time));
-    assert_eq!(page.groups[0].events[0].id.as_ref(), b"one");
+    assert_eq!(rtdb_storage_encoding::row_key::split_key(&page.groups[0].events[0].primary_key).unwrap().1, b"one");
     assert_eq!(handle.applied_head().await.unwrap().cut(), head.cut());
     drop((read_client, client, replies, send));
     receiver.stop().await;

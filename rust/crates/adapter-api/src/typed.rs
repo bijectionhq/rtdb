@@ -847,21 +847,21 @@ pub enum FootprintWitness<'a> {
     /// Nothing: the read asked for no witness.
     Unasked,
     /// The places it names, as a whole.
-    PlaceWide,
+    PartitionWide,
     /// The sealed dependency.
     Derived(&'a [u8]),
 }
 
 impl<'a> FootprintWitness<'a> {
     pub fn sealed(token: Option<&'a [u8]>) -> Self {
-        token.map_or(Self::PlaceWide, Self::Derived)
+        token.map_or(Self::PartitionWide, Self::Derived)
     }
 
     /// The part of a composed answer, which no token of the whole covers.
     pub fn of_component(self) -> Self {
         match self {
             Self::Unasked => Self::Unasked,
-            Self::PlaceWide | Self::Derived(_) => Self::PlaceWide,
+            Self::PartitionWide | Self::Derived(_) => Self::PartitionWide,
         }
     }
 }
@@ -870,7 +870,7 @@ pub fn footprint_to_wire<D>(footprint: &ReadFootprint<D>, witness: FootprintWitn
     use proto::read_footprint::Dependency;
     let (dependency, witness) = match witness {
         FootprintWitness::Unasked => (Dependency::Unwitnessed(proto::Empty {}), None),
-        FootprintWitness::PlaceWide => (Dependency::PlaceWide(proto::Empty {}), None),
+        FootprintWitness::PartitionWide => (Dependency::PartitionWide(proto::Empty {}), None),
         FootprintWitness::Derived(token) => (Dependency::Derived(Bytes::copy_from_slice(token)), Some(token)),
     };
     carried::footprint_message(table_to_wire(&footprint.table), FootprintRow {
@@ -923,14 +923,17 @@ fn staged(staged: &proto::query::Staged) -> Result<Staged, Status> {
         }
         step::StagedOverlayKind::ProtoRows => {
             let additions = staged.additions.iter().map(typed_row).collect::<Result<Vec<_>, _>>()?;
-            let retractions = staged.retractions.iter().map(|key| (key.place.to_vec(), key.id.to_vec())).collect();
+            let retractions = staged.retractions.iter().map(|bytes| {
+                let key = primary_key(bytes)?;
+                Ok((key.prefix, key.suffix))
+            }).collect::<Result<Vec<_>, Status>>()?;
             Staged::new(additions, retractions).map_err(invalid_request_status)
         }
     }
 }
 
 fn typed_row(row: &proto::query::staged::Row) -> Result<Row, Status> {
-    let key = row.key.as_ref().ok_or_else(|| invalid("missing typed row key"))?;
+    let key = primary_key(&row.primary_key)?;
     let mut columns = BTreeMap::new();
     for field in &row.columns {
         if columns.insert(field.name.clone(), value(field.value.as_ref())?).is_some() {
@@ -940,7 +943,7 @@ fn typed_row(row: &proto::query::staged::Row) -> Result<Row, Status> {
     let valid = ValidTime::new(row.valid_from_micros.unwrap_or(i64::MIN), row.valid_to_micros)
         .ok_or_else(|| invalid("an empty typed valid-time range"))?;
     Ok(Row {
-        id: key.id.to_vec(), place: key.place.to_vec(), units: row.units.iter().map(|unit| unit.to_vec()).collect(),
+        id: key.suffix, place: key.prefix, units: row.units.iter().map(|unit| unit.to_vec()).collect(),
         valid, expires: row.expires_micros, columns,
     })
 }
@@ -1876,8 +1879,9 @@ pub fn instant_edit(wire: &proto::InstantSeriesEdit) -> Result<rtdb_typed_model:
             }
         }
     };
+    let key = primary_key(&wire.primary_key)?;
     let edit = Edit {
-        table: table(wire.table.as_ref())?, place: wire.place.to_vec(), series_id: wire.series_id.to_vec(), op,
+        table: table(wire.table.as_ref())?, place: key.prefix, series_id: key.suffix, op,
         key_payload: wire.key_payload.to_vec(), label: wire.label.to_vec(),
     };
     if !edit.valid() { return Err(invalid("invalid instant series edit")); }
@@ -1888,7 +1892,7 @@ pub fn instant_edit_to_wire(edit: &rtdb_typed_model::instant::Edit) -> proto::In
     use proto::instant_series_edit::{Op as Wire, Sample};
     use rtdb_typed_model::instant::Op;
     proto::InstantSeriesEdit {
-        table: Some(table_to_wire(&edit.table)), place: edit.place.clone().into(), series_id: edit.series_id.clone().into(),
+        table: Some(table_to_wire(&edit.table)), primary_key: rtdb_storage_encoding::row_key::row_key(&edit.place, &edit.series_id).into(),
         key_payload: edit.key_payload.clone().into(), label: edit.label.clone().into(),
         op: Some(match &edit.op {
             Op::Put(row) => Wire::Put(Sample {

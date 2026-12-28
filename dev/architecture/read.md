@@ -800,8 +800,8 @@ The sealer first tries a lossless variable-width encoding when the exact evidenc
 An oversized witness retries with neighboring candidate ranges merged within their place until a cover fits or no pairs remain.
 The sealer then tries whole candidate places before returning the unsealed place scope.
 Coarsening preserves section generations, place boundaries, exact text statistics and the sealed authority.
-An index-served answer carries either `ReadFootprint.derived` or `ReadFootprint.place_wide`.
-In a read with `QueryRequest.unwitnessed` (`typed.unwitnessed-read`) each footprint says `ReadFootprint.unwitnessed` instead, because `place_wide` invites the client to guard the whole place.
+An index-served answer carries either `ReadFootprint.derived` or `ReadFootprint.partition_wide`.
+In a read with `QueryRequest.unwitnessed` (`typed.unwitnessed-read`) each footprint says `ReadFootprint.unwitnessed` instead, because `partition_wide` invites the client to guard the whole partition.
 Such a read serves a caller that presents nothing of it, as an old cut is read: no query is refused because its witness cannot be made, neither the summary over places whose dependency is too large nor the fused search with a membership selector.
 It carries the frame and the Exact seal of its cut only if `require_cut_evidence` is set, because they prove the position and not the answers.
 Every check of erasure, labels, epochs and the history window is the same as in another read.

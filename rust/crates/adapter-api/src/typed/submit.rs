@@ -209,7 +209,7 @@ fn unique_to_wire(condition: &UniqueCondition) -> proto::UniqueCondition {
     proto::UniqueCondition {
         table: Some(table_to_wire(&condition.table)),
         index: condition.index.clone(),
-        place: Bytes::copy_from_slice(&condition.place),
+        partition_key: Bytes::copy_from_slice(&condition.place),
         values: condition.values.iter().map(super::value_to_wire).collect(),
     }
 }

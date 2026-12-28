@@ -1346,7 +1346,7 @@ class SystemShellTests(ShellCase):
             (parts, "joined.right.as_slice()", "&[][..]"),
             (agreement, "permits_record(unwitnessed, carries_record(self))", "true"),
             (agreement, "self.stated_footprints().all", "self.stated_footprints().any"),
-            (agreement, "Dependency::Derived(_) => FootprintEvidence::Derived", "Dependency::Derived(_) => FootprintEvidence::PlaceWide"),
+            (agreement, "Dependency::Derived(_) => FootprintEvidence::Derived", "Dependency::Derived(_) => FootprintEvidence::PartitionWide"),
             (agreement, "permits_footprint(unwitnessed, dependency)", "permits_footprint(unwitnessed, None)"),
             (records, "wire.count_contributors.is_some()", "false"),
             (records, "component.answer_recipe.len()", "0"),

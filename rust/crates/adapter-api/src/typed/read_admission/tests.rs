@@ -17,7 +17,7 @@ fn count() -> (Query, proto::ReadPage) {
             text_statistics_partition_limit: Some(false),
             text_scores_may_be_sampled: Some(false),
             table: Some(crate::typed::table_to_wire(&table)), partition_in: vec![Bytes::from_static(b"market")],
-            dependency: Some(proto::read_footprint::Dependency::PlaceWide(proto::Empty {})),
+            dependency: Some(proto::read_footprint::Dependency::PartitionWide(proto::Empty {})),
             ..Default::default()
         }),
         ..Default::default()

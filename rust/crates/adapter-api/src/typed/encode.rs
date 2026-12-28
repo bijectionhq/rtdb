@@ -304,10 +304,7 @@ fn staged_to_wire(staged: &Staged) -> Result<Option<proto::query::Staged>, Statu
 #[cfg(test)]
 pub(super) fn typed_row_to_wire(row: &rtdb_typed_model::model::Row) -> proto::query::staged::Row {
     proto::query::staged::Row {
-        key: Some(proto::query::staged::Key {
-            id: Bytes::copy_from_slice(&row.id),
-            place: Bytes::copy_from_slice(&row.place),
-        }),
+        primary_key: row.key().into(),
         units: keys_to_wire(&row.units),
         valid_from_micros: Some(row.valid.from),
         valid_to_micros: row.valid.to,

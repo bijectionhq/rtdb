@@ -21,11 +21,12 @@ message ReadFootprint {
   repeated bytes partition_in = 50;
   reserved 3;
   repeated bytes partition_prefixes = 51;
+  reserved 5;
   oneof dependency {
     // Opaque authenticated dependency. Pass these bytes unchanged to a witnessed guard.
     bytes derived = 4;
-    // Use the table, places and families to make a whole-place guard.
-    Empty place_wide = 5;
+    // Guard the full partition selection.
+    Empty partition_wide = 14;
     // The read was `unwitnessed`: nothing here may be made into a guard or a watch.
     Empty unwitnessed = 13;
   }

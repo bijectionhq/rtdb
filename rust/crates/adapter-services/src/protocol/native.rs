@@ -330,7 +330,7 @@ fn lower_unique(wire: &proto::UniqueCondition) -> Result<tx::UniqueCondition, St
     Ok(tx::UniqueCondition {
         table: typed_wire::table(wire.table.as_ref())?,
         index: wire.index.clone(),
-        place: wire.place.to_vec(),
+        place: wire.partition_key.to_vec(),
         values: wire.values.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?,
     })
 }

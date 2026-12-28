@@ -182,10 +182,10 @@
     "theorem": "link_permits_record"
   },
   {
-    "name": "place_wide_is_an_unwitnessed_marker",
+    "name": "partition_wide_is_an_unwitnessed_marker",
     "file": "rust/crates/wire/src/admission_rule.rs",
     "find": "dependency == Some(FootprintEvidence::Unwitnessed)",
-    "replace": "dependency == Some(FootprintEvidence::PlaceWide)",
+    "replace": "dependency == Some(FootprintEvidence::PartitionWide)",
     "theorem": "link_permits_footprint"
   },
   {
