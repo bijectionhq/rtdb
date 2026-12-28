@@ -102541,6 +102541,20 @@
           "find": "minted < expiry && written",
           "replace": "minted < expiry"
         },
+        "replay_anchor_loses_decode_error": {
+          "function": "rtdb_tx::replay::anchor::readback",
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(_) => Ok(None),",
+          "defect": "Treats an unreadable uncached anchor as a clean mismatch."
+        },
+        "replay_birth_accepts_absent_image": {
+          "function": "rtdb_tx::replay::birth::check",
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "_ => Err(Refusal::MissingImage),",
+          "replace": "_ => Ok(()),",
+          "defect": "Accepts an import at the first position without its image."
+        },
         "replay_chain_fold_accepts_unaligned_bytes": {
           "function": "rtdb_tx::replay::chain::fold",
           "file": "rust/crates/tx/src/replay/chain.rs",

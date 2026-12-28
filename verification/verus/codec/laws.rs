@@ -342,9 +342,12 @@ fn imported_identity(
 
     let image = Image { at: 0, digest: Some(digest), child, lost: Some(lost), version, time };
     let read = || -> (v: Option<Image>) ensures v == Some(image) { Some(image) };
-    let ok = #[verus_spec(with Ghost(Some(image)))] birth::check(1, Some(&cut), read);
+    let absent = || -> (v: Option<Image>) ensures v is None { None };
+    let missing = birth::check(1, Some(&cut), absent);
+    assert(missing == Err::<(),_>(Refusal::MissingImage));
+    let ok = birth::check(1, Some(&cut), read);
     assert(ok is Ok);
-    let tested = #[verus_spec(with Ghost(Some(image)))] birth::check(1, origin, read);
+    let tested = birth::check(1, origin, read);
     assert((tested is Ok) == (origin matches Some(other) &&
         other.identity() == (digest@, child@, lost@, version, time)));
     assert(tested is Err ==> tested == Err::<(),_>(Refusal::Mismatch));
@@ -354,7 +357,7 @@ fn imported_identity(
 fn no_import_read<F: Fn() -> Option<Image>>(position: u64, origin: Option<&Imported>, read: F)
     requires position != 1,
 {
-    let out = #[verus_spec(with Ghost(None))] birth::check(position, origin, read);
+    let out = birth::check(position, origin, read);
     assert(out is Ok);
 }
 
@@ -385,9 +388,7 @@ fn imported_position(
         ensures v == Some(Image { at: 0, digest: Some(digest), child, lost: Some(lost), version, time }) {
         Some(Image { at: 0, digest: Some(digest), child, lost: Some(lost), version, time })
     };
-    let accepted = #[verus_spec(with Ghost(Some(Image {
-        at: 0, digest: Some(digest), child, lost: Some(lost), version, time,
-    })))] birth::check(position, Some(&opened), read);
+    let accepted = birth::check(position, Some(&opened), read);
     assert(accepted is Ok);
 }
 

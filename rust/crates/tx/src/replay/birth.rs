@@ -28,25 +28,27 @@ pub(super) enum Refusal {
 /// A nonzero frontier at physical zero is the selected imported image.
 /// Only position one can require a read of the selected image.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(snapshot): Ghost<Option<Image>>
-    requires
-        at == 1 ==> read.requires(()),
-        at == 1 ==> forall |v: Option<Image>| #[trigger] read.ensures((), v) ==> v == snapshot,
+    requires at == 1 ==> read.requires(()),
     ensures
-        out == if at != 1 { Ok(()) }
-            else { match snapshot {
-                Some(image) if image.at == 0 && image.version > 0 =>
-                    if image.digest is None { Err(Refusal::MissingDigest) }
-                    else if image.lost is None { Err(Refusal::MissingPredecessor) }
-                    else if origin matches Some(cut) && cut.identity() ==
-                        (image.digest->Some_0@, image.child@, image.lost->Some_0@, image.version, image.time) { Ok(()) }
-                    else { Err(Refusal::Mismatch) },
-                _ => if origin is None { Ok(()) } else { Err(Refusal::MissingImage) },
-            }},
+        if at != 1 { out == Ok(()) } else {
+            exists |snapshot: Option<Image>| #[trigger] read.ensures((), snapshot)
+                && out == match snapshot {
+                    Some(image) if image.at == 0 && image.version > 0 =>
+                        if image.digest is None { Err(Refusal::MissingDigest) }
+                        else if image.lost is None { Err(Refusal::MissingPredecessor) }
+                        else if origin matches Some(cut) && cut.identity() ==
+                            (image.digest->Some_0@, image.child@, image.lost->Some_0@, image.version, image.time) { Ok(()) }
+                        else { Err(Refusal::Mismatch) },
+                    _ => if origin is None { Ok(()) } else { Err(Refusal::MissingImage) },
+                }
+        },
 ))]
 pub(super) fn check<F: Fn() -> Option<Image>>(at: u64, origin: Option<&Imported>, read: F) -> Result<(), Refusal> {
     if at != 1 { return Ok(()); }
-    let image = match read() {
+    let snapshot = read();
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(read.ensures((), snapshot)); }
+    let image = match snapshot {
         Some(image) if image.at == 0 && image.version > 0 => image,
         _ => return match origin {
             None => Ok(()),

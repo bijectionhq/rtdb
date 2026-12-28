@@ -399,9 +399,7 @@ fn unchanged_verifies_one_anchor<D>(
     assert(start is Read);
     let ordinary = deliver(floor, head, selected, applied, applied, observed);
     assert(ordinary == Delivery::Record(observed, None));
-    let refused: Result<(u64, bool, bool), u8> = Err(1);
-    let read = #[verus_spec(with Ghost(refused))]
-        crate::anchor::readback(applied, applied, epoch, Some(held), observed, unavailable);
+    let read = crate::anchor::readback(applied, applied, epoch, Some(held), observed, unavailable);
     assert(read == if held@ == page[0].1@ { Ok(Some(observed)) } else { Ok(None) });
     let released = resume(applied, selected, !matches!(read, Ok(Some(_))));
     assert((released is Current) <==> held@ == page[0].1@);
@@ -416,21 +414,21 @@ fn anchor_readback_is_stable<D>(
 )
     where D: Fn() -> Result<(u64, bool, bool), u8>,
 {
+    let fail = || -> (out: Result<(u64, bool, bool), u8>) ensures out == Err(1), { Err(1) };
+    let failed = crate::anchor::readback(applied, applied, held_epoch, None, observed, fail);
+    assert(failed == Err(1));
     let decoded: Result<(u64, bool, bool), u8> = Ok((read_epoch, record, sections));
     let compare = || -> (out: Result<(u64, bool, bool), u8>)
         ensures out == decoded,
     { decoded };
-    let checked = #[verus_spec(with Ghost(decoded))]
-        crate::anchor::readback(applied, applied, held_epoch, None, observed, compare);
+    let checked = crate::anchor::readback(applied, applied, held_epoch, None, observed, compare);
     assert((checked == Ok(Some(observed))) <==> (held_epoch == read_epoch && record && sections));
     let Ok(Some(digest)) = checked else {
         assert(checked == Ok(None));
         return;
     };
     assert(digest == observed);
-    let refused: Result<(u64, bool, bool), u8> = Err(1);
-    let again = #[verus_spec(with Ghost(refused))]
-        crate::anchor::readback(applied, position, held_epoch, Some(digest), later, unavailable);
+    let again = crate::anchor::readback(applied, position, held_epoch, Some(digest), later, unavailable);
     assert(again == if applied == position && observed@ == later@ { Ok(Some(later)) } else { Ok(None) });
 }
 
