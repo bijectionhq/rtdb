@@ -17,6 +17,11 @@ verus! {
     pub open spec fn cell_closed_by_horizon(lower: int, upper: int, system_to: int, horizon: int) -> bool {
         lower >= upper || (system_to < 9_223_372_036_854_775_807 && system_to <= horizon)
     }
+
+    // lean-link: compaction_step = RTDB.Repr.Merge.canReadCell
+    pub open spec fn visible_cell(lower: int, upper: int, start: int, end: int) -> bool {
+        lower < upper && start < end
+    }
 }
 
 /// Versions superseded exactly at the first readable instant still belong to the history.
@@ -29,7 +34,9 @@ pub(crate) fn last_prunable(first: Option<i64>) -> Option<i64> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == cell_closed_by_horizon(lower as int, upper as int, system_to as int, horizon as int),
+    ensures
+        out == cell_closed_by_horizon(lower as int, upper as int, system_to as int, horizon as int),
+        horizon < i64::MAX ==> out == !visible_cell(lower as int, upper as int, horizon as int, system_to as int),
 ))]
 pub fn system_cell_closed(lower: i64, upper: i64, system_to: i64, horizon: i64) -> bool {
     lower >= upper || (system_to < i64::MAX && system_to <= horizon)

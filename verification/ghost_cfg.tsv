@@ -6,5 +6,4 @@ rust/crates/effects/src/actor/contract.rs	every_run_keeps_the_invariant	unshippe
 rust/crates/effects/src/actor/exclusive.rs	every_turn_keeps_the_invariant	unshipped	3b09c1e0d5ed	A proof driver: it runs the shipped step for any schedule and is never called.
 rust/crates/maintenance/src/compact/decision_step.rs	advance	unshipped	6eb3cf5c68a2	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
 rust/crates/maintenance/src/compact/decision_step.rs	erase_masks	unshipped	66f9b284579b	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
-rust/crates/maintenance/src/compact/decision_step.rs	retains_cell	unshipped	c7a0e56aeef4	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
 rust/crates/storage-encoding/src/zone/yearly.rs	is_calm	unshipped	a350199e74fb	A reference decision: the test over every zone that ships runs this text, and its contract says that the premise of the zone laws holds then. No answer uses it.

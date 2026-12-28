@@ -57,11 +57,6 @@ verus! {
     pub open spec fn below_erase_position(position: nat, bound: nat) -> bool {
         position < bound
     }
-
-    // lean-link: compaction_step = RTDB.Repr.Merge.canReadCell
-    pub open spec fn visible_cell(lower: int, upper: int, start: int, end: int) -> bool {
-        lower < upper && start < end
-    }
 }
 
 #[cfg(any(test, verus_keep_ghost))]
@@ -109,14 +104,6 @@ pub fn erase_masks(event: (i64, u64), erase: (i64, u64), position: u64, bound: O
             Some(bound) => position < bound,
             None => true,
         }
-}
-
-#[cfg(any(test, verus_keep_ghost))]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == visible_cell(lower as int, upper as int, start as int, end as int),
-))]
-pub fn retains_cell(lower: i64, upper: i64, start: i64, end: i64) -> bool {
-    lower < upper && start < end
 }
 
 /// `prune_through` is a bound already authorized by the table floor and complete input coverage.

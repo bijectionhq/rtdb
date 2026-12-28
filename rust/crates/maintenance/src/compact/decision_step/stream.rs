@@ -5,7 +5,8 @@ use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
 use rtdb_storage_encoding::{time::{EventHeader, EventOp, EventPosition}, id::Iid, position::TxId};
 use rtdb_value::{time::Interval, timestamp::Timestamp};
 
-use super::{Disposition, KeyAdvance, advance, emission, erase_masks, retains_cell};
+use super::{Disposition, KeyAdvance, advance, emission, erase_masks};
+use crate::compact::horizon_step::system_cell_closed;
 
 const FIXTURE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -130,7 +131,7 @@ impl Row {
                 let mut coverage = 0;
                 let mut recency = None::<i64>;
                 for (lower, upper, system_to) in polygon.ranges() {
-                    if !retains_cell(lower.0, upper.0, self.floor.max(self.order.0), system_to.0) {
+                    if system_cell_closed(lower.0, upper.0, system_to.0, self.floor.max(self.order.0)) {
                         continue;
                     }
                     for point in 0..6 {

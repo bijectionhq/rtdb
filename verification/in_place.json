@@ -77044,7 +77044,6 @@
         "rtdb_maintenance::compact::decision_step::advance": "rust/crates/maintenance/src/compact/decision_step.rs",
         "rtdb_maintenance::compact::decision_step::emission": "rust/crates/maintenance/src/compact/decision_step.rs",
         "rtdb_maintenance::compact::decision_step::erase_masks": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "rtdb_maintenance::compact::decision_step::retains_cell": "rust/crates/maintenance/src/compact/decision_step.rs",
         "rtdb_maintenance::compact::fate_step::CellsSeen::current_until": "rust/crates/maintenance/src/compact/fate_step.rs",
         "rtdb_maintenance::compact::fate_step::CellsSeen::none": "rust/crates/maintenance/src/compact/fate_step.rs",
         "rtdb_maintenance::compact::fate_step::CellsSeen::with": "rust/crates/maintenance/src/compact/fate_step.rs",
@@ -77896,10 +77895,10 @@
           "replace": "pub(crate) fn staying(self) -> u64 { 0 }"
         },
         "retain_cell_at_floor": {
-          "function": "rtdb_maintenance::compact::decision_step::retains_cell",
-          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-          "find": "pub fn retains_cell(lower: i64, upper: i64, start: i64, end: i64) -> bool {\n    lower < upper && start < end",
-          "replace": "pub fn retains_cell(lower: i64, upper: i64, start: i64, end: i64) -> bool {\n    lower < upper && start <= end"
+          "function": "rtdb_maintenance::compact::horizon_step::system_cell_closed",
+          "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+          "find": "    lower >= upper || (system_to < i64::MAX && system_to <= horizon)",
+          "replace": "    lower >= upper || (system_to < i64::MAX && system_to < horizon)"
         },
         "return_first_coordinate": {
           "function": "rtdb_maintenance::merge::row_heap::take_minimum",

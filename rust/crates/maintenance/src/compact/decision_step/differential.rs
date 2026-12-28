@@ -1,4 +1,5 @@
-use super::{Disposition, Key, KeyAdvance, advance, emission, erase_masks, retains_cell};
+use super::{Disposition, Key, KeyAdvance, advance, emission, erase_masks};
+use crate::compact::horizon_step::system_cell_closed;
 
 const FIXTURE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -41,8 +42,8 @@ fn refinement_uses_the_same_ordinal_and_floor_endpoint_as_the_predicates() {
     assert!(erase_masks((32, 4), (32, 5), 7, Some(8)));
     assert!(!erase_masks((32, 5), (32, 5), 7, Some(8)));
     assert!(!erase_masks((32, 4), (32, 5), 8, Some(8)));
-    assert!(retains_cell(0, 10, 5, 6));
-    assert!(!retains_cell(0, 10, 5, 5));
+    assert!(!system_cell_closed(0, 10, 6, 5));
+    assert!(system_cell_closed(0, 10, 5, 5));
     assert_eq!(
         emission(true, 4, Some(4), false, Some(32)),
         Disposition::MarkerBelow

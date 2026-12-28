@@ -43,7 +43,6 @@
   "required_functions": {
     "proof::decision_step::advance": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::decision_step::erase_masks": "rust/crates/maintenance/src/compact/decision_step.rs",
-    "proof::decision_step::retains_cell": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::decision_step::emission": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::horizon_step::system_cell_closed": "rust/crates/maintenance/src/compact/horizon_step.rs",
     "proof::horizon_step::last_prunable": "rust/crates/maintenance/src/compact/horizon_step.rs",
@@ -578,15 +577,15 @@
       "defect": "A cell ending at the floor is retained as visible.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-          "find": "pub fn retains_cell(lower: i64, upper: i64, start: i64, end: i64) -> bool {\n    lower < upper && start < end",
-          "replace": "pub fn retains_cell(lower: i64, upper: i64, start: i64, end: i64) -> bool {\n    lower < upper && start <= end"
+          "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+          "find": "    lower >= upper || (system_to < i64::MAX && system_to <= horizon)",
+          "replace": "    lower >= upper || (system_to < i64::MAX && system_to < horizon)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-          "function": "retains_cell",
+          "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+          "function": "system_cell_closed",
           "category": "postcondition not satisfied"
         }
       ]
