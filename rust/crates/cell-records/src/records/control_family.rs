@@ -291,6 +291,7 @@ impl ControlFamily {
     /// derived from `scope` (`CellCreateOnly` or `PoolCreateOnly`).
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.class() == (if scope is Cell { GrantClass::CellCreateOnly } else { GrantClass::PoolCreateOnly }),
+        out.holder().word() == "rtdb-cell-records"@,
         out.discipline() == write_discipline, out.name() == family@, out.version() == format,
     ))]
     pub const fn create_only(
@@ -309,6 +310,7 @@ impl ControlFamily {
     /// Exhaustive declaration mapping every control family to its [`RegisterFamily`].
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         family_named(out.name()) == Some(self),
+        out.holder().word() == "rtdb-cell-records"@,
         out.class() == self.required_grant(),
         creates_only(out.class()) ==> out.discipline() is CreateOnly || out.discipline() is CreateThenDelete,
         out.version() > 0,

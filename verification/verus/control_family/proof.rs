@@ -18,7 +18,7 @@ pub mod register {
 
 verus! {
 
-// The owner that `records.rs` declares with a macro. No contract speaks of it.
+// Match the owner contract on register_owner!() in records.rs outside Cargo.
 pub exec const OWNER: family::Owner
     ensures OWNER.word() == "rtdb-cell-records"@
 {

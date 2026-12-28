@@ -19728,6 +19728,24 @@
           "find": "if birth_stands { GoneAnswer::UnderWay } else { GoneAnswer::Gone }",
           "replace": "GoneAnswer::Gone"
         },
+        "cell_records_owner_keeps_only_its_length": {
+          "function": "rtdb_cell_records::records::control_family::ControlFamily::create_only",
+          "file": "rust/crates/cell-records/src/records.rs",
+          "find": "ensures OWNER.word() == \"rtdb-cell-records\"@",
+          "replace": "ensures OWNER.word().len() == \"rtdb-cell-records\"@.len()"
+        },
+        "cell_records_created_family_uses_name_as_owner": {
+          "function": "rtdb_cell_records::records::control_family::ControlFamily::create_only",
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "RegisterFamily::new(grant_class, write_discipline, OWNER, family, format)",
+          "replace": "RegisterFamily::new(grant_class, write_discipline, rtdb_register_schema::register::Owner::__from_macro_segment(family), family, format)"
+        },
+        "cell_records_authority_cut_changes_owner": {
+          "function": "rtdb_cell_records::records::control_family::ControlFamily::declaration",
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "OWNER, \"authority-cut\", 1,",
+          "replace": "rtdb_register_schema::register::Owner::__from_macro_segment(\"rtdb-cell-registers\"), \"authority-cut\", 1,"
+        },
         "cell_records_pool_grant_uses_cell_scope": {
           "function": "rtdb_cell_records::records::control_family::ControlFamily::create_only",
           "file": "rust/crates/cell-records/src/records/control_family.rs",

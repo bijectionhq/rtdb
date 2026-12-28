@@ -1,12 +1,14 @@
 //! Each register family owns one declaration and uses that declaration for all keys.
 use rtdb_register_schema::register::{Owner, RegisterKey, RegisterPrefix};
 use rtdb_value::error::Result;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_family;
 pub use control_family::{ControlFamily, CreateOnlyScope, MembershipHistory};
 
-#[cfg_attr(verus_keep_ghost, verifier::verify, verifier::exec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures OWNER.word() == "rtdb-cell-records"@))]
 const OWNER: Owner = rtdb_register_schema::register_owner!();
 
 impl ControlFamily {
