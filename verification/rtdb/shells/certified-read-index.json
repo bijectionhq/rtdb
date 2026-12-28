@@ -121,7 +121,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the reader of a suspended database admits its caller and reads the confirmed head": "let \\(db_id, access\\) = reads\\.admit\\(name, principal\\.tenant_member\\(\\), principal\\.capability\\(\\)\\)\\.await\\?;\\s*let qos_lease = self\\.qos\\.admit_request\\(db_id\\)\\?;\\s*let feed_key = reads\\.feed_key\\(db_id\\)\\.await\\?;\\s*let \\(handle, head\\) = reads\\.suspended_read\\(db_id\\)\\.await\\?;"
+        "the reader of a suspended database admits its caller and reads the confirmed head": "let \\(db_id, access\\) = reads\\.admit\\(name, principal\\.tenant_member\\(\\), principal\\.role_session\\(\\)\\)\\.await\\?;\\s*let qos_lease = self\\.qos\\.admit_request\\(db_id\\)\\?;\\s*let feed_key = reads\\.feed_key\\(db_id\\)\\.await\\?;\\s*let \\(handle, head\\) = reads\\.suspended_read\\(db_id\\)\\.await\\?;"
       }
     },
     {

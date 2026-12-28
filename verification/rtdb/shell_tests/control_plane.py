@@ -216,7 +216,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a binding another incarnation made is unknown before its database is compared or its receipt read",
              "if birth.namespace() != namespace { return Err(unknown()); }", ""),
             ("a binding another incarnation made is unknown before its database is compared or its receipt read",
-             "if let Some(birth) = &birth { require_incarnation(birth, principal.receipt_namespace().into_bytes())?; }", ""),
+             "if let Some(birth) = &birth { require_incarnation(birth, principal.receipt_owner().into_bytes())?; }", ""),
             ("while Control does not answer, only a receipt that the named database decided itself answers a key",
              "KeyOrigin::Unanswered => recorded.await.map(Some).map_err(|error| WriteEnd::behind(unanswered(&error))),", "KeyOrigin::Unanswered => Ok(None),"),
             ("while Control does not answer, only a receipt that the named database decided itself answers a key",
