@@ -95833,7 +95833,9 @@
       "required": {
         "rtdb_s3::open::open_w47_step::abort_days": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::abort_seconds": "rust/crates/s3/src/open/open_w47_step.rs",
+        "rtdb_s3::open::open_w47_step::check_location": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::is_null_version": "rust/crates/s3/src/open/open_w47_step.rs",
+        "rtdb_s3::open::open_w47_step::lock_policy": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::path_style": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::strong_etag": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::tag_byte": "rust/crates/s3/src/open/open_w47_step.rs",
@@ -95858,8 +95860,8 @@
         "w47-a04-open-abort-seconds": {
           "function": "rtdb_s3::open::open_w47_step::abort_seconds",
           "file": "rust/crates/s3/src/open/open_w47_step.rs",
-          "find": "    days as u64 * 86_400",
-          "replace": "    days as u64 * 3_600"
+          "find": "    Some(days as u64 * 86_400)",
+          "replace": "    Some(days as u64 * 3_600)"
         },
         "w47-a04-open-is-null-version": {
           "function": "rtdb_s3::open::open_w47_step::is_null_version",
@@ -95902,6 +95904,18 @@
           "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
           "find": "matches!(status, Some(404)) && no_such_key",
           "replace": "matches!(status, Some(404) | Some(503)) && no_such_key"
+        },
+        "s3-check-location": {
+          "function": "rtdb_s3::open::open_w47_step::check_location",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "    if empty_bucket {",
+          "replace": "    if empty_bucket && empty_region {"
+        },
+        "s3-lock-policy": {
+          "function": "rtdb_s3::open::open_w47_step::lock_policy",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "Some(true) => LockPolicy::Refuse,",
+          "replace": "Some(true) => LockPolicy::Disabled,"
         }
       }
     },

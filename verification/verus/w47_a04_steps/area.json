@@ -1,5 +1,5 @@
 {
-  "summary": "S3 endpoint handling, the maximum enabled multipart lifetime, single strong ETags and null version detection.",
+  "summary": "S3 location, endpoint and object lock admission, positive multipart expiry, single strong ETags and null version detection.",
   "caller_sources": [
     "rust/crates/s3/src/open.rs"
   ],
@@ -13,7 +13,9 @@
   "required_functions": {
     "proof::open_w47_step::abort_days": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::abort_seconds": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::open_w47_step::check_location": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::is_null_version": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::open_w47_step::lock_policy": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::path_style": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::strong_etag": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::tag_byte": "rust/crates/s3/src/open/open_w47_step.rs",
@@ -45,8 +47,8 @@
       "mutate": [
         {
           "file": "rust/crates/s3/src/open/open_w47_step.rs",
-          "find": "    days as u64 * 86_400",
-          "replace": "    days as u64 * 3_600"
+          "find": "    Some(days as u64 * 86_400)",
+          "replace": "    Some(days as u64 * 3_600)"
         }
       ],
       "expect": [
@@ -138,6 +140,40 @@
         {
           "file": "rust/crates/s3/src/open/open_w47_step.rs",
           "function": "valid_endpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "s3-check-location": {
+      "defect": "Admits an empty bucket when a region was supplied.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "    if empty_bucket {",
+          "replace": "    if empty_bucket && empty_region {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "check_location",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "s3-lock-policy": {
+      "defect": "Admits a bucket with physical retention enabled.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "Some(true) => LockPolicy::Refuse,",
+          "replace": "Some(true) => LockPolicy::Disabled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "lock_policy",
           "category": "postcondition not satisfied"
         }
       ]

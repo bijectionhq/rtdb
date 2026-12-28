@@ -1,10 +1,51 @@
-//! Admission of an S3 endpoint, upload lifetime, conditional write tag and retirement selector.
+//! S3 mount admission, upload lifetime, conditional write tag and retirement selector.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+pub(super) enum Missing {
+    Bucket,
+    Region,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> !empty_bucket && !empty_region,
+        out == Err(Missing::Bucket) <==> empty_bucket,
+        out == Err(Missing::Region) <==> !empty_bucket && empty_region,
+))]
+pub(super) fn check_location(empty_bucket: bool, empty_region: bool) -> Result<(), Missing> {
+    if empty_bucket {
+        Err(Missing::Bucket)
+    } else if empty_region {
+        Err(Missing::Region)
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) enum LockPolicy {
+    NotConfigured,
+    Disabled,
+    Refuse,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is NotConfigured <==> enabled is None,
+        out is Disabled <==> enabled == Some(false),
+        out is Refuse <==> enabled == Some(true),
+))]
+pub(super) fn lock_policy(enabled: Option<bool>) -> LockPolicy {
+    match enabled {
+        None => LockPolicy::NotConfigured,
+        Some(false) => LockPolicy::Disabled,
+        Some(true) => LockPolicy::Refuse,
+    }
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -71,11 +112,13 @@ pub(super) fn abort_days(held: i32, enabled: bool, days: Option<i32>) -> i32 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires days > 0,
-    ensures out as int == seconds(days), out > 0,
+    ensures
+        out is Some <==> days > 0,
+        out matches Some(age) ==> age as int == seconds(days) && age > 0,
 ))]
-pub(super) fn abort_seconds(days: i32) -> u64 {
-    days as u64 * 86_400
+pub(super) fn abort_seconds(days: i32) -> Option<u64> {
+    if days <= 0 { return None; }
+    Some(days as u64 * 86_400)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

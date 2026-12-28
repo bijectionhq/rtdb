@@ -71,15 +71,13 @@ async fn probe_lifecycle(client: &Client, bucket: &str) -> Result<StageExpiry> {
         let days = rule.abort_incomplete_multipart_upload().and_then(|abort| abort.days_after_initiation());
         step::abort_days(held, rule.status() == &ExpirationStatus::Enabled, days)
     });
-    if max_abort_days == 0 {
-        return Err(Error::probe_refused(
-            "s3",
-            format!("bucket {bucket} has no enabled AbortIncompleteMultipartUpload lifecycle rule"),
-        ));
-    }
+    let seconds = step::abort_seconds(max_abort_days).ok_or_else(|| Error::probe_refused(
+        "s3",
+        format!("bucket {bucket} has no enabled AbortIncompleteMultipartUpload lifecycle rule"),
+    ))?;
     Ok(StageExpiry {
         observed: format!("s3:abort-incomplete-multipart:{max_abort_days}d"),
-        max_age: Duration::from_secs(step::abort_seconds(max_abort_days)),
+        max_age: Duration::from_secs(seconds),
     })
 }
 
@@ -106,12 +104,12 @@ async fn probe_bucket(client: Client, objects: Arc<S3Objects>) -> Result<(Versio
         .map_err(|e| Error::probe_refused("s3", format!("GetBucketVersioning failed: {e:?}")))?;
     let lock = objects.object_lock_configuration().await
         .map_err(|e| Error::probe_refused("s3", format!("GetObjectLockConfiguration failed: {e:?}")))?;
-    let observed = match lock {
-        None => "s3:object-lock:not-configured",
-        Some(config) if config.object_lock_enabled().is_some() => {
+    let observed = match step::lock_policy(lock.map(|config| config.object_lock_enabled().is_some())) {
+        step::LockPolicy::NotConfigured => "s3:object-lock:not-configured",
+        step::LockPolicy::Disabled => "s3:object-lock:disabled",
+        step::LockPolicy::Refuse => {
             return Err(Error::probe_refused("s3", "Bucket requires physical retention operations"));
         }
-        Some(_) => "s3:object-lock:disabled",
     };
     Ok((versioning, observed.into(), probe_lifecycle(&client, objects.name()).await?))
 }
@@ -120,9 +118,11 @@ pub async fn probe(
     config: &S3Config, scope: &AwsScope, io: Arc<IoRegion>,
     entropy: Arc<dyn bijection_effects::Entropy>,
 ) -> Result<Arc<Provider>> {
-    if config.bucket.is_empty() { return Err(Error::probe_refused("s3", "Empty bucket")); }
     let region = scope.region();
-    if region.is_empty() { return Err(Error::probe_refused("s3", "Explicit region required")); }
+    step::check_location(config.bucket.is_empty(), region.is_empty()).map_err(|missing| match missing {
+        step::Missing::Bucket => Error::probe_refused("s3", "Empty bucket"),
+        step::Missing::Region => Error::probe_refused("s3", "Explicit region required"),
+    })?;
     let endpoint = config.endpoint.as_deref().map(parse_endpoint).transpose()?;
     let prefix = StorageRoot::root().object_prefix(config.prefix.as_deref())?;
     let namespace = NamespaceId::from_probe(format!("s3:{}:{region}:{}", endpoint.as_ref().map_or("aws", Url::as_str), config.bucket));
@@ -151,6 +151,21 @@ fn conditional_etag(tag: &Tag) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn location_reports_the_bucket_before_the_region() {
+        assert!(matches!(step::check_location(true, true), Err(step::Missing::Bucket)));
+        assert!(matches!(step::check_location(true, false), Err(step::Missing::Bucket)));
+        assert!(matches!(step::check_location(false, true), Err(step::Missing::Region)));
+        assert!(step::check_location(false, false).is_ok());
+    }
+
+    #[test]
+    fn only_enabled_object_lock_requires_physical_retention() {
+        assert!(matches!(step::lock_policy(None), step::LockPolicy::NotConfigured));
+        assert!(matches!(step::lock_policy(Some(false)), step::LockPolicy::Disabled));
+        assert!(matches!(step::lock_policy(Some(true)), step::LockPolicy::Refuse));
+    }
 
     #[test]
     fn retirement_refuses_only_the_exact_null_selector() {
@@ -189,7 +204,9 @@ mod tests {
         let rules = [(true, None), (false, Some(99)), (true, Some(-1)), (true, Some(0))];
         let empty = rules.into_iter().fold(0, |held, (enabled, days)| step::abort_days(held, enabled, days));
         assert_eq!(empty, 0);
+        assert_eq!(step::abort_seconds(empty), None);
+        assert_eq!(step::abort_seconds(-1), None);
         let days = [2, 7, 3].into_iter().fold(empty, |held, n| step::abort_days(held, true, Some(n)));
-        assert_eq!(step::abort_seconds(days), 604_800);
+        assert_eq!(step::abort_seconds(days), Some(604_800));
     }
 }
