@@ -125,6 +125,15 @@ pub struct RegisterFamily {
     pub(super) format: u32,
 }
 
+/// The physical, unqualified register namespace before choosing a scope name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum RegisterNamespace {
+    Scope(ScopeKind),
+    Class(GrantClass),
+    Family(RegisterFamily),
+}
+
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
 verus! {
 
@@ -224,4 +233,47 @@ impl RegisterFamily {
     pub const fn family(self) -> &'static str { self.family }
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out == self.version()))]
     pub const fn format(self) -> u32 { self.format }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+impl RegisterNamespace {
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures match self {
+        RegisterNamespace::Scope(kind) => out == kind,
+        RegisterNamespace::Class(class) => (out is Domain) == (class is DomainMutable) && (out is Pool) == pool_scoped(class),
+        RegisterNamespace::Family(family) =>
+            (out is Domain) == (family.class() is DomainMutable) && (out is Pool) == pool_scoped(family.class()),
+    }))]
+    pub const fn scope_kind(self) -> ScopeKind {
+        match self {
+            Self::Scope(kind) => kind,
+            Self::Class(class) => class.scope_kind(),
+            Self::Family(family) => family.scope_kind(),
+        }
+    }
+
+    /// The one grant class of the namespace, unless it spans every class of its scope.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures match self {
+        RegisterNamespace::Scope(_) => out is None,
+        RegisterNamespace::Class(class) => out == Some(class),
+        RegisterNamespace::Family(family) => out == Some(family.class()),
+    }))]
+    pub const fn grant_class(self) -> Option<GrantClass> {
+        match self {
+            Self::Scope(_) => None,
+            Self::Class(class) => Some(class),
+            Self::Family(family) => Some(family.grant_class()),
+        }
+    }
+
+    /// The one family of the namespace, unless it spans several.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures match self {
+        RegisterNamespace::Family(family) => out == Some(family),
+        _ => out is None,
+    }))]
+    pub const fn family(self) -> Option<RegisterFamily> {
+        match self {
+            Self::Family(family) => Some(family),
+            Self::Scope(_) | Self::Class(_) => None,
+        }
+    }
 }

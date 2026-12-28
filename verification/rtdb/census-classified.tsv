@@ -28801,17 +28801,9 @@ rust/crates/recovery-proof/src/verified.rs	uncovered	shell	constructs Incomplete
 rust/crates/recovery-proof/src/verified.rs	verify_cell_cut	shell	Binds the witness and contiguous suffix to the certificate before judging every bucket in manifest order.
 rust/crates/recovery-proof/src/verified.rs	verify_fenced_database_cut	shell	Checks the requested publication with manifest_selected before asking the writer fence and the verified cut for their proofs.
 rust/crates/recovery-proof/src/verified.rs	verify_latest_cell_cut	shell	Wraps verify_cell_cut only when manifest_selected confirms its digest against the witness.
-rust/crates/register-schema/src/register.rs	base	shell	validates scope, owner and family through check_component and formats the namespace path within check_key_bounds
-rust/crates/register-schema/src/register.rs	check_component	shell	turns the valid_component verdict into a key anomaly
-rust/crates/register-schema/src/register.rs	check_key_bounds	shell	turns the verified key_step::fits verdict into a key anomaly
-rust/crates/register-schema/src/register.rs	invalid_key	shell	constructs the KEY anomaly
-rust/crates/register-schema/src/register.rs	key	shell	appends checked suffix segments to the family base and checks the bound of the whole key
-rust/crates/register-schema/src/register.rs	names	shell	verified key_step::scope_end finds the scope and valid_component checks it
-rust/crates/register-schema/src/register.rs	parse	shell	accepts a provider key once check_key_bounds, RegisterFamily::names and valid_component agree
-rust/crates/register-schema/src/register.rs	path_parts	shell	formats the literal text before and after the scope from the namespace arms
-rust/crates/register-schema/src/register.rs	prefix	shell	appends checked suffix segments and the closing slash to the family base and checks the bound
-rust/crates/register-schema/src/register.rs	scope_kind	shell	projects the scope kind of each namespace arm
-rust/crates/register-schema/src/register.rs	valid_component	shell	joins the verified object path check with verified key_step::is_plain
+rust/crates/register-schema/src/register.rs	as_str	shell	lends the text of a scope name that scope_component! declares
+rust/crates/register-schema/src/register.rs	fmt	shell	writes the text of a scope name that scope_component! declares, or the simple hex of a database id
+rust/crates/register-schema/src/register.rs	new	shell	wraps the given text as a scope name that scope_component! declares
 rust/crates/resolve/src/lower.rs	catalog_effects	shell	merges tables and index edits in the order of lower_step::created_before
 rust/crates/resolve/src/lower.rs	declared_schema	shell	strips the null leg of the declared type of _id
 rust/crates/resolve/src/lower.rs	index_edit	shell	translates one index edit to its declaration and refuses an ordered index without a column
@@ -32282,7 +32274,6 @@ rust/crates/store/src/register.rs	__from_macro_family	shell	compile-time macro g
 rust/crates/store/src/register.rs	advance	shell	validates prefix key and forwards ListingWalk::advance
 rust/crates/store/src/register.rs	after	shell	repeats the entropy draw while answer_step::same_write_id identifies the predecessor
 rust/crates/store/src/register.rs	applied	shell	projects Applied tag from CasOutcome
-rust/crates/store/src/register.rs	as_str	shell	macro-generated string slice accessor on scope component newtype
 rust/crates/store/src/register.rs	cas	shell	checks family/replace discipline and dispatches create or replace
 rust/crates/store/src/register.rs	check_continuation	shell	delegates cursor progress check to verified key_step::continuation_advances
 rust/crates/store/src/register.rs	check_family	shell	verifies handle RegisterFamily matches key family

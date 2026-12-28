@@ -1,6 +1,7 @@
 {
   "summary": "What the register families of the control plane declare. No two families share a name, a family whose grant only creates never replaces a record, and each grant class and scope has a key segment of its own, so an access policy over one covers no other.",
   "caller_sources": [
+    "rust/crates/register-schema/src/register.rs",
     "rust/crates/cell-registers/src/records.rs",
     "rust/crates/store/src/register.rs",
     "rust/crates/iam/src/register_access.rs"
@@ -21,6 +22,9 @@
     "proof::family::RegisterFamily::owner": "rust/crates/register-schema/src/register/family.rs",
     "proof::family::RegisterFamily::family": "rust/crates/register-schema/src/register/family.rs",
     "proof::family::RegisterFamily::format": "rust/crates/register-schema/src/register/family.rs",
+    "proof::family::RegisterNamespace::scope_kind": "rust/crates/register-schema/src/register/family.rs",
+    "proof::family::RegisterNamespace::grant_class": "rust/crates/register-schema/src/register/family.rs",
+    "proof::family::RegisterNamespace::family": "rust/crates/register-schema/src/register/family.rs",
     "proof::control_family::ControlFamily::create_only": "rust/crates/cell-records/src/records/control_family.rs",
     "proof::control_family::ControlFamily::declaration": "rust/crates/cell-records/src/records/control_family.rs",
     "proof::laws::two_families_have_two_names": "verification/verus/control_family/laws.rs",
@@ -317,6 +321,57 @@
         {
           "file": "rust/crates/register-schema/src/register/family.rs",
           "function": "as_str",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_class_namespace_is_cell_scoped": {
+      "defect": "A policy over the records of a pool stands under a cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "Self::Class(class) => class.scope_kind(),",
+          "replace": "Self::Class(_) => ScopeKind::Cell,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "function": "scope_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_namespace_spans_every_class": {
+      "defect": "The keys of a family leave out its grant class.",
+      "mutate": [
+        {
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "Self::Family(family) => Some(family.grant_class()),",
+          "replace": "Self::Family(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "function": "grant_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_namespace_names_no_family": {
+      "defect": "The keys of a family leave out its owner and its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "            Self::Family(family) => Some(family),\n            Self::Scope(_) | Self::Class(_) => None,\n",
+          "replace": "            Self::Family(_) | Self::Scope(_) | Self::Class(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "function": "family",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,6 +1,7 @@
 {
-  "summary": "Which bytes a word of a register key may have, how long a key may be, and in which family it lies. No key lies in two families of one scope kind, so a record is deleted only under the family that owns it. Premise: RemovableFamily::removable_key gives the parts that RegisterNamespace::path_parts writes.",
+  "summary": "Which bytes a word of a register key may have, how long a key may be, and in which family it lies. No key lies in two families of one scope kind, so a record is deleted only under the family that owns it. Each word of a key is a component of an object path. Premise: RegisterFamily::names gives the parts that RegisterNamespace::path_parts writes.",
   "caller_sources": [
+    "rust/crates/register-schema/src/register.rs",
     "rust/crates/store/src/register.rs"
   ],
   "flags": [
@@ -12,9 +13,13 @@
   ],
   "required_functions": {
     "proof::key_step::is_plain": "rust/crates/register-schema/src/register/key_step.rs",
+    "proof::key_step::is_component": "rust/crates/register-schema/src/register/key_step.rs",
+    "proof::key_step::is_address": "rust/crates/register-schema/src/register/key_step.rs",
+    "proof::key_step::admitted": "rust/crates/register-schema/src/register/key_step.rs",
     "proof::key_step::fits": "rust/crates/register-schema/src/register/key_step.rs",
     "proof::key_step::has_at": "rust/crates/register-schema/src/register/key_step.rs",
     "proof::key_step::scope_end": "rust/crates/register-schema/src/register/key_step.rs",
+    "proof::key_step::lies_in_family": "rust/crates/register-schema/src/register/key_step.rs",
     "proof::key_step::same_bytes": "rust/crates/register-schema/src/register/key_step.rs",
     "proof::key_step::continuation_advances": "rust/crates/register-schema/src/register/key_step.rs",
     "proof::key_step::has_proper_prefix": "rust/crates/register-schema/src/register/key_step.rs",
@@ -23,7 +28,11 @@
     "proof::laws::a_key_has_one_family": "verification/verus/register_key/laws.rs",
     "proof::laws::a_key_of_another_family_is_refused": "verification/verus/register_key/laws.rs",
     "proof::laws::a_word_cannot_reach_another_family": "verification/verus/register_key/laws.rs",
-    "proof::laws::key_guards_enforce_progress_and_root_boundaries": "verification/verus/register_key/laws.rs"
+    "proof::laws::key_guards_enforce_progress_and_root_boundaries": "verification/verus/register_key/laws.rs",
+    "proof::laws::a_component_is_a_component_of_an_object_path": "verification/verus/register_key/laws.rs",
+    "proof::laws::each_word_of_an_address_is_a_component": "verification/verus/register_key/laws.rs",
+    "proof::laws::a_key_with_an_empty_scope_has_no_family": "verification/verus/register_key/laws.rs",
+    "proof::laws::an_admitted_key_passed_its_check": "verification/verus/register_key/laws.rs"
   },
   "controls": {
     "a_word_holds_a_slash": {
@@ -209,6 +218,74 @@
         {
           "file": "rust/crates/register-schema/src/register/key_step.rs",
           "function": "is_reserved_rtdb_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_component_begins_with_a_dot": {
+      "defect": "A word that begins with a dot, a control file of a provider, stands in a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "raw.len() > 0 && raw[0] != b'.' && is_plain(raw)",
+          "replace": "raw.len() > 0 && is_plain(raw)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "function": "is_component",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_address_has_an_empty_word": {
+      "defect": "A key with two slashes in a row is taken for an address.",
+      "mutate": [
+        {
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "raw[i - 1] == b'/') && matches!(byte, b'.' | b'/'))",
+          "replace": "raw[i - 1] == b'/') && matches!(byte, b'.'))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "function": "is_address",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_failed_check_is_admitted": {
+      "defect": "A key goes on although its check failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "if stands { Some(()) } else { None }",
+          "replace": "Some(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scope_is_not_checked": {
+      "defect": "A key without a scope is taken for a key of the family.",
+      "mutate": [
+        {
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "            is_component(scope)\n",
+          "replace": "            true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "function": "lies_in_family",
           "category": "postcondition not satisfied"
         }
       ]

@@ -25,6 +25,23 @@ pub open spec fn plain(raw: Seq<u8>) -> bool {
     forall|i: int| 0 <= i < raw.len() ==> word_byte(#[trigger] raw[i])
 }
 
+/// What may stand between two slashes of a key: a plain word that is not empty and does not begin with a dot.
+pub open spec fn component(raw: Seq<u8>) -> bool {
+    raw.len() > 0 && raw[0] != 46 && plain(raw)
+}
+
+/// The byte at `i` is a slash or a byte of a word, and at the start of a word it is neither a slash nor a dot.
+pub open spec fn address_byte(raw: Seq<u8>, i: int) -> bool {
+    &&& word_byte(raw[i]) || raw[i] == 47
+    &&& (i == 0 || raw[i - 1] == 47) ==> raw[i] != 47 && raw[i] != 46
+}
+
+/// Each word of `raw` between the slashes is a [`component`].
+pub open spec fn address(raw: Seq<u8>) -> bool {
+    &&& raw.len() > 0 && raw.last() != 47
+    &&& forall|i: int| 0 <= i < raw.len() ==> #[trigger] address_byte(raw, i)
+}
+
 /// `part` stands in `raw` from `at` on.
 pub open spec fn stands_at(raw: Seq<u8>, at: int, part: Seq<u8>) -> bool {
     &&& 0 <= at && at + part.len() <= raw.len()
@@ -38,6 +55,11 @@ pub open spec fn lies_in(key: Seq<u8>, before: Seq<u8>, end: int, after: Seq<u8>
     &&& forall|i: int| before.len() <= i < end ==> #[trigger] key[i] != 47
     &&& stands_at(key, end, after)
     &&& end + after.len() == key.len() || key[end + after.len()] == 47
+}
+
+/// `key` lies in the family that writes `before` and `after` around the scope, and its scope is a [`component`].
+pub open spec fn names_scope(key: Seq<u8>, before: Seq<u8>, after: Seq<u8>) -> bool {
+    exists|end: int| #[trigger] lies_in(key, before, end, after) && component(key.subrange(before.len() as int, end))
 }
 
 }
@@ -59,6 +81,43 @@ pub(super) fn is_plain(raw: &[u8]) -> bool {
     }
     true
 }
+
+/// Whether `raw` may stand between two slashes of a key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == component(raw@)))]
+#[allow(clippy::indexing_slicing, clippy::len_zero, reason = "The length is checked before the first byte is read.")]
+pub(super) fn is_component(raw: &[u8]) -> bool { raw.len() > 0 && raw[0] != b'.' && is_plain(raw) }
+
+/// Whether each word of `raw` between the slashes is a component.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == address(raw@)))]
+#[allow(clippy::indexing_slicing, clippy::len_zero, reason = "The loop stays below the length, which is not zero.")]
+pub(super) fn is_address(raw: &[u8]) -> bool {
+    if raw.len() == 0 || raw[raw.len() - 1] == b'/' { return false; }
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= raw@.len(),
+            forall|k: int| 0 <= k < i ==> #[trigger] address_byte(raw@, k),
+        decreases raw@.len() - i,
+    ))]
+    while i < raw.len() {
+        let byte = raw[i];
+        if !matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'_' | b'-' | b'/')
+            || ((i == 0 || raw[i - 1] == b'/') && matches!(byte, b'.' | b'/'))
+        {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!address_byte(raw@, i as int)); }
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(address_byte(raw@, i as int)); }
+        i += 1;
+    }
+    true
+}
+
+/// Success where a check of a key `stands`, and nothing to go on with where it does not.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Some <==> stands))]
+pub(super) fn admitted(stands: bool) -> Option<()> { if stands { Some(()) } else { None } }
 
 /// Whether a key of `length` bytes fits every store.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (0 < length <= 1024)))]
@@ -119,6 +178,28 @@ pub(super) fn scope_end(key: &[u8], before: &[u8], after: &[u8]) -> Option<usize
     if end == key.len() || !has_at(key, end, after) { return None; }
     let rest = end + after.len();
     if rest == key.len() || key[rest] == b'/' { Some(end) } else { None }
+}
+
+/// Whether `key` lies in the family that writes `before` in front of the scope and `after` behind it, with a scope that is a
+/// component. `after` begins with a slash.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == names_scope(key@, before@, after@)))]
+#[allow(clippy::indexing_slicing, reason = "The scope ends behind `before` and within the key.")]
+pub(super) fn lies_in_family(key: &[u8], before: &[u8], after: &[u8]) -> bool {
+    match scope_end(key, before, after) {
+        Some(end) => {
+            let scope = &key[before.len()..end];
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(scope@ =~= key@.subrange(before@.len() as int, end as int));
+                assert forall|other: int| #[trigger] lies_in(key@, before@, other, after@) implies other == end by {
+                    if other < end { assert(key@[other] != 47); }
+                    if end < other { assert(key@[end as int] != 47); }
+                }
+            }
+            is_component(scope)
+        }
+        None => false,
+    }
 }
 
 /// Whether two byte slices are equal.
@@ -212,5 +293,28 @@ mod tests {
         assert!(is_plain(b"Az09._-") && is_plain(b""));
         for word in ["a/b", "a b", "a%", "\u{e9}"] { assert!(!is_plain(word.as_bytes()), "{word}"); }
         assert!(fits(1) && fits(1024) && !fits(0) && !fits(1025));
+        assert_eq!((admitted(true), admitted(false)), (Some(()), None));
+    }
+
+    #[test]
+    fn a_component_is_a_plain_word_without_a_leading_dot() {
+        for word in ["a", "Az09._-", "-", "a."] { assert!(is_component(word.as_bytes()), "{word}"); }
+        for word in ["", ".", "..", ".a", "a/b", "a b", "a:b"] { assert!(!is_component(word.as_bytes()), "{word}"); }
+    }
+
+    #[test]
+    fn each_word_of_an_address_is_a_component() {
+        for raw in ["", "/", "a", "a/b", "a/b.c/-", "/a", "a/", "a//b", "a/.b", ".a/b", "a/b c", "a/b:c", "a/.."] {
+            assert_eq!(is_address(raw.as_bytes()), raw.split('/').all(|word| is_component(word.as_bytes())), "{raw}");
+        }
+    }
+
+    #[test]
+    fn a_family_names_only_keys_whose_scope_is_a_component() {
+        let names = |key: &str| lies_in_family(key.as_bytes(), b"rtdb/pool/", b"/self/doc/slot");
+        assert!(names("rtdb/pool/p/self/doc/slot") && names("rtdb/pool/p.1/self/doc/slot/a"));
+        for key in ["rtdb/pool//self/doc/slot", "rtdb/pool/.p/self/doc/slot", "rtdb/pool/p q/self/doc/slot", "rtdb/pool/p/self/doc/slots"] {
+            assert!(!names(key), "{key}");
+        }
     }
 }

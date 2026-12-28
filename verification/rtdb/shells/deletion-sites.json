@@ -78,7 +78,7 @@
         "rust/crates/register-schema/src/register.rs"
       ],
       "require": {
-        "the family of a removable key validates the scope between its own path parts": "pub fn names\\(self, key: &str\\) -> bool \\{\\s*let \\(before_scope, after_scope\\) = RegisterNamespace::Family\\(self\\)\\.path_parts\\(\\);\\s*key_step::scope_end\\(key\\.as_bytes\\(\\), before_scope\\.as_bytes\\(\\), after_scope\\.as_bytes\\(\\)\\)\\s*\\.and_then\\(\\|end\\| key\\.get\\(before_scope\\.len\\(\\)\\.\\.end\\)\\)\\.is_some_and\\(valid_component\\)\\s*\\}"
+        "the family of a removable key validates the scope between its own path parts": "pub fn names\\(self, key: &str\\) -> bool \\{\\s*let \\(before_scope, after_scope\\) = RegisterNamespace::Family\\(self\\)\\.path_parts\\(\\);\\s*key_step::lies_in_family\\(key\\.as_bytes\\(\\), before_scope\\.as_bytes\\(\\), after_scope\\.as_bytes\\(\\)\\)\\s*\\}"
       }
     },
     {

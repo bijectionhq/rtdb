@@ -102704,14 +102704,21 @@
         "rtdb_register_schema::register::family::RegisterFamily::owner": "rust/crates/register-schema/src/register/family.rs",
         "rtdb_register_schema::register::family::RegisterFamily::scope_kind": "rust/crates/register-schema/src/register/family.rs",
         "rtdb_register_schema::register::family::RegisterFamily::write_discipline": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_register_schema::register::family::RegisterNamespace::family": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_register_schema::register::family::RegisterNamespace::grant_class": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_register_schema::register::family::RegisterNamespace::scope_kind": "rust/crates/register-schema/src/register/family.rs",
         "rtdb_register_schema::register::family::ScopeKind::as_str": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_register_schema::register::key_step::admitted": "rust/crates/register-schema/src/register/key_step.rs",
         "rtdb_register_schema::register::key_step::continuation_advances": "rust/crates/register-schema/src/register/key_step.rs",
         "rtdb_register_schema::register::key_step::fits": "rust/crates/register-schema/src/register/key_step.rs",
         "rtdb_register_schema::register::key_step::has_at": "rust/crates/register-schema/src/register/key_step.rs",
         "rtdb_register_schema::register::key_step::has_proper_prefix": "rust/crates/register-schema/src/register/key_step.rs",
         "rtdb_register_schema::register::key_step::has_trailing_slash": "rust/crates/register-schema/src/register/key_step.rs",
+        "rtdb_register_schema::register::key_step::is_address": "rust/crates/register-schema/src/register/key_step.rs",
+        "rtdb_register_schema::register::key_step::is_component": "rust/crates/register-schema/src/register/key_step.rs",
         "rtdb_register_schema::register::key_step::is_plain": "rust/crates/register-schema/src/register/key_step.rs",
         "rtdb_register_schema::register::key_step::is_reserved_rtdb_root": "rust/crates/register-schema/src/register/key_step.rs",
+        "rtdb_register_schema::register::key_step::lies_in_family": "rust/crates/register-schema/src/register/key_step.rs",
         "rtdb_register_schema::register::key_step::same_bytes": "rust/crates/register-schema/src/register/key_step.rs",
         "rtdb_register_schema::register::key_step::scope_end": "rust/crates/register-schema/src/register/key_step.rs",
         "rtdb_register_schema::register::write_discipline::WriteDiscipline::allows_delete": "rust/crates/register-schema/src/register/write_discipline.rs",
@@ -102861,6 +102868,55 @@
           "find": "key[rest] == b'/' { Some(end) } else { None }",
           "replace": "key[rest] == b'/' { None } else { Some(end) }",
           "defect": "Finds the scope only where the key goes on otherwise."
+        },
+        "a_component_begins_with_a_dot": {
+          "function": "rtdb_register_schema::register::key_step::is_component",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "raw.len() > 0 && raw[0] != b'.' && is_plain(raw)",
+          "replace": "raw.len() > 0 && is_plain(raw)",
+          "defect": "A word that begins with a dot, a control file of a provider, stands in a key."
+        },
+        "an_address_has_an_empty_word": {
+          "function": "rtdb_register_schema::register::key_step::is_address",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "raw[i - 1] == b'/') && matches!(byte, b'.' | b'/'))",
+          "replace": "raw[i - 1] == b'/') && matches!(byte, b'.'))",
+          "defect": "A key with two slashes in a row is taken for an address."
+        },
+        "a_failed_check_is_admitted": {
+          "function": "rtdb_register_schema::register::key_step::admitted",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "if stands { Some(()) } else { None }",
+          "replace": "Some(())",
+          "defect": "A key goes on although its check failed."
+        },
+        "a_scope_is_not_checked": {
+          "function": "rtdb_register_schema::register::key_step::lies_in_family",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "            is_component(scope)\n",
+          "replace": "            true\n",
+          "defect": "A key without a scope is taken for a key of the family."
+        },
+        "a_class_namespace_is_cell_scoped": {
+          "function": "rtdb_register_schema::register::family::RegisterNamespace::scope_kind",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "Self::Class(class) => class.scope_kind(),",
+          "replace": "Self::Class(_) => ScopeKind::Cell,",
+          "defect": "A policy over the records of a pool stands under a cell."
+        },
+        "a_family_namespace_spans_every_class": {
+          "function": "rtdb_register_schema::register::family::RegisterNamespace::grant_class",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "Self::Family(family) => Some(family.grant_class()),",
+          "replace": "Self::Family(_) => None,",
+          "defect": "The keys of a family leave out its grant class."
+        },
+        "a_family_namespace_names_no_family": {
+          "function": "rtdb_register_schema::register::family::RegisterNamespace::family",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "            Self::Family(family) => Some(family),\n            Self::Scope(_) | Self::Class(_) => None,\n",
+          "replace": "            Self::Family(_) | Self::Scope(_) | Self::Class(_) => None,\n",
+          "defect": "The keys of a family leave out its owner and its name."
         }
       }
     },

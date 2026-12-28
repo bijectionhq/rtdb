@@ -1,5 +1,6 @@
 // No key lies in two families.
 use crate::key_step::*;
+use crate::path::{acceptable, normal};
 use vstd::prelude::*;
 
 verus! {
@@ -139,6 +140,70 @@ fn key_guards_enforce_progress_and_root_boundaries(
     assert(slashed ==> directory@.len() > 0 && directory@[directory@.len() - 1] == 47);
     let reserved = is_reserved_rtdb_root(directory);
     assert(reserved ==> directory@.len() >= 5 && directory@[4] == 47);
+}
+
+/// REGISTER-KEY-5: a component of a key is a plain word that the grammar of object paths takes as one component, so every
+/// store can hold the key.
+proof fn a_component_is_a_component_of_an_object_path(raw: Seq<u8>)
+    ensures component(raw) == (normal(raw, false) && plain(raw)),
+{
+    if component(raw) {
+        assert forall|i: int| 0 <= i < raw.len() implies #[trigger] acceptable(raw, i, false) by {
+            assert(word_byte(raw[i]));
+            if i > 0 { assert(word_byte(raw[i - 1])); }
+        }
+        assert(word_byte(raw[raw.len() - 1]));
+    }
+    if normal(raw, false) && plain(raw) { assert(acceptable(raw, 0, false)); }
+}
+
+/// REGISTER-KEY-6: each word of an address, from its start or a slash to the next slash or its end, is a component.
+proof fn each_word_of_an_address_is_a_component(raw: Seq<u8>, from: int, to: int)
+    requires
+        address(raw), 0 <= from <= to <= raw.len(),
+        from == 0 || raw[from - 1] == 47,
+        to == raw.len() || raw[to] == 47,
+        forall|i: int| from <= i < to ==> #[trigger] raw[i] != 47,
+    ensures component(raw.subrange(from, to)),
+{
+    if from == to {
+        if to < raw.len() { assert(address_byte(raw, to)); }
+        assert(false);
+    }
+    assert(address_byte(raw, from));
+    let part = raw.subrange(from, to);
+    assert(part[0] == raw[from]);
+    assert forall|i: int| 0 <= i < part.len() implies word_byte(#[trigger] part[i]) by {
+        assert(address_byte(raw, from + i));
+        assert(part[i] == raw[from + i]);
+        assert(raw[from + i] != 47);
+    }
+}
+
+/// REGISTER-KEY-7: a key whose scope is empty is in no family, though every literal part of it is right.
+fn a_key_with_an_empty_scope_has_no_family(key: &[u8], before: &[u8], after: &[u8])
+    requires before@.len() < key@.len(), key@[before@.len() as int] == 47,
+{
+    let named = lies_in_family(key, before, after);
+    proof {
+        if named {
+            let end = choose|end: int| #[trigger] lies_in(key@, before@, end, after@)
+                && component(key@.subrange(before@.len() as int, end));
+            if before@.len() < end { assert(key@[before@.len() as int] != 47); }
+            assert(key@.subrange(before@.len() as int, end).len() == 0);
+        }
+    }
+    assert(!named);
+}
+
+/// REGISTER-KEY-8: what goes on behind a check passed it, and each word that goes on is a component.
+fn an_admitted_key_passed_its_check(word: &[u8], key: &[u8]) {
+    let sound = is_component(word);
+    let taken = admitted(sound);
+    assert(taken is Some ==> component(word@));
+    let whole = is_address(key);
+    let gone_on = admitted(whole);
+    assert(gone_on is Some ==> address(key@));
 }
 
 }

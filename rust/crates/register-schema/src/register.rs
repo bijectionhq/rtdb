@@ -61,7 +61,7 @@ impl fmt::Display for Db {
 mod family;
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
 pub use family::creates_only;
-pub use family::{GrantClass, Owner, RegisterFamily, ScopeKind};
+pub use family::{GrantClass, Owner, RegisterFamily, RegisterNamespace, ScopeKind};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod key_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -99,12 +99,7 @@ impl RegisterFamily {
     /// Builds one validated register key under this family:
     /// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>[/<suffix>...]`.
     pub fn key(self, scope: &str, suffix: &[&str]) -> Result<RegisterKey> {
-        let mut built = self.base(scope)?;
-        for segment in suffix {
-            check_component(segment)?;
-            built.push('/');
-            built.push_str(segment);
-        }
+        let built = self.path(scope, suffix)?;
         check_key_bounds(&built)?;
         Ok(RegisterKey(built, self))
     }
@@ -112,12 +107,7 @@ impl RegisterFamily {
     /// Builds a validated listing prefix ending in `/`:
     /// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/[<suffix>/...]`.
     pub fn prefix(self, scope: &str, suffix: &[&str]) -> Result<RegisterPrefix> {
-        let mut built = self.base(scope)?;
-        for segment in suffix {
-            check_component(segment)?;
-            built.push('/');
-            built.push_str(segment);
-        }
+        let mut built = self.path(scope, suffix)?;
         built.push('/');
         check_key_bounds(&built)?;
         Ok(RegisterPrefix(built, self))
@@ -126,8 +116,13 @@ impl RegisterFamily {
     /// Whether `key` stands under this family, in some scope.
     pub fn names(self, key: &str) -> bool {
         let (before_scope, after_scope) = RegisterNamespace::Family(self).path_parts();
-        key_step::scope_end(key.as_bytes(), before_scope.as_bytes(), after_scope.as_bytes())
-            .and_then(|end| key.get(before_scope.len()..end)).is_some_and(valid_component)
+        key_step::lies_in_family(key.as_bytes(), before_scope.as_bytes(), after_scope.as_bytes())
+    }
+
+    fn path(self, scope: &str, suffix: &[&str]) -> Result<String> {
+        let mut built = self.base(scope)?;
+        built.extend(suffix.iter().map(|word| segment(word)).collect::<Result<Vec<String>>>()?);
+        Ok(built)
     }
 
     fn base(self, scope: &str) -> Result<String> {
@@ -141,33 +136,18 @@ impl RegisterFamily {
     }
 }
 
-/// The physical, unqualified register namespace before choosing a scope name.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RegisterNamespace {
-    Scope(ScopeKind),
-    Class(GrantClass),
-    Family(RegisterFamily),
-}
+/// The first word of every register key.
+const ROOT: &str = "rtdb";
 
 impl RegisterNamespace {
-    pub const ROOT: &'static str = "rtdb";
-
-    pub const fn scope_kind(self) -> ScopeKind {
-        match self {
-            Self::Scope(kind) => kind,
-            Self::Class(class) => class.scope_kind(),
-            Self::Family(family) => family.scope_kind(),
-        }
-    }
+    pub const ROOT: &'static str = ROOT;
 
     /// Literal text before and after the validated scope name, excluding the provider mount.
     pub fn path_parts(self) -> (String, String) {
-        let head = format!("{}/{}/", Self::ROOT, self.scope_kind());
-        let tail = match self {
-            Self::Scope(_) => String::new(),
-            Self::Class(class) => format!("/{class}"),
-            Self::Family(family) => format!("/{}/{}/{}", family.grant_class(), family.owner(), family.family()),
-        };
+        let head = format!("{ROOT}/{}/", self.scope_kind());
+        let mut tail = String::new();
+        tail.extend(self.grant_class().map(|class| format!("/{class}")));
+        tail.extend(self.family().map(|family| format!("/{}/{}", family.owner(), family.family())));
         (head, tail)
     }
 }
@@ -180,9 +160,8 @@ impl RegisterKey {
     /// Recover an address from a provider listing or a tag, checking both the family and every segment.
     pub fn parse(family: RegisterFamily, key: &str) -> Result<Self> {
         check_key_bounds(key)?;
-        if !family.names(key) || !key.split('/').all(valid_component) {
-            return Err(invalid_key(key));
-        }
+        key_step::admitted(family.names(key)).ok_or_else(|| invalid_key(key))?;
+        key_step::admitted(key_step::is_address(key.as_bytes())).ok_or_else(|| invalid_key(key))?;
         Ok(Self(key.to_owned(), family))
     }
 
@@ -219,20 +198,19 @@ impl fmt::Display for RegisterPrefix {
 
 /// Checks one path component for register key safety.
 pub fn check_component(component: &str) -> Result<()> {
-    if valid_component(component) {
-        Ok(())
-    } else {
-        Err(invalid_key(component))
-    }
+    key_step::admitted(valid_component(component)).ok_or_else(|| invalid_key(component))
 }
 
-pub fn valid_component(component: &str) -> bool {
-    rtdb_storage_encoding::object::path::allowed(component.as_bytes(), false)
-        && key_step::is_plain(component.as_bytes())
-}
+pub fn valid_component(component: &str) -> bool { key_step::is_component(component.as_bytes()) }
 
 pub fn check_key_bounds(key: &str) -> Result<()> {
-    if key_step::fits(key.len()) { Ok(()) } else { Err(invalid_key(key)) }
+    key_step::admitted(key_step::fits(key.len())).ok_or_else(|| invalid_key(key))
+}
+
+/// One checked component behind the slash that parts it from the text before it.
+fn segment(component: &str) -> Result<String> {
+    check_component(component)?;
+    Ok(format!("/{component}"))
 }
 
 fn invalid_key(key: &str) -> Anomaly {

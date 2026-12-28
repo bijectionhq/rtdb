@@ -6295,7 +6295,6 @@ dependencies = [
 name = "rtdb-register-schema"
 version = "0.1.0"
 dependencies = [
- "rtdb-storage-encoding",
  "rtdb-value",
  "serde",
  "uuid",
