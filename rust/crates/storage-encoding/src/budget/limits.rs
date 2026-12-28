@@ -2,6 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use std::marker::PhantomData;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -28,3 +29,90 @@ pub fn budget_admits(held: u64, ask: u64, limit: u64) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held < limit)))]
 pub fn slot_admits(held: u64, limit: u64) -> bool { held < limit }
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verifier::reject_recursive_types(Unit))]
+pub struct Budget<Unit> {
+    limit: u64,
+    remaining: u64,
+    unit: PhantomData<Unit>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl<Unit> Budget<Unit> {
+    pub closed spec fn ceiling(self) -> u64 { self.limit }
+    pub closed spec fn available(self) -> u64 { self.remaining }
+
+    #[verifier::type_invariant]
+    closed spec fn within_limit(self) -> bool { self.remaining <= self.limit }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<Unit> Budget<Unit> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.ceiling() == limit, out.available() == limit,
+    ))]
+    pub fn new(limit: u64) -> Self { Self { limit, remaining: limit, unit: PhantomData } }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out + self.available() == self.ceiling(),
+    ))]
+    pub fn spent(&self) -> u64 {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(self); }
+        self.limit - self.remaining
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.available()))]
+    pub fn left(&self) -> u64 { self.remaining }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ceiling()))]
+    pub fn limit(&self) -> u64 { self.limit }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> ask <= self.available()))]
+    pub fn admits(&self, ask: u64) -> bool { ask <= self.remaining }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> ask <= old(self).available(),
+        final(self).ceiling() == old(self).ceiling(),
+        out ==> final(self).available() + ask == old(self).available(),
+        !out ==> *final(self) == *old(self),
+    ))]
+    pub fn spend(&mut self, ask: u64) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(self); }
+        let Some(left) = self.remaining.checked_sub(ask) else { return false };
+        self.remaining = left;
+        true
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> share <= old(self).available(),
+        final(self).ceiling() == old(self).ceiling(),
+        out matches Some(child) ==> {
+            &&& child.ceiling() == share
+            &&& child.available() == share
+            &&& final(self).available() + child.available() == old(self).available()
+        },
+        out is None ==> *final(self) == *old(self),
+    ))]
+    pub fn carve(&mut self, share: u64) -> Option<Self> {
+        if self.spend(share) { Some(Self::new(share)) } else { None }
+    }
+}
+
+pub(super) enum Push { ReturnItem, DisplaceFront, Append }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is ReturnItem <==> capacity == 0,
+    out is DisplaceFront <==> capacity > 0 && len >= capacity,
+    out is Append <==> len < capacity,
+))]
+pub(super) fn evicting_push(len: usize, capacity: usize) -> Push {
+    if capacity == 0 { Push::ReturnItem }
+    else if !count_admits_one(len, capacity) { Push::DisplaceFront }
+    else { Push::Append }
+}

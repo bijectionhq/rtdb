@@ -10899,6 +10899,7 @@ rust/crates/storage-encoding/src/array_text.rs	w15_c07_steps	verus	keep	r-w1-cor
 rust/crates/storage-encoding/src/array_text/array_text_step.rs	w15_c07_steps	verus	keep	r-w1-core	W15-C07: Pure decisions for change pages, embedded forks and feeds, prepared geometry, row deadlines, text input and tenure fences. (w15_c07_steps)	design	active
 rust/crates/storage-encoding/src/bin_start.rs	bin_start	verus	keep	r-w4-query	The bin that SQL DATE_BIN puts an instant in starts at or before it (bin_start).	design	active
 rust/crates/storage-encoding/src/bin_start.rs	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
+rust/crates/storage-encoding/src/budget.rs	budget_level	verus	keep	r-w1-core	Bounded queue dispatch and the single-turn fuel caller	design	active
 rust/crates/storage-encoding/src/budget/limits.rs	append_pacing	verus	keep	r-w1-core	What a seat may have in flight: a claim gives back exactly what it took, one failed round shrinks the budget once, and samples count for a minute (append_pacing)	design	active
 rust/crates/storage-encoding/src/budget/limits.rs	budget_level	verus	keep	r-w1-core	Shared input of budget_level	design	active
 rust/crates/storage-encoding/src/budget/limits.rs	memory_reservation	verus	keep	r-w1-core	One reservation of memory (no Lean rule): taken less given back is what is held, within the limit, and a growing container is paid for before its entries come (memory_reservation)	design	active

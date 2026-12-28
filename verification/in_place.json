@@ -98723,6 +98723,14 @@
         "rust/crates/storage-encoding/src/tree.rs": 2
       },
       "required": {
+        "rtdb_storage_encoding::budget::limits::Budget::new": "rust/crates/storage-encoding/src/budget/limits.rs",
+        "rtdb_storage_encoding::budget::limits::Budget::spent": "rust/crates/storage-encoding/src/budget/limits.rs",
+        "rtdb_storage_encoding::budget::limits::Budget::left": "rust/crates/storage-encoding/src/budget/limits.rs",
+        "rtdb_storage_encoding::budget::limits::Budget::limit": "rust/crates/storage-encoding/src/budget/limits.rs",
+        "rtdb_storage_encoding::budget::limits::Budget::admits": "rust/crates/storage-encoding/src/budget/limits.rs",
+        "rtdb_storage_encoding::budget::limits::Budget::spend": "rust/crates/storage-encoding/src/budget/limits.rs",
+        "rtdb_storage_encoding::budget::limits::Budget::carve": "rust/crates/storage-encoding/src/budget/limits.rs",
+        "rtdb_storage_encoding::budget::limits::evicting_push": "rust/crates/storage-encoding/src/budget/limits.rs",
         "rtdb_storage_encoding::budget::limits::count_admits_one": "rust/crates/storage-encoding/src/budget/limits.rs",
         "rtdb_storage_encoding::budget::limits::count_admits": "rust/crates/storage-encoding/src/budget/limits.rs",
         "rtdb_storage_encoding::budget::limits::budget_admits": "rust/crates/storage-encoding/src/budget/limits.rs",
@@ -100110,6 +100118,54 @@
         "rtdb_storage_encoding::zone::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs"
       },
       "controls": {
+        "budget_starts_empty": {
+          "function": "rtdb_storage_encoding::budget::limits::Budget::new",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "remaining: limit, unit: PhantomData",
+          "replace": "remaining: 0, unit: PhantomData"
+        },
+        "spent_reports_balance": {
+          "function": "rtdb_storage_encoding::budget::limits::Budget::spent",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "self.limit - self.remaining",
+          "replace": "self.remaining"
+        },
+        "left_reports_ceiling": {
+          "function": "rtdb_storage_encoding::budget::limits::Budget::left",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "fn left(&self) -> u64 { self.remaining }",
+          "replace": "fn left(&self) -> u64 { self.limit }"
+        },
+        "limit_falls_with_use": {
+          "function": "rtdb_storage_encoding::budget::limits::Budget::limit",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "fn limit(&self) -> u64 { self.limit }",
+          "replace": "fn limit(&self) -> u64 { self.remaining }"
+        },
+        "budget_rejects_last_unit": {
+          "function": "rtdb_storage_encoding::budget::limits::Budget::admits",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "ask <= self.remaining",
+          "replace": "ask < self.remaining"
+        },
+        "spend_keeps_charge": {
+          "function": "rtdb_storage_encoding::budget::limits::Budget::spend",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "self.remaining = left;",
+          "replace": "let _ = left;"
+        },
+        "child_gets_parent_limit": {
+          "function": "rtdb_storage_encoding::budget::limits::Budget::carve",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "Some(Self::new(share))",
+          "replace": "Some(Self::new(self.limit))"
+        },
+        "full_queue_appends": {
+          "function": "rtdb_storage_encoding::budget::limits::evicting_push",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "else if !count_admits_one(len, capacity) { Push::DisplaceFront }",
+          "replace": "else if !count_admits_one(len, capacity) { Push::Append }"
+        },
         "a_full_lane_admits_one": {
           "function": "rtdb_storage_encoding::budget::limits::count_admits_one",
           "file": "rust/crates/storage-encoding/src/budget/limits.rs",

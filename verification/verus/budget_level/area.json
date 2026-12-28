@@ -1,6 +1,7 @@
 {
   "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. The proof constructs a joint sheet at every pair of stopping points of two recorded walks. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. On paths of ordinary and shared budgets, each admission and release visits each counter once, and a refusal names the request and compensates exactly the counters reached before it. When a competing claim is returned or refused, each observed intermediate step still covers the first live charge through every ordinary and shared ancestor. A third holder retains its full charge across the entire recorded sequence of two other holders' claims, transfers and returns. Its release restores the original balance in every ordinary and shared ancestor. A prepaid claim and return move the payer and its lease by the same amount, preserving the funding of remaining holders. The turn queue grants only to an idle front or an empty queue, and wakes a successor on release or cancellation at the idle front. The journal derives each history step from the physical reply. The accounting laws apply when successful exchanges and subtractions see at least the contribution, excess repayments match the locked balance and lease observations match their funding. The concrete atomics, mutexes and tenant effects remain environmental premises checked for forwarding by budget-counters. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
   "caller_sources": [
+    "rust/crates/storage-encoding/src/budget.rs",
     "rust/crates/budget/src/memory.rs",
     "rust/crates/budget/src/memory/kinds.rs",
     "rust/crates/budget/src/memory/turns.rs"
@@ -9,6 +10,14 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::budget::Budget::new": "rust/crates/storage-encoding/src/budget/limits.rs",
+    "proof::budget::Budget::spent": "rust/crates/storage-encoding/src/budget/limits.rs",
+    "proof::budget::Budget::left": "rust/crates/storage-encoding/src/budget/limits.rs",
+    "proof::budget::Budget::limit": "rust/crates/storage-encoding/src/budget/limits.rs",
+    "proof::budget::Budget::admits": "rust/crates/storage-encoding/src/budget/limits.rs",
+    "proof::budget::Budget::spend": "rust/crates/storage-encoding/src/budget/limits.rs",
+    "proof::budget::Budget::carve": "rust/crates/storage-encoding/src/budget/limits.rs",
+    "proof::budget::evicting_push": "rust/crates/storage-encoding/src/budget/limits.rs",
     "proof::held::admitted": "rust/crates/budget/src/memory/held.rs",
     "proof::turn_step::claim": "rust/crates/budget/src/memory/turns/step.rs",
     "proof::turn_step::pass_wake": "rust/crates/budget/src/memory/turns/step.rs",
@@ -57,6 +66,142 @@
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "budget_starts_empty": {
+      "defect": "A new budget starts fully spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "remaining: limit, unit: PhantomData",
+          "replace": "remaining: 0, unit: PhantomData"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spent_reports_balance": {
+      "defect": "Spending reports the amount still available.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "self.limit - self.remaining",
+          "replace": "self.remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "function": "spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "left_reports_ceiling": {
+      "defect": "The remaining amount ignores successful spends.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "fn left(&self) -> u64 { self.remaining }",
+          "replace": "fn left(&self) -> u64 { self.limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "limit_falls_with_use": {
+      "defect": "The original limit falls with use.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "fn limit(&self) -> u64 { self.limit }",
+          "replace": "fn limit(&self) -> u64 { self.remaining }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "budget_rejects_last_unit": {
+      "defect": "An exact fit is rejected.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "ask <= self.remaining",
+          "replace": "ask < self.remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spend_keeps_charge": {
+      "defect": "A successful spend leaves the charge available again.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "self.remaining = left;",
+          "replace": "let _ = left;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "function": "spend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "child_gets_parent_limit": {
+      "defect": "A child receives the entire parent limit instead of its share.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "Some(Self::new(share))",
+          "replace": "Some(Self::new(self.limit))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "function": "carve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "full_queue_appends": {
+      "defect": "A full nonempty queue appends without returning its oldest item.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "else if !count_admits_one(len, capacity) { Push::DisplaceFront }",
+          "replace": "else if !count_admits_one(len, capacity) { Push::Append }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "function": "evicting_push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_full_budget_reports_the_request_instead_of_usage": {
       "defect": "Report the requested bytes as the observed usage on refusal.",
       "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "None => Err(Denied::Full { level, bytes, shown }),", "replace": "None => Err(Denied::Full { level, bytes, shown: bytes }),"}],

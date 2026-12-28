@@ -25,18 +25,11 @@
 
 #![allow(unexpected_cfgs)]
 
-use std::{collections::VecDeque, marker::PhantomData};
+use std::collections::VecDeque;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod limits;
-pub use limits::{budget_admits, count_admits, count_admits_one, slot_admits};
-
-#[derive(Debug)]
-pub struct Budget<Unit> {
-    limit: u64,
-    remaining: u64,
-    unit: PhantomData<Unit>,
-}
+pub use limits::{Budget, budget_admits, count_admits, count_admits_one, slot_admits};
 
 #[derive(Debug)]
 pub enum Bytes {}
@@ -45,24 +38,6 @@ pub enum Turns {}
 
 pub type ByteBudget = Budget<Bytes>;
 pub type Fuel = Budget<Turns>;
-
-impl<Unit> Budget<Unit> {
-    pub fn new(limit: u64) -> Self { Self { limit, remaining: limit, unit: PhantomData } }
-    pub fn spent(&self) -> u64 { self.limit - self.remaining }
-    pub fn left(&self) -> u64 { self.remaining }
-    pub fn limit(&self) -> u64 { self.limit }
-    pub fn admits(&self, ask: u64) -> bool { ask <= self.remaining }
-
-    pub fn spend(&mut self, ask: u64) -> bool {
-        let Some(left) = self.remaining.checked_sub(ask) else { return false };
-        self.remaining = left;
-        true
-    }
-
-    pub fn carve(&mut self, share: u64) -> Option<Self> {
-        self.spend(share).then(|| Self::new(share))
-    }
-}
 
 impl Budget<Turns> {
     pub fn burn(&mut self) -> bool { self.spend(1) }
@@ -91,8 +66,11 @@ impl<T, const N: usize> BoundedVec<T, N> {
     }
 
     pub fn push_evicting(&mut self, item: T) -> Option<T> {
-        if N == 0 { return Some(item); }
-        let evicted = if self.len() == N { self.pop_front() } else { None };
+        let evicted = match limits::evicting_push(self.len(), N) {
+            limits::Push::ReturnItem => return Some(item),
+            limits::Push::DisplaceFront => self.pop_front(),
+            limits::Push::Append => None,
+        };
         self.0.push_back(item);
         evicted
     }
@@ -115,7 +93,25 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_carve_keeps_every_remaining_turn() {
+        let mut fuel = Fuel::new(2);
+        assert!(fuel.burn());
+        assert!(!fuel.admits(2));
+        assert!(fuel.carve(2).is_none());
+        assert_eq!((fuel.limit(), fuel.spent(), fuel.left()), (2, 1, 1));
+        assert!(fuel.carve(0).is_some());
+        assert!(fuel.burn());
+        assert!(!fuel.burn());
+    }
+
+    #[test]
     fn bounded_queues_preserve_order_and_return_every_displaced_value() {
+        let mut pair = BoundedVec::<_, 2>::new();
+        assert_eq!(pair.push_evicting(1), None);
+        assert_eq!(pair.push_evicting(2), None);
+        assert_eq!(pair.push_evicting(3), Some(1));
+        assert_eq!(pair.pop_front(), Some(2));
+        assert_eq!(pair.pop_front(), Some(3));
         let mut queue = BoundedVec::<_, 1>::new();
         assert_eq!(queue.push(1), Ok(()));
         assert_eq!(queue.push(2), Err(2));

@@ -31322,6 +31322,9 @@ rust/crates/storage-encoding/src/canonical_size.rs	unsigned_number	shell	widens 
 rust/crates/storage-encoding/src/canonical_size.rs	value_bytes	shell	measures from depth zero
 rust/crates/storage-encoding/src/canonical_size.rs	value_to_diagnostic_json	shell	renders from depth zero
 rust/crates/storage-encoding/src/canonical_size.rs	value_to_diagnostic_json_inner	shell	size_step::child_depth decides the depth; tries the leaf forms, then renders the content
+rust/crates/storage-encoding/src/budget.rs	burn	shell	Charges one turn through Budget::spend.
+rust/crates/storage-encoding/src/budget.rs	push	shell	Applies count_admits_one to the queue length and capacity before handing the item to VecDeque.
+rust/crates/storage-encoding/src/budget.rs	push_evicting	shell	Executes the disposition from evicting_push by returning the item, popping the front before appending, or appending directly.
 rust/crates/storage-encoding/src/cbor_record.rs	decode	shell	Decodes one CBOR value and formats the trailing byte count refused by record_end
 rust/crates/storage-encoding/src/client_input.rs	at	shell	Formats the coercion refusal using its code and the unsigned width supplied by unsigned_bits.
 rust/crates/storage-encoding/src/client_input.rs	first_refused	shell	Projects unsigned scalar variants into the coercion judge and passes containers to nested_refusal.
