@@ -1,7 +1,8 @@
 use crate::big_endian;
 use crate::bound::within;
 use crate::comparison::{Comparison, admits, compared_range};
-use crate::field::{Key, Scalar, code, key, key_before, keys_split, row_before, row_code, rows_split, signed_spec, signed_words, split_extends, tuple_before, tuple_code};
+use crate::signed_word::{signed_spec, signed_words};
+use crate::field::{Key, Scalar, code, key, key_before, keys_split, row_before, row_code, rows_split, split_extends, tuple_before, tuple_code};
 use crate::order::compare_scalars;
 use crate::ordered::ordered_spec;
 use crate::float_bits;

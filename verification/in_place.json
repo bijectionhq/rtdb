@@ -114649,13 +114649,9 @@
         "rtdb_value::index_key::field::bodies_split": "rust/crates/value/src/index_key/field.rs",
         "rtdb_value::index_key::field::escaped_split": "rust/crates/value/src/index_key/field.rs",
         "rtdb_value::index_key::field::keys_split": "rust/crates/value/src/index_key/field.rs",
-        "rtdb_value::index_key::field::ordered_instant": "rust/crates/value/src/index_key/field.rs",
         "rtdb_value::index_key::field::rows_split": "rust/crates/value/src/index_key/field.rs",
         "rtdb_value::index_key::field::same_head_keeps_order": "rust/crates/value/src/index_key/field.rs",
-        "rtdb_value::index_key::field::signed_order": "rust/crates/value/src/index_key/field.rs",
-        "rtdb_value::index_key::field::signed_words": "rust/crates/value/src/index_key/field.rs",
         "rtdb_value::index_key::field::split_extends": "rust/crates/value/src/index_key/field.rs",
-        "rtdb_value::index_key::field::split_instant": "rust/crates/value/src/index_key/field.rs",
         "rtdb_value::index_key::field::split_orders": "rust/crates/value/src/index_key/field.rs",
         "rtdb_value::index_key::field::wide_split": "rust/crates/value/src/index_key/field.rs",
         "rtdb_value::index_key::field::wide_words": "rust/crates/value/src/index_key/field.rs",
@@ -115171,6 +115167,10 @@
         "rtdb_value::schema::frame::Framed::schema": "rust/crates/value/src/schema/frame.rs",
         "rtdb_value::scratch::scratch_w44_step::retain_buffer": "rust/crates/value/src/scratch_w44_step.rs",
         "rtdb_value::sequence::exact_word": "rust/crates/value/src/sequence.rs",
+        "rtdb_value::signed_word::ordered_instant": "rust/crates/value/src/signed_word.rs",
+        "rtdb_value::signed_word::signed_order": "rust/crates/value/src/signed_word.rs",
+        "rtdb_value::signed_word::signed_words": "rust/crates/value/src/signed_word.rs",
+        "rtdb_value::signed_word::split_instant": "rust/crates/value/src/signed_word.rs",
         "rtdb_value::slice_bound::within": "rust/crates/value/src/slice_bound.rs",
         "rtdb_value::span_walk::SpanWalk::asks": "rust/crates/value/src/span_walk.rs",
         "rtdb_value::span_walk::SpanWalk::over": "rust/crates/value/src/span_walk.rs",
@@ -115986,9 +115986,21 @@
           "find": "        low_is_below_its_place(out@, N as nat);\n    }\n    out\n}",
           "replace": "        low_is_below_its_place(out@, N as nat);\n    }\n    { let _ = out; limbs }\n}"
         },
+        "read_a_number_without_its_sign": {
+          "function": "rtdb_value::signed_word::split_instant",
+          "file": "rust/crates/value/src/signed_word.rs",
+          "find": "Some(((word ^ 0x8000_0000_0000_0000) as i64, rest))",
+          "replace": "Some((word as i64, rest))"
+        },
+        "order_negatives_last": {
+          "function": "rtdb_value::signed_word::signed_order",
+          "file": "rust/crates/value/src/signed_word.rs",
+          "find": "-> u64 { (number as u64) ^ 0x8000_0000_0000_0000 }",
+          "replace": "-> u64 { number as u64 }"
+        },
         "a_negative_instant_sorts_last": {
-          "function": "rtdb_value::index_key::field::ordered_instant",
-          "file": "rust/crates/value/src/index_key/field.rs",
+          "function": "rtdb_value::signed_word::ordered_instant",
+          "file": "rust/crates/value/src/signed_word.rs",
           "find": "pub fn ordered_instant(micros: i64) -> [u8; 8] { big_endian::encode(signed_order(micros)",
           "replace": "pub fn ordered_instant(micros: i64) -> [u8; 8] { big_endian::encode(micros as u64"
         },

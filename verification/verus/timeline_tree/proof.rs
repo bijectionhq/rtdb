@@ -12,15 +12,8 @@ pub mod record_field;
 pub mod codec;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
-#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
-mod ordered;
-#[path = "../../../rust/crates/value/src/index_key/field.rs"]
-mod field;
-
-/// The module of `rtdb-value` that has it.
-pub mod index_key {
-    pub use crate::field::{signed_order, signed_spec};
-}
+#[path = "../../../rust/crates/value/src/signed_word.rs"]
+pub mod signed_word;
 
 #[path = "../../../rust/crates/typed-model/src/bound/timeline/span.rs"]
 mod span;

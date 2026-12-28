@@ -6,13 +6,8 @@ mod big_endian;
 mod canonical;
 #[path = "../../../rust/crates/value/src/framing.rs"]
 mod framing;
-#[path = "../../../rust/crates/scalar/src/lex.rs"]
-mod lex;
-#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
-mod ordered;
-#[path = "../../../rust/crates/value/src/index_key/field.rs"]
-mod field;
-mod index_key { pub use crate::field::{signed_order, signed_spec, signed_words}; }
+#[path = "../../../rust/crates/value/src/signed_word.rs"]
+mod signed_word;
 #[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
 mod time_unit;
 mod logical { pub use crate::time_unit::TimeUnit; }

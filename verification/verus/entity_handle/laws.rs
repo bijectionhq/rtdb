@@ -1,6 +1,6 @@
 use crate::big_endian;
 use crate::handle::{Handle, Identity, encoded, encoded_shape, identity, whole};
-use crate::index_key::{signed_spec, signed_words};
+use crate::signed_word::{signed_spec, signed_words};
 use vstd::prelude::*;
 
 verus! {

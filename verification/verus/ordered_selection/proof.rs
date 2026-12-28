@@ -17,6 +17,9 @@ pub mod big_endian;
 #[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;
 
+#[path = "../../../rust/crates/value/src/signed_word.rs"]
+pub mod signed_word;
+
 #[path = "../../../rust/crates/value/src/index_key/bound.rs"]
 pub mod bound;
 

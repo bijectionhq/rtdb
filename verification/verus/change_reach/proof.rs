@@ -19,6 +19,9 @@ pub mod big_endian;
 #[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;
 
+#[path = "../../../rust/crates/value/src/signed_word.rs"]
+pub mod signed_word;
+
 #[path = "../../../rust/crates/value/src/index_key/bound.rs"]
 pub mod bound;
 
@@ -30,7 +33,7 @@ pub mod field;
 
 pub mod index_key {
     pub use crate::bound::*;
-    pub use crate::field::{ordered_instant, signed_spec, signed_words, split_extends, words_split};
+    pub use crate::field::{split_extends, words_split};
     pub use crate::ordered::*;
 
     pub type KeyRange = (Vec<u8>, Vec<u8>);

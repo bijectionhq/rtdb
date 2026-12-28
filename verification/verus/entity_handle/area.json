@@ -8,6 +8,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::signed_word::signed_order": "rust/crates/value/src/signed_word.rs",
+    "proof::signed_word::signed_words": "rust/crates/value/src/signed_word.rs",
+    "proof::signed_word::ordered_instant": "rust/crates/value/src/signed_word.rs",
+    "proof::signed_word::split_instant": "rust/crates/value/src/signed_word.rs",
     "proof::handle::Handle::word": "rust/crates/value/src/id/handle.rs",
     "proof::handle::Handle::parts": "rust/crates/value/src/id/handle.rs",
     "proof::handle::Handle::split": "rust/crates/value/src/id/handle.rs",
