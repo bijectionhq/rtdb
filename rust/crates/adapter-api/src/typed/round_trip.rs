@@ -1431,3 +1431,54 @@ fn spatial_filter_areas_round_trip_and_require_coordinates_and_bounded_wkb() {
         assert!(filter(&wire).is_err());
     }
 }
+
+#[test]
+fn nearest_rows_preserve_order_projection_and_the_outer_keyset_through_protobuf() {
+    use rtdb_typed_model::query::JoinCursor;
+
+    let cursor = JoinCursor {
+        cut: Cut::new([7; 16], 4), generation: [3; 32], skip: 0, right: None,
+        left: Some(JoinLeft::Rows(Keyset(vec![
+            Value::Timestamp(9), Value::Utf8("priority".into()), Value::Id(vec![5]),
+            Value::Binary(b"place".to_vec()), Value::Timestamp(-10),
+        ]))),
+    };
+    let request = |after| Query {
+        predicate: selection_predicate(), staged: Default::default(), section_after: None,
+        shape: Shape::NearestJoin {
+            left: Box::new(Shape::Rows {
+                project: Projection::Columns(["name".into()].into()), limit: 32, after: None,
+                order: vec![
+                    OrderKey { column: Column::ValidFrom, descending: false },
+                    OrderKey { column: Column::Field("name".into()), descending: true },
+                ],
+            }),
+            origin: "pickup".into(), radius_m: F64(10_000.0), per: 5, after,
+            right: JoinRight {
+                predicate: selection_predicate(), index: "geo".into(), project: Projection::All, staged: Default::default(),
+            },
+        },
+    };
+    for asked in [request(None), request(Some(cursor.clone()))] {
+        let wire = protobuf(query_to_wire(&asked, None).unwrap());
+        assert_eq!(query(&wire).unwrap().query, asked);
+    }
+    let mut wire = protobuf(encode::join_cursor_to_wire(&cursor));
+    assert_eq!(join_cursor(&wire).unwrap(), cursor);
+    wire.left.as_mut().unwrap().score = Some(0.0);
+    assert!(join_cursor(&wire).is_err());
+    let mut wire = protobuf(query_to_wire(&request(None), None).unwrap());
+    let Some(proto::query::Shape::NearestJoin(join)) = &mut wire.shape else { unreachable!() };
+    let Some(proto::query::nearest_join::Left::Text(rows)) = &mut join.left else { unreachable!() };
+    rows.limit = 0;
+    assert!(decode_nearest_join_shape(join).is_err());
+    let Some(proto::query::nearest_join::Left::Text(rows)) = &mut join.left else { unreachable!() };
+    rows.limit = 32;
+    rows.query = "invalid order".into();
+    assert!(decode_nearest_join_shape(join).is_err());
+    let mut bad = request(None);
+    let Shape::NearestJoin { left, .. } = &mut bad.shape else { unreachable!() };
+    let Shape::Rows { after, .. } = left.as_mut() else { unreachable!() };
+    *after = Some(Keyset(vec![Value::Id(vec![1])]));
+    assert!(query_to_wire(&bad, None).is_err());
+}

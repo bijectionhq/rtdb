@@ -1,7 +1,7 @@
 //! Requests and answers for [`crate::Database::read`] and [`crate::Database::query_join`].
 pub use rtdb_typed_model::query::{
     AggregateFragment, Answer, ComponentRanks, FuseComponent, FuseRank, FusedHit, Group, GroupFragment,
-    JOIN_LEFT_ROWS, JoinCursor, JoinRight, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, MAX_SPATIAL_CANDIDATES,
+    JOIN_LEFT_ROWS, JoinCursor, JoinLeft, JoinRight, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, MAX_SPATIAL_CANDIDATES,
     MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, MeasureFragment, NEAREST_PER, Nearness,
     Projection, Query, Rank, RankedCursor, RankedPage, RankedPageMeta, RankedPageOrder, RankedPosition,
     ReadFootprint, SeriesDirection, Shape, SpatialArea, SpatialRelation, Staged, TextServed, VectorRoute,

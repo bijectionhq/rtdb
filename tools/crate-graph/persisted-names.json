@@ -9007,6 +9007,8 @@
    "JoinKind::Right",
    "JoinKind::Semi",
    "JoinKind::Single",
+   "JoinLeft::Ranked",
+   "JoinLeft::Rows",
    "JournalReply::Draining",
    "JournalReply::Retired",
    "JournalReply::Settled",

@@ -15,7 +15,7 @@ use rtdb_value::error::Result;
 use super::{AdapterRow, AnswerCharge, TypedAnswer};
 use crate::{
     count_contributors, filter::Keyset,
-    query::{self, AggregateFragment, Answer, JoinCursor, MeasureFragment, RankedCursor, RankedPage, RankedPageMeta, ReadFootprint},
+    query::{self, AggregateFragment, Answer, JoinCursor, JoinLeft, MeasureFragment, RankedCursor, RankedPage, RankedPageMeta, ReadFootprint},
 };
 #[cfg(feature = "arrow")]
 use crate::{
@@ -39,9 +39,12 @@ impl AnswerCharge {
     pub fn join(&mut self, resume: Option<&JoinCursor>) {
         let Some(cursor) = resume else { return };
         self.hold(step::held_bytes(size_of::<JoinCursor>()));
-        for part in [&cursor.left, &cursor.right].into_iter().flatten() {
-            self.hold(query::checked_ranked_cursor_bytes(part));
+        match &cursor.left {
+            Some(JoinLeft::Rows(key)) => self.ordered(Some(key)),
+            Some(JoinLeft::Ranked(rank)) => self.hold(query::checked_ranked_cursor_bytes(rank)),
+            None => {}
         }
+        if let Some(rank) = &cursor.right { self.hold(query::checked_ranked_cursor_bytes(rank)); }
     }
 
     /// The same logical images as the row decoder, without a second IPC decode or materializing

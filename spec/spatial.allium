@@ -269,15 +269,19 @@ rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
 }
 
 rule TypedNearestJoinListsEachRankedFactsNearestRightFacts {
-    -- A correlated nearest read ranks one left page of 1 to 32 facts by text, exact vector or spatial index, with its own labels, staged edits and continuation, reading every column and returning the caller's projection.
-    -- For each left fact, in rank order, the point or geometry in its origin column is the centre of one ordinary right Near or NearGeometry read at the same cut, of at most per (1 to 64) facts within the closed geodesic radius, nearest first, ties in the index's order.
+    -- A correlated nearest read selects a left page with a limit of 1 to 32 by ordered Rows, text, exact vector or spatial index.
+    -- Rows follows the ordinary filter, order and ties of the left selection without requiring a spatial index.
+    -- Each left read applies its own labels, staged edits, valid time, expiry and erasure before probing, reads every column and returns only the caller's projection.
+    -- For each left fact, in left page order, the point or geometry in its origin column is the centre of one ordinary right Near or NearGeometry read at the same cut, of at most per (1 to 64) facts within the closed geodesic radius, nearest first, ties in the index's order.
     -- The origin is a point or geometry column; a non-spatial column refuses the read before any fact is read.
     -- An invalid stored point or malformed geometry origin refuses the read with the stored-geometry fault and the left row's ID and place.
     -- Exhausting the work or allocation allowance while preparing the stored origin refuses the read with the row-count limit.
     -- A left fact whose origin is null or an empty geometry (such as POINT EMPTY) has an empty right page with no cursor: no location is distinct from no neighbour.
     -- A right page's cursor is set exactly when another fact lies within the radius; it is evidence of more, never a continuation.
-    -- Every right read completes, so a page ends after its last left fact and its cursor resumes the left ranking alone, with no skip and no right position.
-    -- Bind both selections, overlays, the left ranking, origin, right projection, radius, per, index identities, scope, incarnation and erase mask to the timed cut.
+    -- Every right read completes, so a page resumes only the left page, with no skip, right position or embedded starting cursor.
+    -- Ordered left facts have zero scores and resume from the Rows keyset, including any place and valid-start ties.
+    -- Ranked left facts resume from their ranked position.
+    -- Bind the position, both selections, overlays, left order and projection, origin, right projection, radius, per, table generation, index identities, scope, incarnation and erase mask to the timed cut and left evaluation time.
     -- An approximate or fused left ranking is refused: one right read per fact would not preserve its served evidence.
     -- Keep the left footprint and one footprint per right read under the read custody cover. Neither side names an indexed place set; the read seals no selection witness or recorded answer.
     when: TypedNearestJoinExecuted(left_facts, right_pages, per)

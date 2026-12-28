@@ -615,3 +615,137 @@ fn narrowed_dense_probe_resumes_at_the_expiring_tables_later_evaluation_time() {
     assert_eq!(second, [(2, 2), (2, 3), (3, 1), (3, 2)]);
     assert_eq!(page(next), (vec![(3, 3)], None));
 }
+
+fn ordered_nearest(limit: u32) -> Query {
+    let mut request = nearest_location();
+    request.predicate = filtered_at(b"one", "open");
+    let Shape::NearestJoin { left, right, .. } = &mut request.shape else { unreachable!() };
+    **left = Shape::Rows {
+        order: vec![OrderKey { column: Column::Field("amount".into()), descending: false }],
+        project: Projection::Columns(["body".into()].into()), limit, after: None,
+    };
+    right.predicate.table = TableName::new("app", "drivers").unwrap();
+    right.project = Projection::Columns(["amount".into()].into());
+    request
+}
+
+#[test]
+fn ordered_nearest_pages_filtered_rows_without_a_left_spatial_index_and_charges_the_keyset() {
+    use rtdb_typed_model::{query::{JOIN_LEFT_ROWS, JoinLeft}, read::AnswerCharge};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut orders = definition_with_locations(false);
+    orders.indexes.push(IndexDef { name: "age".into(), kind: IndexKind::Ordered { columns: vec!["amount".into()] } });
+    let mut drivers = definition_with_locations(true);
+    drivers.table = TableName::new("app", "drivers").unwrap();
+    apply(&mut db, 1, vec![Mutation::Define(orders.clone()), Mutation::Define(drivers.clone())]);
+    let driver = |id, lon| {
+        let Mutation::Put { row, .. } = put_scoped_vector(location(id, lon, "free", 1, b"a")) else { unreachable!() };
+        Mutation::Put { table: drivers.table.clone(), row }
+    };
+    let mut missing = location(3, 0.0, "open", 20, b"a");
+    missing.columns.remove("location");
+    apply(&mut db, 2, vec![
+        put_scoped_vector(location(1, 1.0, "open", 30, b"a")),
+        put_scoped_vector(location(2, 0.0, "closed", 5, b"a")),
+        put_scoped_vector(missing),
+        put_scoped_vector(location(4, 0.0, "open", 10, &[3; 8192])),
+        driver(7, 0.0), driver(8, 1.0),
+    ]);
+    let at = db.cut().basis.position();
+    let run = |request: &Query, cap| complete(db.read_bounded(
+        std::slice::from_ref(request), Some(at), &ScopeFilter::Unrestricted, 1 << 24, cap, Timestamp(20), Some(&std::time::Instant::now),
+    ));
+    let mut request = ordered_nearest(2);
+    let first = run(&request, None).unwrap();
+    let answer = &first.result.answers[0].answer;
+    let Answer::Joined { left, right, resume: Some(next), .. } = answer else { panic!("ordered left continuation") };
+    assert!(matches!(next.left, Some(JoinLeft::Rows(_))));
+    assert!(left.resume.is_none() && next.skip == 0 && next.right.is_none());
+    assert_eq!(left.rows.iter().map(|((r, _), _)| r.id[0]).collect::<Vec<_>>(), [4, 3]);
+    assert!(left.rows.iter().all(|((r, _), score)| *score == F64(0.0)
+        && r.columns == BTreeMap::from([("body".into(), Value::Utf8("open".into()))])));
+    assert_eq!(right[0].rows[0].0.0.id, [7]);
+    assert_eq!(right[0].rows[0].0.0.columns, BTreeMap::from([("amount".into(), Value::Int64(1))]));
+    assert!(right[1].rows.is_empty() && right[1].resume.is_none());
+    assert_eq!(first.result.work[0].join.unwrap().right_probes, 1);
+    let mut charge = AnswerCharge::new(Some(u64::MAX));
+    charge.materialized(answer, None);
+    let cap = u64::MAX - charge.remaining().unwrap();
+    assert_eq!(run(&request, Some(cap)).unwrap().result.answers[0].answer, *answer);
+    let Err(short) = run(&request, Some(cap - 1)) else { panic!("short page") };
+    assert!(short.reason.code.is(&rtdb_typed_model::errors::READ_PAGE_BYTES));
+    assert_eq!(short.work[0].rows_returned, 0);
+
+    let Shape::NearestJoin { after, .. } = &mut request.shape else { unreachable!() };
+    *after = Some(next.clone());
+    let last = run(&request, None).unwrap();
+    let Answer::Joined { left, right, resume: None, .. } = &last.result.answers[0].answer else { panic!("last page") };
+    assert_eq!(left.rows.len(), 1);
+    assert_eq!(left.rows[0].0.0.id, [1]);
+    assert_eq!(right[0].rows[0].0.0.id, [8]);
+    for change in 0..4 {
+        let mut bad = request.clone();
+        let Shape::NearestJoin { left, after: Some(cursor), .. } = &mut bad.shape else { unreachable!() };
+        let Shape::Rows { order, after, .. } = left.as_mut() else { unreachable!() };
+        let Some(JoinLeft::Rows(key)) = &mut cursor.left else { unreachable!() };
+        match change {
+            0 => key.0[0] = Value::Int64(21),
+            1 => order[0].descending = true,
+            2 => *after = Some(key.clone()),
+            _ => cursor.left = None,
+        }
+        assert!(run(&bad, None).is_err());
+    }
+    for limit in [0, JOIN_LEFT_ROWS + 1] {
+        assert!(ordered_nearest(limit).check_nearest(&orders, &drivers).is_err());
+    }
+    let mut empty = ordered_nearest(JOIN_LEFT_ROWS);
+    empty.predicate = filtered_at(b"one", "absent");
+    let result = run(&empty, None).unwrap();
+    let Answer::Joined { left, right, resume: None, .. } = &result.result.answers[0].answer else { panic!("empty join") };
+    assert!(left.rows.is_empty() && right.is_empty());
+    assert_eq!(result.result.work[0].join.unwrap().right_probes, 0);
+}
+
+#[test]
+fn ordered_nearest_applies_scope_staging_valid_time_and_erasure_before_probing() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut orders = definition_with_locations(false);
+    orders.valid_mode = true.into();
+    orders.columns.iter_mut().find(|c| c.name == "location").unwrap().ty = ColumnType::Geometry;
+    let mut drivers = definition_with_locations(true);
+    drivers.table = TableName::new("app", "drivers").unwrap();
+    apply(&mut db, 1, vec![
+        Mutation::DefineGoverned { def: orders, visibility: ScopeTagColumn { column: "label".into() } },
+        Mutation::Define(drivers),
+    ]);
+    let order = |id, from, label: &[u8]| {
+        let mut order = geometry_row();
+        order.id = vec![id];
+        order.units = [vec![id]].into();
+        order.columns.insert("body".into(), Value::Utf8("open".into()));
+        order.columns.insert("label".into(), Value::Binary(label.to_vec()));
+        let Mutation::Put { table, mut row } = put_scoped_vector(order) else { unreachable!() };
+        row.valid_from = Some(Instant::At(from));
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![order(1, 0, b"a"), order(2, 0, b"b"), order(3, 12, b"a"), order(4, 0, b"a")]);
+    apply(&mut db, 3, vec![erase_unit(&[1])]);
+    let mut request = ordered_nearest(8);
+    request.predicate.valid = ValidSelect::At(5);
+    let mut staged = geometry_row();
+    staged.id = vec![5];
+    staged.columns.insert("body".into(), Value::Utf8("open".into()));
+    staged.columns.insert("label".into(), Value::Binary(b"a".to_vec()));
+    let empty = Geometry::new(Kind::Point, Coords::Empty, GeometrySpace::wgs84_xy());
+    staged.columns.insert("location".into(), Value::Geometry(empty.wkb()));
+    request.staged = Staged::new(vec![staged], vec![(b"one".to_vec(), vec![4])]).unwrap();
+    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"a".to_vec()].into(), ..Default::default() });
+    let result = read(&db, request, &scope);
+    let Answer::Joined { left, right, resume: None, .. } = &result.result.answers[0].answer else { panic!("visible orders") };
+    assert_eq!(left.rows.len(), 1);
+    assert_eq!(left.rows[0].0.0.id, [5]);
+    assert!(right[0].rows.is_empty() && right[0].resume.is_none());
+    assert_eq!(result.result.work[0].join.unwrap().right_probes, 0);
+}

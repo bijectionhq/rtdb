@@ -33,7 +33,7 @@ use rtdb_typed_model::{
     planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis},
     query::{
         binding::{before_request, joined}, effective_limit, spatial::Met, AggregateFold, AggregateFragment, Answer,
-        JoinCursor, LiveRows, Nearness, Projection, Query, RankedPage, RankedPageMeta, RankedPosition, ReadFootprint,
+        JoinCursor, JoinLeft, LiveRows, Nearness, Projection, Query, RankedPage, RankedPageMeta, RankedPosition, ReadFootprint,
         SectionCursor, SectionPosition, Shape, TextServed,
     },
     read::{
@@ -927,7 +927,7 @@ async fn evaluate_pages<S: SectionSource>(
         BatchMode::Direct => {
             let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); queries.len()]);
             let result = answer_at(
-                captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work, |_| max_page_bytes,
+                captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work, OrderedRowWork::section, |_| max_page_bytes,
             ).await;
             report.record(&work);
             result.map(|answers| ReadResult { answers, fuse_inputs: BTreeMap::new(), work })
@@ -1077,7 +1077,7 @@ async fn evaluate_fused<S: SectionSource>(
     // Each fusion component must rank its full component window before RRF; `max_page_bytes`
     // bounds the fused output page and every non-fusion query answer below.
     let result = answer_at(captured, admission, definitions, &expanded, cut, scope, erasures, incarnation, clock,
-        &mut work, |slot| page_policy::output_limit(component_slots.get(slot) == Some(&true), max_page_bytes)).await;
+        &mut work, OrderedRowWork::section, |slot| page_policy::output_limit(component_slots.get(slot) == Some(&true), max_page_bytes)).await;
     let mut merged_work = merged_reports(queries, work, clock.is_some());
     report.record(&merged_work);
     let mut individual = result?.into_iter();
@@ -1219,7 +1219,7 @@ impl SpatialCursors {
                     skip: next as u32, right: stopped.and_then(|(_, r)| r) }),
             // Every left fact of the page is complete: resume after the left page.
             read_step::JoinResumeMode::AfterLeftPage =>
-                left_next.map(|left| JoinCursor { cut, generation: [0; 32], left: Some(left), skip: 0, right: None }),
+                left_next.map(|left| JoinCursor { cut, generation: [0; 32], left: Some(JoinLeft::Ranked(left)), skip: 0, right: None }),
         };
         if let Some(cursor) = &mut resume { cursor.generation = self.generation(cursor)?; }
         Ok(resume)
@@ -1343,8 +1343,8 @@ async fn join_answer<S: SectionSource>(
     Ok(answer)
 }
 
-/// The digest that a cursor of the nearest join `query` belongs to, over the request, its reader and the two projections it
-/// ranks by. Checks the join and the cursor it resumes from.
+/// Bind the left selection, any ranked indexes and the reader to the timed cut.
+/// Validate the join and the cursor it resumes from.
 fn nearest_binding<S: SectionSource>(
     captured: &S, query: &Query, (left_def, right_def): (&TableDef, &TableDef), cut: Cut, scope: &ScopeFilter,
     erasures: [u8; 32], incarnation: u64,
@@ -1355,12 +1355,14 @@ fn nearest_binding<S: SectionSource>(
         section_key(def, name, captured.generation(&def.table.table_ref()))
             .map(|key| (key.generation, key.identity)).ok_or_else(|| invalid_predicate("No ranked projection"))
     };
-    let left_index = query.nearest_left_index().ok_or_else(|| invalid_predicate("No left ranking"))?;
-    let indexes = (selection(left_def, left_index)?, selection(right_def, &right.index)?);
-    let mut binding = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.typed-nearest-join.cursor.v1\0");
+    let left_generation = captured.generation(&left_def.table.table_ref());
+    let left_index = query.nearest_left_index().map(|name| selection(left_def, name)).transpose()?;
+    let indexes = (left_generation, left_index, selection(right_def, &right.index)?);
+    let evaluation = page_evaluation(left_def, cut, captured.expiry_at());
+    let mut binding = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.typed-nearest-join.cursor.v2\0");
     binding.update(&before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
     binding.value(&(
-        (cut.basis, cut.system_time.0, indexes),
+        (cut.basis, cut.system_time.0, evaluation.system_time.0, indexes),
         (&query.predicate, &query.staged, left, origin), (right, radius_m, per),
     ));
     let binding = binding.finish_digest();
@@ -1368,23 +1370,21 @@ fn nearest_binding<S: SectionSource>(
     Ok(binding)
 }
 
-/// The generation of a nearest join's cursor whose left ranking resumes at `left`.
-fn nearest_generation(binding: &Sha256, left: &Option<rtdb_typed_model::query::RankedCursor>) -> [u8; 32] {
+/// The generation of a nearest join's cursor whose left page resumes at `left`.
+fn nearest_generation(binding: &Sha256, left: &Option<JoinLeft>) -> [u8; 32] {
     let mut writer = rtdb_typed_model::Sha256Writer::new(binding.clone());
     writer.value(left);
     writer.finalize()
 }
 
-/// The cursor of a nearest join whose left ranking resumes at `left`. Its right pages resume nothing.
-fn nearest_resume(binding: &Sha256, cut: Cut, left: Option<rtdb_typed_model::query::RankedCursor>) -> Option<JoinCursor> {
-    left.map(|left| {
-        let generation = nearest_generation(binding, &Some(left.clone()));
-        JoinCursor { cut: cut.basis, generation, left: Some(left), skip: 0, right: None }
-    })
+/// The cursor of a nearest join whose left page resumes at `left`. Its right pages resume nothing.
+fn nearest_resume(binding: &Sha256, cut: Cut, left: Option<JoinLeft>) -> Option<JoinCursor> {
+    let generation = nearest_generation(binding, &left);
+    left.map(|left| JoinCursor { cut: cut.basis, generation, left: Some(left), skip: 0, right: None })
 }
 
 /// Append the work of one side to the join, even if the side itself refuses.
-/// The left ranking uses the workspace budget alone so a byte cap cannot change which fact a skip names.
+/// The left page uses the workspace budget alone so a byte cap cannot change which fact a skip names.
 #[allow(clippy::too_many_arguments)]
 async fn join_side<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
@@ -1393,20 +1393,19 @@ async fn join_side<S: SectionSource>(
 ) -> Result<Option<TypedAnswer>> {
     let exceeded = || rtdb_typed_model::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes));
     if remaining_bytes == Some(0) { return Err(exceeded()); }
-    let sub_report = ReadReport::from(clock.is_some());
-    let read = match Box::pin(evaluate_pages(
+    // Both sides are single, non-composed reads. An ordered left side needs a logical
+    // keyset, so physical section boundaries stay inside the read.
+    let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty()]);
+    let result = Box::pin(answer_at(
         captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock,
-        &sub_report, remaining_bytes,
-    )).await {
-        Ok(read) => read,
-        Err(error) => {
-            parts.extend(sub_report.refused());
-            if error.code.is(&rtdb_typed_model::errors::READ_PAGE_BYTES) { return Err(exceeded()); }
-            return Err(error);
-        }
-    };
-    parts.extend(read.work);
-    Ok(read.answers.into_iter().next())
+        &mut work, OrderedRowWork::keyset, |_| remaining_bytes,
+    )).await;
+    parts.extend(work);
+    match result {
+        Ok(answers) => Ok(answers.into_iter().next()),
+        Err(error) if error.code.is(&rtdb_typed_model::errors::READ_PAGE_BYTES) => Err(exceeded()),
+        Err(error) => Err(error),
+    }
 }
 
 /// The work of a whole join that answered `answer`, where its reads report any.
@@ -1416,17 +1415,25 @@ fn join_work(clocked: bool, parts: Vec<QueryWork>, answer: &Answer<AdapterRow>) 
     work
 }
 
-/// Takes the ranked page out of the left side's answer.
-fn nearest_left_page(answer: &mut TypedAnswer) -> Result<RankedPage<AdapterRow>> {
+/// Keep the left page in delivery order. The outer cursor owns the only continuation.
+fn nearest_left_page(answer: &mut TypedAnswer, predicate: &Predicate) -> Result<(RankedPage<AdapterRow>, Option<JoinLeft>)> {
     match std::mem::replace(&mut answer.answer, Answer::Count(0)) {
-        Answer::Ranked(page) | Answer::Nearest { page, .. } => Ok(page),
-        _ => Err(invalid_predicate("A correlated nearest read's left side answers a ranked page")),
+        Answer::Ranked(mut page) | Answer::Nearest { mut page, .. } => {
+            let resume = page.resume.take().map(JoinLeft::Ranked);
+            Ok((page, resume))
+        }
+        Answer::Rows { rows, resume } => {
+            let footprint = answer.section_footprint.take().unwrap_or_else(|| predicate.into());
+            let rows = rows.into_iter().map(|row| (row, rtdb_typed_model::model::F64(0.0))).collect();
+            Ok((RankedPage { rows, resume: None, footprint, meta: None }, resume.map(JoinLeft::Rows)))
+        }
+        _ => Err(invalid_predicate("A correlated nearest read requires an ordered or ranked left page")),
     }
 }
 
 /// The left page reads every column, so each fact's origin is at hand; the caller's projection applies here.
 fn project_nearest_left(left: &Shape, row: Row) -> Result<Row> {
-    let (Shape::Text { project, .. } | Shape::Vector { project, .. } | Shape::Spatial { project, .. }) = left else {
+    let (Shape::Rows { project, .. } | Shape::Text { project, .. } | Shape::Vector { project, .. } | Shape::Spatial { project, .. }) = left else {
         return Err(rtdb_typed_model::query::other_shape());
     };
     Ok(project.apply(row))
@@ -1448,10 +1455,10 @@ fn nearest_right_page(
     Ok(page)
 }
 
-/// One correlated nearest page: its left ranked page, then for each left fact, in rank order, the distance read of
+/// One correlated nearest page: its left page, then for each left fact, in page order, the distance read of
 /// the right facts nearest its origin, at one cut. Every read is ordinary, with its own labels, staged overlay,
 /// footprint and work bound. Each right read lists its `per` nearest facts or all within the radius, so the page
-/// resumes its left ranking alone; a right page's cursor only says that more facts lie within the radius. A list that the
+/// resumes its left page alone; a right page's cursor only says that more facts lie within the radius. A list that the
 /// byte ceiling would cut short refuses the page (Lean `RTDB.Read.JoinPages`).
 #[allow(clippy::too_many_arguments)]
 async fn nearest_answer<S: SectionSource>(
@@ -1469,8 +1476,8 @@ async fn nearest_answer<S: SectionSource>(
         captured, admission, definitions, &query.nearest_left().map_err(invalid_predicate)?, cut, scope, erasures, incarnation, clock,
         None, max_page_bytes, parts,
     ).await?.ok_or_else(|| invalid_predicate("A correlated nearest read's left side has no answer"))?;
-    let mut page = nearest_left_page(&mut answer)?;
-    let resume = nearest_resume(&binding, cut, page.resume.take());
+    let (mut page, position) = nearest_left_page(&mut answer, &query.predicate)?;
+    let resume = nearest_resume(&binding, cut, position);
     bytes.ranked(&page.footprint, None, page.meta.as_ref());
     bytes.join(resume.as_ref());
     check_join_bytes(&bytes, max_page_bytes)?;
@@ -1502,7 +1509,7 @@ async fn nearest_answer<S: SectionSource>(
 async fn answer_at<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, work: &mut [QueryWork],
-    page_limit: impl Fn(usize) -> Option<u64> + Sync,
+    ordered_work: fn() -> OrderedRowWork, page_limit: impl Fn(usize) -> Option<u64> + Sync,
 ) -> Result<Vec<TypedAnswer>> {
     let expiry_at = captured.expiry_at().max(cut.system_time);
     // Keep the recorded cut for the reply and the captured expiry floor for row selection.
@@ -1912,7 +1919,7 @@ async fn answer_at<S: SectionSource>(
                                 report.set_plan(scan.receipt);
                             }
                             let mut erasure = AnswerErasure::default();
-                            let mut work = OrderedRowWork::section();
+                            let mut work = ordered_work();
                             let answer = ordered_answer(
                                 &ServingRanked(&*captured), PageBoundary::Captured(&page_cut), defined, query, plan, &places, &mut erasure, admission,
                                 telemetry.as_deref_mut(), &mut work, max_page_bytes,
@@ -2334,6 +2341,11 @@ struct OrderedRowWork {
 }
 
 impl OrderedRowWork {
+    /// A correlated Rows read stops at its logical limit or the shared workspace budget.
+    fn keyset() -> Self {
+        Self { limit: usize::MAX, examined: 0 }
+    }
+
     fn section() -> Self {
         Self { limit: SECTION_PAGE_WORK, examined: 0 }
     }

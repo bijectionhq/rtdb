@@ -1,10 +1,11 @@
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
+use prost::Message;
 use rtdb_typed_model::{
     filter::{Column, Filter, IndexedMembership, Keyset, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, KeySource, Predicate, ValidSelect},
     interest::{ChangeProjection, Selection},
-    query::{FuseComponent, FuseRank, JoinRight, Measure, Nearness, Projection, Query, Shape, SpatialArea, SpatialRelation, Staged},
+    query::{FuseComponent, FuseRank, JoinLeft, JoinRight, Measure, Nearness, Projection, Query, Shape, SpatialArea, SpatialRelation, Staged},
     submit::Guard,
 };
 use rtdb_wire::status::Status;
@@ -272,6 +273,17 @@ fn nearness_to_wire(near: Nearness) -> proto::query::vector::Nearness {
     }
 }
 
+pub(super) fn join_left_to_wire(left: &JoinLeft) -> proto::RankedCursor {
+    match left {
+        JoinLeft::Ranked(cursor) => ranked_cursor_to_wire(cursor),
+        JoinLeft::Rows(key) => proto::RankedCursor {
+            ranking: Bytes::from_static(super::JOIN_ROWS.as_bytes()),
+            primary_key: keyset_to_wire(key).encode_to_vec().into(),
+            ..Default::default()
+        },
+    }
+}
+
 pub(crate) fn join_cursor_to_wire(cursor: &rtdb_typed_model::query::JoinCursor) -> proto::query::JoinCursor {
     proto::query::JoinCursor {
         cut: Some(proto::Cut {
@@ -280,7 +292,7 @@ pub(crate) fn join_cursor_to_wire(cursor: &rtdb_typed_model::query::JoinCursor) 
             time_micros: None,
         }),
         generation: Bytes::copy_from_slice(&cursor.generation),
-        left: cursor.left.as_ref().map(ranked_cursor_to_wire),
+        left: cursor.left.as_ref().map(join_left_to_wire),
         skip: Some(cursor.skip),
         right: cursor.right.as_ref().map(ranked_cursor_to_wire),
     }
@@ -429,15 +441,26 @@ fn join_right_to_wire(right: &JoinRight) -> Result<proto::query::spatial_join::R
     })
 }
 
-/// The left page of a correlated nearest read of `query`, which ranks its facts by `shape`.
+/// Keep the row order distinct from text queries and reject nested compositions before encoding.
 fn nearest_left_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::nearest_join::Left, Status> {
     use proto::query::{Shape as Wire, nearest_join::Left};
+    match shape {
+        Shape::Rows { project, order, limit, after: None } if (1..=rtdb_typed_model::query::JOIN_LEFT_ROWS).contains(limit) =>
+            return Ok(Left::Text(proto::query::Text {
+                index: super::JOIN_ROWS.into(),
+                query: serde_json::to_string(order).map_err(|_| invalid("invalid nearest row order"))?,
+                project: Some(projection_to_wire(project)), limit: *limit, after: None,
+            })),
+        Shape::Text { index, .. } if index == super::JOIN_ROWS => return Err(invalid("reserved nearest row tag")),
+        Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => {}
+        _ => return Err(invalid("a nearest left page requires ordered rows or a single ranking without a cursor")),
+    }
     let ranked = Query { predicate: query.predicate.clone(), shape: shape.clone(), staged: Default::default(), section_after: None };
-    match query_to_wire(&ranked, None)?.shape {
+    match ranked_shape(&ranked)? {
         Some(Wire::Text(text)) => Ok(Left::Text(text)),
         Some(Wire::Vector(vector)) => Ok(Left::Vector(vector)),
         Some(Wire::Spatial(spatial)) => Ok(Left::Spatial(spatial)),
-        _ => Err(invalid("a correlated nearest read ranks its left facts by text, vector or spatial index")),
+        _ => Err(invalid("invalid nearest left ranking")),
     }
 }
 

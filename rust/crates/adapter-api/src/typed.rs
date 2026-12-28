@@ -17,7 +17,7 @@ use prost::Message;
 use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, Row, TableDef, TableName, ValidTime, Value},
-    query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, SpatialRelation, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed},
+    query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, SpatialRelation, Staged, FuseComponent, FuseRank, JoinLeft, JoinRight, MAX_FUSE_COMPONENTS, VectorServed},
 };
 use {rtdb_storage_encoding::{coord::{Cut, Version}, id::Iid}, rtdb_value::error::{ConflictKind, Kind}, rtdb_domain::scope::ScopeTagColumn};
 use rtdb_storage_encoding::reach::limit_of;
@@ -1060,9 +1060,23 @@ fn decode_spatial_join_shape(join: &proto::query::SpatialJoin) -> Result<Shape, 
     })
 }
 
+// v1 has no Rows arm. Reserve a non-identifier in the left Text envelope only.
+// Projection and limit keep their ordinary fields. The query carries the ordered
+// list of OrderKeys, and the outer cursor alone may carry a position.
+const JOIN_ROWS: &str = "\0rtdb.rows.v1";
+
 fn decode_nearest_join_shape(join: &proto::query::NearestJoin) -> Result<Shape, Status> {
     use proto::query::nearest_join::Left;
-    let left = match join.left.as_ref().ok_or_else(|| invalid("a correlated nearest read names its left ranking"))? {
+    let left = match join.left.as_ref().ok_or_else(|| invalid("a correlated nearest read names its left page"))? {
+        Left::Text(text) if text.index == JOIN_ROWS => {
+            if text.after.is_some() || !(1..=rtdb_typed_model::query::JOIN_LEFT_ROWS).contains(&text.limit) {
+                return Err(invalid("a nearest row page requires a bounded limit and no embedded cursor"));
+            }
+            Shape::Rows {
+                project: projection(text.project.as_ref()), limit: text.limit, after: None,
+                order: serde_json::from_str(&text.query).map_err(|_| invalid("invalid nearest row order"))?,
+            }
+        }
         Left::Text(text) => text_shape(text)?,
         Left::Vector(vector) => vector_shape(vector)?,
         Left::Spatial(spatial) => spatial_shape(spatial)?,
@@ -1361,13 +1375,23 @@ fn join_right(right: &proto::query::spatial_join::Right) -> Result<JoinRight, St
     })
 }
 
+/// The non-digest tag distinguishes a keyset from a ranked position.
+/// A keyset has no independent cut, generation, score or rank coordinates.
+fn join_left_cursor(cursor: &proto::RankedCursor) -> Result<JoinLeft, Status> {
+    if cursor.ranking.as_ref() != JOIN_ROWS.as_bytes() { return ranked_cursor(cursor).map(JoinLeft::Ranked); }
+    let wire = proto::Keyset::decode(cursor.primary_key.clone()).map_err(|_| invalid("invalid nearest row keyset"))?;
+    let left = JoinLeft::Rows(keyset(&wire)?);
+    if cursor != &encode::join_left_to_wire(&left) { return Err(invalid("noncanonical nearest row cursor")); }
+    Ok(left)
+}
+
 pub fn join_cursor(cursor: &proto::query::JoinCursor) -> Result<rtdb_typed_model::query::JoinCursor, Status> {
     let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a join cursor must name its cut"))?;
     let cut = cut.told().map_err(|refused| invalid_request_status(format!("the cut of a join cursor: {refused}")))?;
     Ok(rtdb_typed_model::query::JoinCursor {
         cut: Cut::new(cut.database, cut.position),
         generation: cursor.generation.as_ref().try_into().map_err(|_| invalid("a join cursor generation must hold 32 bytes"))?,
-        left: cursor.left.as_ref().map(ranked_cursor).transpose()?,
+        left: cursor.left.as_ref().map(join_left_cursor).transpose()?,
         skip: cursor.skip.ok_or_else(|| invalid("a join cursor must say how many partners it passed"))?,
         right: cursor.right.as_ref().map(ranked_cursor).transpose()?,
     })

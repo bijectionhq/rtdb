@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_typed_model::{
     count_contributors, filter::{Column, Keyset, OrderKey, Predicate}, instant,
     model::{F64, IndexKind, Row, TableDef, TableName, Value},
-    query::{AggregateFragment, Answer, FuseComponent, FuseRank, JoinRight, Projection, Query, RankedCursor, RankedHitKey, RankedPage, RankedPageOrder, Shape, SpatialArea, SpatialRowScorer, Staged, effective_limit, page_admission::{self, Component, Fusion, Hit, JoinPage, RankedSelection, Ranking}, row_admission::{OrderedPage, StoragePage}, row_admission_step, series_admission::{Sample, SeriesPage}},
+    query::{AggregateFragment, Answer, FuseComponent, FuseRank, JoinLeft, JoinRight, Projection, Query, RankedCursor, RankedHitKey, RankedPage, RankedPageOrder, Shape, SpatialArea, SpatialRowScorer, Staged, effective_limit, page_admission::{self, Component, Fusion, Hit, JoinPage, RankedSelection, Ranking}, row_admission::{OrderedPage, StoragePage}, row_admission_step, series_admission::{Sample, SeriesPage}},
     read::{AdapterOrigin, AdapterRow, primary_order},
 };
 use rtdb_storage_encoding::coord::Cut;
@@ -127,8 +127,11 @@ impl Slot<'_> {
             (&query.shape, &decoded.answer) else { return false };
         let join = JoinPage { left_len: left.rows.len(), left_resume: left.resume.as_ref(), right, resume: resume.as_ref() };
         query.check_nearest(self.def.as_ref(), right_def).is_ok()
-            && query.nearest_selection().is_ok_and(|q| ranked_limit(&q.shape).is_some_and(|limit|
-                ranked_page(&q, left, cut) && join.nearest(after.as_ref(), true, limit, *per, *radius_m)))
+            && query.nearest_selection().is_ok_and(|q| {
+                let position = resume.as_ref().and_then(|c| c.left.as_ref());
+                nearest_left(&q, self.def, left, position, cut).is_some_and(|limit|
+                    join.nearest(after.as_ref(), true, limit, *per, *radius_m))
+            })
             && right.iter().all(|page| nearest_page(cut, side, page, *per, *radius_m))
     }
 }
@@ -144,9 +147,28 @@ fn fused_leg(leg: &FuseComponent) -> Component<'_> {
     }
 }
 
-fn ranked_limit(shape: &Shape) -> Option<u32> {
-    match shape {
-        Shape::Text { limit, .. } | Shape::Spatial { limit, .. } | Shape::Vector { limit, .. } => Some(*limit),
+/// Check the outer position against the same selection that produced this page.
+fn nearest_left(
+    query: &Query, def: &TableDef, page: &RankedPage<AdapterRow, Bytes>, resume: Option<&JoinLeft>, cut: Cut,
+) -> Option<u32> {
+    match &query.shape {
+        Shape::Rows { limit, .. } => {
+            let key = match resume {
+                Some(JoinLeft::Rows(key)) => Some(key),
+                Some(JoinLeft::Ranked(_)) => return None,
+                None => None,
+            };
+            let visible = page.rows.iter().all(|(r, score)| *score == F64(0.0) && origin(cut, &query.predicate, &query.staged, r));
+            (visible && ordered_rows(query, def, page.rows.iter().map(|(r, _)| r), key)).then_some(*limit)
+        }
+        Shape::Text { limit, .. } | Shape::Spatial { limit, .. } | Shape::Vector { limit, .. } => {
+            let next = match resume {
+                Some(JoinLeft::Ranked(cursor)) => Some(cursor),
+                Some(JoinLeft::Rows(_)) => return None,
+                None => None,
+            };
+            ranked_rows(query, page, cut, next).then_some(*limit)
+        }
         _ => None,
     }
 }
@@ -247,7 +269,7 @@ fn row_page(query: &Query, def: &TableDef, rows: &[AdapterRow], resume: Option<&
 
 fn shaped_rows(query: &Query, def: &TableDef, rows: &[AdapterRow], resume: Option<&Keyset>) -> bool {
     match &query.shape {
-        Shape::Rows { .. } => ordered_rows(query, def, rows, resume),
+        Shape::Rows { .. } => ordered_rows(query, def, rows.iter(), resume),
         Shape::PrimaryRows { .. } => primary_rows(query, def, rows, resume),
         Shape::UnitRows { after, project, limit } =>
             all_projected(rows, project) && storage(rows, StoragePage::unit(&query.predicate, *limit, after.as_ref(), resume)),
@@ -257,14 +279,29 @@ fn shaped_rows(query: &Query, def: &TableDef, rows: &[AdapterRow], resume: Optio
     }
 }
 
-fn ordered_rows(query: &Query, def: &TableDef, rows: &[AdapterRow], resume: Option<&Keyset>) -> bool {
+fn ordered_rows<'a>(
+    query: &Query, def: &TableDef, mut rows: impl ExactSizeIterator<Item = &'a AdapterRow>, resume: Option<&Keyset>,
+) -> bool {
     let (Shape::Rows { project, limit, order, after }, predicate) = (&query.shape, &query.predicate) else { return false };
-    if !payload(rows, project, *limit) || query.check_row_page(def, resume).is_err() { return false; }
+    if rows.len() > effective_limit(*limit) || query.check_row_page(def, resume).is_err() { return false; }
     match materialized_w40_step::row_order(primary_order(predicate, order), hides_key(project, order)) {
-        RowOrder::Storage =>
-            storage(rows, StoragePage::primary(predicate, order.first().is_some_and(|k| k.descending), after.as_ref(), resume)),
-        RowOrder::Unseen => true,
-        RowOrder::Keyed => keyed_rows(OrderedPage::new(predicate, order, after.as_ref()), order, rows, resume),
+        RowOrder::Storage => StoragePage::primary(predicate, order.first().is_some_and(|k| k.descending), after.as_ref(), resume)
+            .is_some_and(|mut page| rows.all(|r| projected(project, r) && page.push(&r.0.place, &r.0.id, r.0.valid.from())) && page.finish()),
+        RowOrder::Unseen => {
+            let mut last = None;
+            for row in rows {
+                if !projected(project, row) { return false; }
+                last = Some(&row.0);
+            }
+            // A hidden sort field still leaves the row identity and all retained ties visible.
+            OrderedPage::new(predicate, order, after.as_ref()).is_some_and(|page| page.finish(resume))
+                && resume.is_none_or(|key| last.is_some_and(|row| {
+                    matches!(key.0.get(order.len()), Some(Value::Id(id)) if id == &row.id)
+                        && key.place(order).is_none_or(|place| place == row.place.as_slice())
+                        && key.valid_start(order).is_none_or(|start| start == row.valid.from())
+                }))
+        }
+        RowOrder::Keyed => keyed_rows(OrderedPage::new(predicate, order, after.as_ref()), order, project, rows, resume),
     }
 }
 
@@ -273,9 +310,12 @@ fn hides_key(project: &Projection, order: &[OrderKey]) -> bool {
     order.iter().any(|key| matches!(&key.column, Column::Field(name) if !project.keeps(name)))
 }
 
-fn keyed_rows(page: Option<OrderedPage<'_>>, order: &[OrderKey], rows: &[AdapterRow], resume: Option<&Keyset>) -> bool {
-    page.is_some_and(|mut page|
-        rows.iter().all(|(r, _)| page.push(Keyset::of(order, r), &r.place, r.valid.from())) && page.finish(resume))
+fn keyed_rows<'a>(
+    page: Option<OrderedPage<'_>>, order: &[OrderKey], project: &Projection,
+    mut rows: impl Iterator<Item = &'a AdapterRow>, resume: Option<&Keyset>,
+) -> bool {
+    page.is_some_and(|mut page| rows.all(|r| projected(project, r)
+        && page.push(Keyset::of(order, &r.0), &r.0.place, r.0.valid.from())) && page.finish(resume))
 }
 
 fn primary_rows(query: &Query, def: &TableDef, rows: &[AdapterRow], resume: Option<&Keyset>) -> bool {
@@ -301,13 +341,17 @@ fn key<'a>((row, _): &'a AdapterRow, score: F64, table: Option<&'a TableName>) -
 }
 
 fn ranked_page(query: &Query, page: &RankedPage<AdapterRow, Bytes>, cut: Cut) -> bool {
+    ranked_rows(query, page, cut, page.resume.as_ref())
+}
+
+fn ranked_rows(query: &Query, page: &RankedPage<AdapterRow, Bytes>, cut: Cut, resume: Option<&RankedCursor>) -> bool {
     let (selection, project, limit, after) = match &query.shape {
         Shape::Text { project, limit, after, .. } => (RankedSelection::Text, project, limit, after),
         Shape::Spatial { area, project, limit, after, .. } => (RankedSelection::Spatial(area), project, limit, after),
         Shape::Vector { within, project, limit, after, .. } => (RankedSelection::Vector(*within), project, limit, after),
         _ => return false,
     };
-    selection.admits(*limit, after.as_ref(), page.rows.iter().map(|(row, score)| key(row, *score, None)), page.resume.as_ref())
+    selection.admits(*limit, after.as_ref(), page.rows.iter().map(|(row, score)| key(row, *score, None)), resume)
         && page.rows.iter().all(|(row, _)| origin(cut, &query.predicate, &query.staged, row) && projected(project, row))
 }
 

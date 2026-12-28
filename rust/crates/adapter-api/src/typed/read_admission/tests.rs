@@ -255,3 +255,73 @@ fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
     assert!(!admits(&query, false, nearest.clone(), Some(cursor(2, 0, 1.0))));
     assert!(!admits(&query, false, nearest, Some(cursor(3, cell, 2.0))));
 }
+
+#[test]
+fn nearest_rows_admit_only_the_projected_order_and_its_matching_keyset() {
+    use rtdb_typed_model::{
+        filter::{Column, Keyset, OrderKey},
+        model::{F64, IndexDef, Row, ValidTime, Value},
+        query::{Answer, JoinCursor, JoinLeft, JoinRight, Projection, RankedPage, ReadFootprint},
+        read::AdapterOrigin,
+    };
+
+    let (mut query, page) = count();
+    let mut def = crate::typed::definition(&page.definitions[0]).unwrap().def;
+    def.columns.push(ColumnDef { name: "location".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+    def.indexes.push(IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "location".into(), filter_fields: vec![] } });
+    let def = Arc::new(def);
+    let cut = Cut::new(DB.0, 4);
+    let cursor = |text: &str, id| JoinCursor {
+        cut, generation: [3; 32], skip: 0, right: None,
+        left: Some(JoinLeft::Rows(Keyset(vec![Value::Utf8(text.into()), Value::Id(vec![id])]))),
+    };
+    query.shape = Shape::NearestJoin {
+        left: Box::new(Shape::Rows {
+            order: vec![OrderKey { column: Column::Field("text".into()), descending: true }],
+            project: Projection::Columns(["text".into()].into()), limit: 2, after: None,
+        }),
+        right: JoinRight { predicate: query.predicate.clone(), index: "geo".into(), project: Projection::All, staged: Default::default() },
+        origin: "location".into(), per: 2, radius_m: F64(10.0), after: Some(cursor("z", 1)),
+    };
+    let hit = |text: &str, id| {
+        let row = Row {
+            id: vec![id], place: b"market".to_vec(), valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            columns: [("text".into(), Value::Utf8(text.into()))].into(),
+        };
+        ((row, AdapterOrigin::Committed { database: None, position: 2 }), F64(0.0))
+    };
+    let admits = |request: &Query, rows, resume| {
+        let slot = Slot { request, def: &def, wire: &page.answers[0], cut };
+        let side = |rows| RankedPage {
+            rows, resume: None, meta: None, footprint: ReadFootprint::from(&query.predicate).carry_derived(|_| Bytes::new()),
+        };
+        slot.materialized(&crate::typed::DecodedAnswer {
+            answer: Answer::Joined {
+                left: side(rows), right: vec![side(vec![]), side(vec![])], right_def: Box::new((*def).clone()), resume,
+            },
+            section_footprint: None, recorded_answer: None, answer_recipe: Bytes::new(), count_contributors: None,
+            row_system_from: None, unwitnessed: true,
+        }).is_ok()
+    };
+    let rows = vec![hit("b", 3), hit("a", 2)];
+    assert!(admits(&query, rows.clone(), Some(cursor("a", 2))));
+    assert!(!admits(&query, rows.clone(), Some(cursor("a", 3))));
+    assert!(!admits(&query, vec![hit("a", 2), hit("b", 3)], None));
+    assert!(!admits(&query, vec![hit("z", 1), hit("b", 3)], None));
+    let mut bad = rows.clone();
+    bad[0].1 = F64(1.0);
+    assert!(!admits(&query, bad, None));
+    let mut leaked = rows.clone();
+    leaked[0].0.0.columns.insert("location".into(), Value::Point { lon: F64(0.0), lat: F64(0.0) });
+    assert!(!admits(&query, leaked, None));
+
+    let mut hidden = query.clone();
+    let Shape::NearestJoin { left, .. } = &mut hidden.shape else { unreachable!() };
+    let Shape::Rows { project, .. } = left.as_mut() else { unreachable!() };
+    *project = Projection::Columns(Default::default());
+    let mut projected = rows;
+    for ((row, _), _) in &mut projected { row.columns.clear(); }
+    assert!(admits(&hidden, projected.clone(), Some(cursor("a", 2))));
+    assert!(!admits(&hidden, projected.clone(), Some(cursor("a", 3))));
+    assert!(!admits(&hidden, projected, Some(cursor("z", 1))));
+}

@@ -72,7 +72,7 @@ pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, Sectio
 pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, checked_fused_report_bytes, fusion_score};
 pub(crate) use spatial::of_row;
 pub use spatial::{MAX_SPATIAL_CANDIDATES, MAX_WKB_BYTES, SpatialArea, SpatialRelation, SpatialRowScorer};
-pub use spatial_join::{JOIN_LEFT_ROWS, JoinCursor, JoinRight, NEAREST_PER};
+pub use spatial_join::{JOIN_LEFT_ROWS, JoinCursor, JoinLeft, JoinRight, NEAREST_PER};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 
 use names::{Given, Held, Misgrouped, Use};
@@ -237,8 +237,8 @@ pub enum Shape {
         distance_m: Option<F64>, project: Projection, limit: u32,
         after: Option<JoinCursor>,
     },
-    /// For each fact of a left ranked page (`Text`, exact `Vector` or `Spatial`, its own `after` unset), in its rank
-    /// order, at most `per` facts of the right spatial index nearest the point or geometry in its `origin` column, within
+    /// For each fact in a left page of 1 to 32 ordered `Rows`, `Text`, exact `Vector` or `Spatial` hits,
+    /// with the embedded `after` unset, at most `per` facts of the right spatial index nearest the point or geometry in its `origin` column, within
     /// `radius_m` closed geodesic metres, nearest first. Each right read is complete: its cursor says only that more
     /// facts lie within the radius. `after` resumes the left page; it never holds a skip or a right cursor.
     NearestJoin {
@@ -313,7 +313,7 @@ pub enum Answer<R, C = SectionCursor, D = rtdb_index_witness::witness::DerivedFo
     /// A spatial join page: the left facts it pairs, in the left page's order and projected, and for each the right
     /// page of its matches. Each page keeps its own footprint; `left.resume` is unset and `resume` continues the join.
     /// A correlated nearest page has one right page per left fact; a right page's `resume` only says that more facts
-    /// lie within the radius and continues nothing.
+    /// lie within the radius and continues nothing. Ordered left rows carry zero scores and resume by keyset.
     Joined { left: RankedPage<R, D>, right: Vec<RankedPage<R, D>>, right_def: Box<TableDef>, resume: Option<JoinCursor> },
     Described(crate::read::Described),
 }

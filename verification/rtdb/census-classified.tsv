@@ -502,6 +502,7 @@ rust/crates/adapter-api/src/typed.rs	intersects	shell	thin wire-codec wrapper de
 rust/crates/adapter-api/src/typed.rs	invalid	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	invalid_membership_intervals	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	join_cursor	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	join_left_cursor	shell	Decodes a ranked position or canonical tagged protobuf keyset.
 rust/crates/adapter-api/src/typed.rs	join_right	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	joined_after	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	key_source	shell	Projects the IN source and checks interval_scan_step before decoding the ordered bounds.
@@ -707,13 +708,14 @@ rust/crates/adapter-api/src/typed/encode.rs	guard_to_wire	shell	Projects predica
 rust/crates/adapter-api/src/typed/encode.rs	index_scan_to_wire	shell	Encodes the registry and the selected group, prefix or ordered range.
 rust/crates/adapter-api/src/typed/encode.rs	join_area_to_wire	shell	gives each area to the variant of the same name
 rust/crates/adapter-api/src/typed/encode.rs	join_cursor_to_wire	shell	copies the fields of a cursor
+rust/crates/adapter-api/src/typed/encode.rs	join_left_to_wire	shell	Encodes the ranked or ordered position of the left side.
 rust/crates/adapter-api/src/typed/encode.rs	join_right_to_wire	shell	maps the parts of the right side
 rust/crates/adapter-api/src/typed/encode.rs	join_shape	shell	Encodes correlated and spatial joins through the checked operand codecs.
 rust/crates/adapter-api/src/typed/encode.rs	keyset_bound_to_wire	shell	Projects the order and passes the encoded key and exhaustive side selection to keyset_bound_step.
 rust/crates/adapter-api/src/typed/encode.rs	measure_to_wire	shell	one wire form for each measure
 rust/crates/adapter-api/src/typed/encode.rs	membership_range_to_wire	shell	maps the two optional endpoints through membership_tuple_to_wire
 rust/crates/adapter-api/src/typed/encode.rs	membership_tuple_to_wire	shell	maps each tuple element through value_to_wire
-rust/crates/adapter-api/src/typed/encode.rs	nearest_left_to_wire	shell	gives each ranked shape to the variant of the same name; refuses any other shape
+rust/crates/adapter-api/src/typed/encode.rs	nearest_left_to_wire	shell	Encodes a single left ranking or bounded ordered selection in the v1 envelope.
 rust/crates/adapter-api/src/typed/encode.rs	nearness_to_wire	shell	packs the exact marker or supplied recall value into the vector oneof
 rust/crates/adapter-api/src/typed/encode.rs	order_to_wire	shell	copies each column and sort direction into a protobuf order key
 rust/crates/adapter-api/src/typed/encode.rs	predicate_to_wire	shell	passes the encoded table, places, families, time and filter to guarded_message
@@ -799,15 +801,16 @@ rust/crates/adapter-api/src/typed/read_admission/materialized.rs	joined_row	shel
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	keyed_rows	shell	pushes each row in the ordered page that decides on their order
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	materialized	shell	picks the check for the shape of a request and words its refusal
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	nearest_join	shell	hands both sides of a nearest join to JoinPage::nearest
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	nearest_left	shell	Dispatches the typed left continuation to ordinary ordered or ranked page admission.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	nearest_page	shell	Checks the whole list, projected origins and RankedSelection distance order, radius and continuation.
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ordered_rows	shell	picks the page check that materialized_w40_step::row_order names
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ordered_rows	shell	Applies row_order and checks visible keyset ties even when a projected row hides the sort field.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	origin	shell	reads the staged edits of a row for materialized_w40_step::is_untouched and as_sent
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	payload	shell	checks the limit and the projection of a page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	primary_rows	shell	joins the limit, the query check and the storage order of a primary page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	projected	shell	asks the projection for each column of a row
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_answer	shell	pairs a ranked shape with its answer for ranked_page
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_limit	shell	reads the limit of a ranked shape
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_page	shell	hands the hits of a page to RankedSelection::admits and checks the origin of each
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_page	shell	Checks a standalone ranked page using its own continuation.
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_rows	shell	Admits the visible hit order, resume, origins and projection of a ranked page.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	region_order	shell	Checks visible canonical leaf and row prefixes against the pending probe, adjacent hits and the resume position.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	row_page	shell	joins the origin of each row with the rules of the page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	rows_answer	shell	pairs a row shape with its answer for row_page
@@ -36714,6 +36717,7 @@ rust/crates/typed-engine/src/read.rs	join_side	shell	runs one side read and reco
 rust/crates/typed-engine/src/read.rs	join_work	shell	joins the work of the side reads
 rust/crates/typed-engine/src/read.rs	keep_cheaper	shell	keeps one of two windows as it is told
 rust/crates/typed-engine/src/read.rs	kept_total	shell	Collects admitted count carries with add_kept and combines their moving boundaries using sooner.
+rust/crates/typed-engine/src/read.rs	keyset	shell	Keeps the ordered scan inside the shared workspace until a logical page boundary.
 rust/crates/typed-engine/src/read.rs	leaf_head	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-engine/src/read.rs	left_identities	shell	writes the canonical bytes of each left fact
 rust/crates/typed-engine/src/read.rs	live_at	shell	Passes the row clock and the admitted cut to read_w43_step::resolve.
@@ -36727,7 +36731,7 @@ rust/crates/typed-engine/src/read.rs	merged_reports	shell	Groups component telem
 rust/crates/typed-engine/src/read.rs	nearest_answer	shell	reads each side at the bound cut, gathers complete right lists and projects the left resume
 rust/crates/typed-engine/src/read.rs	nearest_binding	shell	hashes the request of a nearest join and checks its cursor
 rust/crates/typed-engine/src/read.rs	nearest_generation	shell	hashes the left cursor of a nearest join
-rust/crates/typed-engine/src/read.rs	nearest_left_page	shell	takes the ranked page of the left side
+rust/crates/typed-engine/src/read.rs	nearest_left_page	shell	Preserves ranked pages or pairs ordered rows with zero scores, moving the position to the join.
 rust/crates/typed-engine/src/read.rs	nearest_resume	shell	builds the cursor of a nearest join
 rust/crates/typed-engine/src/read.rs	nearest_right_page	shell	projects the ranked answer and maps is_whole_list and AnswerCharge refusals to the page byte error
 rust/crates/typed-engine/src/read.rs	new	shell	thin collection traversal shell over bounded entries
@@ -39454,12 +39458,13 @@ rust/crates/typed-model/src/query/spatial_join.rs	join_predicates	shell	Borrows 
 rust/crates/typed-model/src/query/spatial_join.rs	join_refusal	shell	words each fault of a spatial join
 rust/crates/typed-model/src/query/spatial_join.rs	join_right	shell	Checks distance_is_sound and routes the left geometry through stored_region or check_stored_point before building the Intersects probe.
 rust/crates/typed-model/src/query/spatial_join.rs	join_scope	shell	Projects section cursor presence and both predicates' has_membership results into Scope.
-rust/crates/typed-model/src/query/spatial_join.rs	left_ranking	shell	Borrows the index and projection and projects the vector mode, limit and cursor presence into nearest_page.
-rust/crates/typed-model/src/query/spatial_join.rs	nearest_left	shell	Copies the requested shape and substitutes all columns and the outer left continuation on its ranked variants. check_nearest owns admission.
+rust/crates/typed-model/src/query/spatial_join.rs	left_ranking	shell	Projects ordered and ranked selection bounds for nearest_fault and borrows any index.
+rust/crates/typed-model/src/query/spatial_join.rs	nearest_left	shell	Replaces the left projection with all columns for probing after resolving the outer position.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_left_index	shell	Borrows the index from left_ranking on the nearest join shape.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_refusal	shell	words each fault of a correlated nearest read
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_right	shell	Builds the nearest probe from geometry_origin or scalar_origin and checks any point against the stored row.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_selection	shell	Restores the outer continuation while retaining the caller’s projection for admission.
+rust/crates/typed-model/src/query/spatial_join.rs	ranked_left	shell	Borrows the ranked variant of a left continuation.
 rust/crates/typed-model/src/query/spatial_join.rs	scalar_origin	shell	Projects a non-geometry value into origin_point and maps its coordinates or schema refusal to the nearest probe.
 rust/crates/typed-model/src/query/spatial_join.rs	stored_region	shell	validates a stored spatial-join left geometry and maps corruption or work limits to STORED_GEOMETRY or LimitExceeded
 rust/crates/typed-model/src/query/staged.rs	additions	shell	Iterates replacement rows and delegates visibility to Row::live_at.
@@ -39557,7 +39562,7 @@ rust/crates/typed-model/src/read/answer_charge.rs	arrow_rows	shell	Reads Arrow a
 rust/crates/typed-model/src/read/answer_charge.rs	check_page_bytes	shell	maps the accumulated AnswerCharge verdict to the page refusal
 rust/crates/typed-model/src/read/answer_charge.rs	fused_page	shell	Charges the ranked header, reports, footprints and fused row images in order.
 rust/crates/typed-model/src/read/answer_charge.rs	group_page	shell	Forwards checked group sizes and preserves an unrepresentable size as a failed charge.
-rust/crates/typed-model/src/read/answer_charge.rs	join	shell	walks both cursor parts and delegates their byte counts to checked_ranked_cursor_bytes
+rust/crates/typed-model/src/read/answer_charge.rs	join	shell	Charges each ranked cursor or ordered keyset in the outer join continuation.
 rust/crates/typed-model/src/read/answer_charge.rs	joined_pages	shell	Charges the left page, every right page and the optional join cursor.
 rust/crates/typed-model/src/read/answer_charge.rs	materialized	shell	Skips unlimited answers and charges contributors before the applicable payload.
 rust/crates/typed-model/src/read/answer_charge.rs	ordered	shell	forwards the optional keyset charge to AnswerCharge::hold

@@ -337,11 +337,17 @@
 -- A statement as of a system time holds every commit acknowledged before the request with a time at or before the one asked.
 -- A head whose last commit is at or after that time answers. Otherwise the writer confirms its head first, and a writer that lost the database refuses.
 -- A time that the writer's clock has not reached, or one past the head of a replica or a cut view, is refused as ahead.
+-- The left input of a nearest join is one ordered Rows page or one exact ranking, with a limit from 1 through 32.
+-- A Rows input keeps its ordinary filter and order, consumes internal index sections under the shared workspace budget and delivers a keyset in the join continuation.
+-- Charge that keyset once and check it against the left order and cut before resuming.
+-- Even when the projection hides an ordered field, the returned keyset must retain the final row's identity and applicable ties.
+-- The v1 adapter reserves the left Text index U+0000 followed by rtdb.rows.v1 for Rows, with the JSON OrderKey list in query and the ordinary projection and limit fields.
+-- A row position uses the same tag in the left cursor ranking and a protobuf Keyset in primary_key, with no other nested fields.
 -- A nearest join lists for each left row its nearest right rows, up to its count or all within the radius. Rows at one distance are ordered by the rest of their position, so ties at the count are decided the same way on every read.
 -- A byte ceiling that would cut such a list short refuses the page, because no page reads the rest of it.
 -- Spatial and nearest joins share one byte ceiling across the left page and all right pages, including the footprints of empty probes.
--- A join that exceeds the ceiling refuses before the next query runs, even when its left ranking has no rows.
--- The left ranking supplies full rows for probes and cursor validation, but only the projected left rows returned on this page count toward the ceiling.
+-- A join that exceeds the ceiling refuses before the next query runs, even when its left page has no rows.
+-- The left page supplies full rows for probes and cursor validation, but only the projected left rows returned on this page count toward the ceiling.
 -- Before requesting evidence, the validated dependency and barrier graph, disclosure, policy, valid time and staging determine any static order and its exact receipt without probing statistics or sending materialized counts.
 -- A structural decision carries no read authority or cut.
 -- Competing orders require source admission even for materialized inputs whose counts depend on reader scope.

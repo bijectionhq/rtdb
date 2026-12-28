@@ -4161,7 +4161,7 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
     let mut own_cursor = nearest(5_000.0, 1, 8);
     let Shape::NearestJoin { left, .. } = &mut own_cursor.shape else { unreachable!() };
     let Shape::Text { after, .. } = left.as_mut() else { unreachable!() };
-    *after = cursor.left.clone();
+    *after = cursor.ranked_left().cloned();
     assert!(pages(&db, &unrestricted, at, own_cursor).is_err());
 
     // A reader who may not read the right side's place finds no neighbour there, as if the place were empty.
