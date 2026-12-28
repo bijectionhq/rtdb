@@ -98,6 +98,16 @@ pub(crate) open spec fn fits(out: Fate, found: Found) -> bool {
 
 }
 
+/// The merge reports separately whether an earlier erase covers this row and whether this row erases.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (Found::Merged { behind: answer.0, erase: answer.1, until: answer.2 }),
+    keeps(out) <==> (!answer.0 && (answer.1 || answer.2 is Some)),
+))]
+pub(crate) fn merged(answer: (bool, bool, Option<i64>)) -> Found {
+    let (behind, erase, until) = answer;
+    Found::Merged { behind, erase, until }
+}
+
 /// What becomes of a row by what was `found` of it. It goes only for a reason that `found` gives.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures fits(out, *found)))]
 fn fate(found: &Found) -> Fate {
@@ -158,11 +168,11 @@ mod tests {
 
     #[test]
     fn a_row_goes_only_for_what_was_found_of_it() {
-        let merged = |behind, erase, until| fate(&Found::Merged { behind, erase, until });
-        assert_eq!(merged(false, false, Some(7)), Fate::Kept(7));
-        assert_eq!(merged(false, false, None), Fate::Left(Reason::Superseded));
-        assert_eq!(merged(false, true, None), Fate::Kept(i64::MAX), "an erase goes for no horizon");
-        assert_eq!(merged(true, true, Some(7)), Fate::Left(Reason::Marked), "a newer erase covers an older one");
+        assert_eq!(fate(&merged((false, false, Some(7)))), Fate::Kept(7));
+        assert_eq!(fate(&merged((false, false, None))), Fate::Left(Reason::Superseded));
+        assert_eq!(fate(&merged((false, true, None))), Fate::Kept(i64::MAX));
+        assert_eq!(fate(&merged((true, false, Some(7)))), Fate::Left(Reason::Marked));
+        assert_eq!(fate(&merged((true, true, Some(7)))), Fate::Left(Reason::Marked));
         assert_eq!(fate(&Found::Cap { erase: true, shown: false }), Fate::Stays, "an erase applies through a cap");
         assert_eq!(fate(&Found::Mask { erase: true, stays: false }), Fate::Stays, "no mask takes an erase");
         assert_eq!(fate(&Found::Generation { dead: false }), Fate::Stays);

@@ -7,7 +7,7 @@ use crate::horizon_step::{cell_closed_by_horizon, horizon_of_whole};
 use crate::mask_step::{Slot, grown, reads};
 use crate::page_statement::{defined_by, keeps_newest, newest};
 use crate::rebuild_account::{RebuildAccount, RebuildScope, RebuildTally, excused, left_out};
-use crate::row_fate::{Fate, Found, added, excuses, judge, keeps};
+use crate::row_fate::{Fate, Found, added, excuses, judge, keeps, merged};
 use crate::same_time_step::{PartsSeen, some_part_stays};
 use crate::publication_step::{Bounds, bounds, permits_drop, permits_reclaim};
 use crate::time::EventOp;
@@ -502,7 +502,7 @@ pub(crate) fn a_merged_row_goes_only_where_no_read_finds_it(
     }
     proof { assert(cells@.subrange(0, count as int) =~= cells@); }
     let until = seen.current_until(erase || same_time_erase, placed);
-    let found = Found::Merged { behind, erase, until };
+    let found = merged((behind, erase, until));
     let (_, out) = judge(tally, &found);
     proof {
         if out is Stays {

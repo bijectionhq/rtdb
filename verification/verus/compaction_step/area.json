@@ -89,6 +89,7 @@
     "proof::same_time_step::PartsSeen::staying": "rust/crates/maintenance/src/compact/same_time_step.rs",
     "proof::row_fate::fate": "rust/crates/maintenance/src/compact/row_fate.rs",
     "proof::row_fate::judge": "rust/crates/maintenance/src/compact/row_fate.rs",
+    "proof::row_fate::merged": "rust/crates/maintenance/src/compact/row_fate.rs",
     "proof::account::more": "rust/crates/catalog/src/account.rs",
     "proof::account::Tally::reading": "rust/crates/catalog/src/account.rs",
     "proof::account::Tally::parting": "rust/crates/catalog/src/account.rs",
@@ -432,6 +433,23 @@
         {
           "file": "rust/crates/maintenance/src/compact/kept_date.rs",
           "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "merge_swaps_coverage_and_erasure": {
+      "defect": "A live erase marker is reported as a row covered by an earlier erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "find": "let (behind, erase, until) = answer;",
+          "replace": "let (erase, behind, until) = answer;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "function": "merged",
           "category": "postcondition not satisfied"
         }
       ]

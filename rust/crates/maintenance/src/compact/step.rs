@@ -6,7 +6,7 @@ use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
 use rtdb_storage_encoding::id::Iid;
 use rtdb_value::{time::Interval, error::Result, timestamp::Timestamp};
 
-use super::{fate_step::CellsSeen, row_fate::Found, same_time_step::{PartsSeen, part_stays}};
+use super::{fate_step::CellsSeen, row_fate::{Found, merged}, same_time_step::{PartsSeen, part_stays}};
 use crate::merge::row_bytes;
 
 #[path = "resolution_step.rs"]
@@ -66,10 +66,6 @@ impl MergeStep {
         let until = seen.current_until(marker, visit::tied_time(event.position.is_some(), event.system_from.0));
         Ok(merged(row_step::uncovered(event.op, until)))
     }
-}
-
-fn merged((behind, erase, until): (bool, bool, Option<i64>)) -> Found {
-    Found::Merged { behind, erase, until }
 }
 
 /// Page and trie order group consecutive events of the same IID.

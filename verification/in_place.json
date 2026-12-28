@@ -71331,6 +71331,7 @@
         "rtdb_maintenance::compact::route::route_step::span_months": "rust/crates/maintenance/src/compact/route/route_step.rs",
         "rtdb_maintenance::compact::row_fate::fate": "rust/crates/maintenance/src/compact/row_fate.rs",
         "rtdb_maintenance::compact::row_fate::judge": "rust/crates/maintenance/src/compact/row_fate.rs",
+        "rtdb_maintenance::compact::row_fate::merged": "rust/crates/maintenance/src/compact/row_fate.rs",
         "rtdb_maintenance::compact::same_time_step::PartsSeen::none": "rust/crates/maintenance/src/compact/same_time_step.rs",
         "rtdb_maintenance::compact::same_time_step::PartsSeen::staying": "rust/crates/maintenance/src/compact/same_time_step.rs",
         "rtdb_maintenance::compact::same_time_step::PartsSeen::with": "rust/crates/maintenance/src/compact/same_time_step.rs",
@@ -71780,6 +71781,12 @@
           "file": "rust/crates/maintenance/src/compact/archive_step.rs",
           "find": "warm >= 0 && (ceiling",
           "replace": "(ceiling"
+        },
+        "a_merged_row_loses_its_end": {
+          "function": "rtdb_maintenance::compact::row_fate::merged",
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "find": "let (behind, erase, until) = answer;",
+          "replace": "let (behind, erase, _) = answer; let until = None;"
         },
         "a_minimum_horizon_still_prunes": {
           "function": "rtdb_maintenance::compact::horizon_step::last_prunable",
