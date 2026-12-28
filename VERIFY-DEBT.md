@@ -12428,3 +12428,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - fix(gates): retire deleted fence targets and follow the current operator schemas (unverified)
   - [ ] Rebuild the remaining mixed Verus areas, run their controls and the in-place verification inventory, then regenerate the trace and check both reservation shells.
     Check the current descriptor hashes and operator and transaction encodings against generated wire bindings.
+
+- refactor(admin): expose lost erase evidence through the cell reply contract (unverified)
+  - [ ] Run `cargo check --locked -p rtdb-adapter-services` and `cargo test --locked -p rtdb-adapter-services lost_erases`.
+    Check both operator directions with named erases and unreadable ranges.

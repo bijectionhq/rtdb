@@ -11,6 +11,10 @@ pub use rtdb_domain::revision::RevisionSet;
 use serde::{Deserialize, Serialize};
 
 use rtdb_cell_records::restore_points::RestorePoints;
+pub use rtdb_unit_store::lineage::{
+    owed_erase::{NamedErase, OwedErase},
+    unread::{DisposedUnread, UnreadableProof, UnreadableRange},
+};
 pub use rtdb_cell_membership::membership::{AdvertisedMember, PoolPopulation};
 
 #[path = "admin_step.rs"]
