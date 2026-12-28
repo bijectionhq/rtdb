@@ -64348,6 +64348,7 @@
         "rtdb_lang::privilege_words::any_held": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::privilege_words::gives": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::privilege_words::without_a_write_only_reading_is_held": "rust/crates/lang/src/privilege_words.rs",
+        "rtdb_lang::regex_step::capture_span_step": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::bytes_like": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::consumes": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::empty_suffix": "rust/crates/lang/src/regex_step.rs",
@@ -64483,6 +64484,13 @@
         "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
       },
       "controls": {
+        "replacement_capture_span": {
+          "function": "rtdb_lang::regex_step::capture_span_step",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "        Some(span) => span,",
+          "replace": "        Some(span) => (span.0, span.0),",
+          "defect": "Drop the matched bytes of a participating replacement capture."
+        },
         "different_collection_kind": {
           "function": "rtdb_lang::declared_integers::leg::list_leg_step",
           "file": "rust/crates/lang/src/declared_integers/leg.rs",

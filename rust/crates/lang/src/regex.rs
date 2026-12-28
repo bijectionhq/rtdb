@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ::regex::{Regex, RegexBuilder};
+use ::regex::{CaptureLocations, Regex, RegexBuilder};
 use regex_syntax::ast::{ErrorKind, parse::ParserBuilder};
 use rtdb_budget::{
     allocation::{AllocationScope, checked_add, checked_mul},
@@ -176,8 +176,7 @@ impl<'a> CompiledReplacement<'a> {
             let Some(found) = regex.captures_read_at(&mut captures, text, start) else {
                 break;
             };
-            let width = found.is_empty().then(|| text[found.end()..].chars().next().map_or(0, char::len_utf8));
-            let (next, emit) = next_match(found.end(), width, last);
+            let (next, emit) = after_match(text, &found, last);
             resume = next;
             if !emit { continue; }
 
@@ -191,15 +190,7 @@ impl<'a> CompiledReplacement<'a> {
                 &text[unmatched_start(last)..found.start()],
                 allocation,
             )?;
-            for part in parts {
-                let piece = match part {
-                    ReplacementPart::Literal(literal) => literal,
-                    ReplacementPart::Group(group) => {
-                        captures.get(*group).map_or("", |(a, b)| &text[a..b])
-                    }
-                };
-                append(&mut output, piece, allocation)?;
-            }
+            append_parts(&mut output, text, parts, &captures, allocation)?;
             last = Some(found.end());
         }
         append(&mut output, &text[unmatched_start(last)..], allocation)?;
@@ -207,9 +198,31 @@ impl<'a> CompiledReplacement<'a> {
     }
 }
 
+fn after_match(text: &str, found: &::regex::Match<'_>, last: Option<usize>) -> (Option<usize>, bool) {
+    let width = found.is_empty().then(|| text.split_at(found.end()).1.chars().next().map_or(0, char::len_utf8));
+    next_match(found.end(), width, last)
+}
+
 enum ReplacementPart<'a> {
     Literal(&'a str),
     Group(usize),
+}
+
+#[allow(clippy::indexing_slicing, reason = "The search reports UTF-8 boundaries in this text and an absent group uses 0..0.")]
+fn append_parts(
+    output: &mut String, text: &str, parts: &[ReplacementPart<'_>], captures: &CaptureLocations, allocation: &AllocationScope,
+) -> Result<()> {
+    for part in parts {
+        let piece = match part {
+            ReplacementPart::Literal(literal) => *literal,
+            ReplacementPart::Group(group) => {
+                let (start, end) = crate::regex_step::capture_span_step(captures.get(*group));
+                &text[start..end]
+            }
+        };
+        append(output, piece, allocation)?;
+    }
+    Ok(())
 }
 
 fn replacement_parts<'a>(
@@ -227,43 +240,39 @@ fn replacement_parts<'a>(
             continue;
         }
         let (prefix, rest) = template.split_at(1);
-        match reference(prefix == "\\", rest.as_bytes(), regex.captures_len()) {
-            Reference::Number(group, consumed) => {
-                try_push(&mut parts, ReplacementPart::Group(group))?;
-                template = rest.split_at(consumed).1;
-            }
-            Reference::Undefined(next) => {
-                return Err(invalid_replacement(format!(
-                    "Replacement references undefined capture group {next}"
-                )));
-            }
-            Reference::Escape => {
-                let Some(ch) = rest.chars().next() else {
-                    return Err(invalid_replacement(
-                        "Replacement template ends with a trailing backslash",
-                    ));
-                };
-                let (literal, tail) = rest.split_at(ch.len_utf8());
-                try_push(&mut parts, ReplacementPart::Literal(literal))?;
-                template = tail;
-            }
-            Reference::Name(end) => {
-                let (before_close, from_close) = rest.split_at(end);
-                let name = before_close.split_at(1).1;
-                let group = regex.capture_names()
-                    .position(|candidate| candidate == Some(name))
-                    .ok_or_else(|| invalid_replacement(format!(
-                        "Replacement references undefined capture group {name:?}"
-                    )))?;
-                try_push(&mut parts, ReplacementPart::Group(group))?;
-                template = from_close.split_at(1).1;
-            }
-            Reference::Missing => return Err(invalid_replacement(
-                "Expected a capture reference after '$' in replacement template",
-            )),
-        }
+        let token = reference(prefix == "\\", rest.as_bytes(), regex.captures_len());
+        let (part, tail) = reference_part(token, rest, regex)?;
+        try_push(&mut parts, part)?;
+        template = tail;
     }
     Ok(parts)
+}
+
+fn reference_part<'a>(token: Reference, rest: &'a str, regex: &Regex) -> Result<(ReplacementPart<'a>, &'a str)> {
+    match token {
+        Reference::Number(group, consumed) => Ok((ReplacementPart::Group(group), rest.split_at(consumed).1)),
+        Reference::Undefined(next) => Err(invalid_replacement(format!(
+            "Replacement references undefined capture group {next}"
+        ))),
+        Reference::Escape => {
+            let ch = rest.chars().next().ok_or_else(|| invalid_replacement(
+                "Replacement template ends with a trailing backslash",
+            ))?;
+            let (literal, tail) = rest.split_at(ch.len_utf8());
+            Ok((ReplacementPart::Literal(literal), tail))
+        }
+        Reference::Name(end) => {
+            let (before_close, from_close) = rest.split_at(end);
+            let name = before_close.split_at(1).1;
+            let group = regex.capture_names()
+                .position(|candidate| candidate == Some(name))
+                .ok_or_else(|| invalid_replacement(format!(
+                    "Replacement references undefined capture group {name:?}"
+                )))?;
+            Ok((ReplacementPart::Group(group), from_close.split_at(1).1))
+        }
+        Reference::Missing => Err(invalid_replacement("Expected a capture reference after '$' in replacement template")),
+    }
 }
 
 fn append(output: &mut String, text: &str, allocation: &AllocationScope) -> Result<()> {

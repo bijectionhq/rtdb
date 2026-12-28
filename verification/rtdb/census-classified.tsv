@@ -22880,9 +22880,11 @@ rust/crates/lang/src/functions/volatile_effects.rs	defs	shell	Registers the two 
 rust/crates/lang/src/functions/volatile_effects.rs	eval_gen_random_uuid	shell	Fills bytes from the entropy port and installs the version and variant from bits::uuid_v4_octets
 rust/crates/lang/src/functions/volatile_effects.rs	eval_random	shell	Reads one entropy draw and converts the numerator and power-of-two denominator from random_fraction to binary64.
 rust/crates/lang/src/interval_cast.rs	cast	shell	Validates the source, uses the same result_unit as type inference and projects the source into the field parser, integer_interval, duration_nanos or normalize before constructing that exact storage variant.
+rust/crates/lang/src/interval_cast.rs	interval_value	shell	constructs the interval variant selected by the qualifier result unit
 rust/crates/lang/src/interval_cast.rs	invalid	shell	Attaches the bound start and end field names to INVALID_INTERVAL_STRING.
 rust/crates/lang/src/interval_cast.rs	multi	shell	Runs compound_pattern, reads the whole_slot and fraction_slot captures with zero for omitted fields and sends the fields and negative_sign to measured. Regex execution and capture extraction remain here.
 rust/crates/lang/src/interval_cast.rs	normalize	shell	Dispatches normalization to cut_tick, carried or with_days, resolves SECOND through fractional_precision and fraction_unit and translates refusals.
+rust/crates/lang/src/interval_cast.rs	normalized_text	shell	reserves the scratch specified by interval_fields and normalizes the parsed text
 rust/crates/lang/src/interval_cast.rs	seconds_text	shell	Parses decimal seconds and applies second_scale to zero, refuse or truncate the coefficient to signed nanoseconds.
 rust/crates/lang/src/interval_cast.rs	whole_text	shell	Normalizes decimal spelling, reads a signed 32-bit field and delegates unit scaling and overflow to integer_interval.
 rust/crates/lang/src/kernel.rs	eval_column	shell	Invokes or lifts the selected callback and constructs a NULL array only for the length returned by null_array_len on a declared NULL output.
@@ -22909,7 +22911,9 @@ rust/crates/lang/src/pg_catalog.rs	resolve_regproc	shell	splits the name and has
 rust/crates/lang/src/pg_catalog.rs	table_oid	shell	uses the allocated OID or computes the table hash
 rust/crates/lang/src/pg_catalog.rs	writes_relation	shell	forwards relation access to the optional catalog
 rust/crates/lang/src/pg_catalog.rs	writes_schema	shell	forwards schema access to the optional catalog
+rust/crates/lang/src/regex.rs	after_match	shell	supplies the next UTF-8 character width for the empty-match rule in regex_work
 rust/crates/lang/src/regex.rs	append	shell	Reserves the difference from replacement_capacity before appending text to the string
+rust/crates/lang/src/regex.rs	append_parts	shell	appends funded literal and group slices, using capture_span_step for absent groups
 rust/crates/lang/src/regex.rs	binary_like	shell	Reserves binary_like_bytes, traverses hex digits as directed by hex_place and runs the compiled case-sensitive LIKE program.
 rust/crates/lang/src/regex.rs	compile	shell	Applies compile_plan and parsed flags to RegexBuilder and reserves the planned scratch, program and per-capture bytes using checked budget arithmetic.
 rust/crates/lang/src/regex.rs	compile_error	shell	Translates the engine size failure directly, projects the parser error into SyntaxFault and attaches syntax_code to the diagnostic.
@@ -22918,6 +22922,7 @@ rust/crates/lang/src/regex.rs	invalid_replacement	shell	Attaches INVALID_REPLACE
 rust/crates/lang/src/regex.rs	is_match	shell	Calls the compiled regex engine directly
 rust/crates/lang/src/regex.rs	parse	shell	Folds regex_work::RegexFlags::with_flag over characters and reports the first refused character as INVALID_FLAG.
 rust/crates/lang/src/regex.rs	pattern_limit	shell	Attaches PATTERN_LIMIT to the supplied wording
+rust/crates/lang/src/regex.rs	reference_part	shell	resolves the reference token from regex_work against the compiled capture names and template text
 rust/crates/lang/src/regex.rs	replace	shell	Feeds engine matches and UTF-8 widths to next_match under charge_search, expands captures on emitted matches and copies the unmatched spans from unmatched_start.
 rust/crates/lang/src/regex.rs	replacement_parts	shell	Splits the template at literal_prefix and reference boundaries, resolves capture names in engine order and copies parts into funded storage.
 rust/crates/lang/src/row_codes.rs	is_of_a_row	shell	Supplies the kind, code name and projected name list to failure_scope and checks for Row.

@@ -310,6 +310,17 @@ pub(crate) fn unmatched_start(last: Option<usize>) -> usize {
     match last { Some(end) => end, None => 0 }
 }
 
+/// A nonparticipating capture contributes an empty slice without consuming any input.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match capture { Some(span) => span, None => (0usize, 0usize) },
+))]
+pub(crate) fn capture_span_step(capture: Option<(usize, usize)>) -> (usize, usize) {
+    match capture {
+        Some(span) => span,
+        None => (0, 0),
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

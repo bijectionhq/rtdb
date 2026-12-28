@@ -64,6 +64,7 @@
     "proof::authentication_step::valid_label": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::held_right": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::database_admin_enabled": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::regex_step::capture_span_step": "rust/crates/lang/src/regex_step.rs",
     "proof::regex_step::bytes_like": "rust/crates/lang/src/regex_step.rs",
     "proof::regex_step::split_starts": "rust/crates/lang/src/regex_step.rs",
     "proof::regex_step::exhausted": "rust/crates/lang/src/regex_step.rs",
@@ -94,6 +95,23 @@
     "proof::count_contributors_step::selected_commit": "rust/crates/typed-model/src/count_contributors_step.rs"
   },
   "controls": {
+    "replacement_capture_span": {
+      "defect": "Drop the matched bytes of a participating replacement capture.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "        Some(span) => span,",
+          "replace": "        Some(span) => (span.0, span.0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "function": "capture_span_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "named_tables_erase": {
       "defect": "Allow a named-table reader to request erase authority.",
       "mutate": [

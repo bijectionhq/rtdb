@@ -32,14 +32,7 @@ pub(crate) fn cast(
     qualifier.validate_source(&source)?;
     let target = qualifier.result_unit(&source);
     let parts = if let Value::Utf8(text) = value {
-        let scratch = context.allocation.scratch();
-        scratch.reserve(interval_scratch(text.len()).ok_or_else(overflow)?)?;
-        let read = match interval_text(qualifier.start, qualifier.end) {
-            IntervalText::Qualified => multi(text, qualifier)?,
-            IntervalText::Whole(field) => whole_text(text, field)?,
-            IntervalText::Seconds => seconds_text(text)?,
-        };
-        normalize(read, qualifier)?
+        normalized_text(text, qualifier, context)?
     } else if let Some(value) = integer(value) {
         integer_interval(value, qualifier.start).ok_or_else(overflow)?
     } else if let Value::Duration { value, unit } = value {
@@ -68,12 +61,27 @@ pub(crate) fn cast(
             "Cannot cast this value to an interval",
         ));
     };
+    Ok(interval_value(parts, target))
+}
+
+fn normalized_text(text: &str, qualifier: &IntervalQualifier, context: &EvalContext<'_>) -> Result<IntervalParts> {
+    let scratch = context.allocation.scratch();
+    scratch.reserve(interval_scratch(text.len()).ok_or_else(overflow)?)?;
+    let read = match interval_text(qualifier.start, qualifier.end) {
+        IntervalText::Qualified => multi(text, qualifier)?,
+        IntervalText::Whole(field) => whole_text(text, field)?,
+        IntervalText::Seconds => seconds_text(text)?,
+    };
+    normalize(read, qualifier)
+}
+
+fn interval_value(parts: IntervalParts, target: IntervalResultUnit) -> Value {
     let IntervalParts {
         months,
         days,
         nanos: nanoseconds,
     } = parts;
-    Ok(match target {
+    match target {
         IntervalResultUnit::YearMonth => Value::IntervalYearMonth(months),
         IntervalResultUnit::MonthDayNano => Value::IntervalMonthDayNano {
             months,
@@ -85,7 +93,7 @@ pub(crate) fn cast(
             days,
             nanoseconds,
         },
-    })
+    }
 }
 
 fn whole_text(text: &str, field: F) -> Result<IntervalParts> {
