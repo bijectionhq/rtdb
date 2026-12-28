@@ -33239,6 +33239,11 @@ rust/crates/tx-contract/src/write_intent.rs	put	shell	encodes one value into the
 rust/crates/tx-contract/src/write_intent.rs	rows	shell	hashes the header and each document
 rust/crates/tx-contract/src/write_intent.rs	sql	shell	hashes the header, the binding and each argument row; write_intent_step gives the fields
 rust/crates/tx-contract/src/write_intent.rs	write	shell	feeds the hash and tells that it took every byte
+rust/crates/tx-contract/src/writer_admission.rs	in_scope	shell	Attaches the supplied database, epoch in force, pool and cell to the refusal through with_held_scope.
+rust/crates/tx-contract/src/writer_admission.rs	require_scope	shell	Forwards the ungranted request as a write to require_scope_for, bound by suspension.json.
+rust/crates/tx-contract/src/writer_admission.rs	require_scope_for	shell	Maps scope_verdict to the current scoped anomaly or the suspended refusal and passes only the erasure kind as exempt, bound by suspension.json.
+rust/crates/tx-contract/src/writer_admission.rs	require_unsuspended	shell	Renders the suspended scope and optional public version and time from suspension_evidence, bound by suspension.json.
+rust/crates/tx-contract/src/writer_admission.rs	retired_suspension	shell	Hands the refusal of retired_epoch and the scope in force to in_scope.
 rust/crates/tx/src/adapter.rs	from	shell	exhaustive table of the clock refusals
 rust/crates/tx/src/adapter/fingerprint.rs	bind_publication	shell	feeds the manifest, submission and optional intent in order when publishing
 rust/crates/tx/src/adapter/fingerprint.rs	bind_submit_premises	shell	Binds the expected incarnation to the base digest when supplied.
@@ -39982,12 +39987,7 @@ rust/crates/writer/src/pipeline/fresh.rs	round_of	shell	Exhaustively projects ho
 rust/crates/writer/src/pipeline/fresh.rs	settle_confirmed_read	shell	chooses the writer or the reader side by the phase of the seat
 rust/crates/writer/src/pipeline/fresh.rs	unprobed	shell	Constructs FRESH_UNPROBED for a caller that found no probe
 rust/crates/writer/src/pipeline/fresh.rs	withdraw_superseded	shell	Marks the current stand fenced if present, withdraws the writer and returns no_writer.
-rust/crates/writer/src/pipeline/grant.rs	in_scope	shell	adds the scope to a refusal; open callees: with_context (value/src/error.rs)
 rust/crates/writer/src/pipeline/grant.rs	recorded	shell	marks the held report as recorded under the lock
-rust/crates/writer/src/pipeline/grant.rs	require_scope	shell	Forwards the ungranted request as a write to require_scope_for, bound by suspension.json.
-rust/crates/writer/src/pipeline/grant.rs	require_scope_for	shell	Maps scope_verdict to the current scoped anomaly or the suspended refusal and passes only the erasure kind as exempt, bound by suspension.json.
-rust/crates/writer/src/pipeline/grant.rs	require_unsuspended	shell	Renders the suspended scope and optional public version and time from suspension_evidence, bound by suspension.json.
-rust/crates/writer/src/pipeline/grant.rs	retired_suspension	shell	builds one refusal
 rust/crates/writer/src/pipeline/grant.rs	take	shell	Moves the sole report out of the locked slot by Option::take without inspecting the report or its recording state.
 rust/crates/writer/src/pipeline/grant.rs	unrecorded	shell	grant_w35_step::owes_record decides; copies the report out of the locked slot
 rust/crates/writer/src/pipeline/kept_evidence.rs	floor_raised	shell	Forwards only a successfully decoded floor to raised under the stock lock. A missing or unreadable floor leaves the measurement unchanged
