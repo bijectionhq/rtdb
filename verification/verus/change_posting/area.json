@@ -8,8 +8,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::index_key::ordered_bytes": "rust/crates/storage-encoding/src/index_key/ordered.rs",
-    "proof::index_key::ordered_place": "rust/crates/storage-encoding/src/index_key/ordered.rs",
+    "proof::ordered::ordered_bytes": "rust/crates/storage-encoding/src/index_key/ordered.rs",
+    "proof::ordered::ordered_component": "rust/crates/storage-encoding/src/index_key/ordered.rs",
     "proof::posting::changes_key": "rust/crates/typed-model/src/seek/posting.rs",
     "proof::posting::Entry::lower": "rust/crates/typed-model/src/seek/posting.rs",
     "proof::posting::RowBatch::new": "rust/crates/typed-model/src/seek/posting.rs",
@@ -21,8 +21,8 @@
     "proof::posting::with_entries": "rust/crates/typed-model/src/seek/posting.rs",
     "proof::posting::still_posted": "rust/crates/typed-model/src/seek/posting.rs",
     "proof::posting::ChangedRow::into_parts": "rust/crates/typed-model/src/seek/posting.rs",
-    "proof::place::row_key_into": "rust/crates/value/src/place/key.rs",
-    "proof::place::split_key": "rust/crates/value/src/place/key.rs",
+    "proof::row_key::row_key_into": "rust/crates/storage-encoding/src/row_key/key.rs",
+    "proof::row_key::split_key": "rust/crates/storage-encoding/src/row_key/key.rs",
     "proof::a_changed_row_is_posted_at_its_batch": "verification/verus/change_posting/proof.rs",
     "proof::a_batch_without_posts_changes_no_row": "verification/verus/change_posting/proof.rs"
   },
@@ -267,14 +267,14 @@
       "defect": "Even a complete ordered storage key fails to split.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/place/key.rs",
-          "find": "crate::index_key::split_ordered_place(key)",
+          "file": "rust/crates/storage-encoding/src/row_key/key.rs",
+          "find": "crate::index_key::split_ordered_component(key)",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/place/key.rs",
+          "file": "rust/crates/storage-encoding/src/row_key/key.rs",
           "function": "split_key",
           "category": "postcondition not satisfied"
         }
@@ -297,8 +297,8 @@
         }
       ]
     },
-    "ordered_place_always_vec_new": {
-      "defect": "`ordered_place` always ends with the answer `Vec::new()`.",
+    "ordered_component_always_vec_new": {
+      "defect": "`ordered_component` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
@@ -309,7 +309,7 @@
       "expect": [
         {
           "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
-          "function": "ordered_place",
+          "function": "ordered_component",
           "category": "postcondition not satisfied"
         }
       ]
@@ -335,14 +335,14 @@
       "defect": "A row key is written without its place.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/place/key.rs",
-          "find": "    crate::index_key::ordered_bytes(place, key);\n",
+          "file": "rust/crates/storage-encoding/src/row_key/key.rs",
+          "find": "    crate::index_key::ordered_bytes(prefix, key);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/place/key.rs",
+          "file": "rust/crates/storage-encoding/src/row_key/key.rs",
           "function": "row_key_into",
           "category": "assertion failed"
         }

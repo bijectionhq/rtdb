@@ -11,14 +11,22 @@ mod byte_order_keys;
 mod text_order;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
-#[path = "../../../rust/crates/value/src/place/key.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/ordered.rs"]
+pub mod ordered;
+#[path = "../../../rust/crates/storage-encoding/src/index_key/component.rs"]
+pub mod component;
+pub mod index_key {
+    pub use crate::bound::*;
+    pub use crate::component::{component_read_back, split_ordered_component};
+    pub use crate::ordered::{ordered_bytes, ordered_spec};
+}
+
+#[path = "../../../rust/crates/storage-encoding/src/row_key/key.rs"]
 mod key;
 #[path = "../../../rust/crates/storage-encoding/src/index_key/bound.rs"]
-mod index_key;
-#[path = "../../../rust/crates/value/src/place/range.rs"]
+mod bound;
+#[path = "../../../rust/crates/storage-encoding/src/row_key/range.rs"]
 mod range;
-#[path = "../../../rust/crates/value/src/place/selector.rs"]
-mod selector;
 #[path = "../../../rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs"]
 mod founder_authority_step;
 #[path = "../../../rust/crates/domain/src/stale_work.rs"]
@@ -31,8 +39,8 @@ mod wall_step;
 mod owner_counters_step;
 #[path = "../../../rust/crates/tx/src/transact/decide/resolve_step.rs"]
 mod resolve_step;
-#[path = "../../../rust/crates/value/src/place_step.rs"]
-mod place_step;
+#[path = "../../../rust/crates/storage-encoding/src/row_key_step.rs"]
+mod row_key_step;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;

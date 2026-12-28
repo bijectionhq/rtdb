@@ -89,7 +89,7 @@
     "proof::order::compare_scalars": "rust/crates/storage-encoding/src/index_key/order.rs",
     "proof::order::variant": "rust/crates/storage-encoding/src/index_key/order.rs",
     "proof::ordered::ordered_bytes": "rust/crates/storage-encoding/src/index_key/ordered.rs",
-    "proof::ordered::ordered_place": "rust/crates/storage-encoding/src/index_key/ordered.rs",
+    "proof::ordered::ordered_component": "rust/crates/storage-encoding/src/index_key/ordered.rs",
     "proof::page::after": "rust/crates/typed-model/src/ordered_merge/page.rs",
     "proof::page::clip": "rust/crates/typed-model/src/ordered_merge/page.rs",
     "proof::page::earlier": "rust/crates/typed-model/src/ordered_merge/page.rs",

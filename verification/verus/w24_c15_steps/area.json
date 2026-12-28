@@ -1,12 +1,11 @@
 {
-  "summary": "Pure decisions for BM25 lengths, key heads, actor reachability, pending writes, staging authority and place families.",
+  "summary": "Pure decisions for BM25 lengths, key heads, actor reachability, pending writes, and staging authority.",
   "caller_sources": [
     "rust/crates/text/src/score/weights.rs",
     "rust/crates/value/src/order/node.rs",
     "rust/crates/effects/src/actor/tla.rs",
     "rust/crates/fold-persisted/src/live/transaction/pending.rs",
-    "rust/crates/tx/src/transact/decide/author.rs",
-    "rust/crates/value/src/place/selector.rs"
+    "rust/crates/tx/src/transact/decide/author.rs"
   ],
   "flags": [
     "--edition",
@@ -54,14 +53,6 @@
     "proof::author_step::stage": "rust/crates/tx/src/transact/decide/author_step.rs",
     "proof::author_step::untyped_put": "rust/crates/tx/src/transact/decide/author_step.rs",
     "proof::laws::checking_units_before_ids_preserves_the_reason": "verification/verus/w24_c15_steps/laws.rs",
-    "proof::selector_step::invalid_count": "rust/crates/value/src/place/selector_step.rs",
-    "proof::selector_step::fits": "rust/crates/value/src/place/selector_step.rs",
-    "proof::selector_step::separator": "rust/crates/value/src/place/selector_step.rs",
-    "proof::selector_step::family_end": "rust/crates/value/src/place/selector_step.rs",
-    "proof::selector_step::contains_separator": "rust/crates/value/src/place/selector_step.rs",
-    "proof::selector_step::check_family": "rust/crates/value/src/place/selector_step.rs",
-    "proof::selector_step::same_size": "rust/crates/value/src/place/selector_step.rs",
-    "proof::selector_step::same_family": "rust/crates/value/src/place/selector_step.rs",
     "proof::laws::rounding_twice_keeps_the_bucket": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::only_a_present_term_with_weight_contributes": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::the_length_test_never_decides_equal_for_distinct_names": "verification/verus/w24_c15_steps/laws.rs",
@@ -69,8 +60,7 @@
     "proof::laws::assembly_capacity_is_independent_of_page_order": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::exactly_one_batch_path_applies": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::a_refusal_cannot_stage_a_batch": "verification/verus/w24_c15_steps/laws.rs",
-    "proof::laws::a_client_can_stage_every_effect_count": "verification/verus/w24_c15_steps/laws.rs",
-    "proof::laws::a_valid_family_ends_at_its_full_length": "verification/verus/w24_c15_steps/laws.rs"
+    "proof::laws::a_client_can_stage_every_effect_count": "verification/verus/w24_c15_steps/laws.rs"
   },
   "controls": {
     "a_length_loses_its_bucket": {
@@ -672,142 +662,6 @@
         {
           "file": "rust/crates/tx/src/transact/decide/author_step.rs",
           "function": "stage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c15_selector_invalid_count": {
-      "defect": "Accepts an empty place set.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "find": "    count == 0 || oversized\n",
-          "replace": "    oversized\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "function": "invalid_count",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c15_selector_fits": {
-      "defect": "Refuses a maximum-length name.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "find": "    bytes <= limit\n",
-          "replace": "    bytes < limit\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "function": "fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c15_selector_separator": {
-      "defect": "Stops at one instead of zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "find": "    byte == 0\n",
-          "replace": "    byte == 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "function": "separator",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c15_selector_family_end": {
-      "defect": "Counts the separator as part of the name.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "find": "    end\n}",
-          "replace": "    place.len()\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "function": "family_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c15_selector_contains_separator": {
-      "defect": "Reports a separator at the end of a plain name.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "find": "    end < length\n",
-          "replace": "    end <= length\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "function": "contains_separator",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c15_selector_check_family": {
-      "defect": "Accepts a family containing a separator.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "find": "    return Err(\"A family holds no member separator\");",
-          "replace": "    return Ok(());"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "function": "check_family",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c15_selector_same_size": {
-      "defect": "Lets a longer family match a shorter one.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "find": "    a == b\n",
-          "replace": "    a >= b\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "function": "same_size",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c15_selector_same_family": {
-      "defect": "Ignores a mismatched family byte.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "find": "if a[at] != b[at] { return false; }",
-          "replace": "if a[at] != b[at] { return true; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/place/selector_step.rs",
-          "function": "same_family",
           "category": "postcondition not satisfied"
         }
       ]

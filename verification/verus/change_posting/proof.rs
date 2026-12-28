@@ -1,10 +1,17 @@
 #![feature(proc_macro_hygiene)]
 
 #[path = "../../../rust/crates/storage-encoding/src/index_key/ordered.rs"]
-pub mod index_key;
+pub mod ordered;
 
-#[path = "../../../rust/crates/value/src/place/key.rs"]
-pub mod place;
+#[path = "../../../rust/crates/storage-encoding/src/index_key/component.rs"]
+pub mod component;
+pub mod index_key {
+    pub use crate::component::{component_read_back, split_ordered_component};
+    pub use crate::ordered::{ordered_bytes, ordered_spec};
+}
+
+#[path = "../../../rust/crates/storage-encoding/src/row_key/key.rs"]
+pub mod row_key;
 
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;

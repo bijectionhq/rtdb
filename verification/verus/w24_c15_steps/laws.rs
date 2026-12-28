@@ -1,6 +1,6 @@
 //! Composition laws for the production decisions.
 
-use crate::{author_step, counts, node_step, pending_step, selector_step, tla_step};
+use crate::{author_step, counts, node_step, pending_step, tla_step};
 use vstd::prelude::*;
 
 verus! {
@@ -90,15 +90,6 @@ proof fn a_refusal_cannot_stage_a_batch(count: usize, only_batches: bool)
 proof fn a_client_can_stage_every_effect_count<C, E>(clearance: C, effects: usize)
     ensures author_step::allowed(author_step::witnessed(author_step::Writer::<C, E>::Client(clearance)), effects),
 {
-}
-
-proof fn a_valid_family_ends_at_its_full_length(name: Seq<u8>, end: int, limit: usize)
-    requires selector_step::prefix(name, end), selector_step::valid_family(name, limit),
-    ensures
-        end == name.len(),
-        node_step::length_answer(end as usize, name.len() as usize) != Some(false),
-{
-    if end < name.len() { assert(name.contains(0u8)); }
 }
 
 }

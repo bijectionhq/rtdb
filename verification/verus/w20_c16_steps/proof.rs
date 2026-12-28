@@ -19,8 +19,8 @@ pub mod big_endian;
 mod ordered;
 #[path = "../../../rust/crates/storage-encoding/src/index_key/field.rs"]
 mod field;
-#[path = "../../../rust/crates/value/src/index_key/place.rs"]
-mod place;
+#[path = "../../../rust/crates/storage-encoding/src/index_key/component.rs"]
+mod component;
 #[path = "../../../rust/crates/storage-encoding/src/index_key/value.rs"]
 mod value;
 #[path = "../../../rust/crates/storage-encoding/src/index_key/fields.rs"]

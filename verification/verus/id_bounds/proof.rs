@@ -30,7 +30,11 @@ pub mod field;
 pub mod order;
 #[path = "../../../rust/crates/storage-encoding/src/index_key/value.rs"]
 pub mod value;
+#[path = "../../../rust/crates/storage-encoding/src/index_key/component.rs"]
+pub mod component;
 pub mod index_key {
+    pub use crate::component::{component_read_back, split_ordered_component};
+    pub use crate::ordered::{ordered_bytes, ordered_spec};
     pub use crate::bound::*;
     pub use crate::field::{self, Scalar};
     pub use crate::value::{self, FieldValue};
@@ -114,9 +118,8 @@ pub mod needs;
 
 #[path = "../../../rust/crates/typed-model/src/key_walk.rs"]
 pub mod key_walk;
-#[path = "../../../rust/crates/value/src/place/key.rs"]
-pub mod place_key;
-pub mod place { pub use crate::place_key::row_key_spec; }
+#[path = "../../../rust/crates/storage-encoding/src/row_key/key.rs"]
+pub mod row_key;
 
 #[path = "../../../rust/crates/typed-model/src/read/point_ids.rs"]
 pub mod point_ids;

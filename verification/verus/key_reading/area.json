@@ -27,19 +27,19 @@
     "proof::laws::different_values_sort_as_values": "verification/verus/key_reading/laws.rs",
     "proof::laws::one_key_is_one_value": "verification/verus/key_reading/laws.rs",
     "proof::laws::what_is_read_was_written": "verification/verus/key_reading/laws.rs",
-    "proof::place::find_zero": "rust/crates/value/src/index_key/place.rs",
-    "proof::place::first_mark": "rust/crates/value/src/index_key/place.rs",
-    "proof::place::marked_read": "rust/crates/value/src/index_key/place.rs",
-    "proof::place::marked_words": "rust/crates/value/src/index_key/place.rs",
-    "proof::place::place_is_its_form": "rust/crates/value/src/index_key/place.rs",
-    "proof::place::place_read_back": "rust/crates/value/src/index_key/place.rs",
-    "proof::place::run_read": "rust/crates/value/src/index_key/place.rs",
-    "proof::place::skip_ordered_place": "rust/crates/value/src/index_key/place.rs",
-    "proof::place::split_ordered_place": "rust/crates/value/src/index_key/place.rs",
-    "proof::place::split_ordered_place_cow": "rust/crates/value/src/index_key/place.rs",
-    "proof::place::split_ordered_place_escaped": "rust/crates/value/src/index_key/place.rs",
-    "proof::place::split_zero": "rust/crates/value/src/index_key/place.rs",
-    "proof::place::unended": "rust/crates/value/src/index_key/place.rs",
+    "proof::component::find_zero": "rust/crates/storage-encoding/src/index_key/component.rs",
+    "proof::component::first_mark": "rust/crates/storage-encoding/src/index_key/component.rs",
+    "proof::component::marked_read": "rust/crates/storage-encoding/src/index_key/component.rs",
+    "proof::component::marked_words": "rust/crates/storage-encoding/src/index_key/component.rs",
+    "proof::component::component_is_its_form": "rust/crates/storage-encoding/src/index_key/component.rs",
+    "proof::component::component_read_back": "rust/crates/storage-encoding/src/index_key/component.rs",
+    "proof::component::run_read": "rust/crates/storage-encoding/src/index_key/component.rs",
+    "proof::component::skip_ordered_component": "rust/crates/storage-encoding/src/index_key/component.rs",
+    "proof::component::split_ordered_component": "rust/crates/storage-encoding/src/index_key/component.rs",
+    "proof::component::split_ordered_component_cow": "rust/crates/storage-encoding/src/index_key/component.rs",
+    "proof::component::split_ordered_component_escaped": "rust/crates/storage-encoding/src/index_key/component.rs",
+    "proof::component::split_zero": "rust/crates/storage-encoding/src/index_key/component.rs",
+    "proof::component::unended": "rust/crates/storage-encoding/src/index_key/component.rs",
     "proof::value::FieldValue::is_null": "rust/crates/storage-encoding/src/index_key/value.rs",
     "proof::value::append_field": "rust/crates/storage-encoding/src/index_key/value.rs",
     "proof::value::scalar": "rust/crates/storage-encoding/src/index_key/value.rs"
@@ -66,14 +66,14 @@
       "defect": "The scan of eight bytes gives a place before the zero byte.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
           "find": "return Some(offset + (low / 8) as usize);",
           "replace": "return Some(offset + (low / 16) as usize);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
           "function": "find_zero",
           "category": "postcondition not satisfied"
         }
@@ -83,14 +83,14 @@
       "defect": "The byte after a zero byte is read one too early.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
           "find": "(&key[0..at], key[at + 1], &key[at + 2..])",
           "replace": "(&key[0..at], key[at], &key[at + 2..])"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
           "function": "split_zero",
           "category": "assertion failed"
         }
@@ -100,15 +100,15 @@
       "defect": "A zero byte before any byte but zero counts as an escaped one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
           "find": "        if mark == 1 { return Some(rest); }\n        if mark != 0xFF { return None; }\n",
           "replace": "        if mark == 1 { return Some(rest); }\n        if mark == 0 { return None; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
-          "function": "skip_ordered_place",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "function": "skip_ordered_component",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
@@ -117,15 +117,15 @@
       "defect": "A place without a zero byte ends at 00 02.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
           "find": "    if mark == 1 { return Some((Cow::Borrowed(first), rest)); }",
           "replace": "    if mark == 2 { return Some((Cow::Borrowed(first), rest)); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
-          "function": "split_ordered_place_cow",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "function": "split_ordered_component_cow",
           "category": "postcondition not satisfied"
         }
       ]
@@ -134,15 +134,15 @@
       "defect": "The reader that borrows copies every place.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
           "find": "    if mark == 1 { return Some((Cow::Borrowed(first), rest)); }",
           "replace": "    if mark == 1 { let mut copy = Vec::new(); copy.extend_from_slice(first); return Some((Cow::Owned(copy), rest)); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
-          "function": "split_ordered_place_cow",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "function": "split_ordered_component_cow",
           "category": "postcondition not satisfied"
         }
       ]
@@ -151,15 +151,15 @@
       "defect": "A place without a zero byte ends at 00 02.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
-          "find": "    if mark == 1 {\n        let mut place",
-          "replace": "    if mark == 2 {\n        let mut place"
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "    if mark == 1 {\n        let mut component",
+          "replace": "    if mark == 2 {\n        let mut component"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
-          "function": "split_ordered_place",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "function": "split_ordered_component",
           "category": "postcondition not satisfied"
         }
       ]
@@ -168,15 +168,15 @@
       "defect": "The bytes between two escaped zeros are left out.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
-          "find": "        place.extend_from_slice(run);\n",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "        component.extend_from_slice(run);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
-          "function": "split_ordered_place_escaped",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "function": "split_ordered_component_escaped",
           "category": "assertion failed"
         }
       ]
@@ -185,15 +185,15 @@
       "defect": "The first escaped zero is read as the byte 1.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
-          "find": "    place.push(0);\n    let mut left",
-          "replace": "    place.push(1);\n    let mut left"
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "    component.push(0);\n    let mut left",
+          "replace": "    component.push(1);\n    let mut left"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/index_key/place.rs",
-          "function": "split_ordered_place_escaped",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "function": "split_ordered_component_escaped",
           "category": "assertion failed"
         }
       ]
@@ -339,8 +339,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
-          "find": "        5 | 6 | 8 => skip_ordered_place(rest),",
-          "replace": "        5 | 6 => skip_ordered_place(rest),"
+          "find": "        5 | 6 | 8 => skip_ordered_component(rest),",
+          "replace": "        5 | 6 => skip_ordered_component(rest),"
         }
       ],
       "expect": [

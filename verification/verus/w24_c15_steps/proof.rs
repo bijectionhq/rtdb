@@ -10,8 +10,6 @@ mod tla_step;
 mod pending_step;
 #[path = "../../../rust/crates/tx/src/transact/decide/author_step.rs"]
 mod author_step;
-#[path = "../../../rust/crates/value/src/place/selector_step.rs"]
-mod selector_step;
 
 mod laws;
 

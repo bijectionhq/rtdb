@@ -32,7 +32,10 @@ pub mod ordered;
 #[path = "../../../rust/crates/storage-encoding/src/index_key/field.rs"]
 pub mod field;
 
+#[path = "../../../rust/crates/storage-encoding/src/index_key/component.rs"]
+pub mod component;
 pub mod index_key {
+    pub use crate::component::{component_read_back, split_ordered_component};
     pub use crate::bound::*;
     pub use crate::field::{split_extends, words_split};
     pub use crate::ordered::*;
@@ -40,8 +43,8 @@ pub mod index_key {
     pub type KeyRange = (Vec<u8>, Vec<u8>);
 }
 
-#[path = "../../../rust/crates/value/src/place/key.rs"]
-pub mod place;
+#[path = "../../../rust/crates/storage-encoding/src/row_key/key.rs"]
+pub mod row_key;
 
 #[path = "../../../rust/crates/typed-model/src/seek/posting.rs"]
 pub mod posting;
