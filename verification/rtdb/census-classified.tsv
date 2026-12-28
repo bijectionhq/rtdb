@@ -21096,7 +21096,7 @@ rust/crates/index/src/section.rs	count	shell	thin section orchestration delegati
 rust/crates/index/src/section.rs	counted	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	damage	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	decode	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index/src/section.rs	decode_charging	shell	passes the call to decode_range; open callees: decode_range (this file)
+rust/crates/index/src/section.rs	decode_charging	shell	Forwards the bytes and charge callback to decode_range with no key restriction.
 rust/crates/index/src/section.rs	decode_range	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	decode_ranges	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	decode_run	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
@@ -21247,9 +21247,7 @@ rust/crates/index/src/total.rs	observed_sum	shell	projects the wide value and po
 rust/crates/index/src/total.rs	partial	shell	projects the wide partial without its evidence
 rust/crates/index/src/total.rs	partial_with_contributors	shell	folds each range summary together with its contributor evidence
 rust/crates/index/src/zone_map.rs	from_entries	shell	decodes consecutive place prefixes and feeds place bits and intervals to the zone map
-rust/crates/index/src/zone_map.rs	may_match	shell	gates the injected bypass and forwards the window to the pruning rule
-rust/crates/index/src/zone_map.rs	section_label_bit	shell	hashes the domain, salt, length and label before selecting a bit
-rust/crates/index/src/zone_map.rs	section_label_mask	shell	folds the verified bit union over salted labels
+rust/crates/index/src/zone_map.rs	may_match	shell	Converts the optional valid window with zone_map_step::interval and passes it and the scope mask to may_count.
 rust/crates/ipc/src/admission.rs	add_block	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	addressable	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	allocation_add	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
