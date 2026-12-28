@@ -372,7 +372,7 @@ impl PlaintextCache {
     /// The cache `config` describes, or `None` with a warning where it may not run: core dumps cannot be turned off,
     /// or a page cannot be locked against paging and the swap is not declared encrypted. A spill directory is
     /// emptied, since whatever a previous process left there is sealed under a key that died with it.
-    pub(crate) fn enable(config: &PlaintextCacheConfig, memory: Arc<MemoryBudget>, lock: Arc<dyn PageLock>) -> Result<Option<Arc<Self>>> {
+    pub(crate) fn enable(entropy: &dyn bijection_effects::Entropy, config: &PlaintextCacheConfig, memory: Arc<MemoryBudget>, lock: Arc<dyn PageLock>) -> Result<Option<Arc<Self>>> {
         if let Err(error) = rtdb_effects::core_dumps::disable() {
             tracing::warn!(%error, "Core dumps cannot be turned off; the plaintext cache stays off");
             return Ok(None);
@@ -382,7 +382,7 @@ impl PlaintextCache {
             .spill
             .as_ref()
             .map(|spill| {
-                ScratchRegion::open_clean(&spill.directory, spill.bytes)
+                ScratchRegion::open_clean(entropy, &spill.directory, spill.bytes)
                     .map_err(|error| Error::io(&spill.directory, error))
             })
             .transpose()?;
@@ -649,15 +649,15 @@ mod tests {
     #[test]
     fn the_cache_refuses_to_enable_when_it_cannot_lock_its_budget_and_swap_is_not_declared_encrypted() {
         let memory = MemoryBudget::new(1 << 20);
-        assert!(PlaintextCache::enable(&config(1 << 10, None, false), Arc::clone(&memory), Arc::new(Refused)).unwrap().is_none());
-        assert!(PlaintextCache::enable(&config(1 << 10, None, true), memory, Arc::new(Refused)).unwrap().is_some(),
+        assert!(PlaintextCache::enable(rtdb_effects::system::entropy().as_ref(), &config(1 << 10, None, false), Arc::clone(&memory), Arc::new(Refused)).unwrap().is_none());
+        assert!(PlaintextCache::enable(rtdb_effects::system::entropy().as_ref(), &config(1 << 10, None, true), memory, Arc::new(Refused)).unwrap().is_some(),
             "declared encrypted swap lets it run unlocked");
     }
 
     #[test]
     fn the_cache_stays_within_its_memory_charge() {
         let memory = MemoryBudget::new(1 << 20);
-        let cache = PlaintextCache::enable(&config(1_000, None, false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
+        let cache = PlaintextCache::enable(rtdb_effects::system::entropy().as_ref(), &config(1_000, None, false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
         let (_owner, lease, _) = lease();
         for index in 0..10 {
             cache.insert(&cache.insertion(), &ObjectKey::new(format!("~objects/a/{index}")).unwrap(), &[7; 300], [0; 32], tag(), lease.clone());
@@ -677,7 +677,7 @@ mod tests {
             bytes: 2048,
         };
         let memory = MemoryBudget::new(1 << 20);
-        let cache = PlaintextCache::enable(
+        let cache = PlaintextCache::enable(rtdb_effects::system::entropy().as_ref(),
             &config(600, Some(spill.clone()), false),
             Arc::clone(&memory),
             Arc::new(Granted),
@@ -738,7 +738,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let spill = SpillConfig { directory: directory.path().join("spill"), bytes: 1 << 20 };
         let memory = MemoryBudget::new(1 << 20);
-        let cache = PlaintextCache::enable(&config(400, Some(spill), false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
+        let cache = PlaintextCache::enable(rtdb_effects::system::entropy().as_ref(), &config(400, Some(spill), false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
         let keys: Vec<_> = (0..2).map(|index| ObjectKey::new(format!("~objects/a/{index}")).unwrap()).collect();
         let (ended, first, _) = lease();
         let (_later, second, _) = lease();
@@ -758,7 +758,7 @@ mod tests {
     #[test]
     fn a_lease_past_its_clock_serves_nothing_before_its_eviction_runs() {
         let memory = MemoryBudget::new(1 << 20);
-        let cache = PlaintextCache::enable(&config(400, None, false), memory, Arc::new(Granted)).unwrap().unwrap();
+        let cache = PlaintextCache::enable(rtdb_effects::system::entropy().as_ref(), &config(400, None, false), memory, Arc::new(Granted)).unwrap().unwrap();
         let key = ObjectKey::new("~objects/a/0").unwrap();
         let (_owner, lease, clock) = lease();
         cache.insert(&cache.insertion(), &key, &[1; 300], [0; 32], tag(), lease);
@@ -774,7 +774,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let (_owner, lease, _) = lease();
         let (first, second) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/a/1").unwrap());
-        let before = PlaintextCache::enable(&config(400, Some(spill.clone()), false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
+        let before = PlaintextCache::enable(rtdb_effects::system::entropy().as_ref(), &config(400, Some(spill.clone()), false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
         before.insert(
             &before.insertion(),
             &first,
@@ -796,7 +796,7 @@ mod tests {
         assert!(!sealed.windows(9).any(|window| window == b"plaintext"), "the spill is sealed");
         drop(before);
 
-        let after = PlaintextCache::enable(&config(400, Some(spill), false), memory, Arc::new(Granted)).unwrap().unwrap();
+        let after = PlaintextCache::enable(rtdb_effects::system::entropy().as_ref(), &config(400, Some(spill), false), memory, Arc::new(Granted)).unwrap().unwrap();
         assert!(!spilled_path.exists(), "the region removes its files");
         assert!(after.get(&first, None, None).is_none());
     }

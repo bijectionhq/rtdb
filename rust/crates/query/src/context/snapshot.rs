@@ -356,8 +356,8 @@ impl CatalogSnapshot {
         self
     }
     #[allow(clippy::indexing_slicing, reason = "`new` refuses a default database that is not held, `overlaid` holds it alone, and none is ever removed.")]
-    pub(crate) fn scratch_parent(&self) -> &std::path::Path {
-        self.databases[&self.default_database].storage.object_store().scratch_parent()
+    pub(crate) fn scratch_store(&self) -> &rtdb_unit_store::unit_store::UnitStore {
+        self.databases[&self.default_database].storage.object_store()
     }
 
     #[allow(clippy::indexing_slicing, reason = "The catalog holds its default database by construction.")]

@@ -367,7 +367,7 @@ async fn startup(
                 apply_startup(&mut session, &parameters, &mut writer).await.map_err(Failure::into_anomaly)?;
                 session.state_mut().finish_opening();
                 let mut secret = [0; 4];
-                rtdb_effects::entropy::fill_random_bytes(&mut secret);
+                host.entropy().fill_bytes(&mut secret).map_err(|_| rtdb_value::errors::entropy_failed())?;
                 let secret = i32::from_be_bytes(secret);
                 writer.backend_key(process, secret).await.map_err(Failure::into_anomaly)?;
                 writer.ready(b'I').await.map_err(Failure::into_anomaly)?;

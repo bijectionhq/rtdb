@@ -113,7 +113,7 @@ async fn stage_owner_history(
     };
     // There is at most one plaintext copy of each input. Leave room for scratch sealing and its block framing.
     let scratch_limit = derived_lane_step::scratch_limit(size, metadata_size);
-    let spill = ScratchRegion::in_directory(scratch_dir, scratch_limit).map_err(crate::invalid)?;
+    let spill = ScratchRegion::in_directory(store.keys().entropy().as_ref(), scratch_dir, scratch_limit).map_err(crate::invalid)?;
     let metadata_object = catalog_entry.metadata_object()
         .ok_or_else(|| crate::invalid("The intrinsic history job's metadata object records no digest"))?;
     let metadata = open_metadata(
@@ -127,10 +127,11 @@ async fn stage_owner_history(
     let mem = Arc::clone(memory);
     let token = cancellation.clone();
     let parent = scratch_dir.to_owned();
+    let entropy = Arc::clone(store.keys().entropy());
     let work = move || {
         input.read(&mem, &token, |mut input| {
             input.hold_to(&metadata, &mem)?;
-            write_history(&parent, &mut input.reader, owner_digest, &mem, &token)
+            write_history(entropy.as_ref(), &parent, &mut input.reader, owner_digest, &mem, &token)
         })
     };
     // All that the build reads is the data file.
@@ -138,6 +139,7 @@ async fn stage_owner_history(
 }
 
 fn write_history(
+    entropy: &dyn bijection_effects::Entropy,
     parent: &std::path::Path,
     reader: &mut rtdb_format::EventFile,
     owner: [u8; 32],
@@ -149,7 +151,7 @@ fn write_history(
         let number = u32::try_from(page).map_err(crate::invalid)?;
         Ok((number, read_event_page(reader, page, memory)?))
     });
-    let output = ScratchRegion::new(parent, u64::MAX).and_then(|region| region.create()).map_err(crate::invalid)?;
+    let output = ScratchRegion::new(entropy, parent, u64::MAX).and_then(|region| region.create()).map_err(crate::invalid)?;
     let (output, receipt) = EntityHistoryBuilder.build(output, owner, pages, memory)?;
     let file = output.finish().map_err(crate::invalid)?;
     if token.is_cancelled() { return Err(crate::closed()); }
@@ -191,7 +193,7 @@ pub async fn build_derived_job(
     }
 
     let descriptor = ENTITY_HISTORY_DESCRIPTOR;
-    let build_id = BuildId::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
+    let build_id = BuildId::from_bytes(rtdb_effects::entropy::uuid_from(store.keys().entropy().as_ref()).map_err(|_| rtdb_value::errors::entropy_failed())?);
     let record = ArtefactRecord {
         kind: Some(descriptor.id.to_string()),
         definition_ordinal: Some(BUILT_IN_ARTEFACT_ORDINAL),

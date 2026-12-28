@@ -316,7 +316,7 @@ impl UnitStore {
         let plaintext = match plaintext {
             PlaintextTier::Off => None,
             PlaintextTier::On { config, budget, page_lock } => {
-                PlaintextCache::enable(&config, budget, page_lock)?
+                PlaintextCache::enable(keys.entropy().as_ref(), &config, budget, page_lock)?
             }
         };
         opened.open_units(|units, immutable, registers, leases| {
@@ -2719,7 +2719,7 @@ mod tests {
     }
 
     fn scratch(plaintext: &[u8]) -> rtdb_scratch::ScratchFile {
-        rtdb_scratch::ScratchRegion::new(&std::env::temp_dir(), u64::MAX).unwrap().seal_bytes(plaintext).unwrap()
+        rtdb_scratch::ScratchRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), u64::MAX).unwrap().seal_bytes(plaintext).unwrap()
     }
 
     #[tokio::test]

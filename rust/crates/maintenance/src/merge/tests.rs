@@ -39,7 +39,7 @@ fn stored_page(rows: &[StoredEvent], iid_encoding: Option<RunEndWidth>) -> Resul
 }
 
 fn spill_region(limit: u64) -> Arc<SpillRegion> {
-    SpillRegion::in_directory(&std::env::temp_dir(), limit).unwrap()
+    SpillRegion::in_directory(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), limit).unwrap()
 }
 
 #[test]

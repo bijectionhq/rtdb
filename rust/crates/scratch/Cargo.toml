@@ -12,7 +12,6 @@ verify = true
 [features]
 verus = [
     "bijection-effects/verus",
-    "rtdb-effects/verus",
     "rtdb-seal/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
@@ -22,11 +21,13 @@ verus = [
 bijection-effects.workspace = true
 # The page layout alone. A crate below the storage formats links no Parquet codec.
 bytes.workspace = true
-rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-seal.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 tempfile.workspace = true
+
+[dev-dependencies]
+rtdb-effects = { workspace = true, features = ["host"] }
 
 [lints]
 workspace = true

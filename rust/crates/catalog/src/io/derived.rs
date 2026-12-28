@@ -113,7 +113,7 @@ mod tests {
         let descriptor = publication::File { data: object(1), metadata: object(2), trie_key: Some(key.to_string()), ..Default::default() };
         let catalog = TrieCatalog::default()
             .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()]).unwrap();
-        let file = rtdb_scratch::ScratchRegion::new(&std::env::temp_dir(), u64::MAX).unwrap().seal_bytes(b"postings").unwrap();
+        let file = rtdb_scratch::ScratchRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), u64::MAX).unwrap().seal_bytes(b"postings").unwrap();
         let store = rtdb_unit_store::memory::writer();
         let publisher = Recording::default();
         let record = ArtefactRecord { kind: Some("entity-history".into()), definition_ordinal: Some(16_390), encoding: Some("geo".into()), definition_version: Some(1), scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32), ..Default::default() };

@@ -338,7 +338,10 @@ impl QueryContext {
         let session_env = session_env(&timezone, &catalog.default_database, asker)?;
         let statement_instant = statement_instant(current_time, pinned);
         let monotonic = host.monotonic.clone().unwrap_or_else(|| Arc::clone(catalog.monotonic()));
-        let spill = Arc::new(SpillRegion::new(catalog.scratch_parent(), Arc::clone(&monotonic), options.spill_limit_bytes)?);
+        let store = catalog.scratch_store();
+        let spill = Arc::new(SpillRegion::new(
+            store.keys().entropy().as_ref(), store.scratch_parent(), Arc::clone(&monotonic), options.spill_limit_bytes,
+        )?);
         let held = Arc::new(HeldJudgement::new(Arc::clone(&monotonic)));
         let delivery = QueryDelivery { guard: delivery_guard, held };
         let Observation { observer, tracer, parent, application_name, cpu } = observation;

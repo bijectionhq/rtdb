@@ -59,21 +59,6 @@ impl KeySource for EphemeralScratchKey {
     const DOMAIN: &'static str = "rtdb/scratch/ephemeral/v1";
 }
 
-struct OsEntropy;
-
-impl Entropy for OsEntropy {
-    fn fill_bytes(&self, dest: &mut [u8]) -> Result<(), bijection_effects::EntropyFailed> {
-        rtdb_effects::entropy::fill_random_bytes(dest);
-        Ok(())
-    }
-
-    fn draw_u64(&self) -> Result<u64, bijection_effects::EntropyFailed> {
-        let mut bytes = [0u8; 8];
-        self.fill_bytes(&mut bytes)?;
-        Ok(u64::from_le_bytes(bytes))
-    }
-}
-
 enum ScratchDirectory {
     /// Created under the supplied parent on first spill.
     Lazy(PathBuf, OnceLock<LocalDirectory>),
@@ -108,29 +93,29 @@ pub struct ScratchRegion {
 
 impl ScratchRegion {
     /// A lazy temporary scratch region with `limit` sealed bytes.
-    pub fn new(parent: &Path, limit: u64) -> io::Result<Arc<Self>> {
-        Self::build(ScratchDirectory::Lazy(parent.to_owned(), OnceLock::new()), limit)
+    pub fn new(entropy: &dyn Entropy, parent: &Path, limit: u64) -> io::Result<Arc<Self>> {
+        Self::build(entropy, ScratchDirectory::Lazy(parent.to_owned(), OnceLock::new()), limit)
     }
 
     /// A scratch region holding its temporary directory inside `parent`.
-    pub fn in_directory(parent: &Path, limit: u64) -> io::Result<Arc<Self>> {
-        Self::build(ScratchDirectory::Owned(LocalDirectory::create_in(parent)?), limit)
+    pub fn in_directory(entropy: &dyn Entropy, parent: &Path, limit: u64) -> io::Result<Arc<Self>> {
+        Self::build(entropy, ScratchDirectory::Owned(LocalDirectory::create_in(parent)?), limit)
     }
 
     /// A scratch region inside `directory`, after removing the regions that dead processes left there (their
     /// ephemeral keys died with them).
-    pub fn open_clean(directory: &Path, limit: u64) -> io::Result<Arc<Self>> {
+    pub fn open_clean(entropy: &dyn Entropy, directory: &Path, limit: u64) -> io::Result<Arc<Self>> {
         let directory: PathBuf = directory.components().collect();
         std::fs::create_dir_all(&directory)?;
         if !std::fs::symlink_metadata(&directory)?.is_dir() {
             return Err(io::Error::new(io::ErrorKind::NotADirectory, "expected a managed scratch directory"));
         }
         LocalDirectory::sweep(&directory)?;
-        Self::in_directory(&directory, limit)
+        Self::in_directory(entropy, &directory, limit)
     }
 
-    fn build(directory: ScratchDirectory, limit: u64) -> io::Result<Arc<Self>> {
-        let key = KeyMaterial::<EphemeralScratchKey>::random(&OsEntropy)
+    fn build(entropy: &dyn Entropy, directory: ScratchDirectory, limit: u64) -> io::Result<Arc<Self>> {
+        let key = KeyMaterial::<EphemeralScratchKey>::random(entropy)
             .map_err(|error| io::Error::other(error.to_string()))?;
         Ok(Arc::new(Self {
             directory,
@@ -560,9 +545,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn refused_entropy_prevents_scratch_creation() {
+        struct Refuse;
+        impl Entropy for Refuse {
+            fn fill_bytes(&self, _: &mut [u8]) -> Result<(), bijection_effects::EntropyFailed> {
+                Err(bijection_effects::EntropyFailed)
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        assert!(ScratchRegion::new(&Refuse, root.path(), 1024).is_err());
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    #[test]
     fn lazy_files_stay_below_the_supplied_parent() {
         let root = tempfile::tempdir().unwrap();
-        let region = ScratchRegion::new(root.path(), 1 << 20).unwrap();
+        let region = ScratchRegion::new(rtdb_effects::system::entropy().as_ref(), root.path(), 1 << 20).unwrap();
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
         let file = region.seal_bytes(b"private").unwrap();
         assert!(file.path().starts_with(root.path()));
@@ -570,7 +568,7 @@ mod tests {
 
     #[test]
     fn scratch_always_seals_on_disk_and_supports_random_seek() {
-        let region = ScratchRegion::new(&std::env::temp_dir(), 1 << 20).unwrap();
+        let region = ScratchRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), 1 << 20).unwrap();
         let secret = b"sensitive erased row payload that must never appear in plaintext on disk";
         let mut body = Vec::new();
         for _ in 0..2000 {
@@ -613,7 +611,7 @@ mod tests {
 
     #[test]
     fn tampered_scratch_block_is_refused_and_quota_charges_tags() {
-        let region = ScratchRegion::new(&std::env::temp_dir(), ScratchRegion::sealed_size_for(10).unwrap()).unwrap();
+        let region = ScratchRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), ScratchRegion::sealed_size_for(10).unwrap()).unwrap();
         let file = region.seal_bytes(b"0123456789").unwrap();
         assert!(region.seal_bytes(b"x").is_err(), "quota accounts for frame overhead");
 
@@ -627,7 +625,7 @@ mod tests {
 
     #[test]
     fn scratch_rejects_truncated_and_extended_physical_extents() {
-        let region = ScratchRegion::new(&std::env::temp_dir(), 1 << 20).unwrap();
+        let region = ScratchRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), 1 << 20).unwrap();
         let file = region.seal_bytes(b"complete extent").unwrap();
         let physical = File::options().write(true).open(file.path()).unwrap();
         for bytes in [file.sealed_bytes() - 1, file.sealed_bytes() + 1] {
@@ -638,7 +636,7 @@ mod tests {
 
     #[test]
     fn scratch_losing_writer_observes_typed_quota_at_acquisition() {
-        let region = ScratchRegion::new(&std::env::temp_dir(), ScratchRegion::sealed_size_for(1).unwrap()).unwrap();
+        let region = ScratchRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), ScratchRegion::sealed_size_for(1).unwrap()).unwrap();
         let mut first = region.create().unwrap();
         let mut second = region.create().unwrap();
         region.check_capacity(1).unwrap();
@@ -656,7 +654,7 @@ mod tests {
 
     #[test]
     fn scratch_keeps_quota_when_retirement_fails() {
-        let region = ScratchRegion::new(&std::env::temp_dir(), 1 << 20).unwrap();
+        let region = ScratchRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), 1 << 20).unwrap();
         let file = region.seal_bytes(b"charged").unwrap();
         let charge = file.sealed_bytes();
         let path = file.path().to_path_buf();
@@ -670,13 +668,13 @@ mod tests {
     fn open_clean_removes_only_what_a_dead_process_left() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("spill");
-        let live = ScratchRegion::open_clean(&dir, 1 << 20).unwrap();
+        let live = ScratchRegion::open_clean(rtdb_effects::system::entropy().as_ref(), &dir, 1 << 20).unwrap();
         let file = live.seal_bytes(b"a live process's rows").unwrap();
         let saved = std::fs::read(file.path()).unwrap();
         let left = local::tests::abandon(&dir, "dead");
         std::fs::write(dir.join("keep"), b"keep").unwrap();
 
-        let after = ScratchRegion::open_clean(&dir, 1 << 20).unwrap();
+        let after = ScratchRegion::open_clean(rtdb_effects::system::entropy().as_ref(), &dir, 1 << 20).unwrap();
         assert!(!left.exists());
         assert_eq!(std::fs::read(dir.join("keep")).unwrap(), b"keep");
         assert_eq!(file.read_all().unwrap(), b"a live process's rows");
@@ -690,7 +688,7 @@ mod tests {
 
     #[test]
     fn a_repeated_block_position_repeats_no_nonce_for_another_content() {
-        let region = ScratchRegion::new(&std::env::temp_dir(), 1 << 20).unwrap();
+        let region = ScratchRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), 1 << 20).unwrap();
         let stored = |content: &[u8]| {
             // A machine resumed twice from one snapshot continues with the same key and file identity.
             region.next_file_id.store(7, Ordering::Relaxed);
@@ -717,7 +715,7 @@ mod clean_tests {
         fs::write(&sentinel, b"keep").unwrap();
         let link = temp.path().join("scratch");
         symlink(&outside, &link).unwrap();
-        let error = ScratchRegion::open_clean(&link.join(""), SEALED_FULL_BLOCK_BYTES).err().unwrap();
+        let error = ScratchRegion::open_clean(rtdb_effects::system::entropy().as_ref(), &link.join(""), SEALED_FULL_BLOCK_BYTES).err().unwrap();
         assert_eq!(error.kind(), io::ErrorKind::NotADirectory);
         assert_eq!(fs::read(&sentinel).unwrap(), b"keep");
     }

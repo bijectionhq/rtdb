@@ -83,7 +83,7 @@ impl TestExecution {
             session: crate::expressions::fixtures::test_session_env("UTC"),
             instant: rtdb_lang::StatementInstant::pinned(Timestamp(0).into()),
             options,
-            spill: Arc::new(SpillRegion::new(&std::env::temp_dir(), rtdb_effects::system::monotonic(), u64::MAX).unwrap()),
+            spill: Arc::new(SpillRegion::new(rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), rtdb_effects::system::monotonic(), u64::MAX).unwrap()),
             cancellation: CancellationToken::new(), owner: CancellationToken::new(),
         });
         Self { expressions: ExpressionExecution { context: context.clone(),

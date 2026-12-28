@@ -12407,3 +12407,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(index): give cache ageing to callers and use injected ledger ports (unverified)
   - [ ] Run `cargo test --locked -p rtdb-erase-ledger closed_units`, `cargo test --locked -p rtdb-fold-persisted catalog`, `cargo check --locked -p rtdb-writer -p rtdb-erasure`.
     Qualify cross-thread reads, executor shutdown, retry after a refused read and cache expiration during long passes.
+
+- refactor(scratch): use caller entropy for scratch keys, derived builds and pgwire (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-scratch refused_entropy`, `cargo test --locked -p rtdb-pgwire copy`, `cargo check --locked -p rtdb-query -p rtdb-maintenance -p rtdb-flush-cut --tests`.
+    Check spill and authentication failure paths with refusing entropy.

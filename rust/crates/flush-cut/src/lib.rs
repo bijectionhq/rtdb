@@ -283,7 +283,7 @@ pub async fn write_l0(
     let cancellation = CancellationToken::new();
     let trie = TrieKey::l0_in(part, through)?;
     // The file is staged sealed: a flush that a crash interrupts leaves no row on the local disk.
-    let scratch = ScratchRegion::new(store.scratch_parent(), u64::MAX).map_err(io_error)?;
+    let scratch = ScratchRegion::new(store.keys().entropy().as_ref(), store.scratch_parent(), u64::MAX).map_err(io_error)?;
     let mut writer = None;
     let mut metadata = MetadataBuilder::new(false, false, seed);
     let mut units = SegmentUnits::for_table(live.table());

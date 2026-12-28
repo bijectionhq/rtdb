@@ -473,7 +473,7 @@ impl SegmentCompactor {
         };
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
         loop {
-            let spill = SpillRegion::in_directory(&self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
+            let spill = SpillRegion::in_directory(self.store.keys().entropy().as_ref(), &self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
             match self.merge_inputs(job, basis, label_column.as_deref(), &spill, &retained_data, &retained_metadata, cancellation).await {
                 Err(error) if merge_step::gives_up_retention(
                     error.is_memory_exhausted(), retained_data.peak_bytes(), retained_metadata.peak_bytes(),
