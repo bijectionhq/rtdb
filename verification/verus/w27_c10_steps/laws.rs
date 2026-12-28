@@ -1,19 +1,10 @@
 //! What the decisions of the production callers hold together.
 
 use crate::ended_label_step::{Left, Taking, part_spec};
-use crate::{fences_enrolled_step as fences, otlp_step as otlp};
+use crate::otlp_step as otlp;
 use vstd::prelude::*;
 
 verus! {
-
-
-
-/// One enrollment belongs to no two incarnations of a database.
-proof fn an_enrollment_has_one_incarnation(named: u64, one: u64, other: u64)
-    requires fences::own(true, named, one), fences::own(true, named, other),
-    ensures one == other,
-{
-}
 
 /// Each backoff is twice the one before it, up to the last attempt.
 proof fn each_backoff_doubles(attempt: u32)

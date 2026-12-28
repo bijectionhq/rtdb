@@ -36190,25 +36190,6 @@
         "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::local_key": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
         "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::selected": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
         "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::validate_checkpoint": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
-        "rtdb_fold_persisted::history::fence_edits::fence_edits_step::changed": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-        "rtdb_fold_persisted::history::fence_edits::fence_edits_step::has_edits": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-        "rtdb_fold_persisted::history::fence_edits::fence_edits_step::issuer_changed": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-        "rtdb_fold_persisted::history::fence_edits::fence_edits_step::ledger_field": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-        "rtdb_fold_persisted::history::fence_edits::fence_edits_step::misplaced": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-        "rtdb_fold_persisted::history::fence_edits::fence_edits_step::sealed": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-        "rtdb_fold_persisted::history::fence_edits::fence_edits_step::sealed_count": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-        "rtdb_fold_persisted::history::fence_edits::fence_edits_step::valid_flag": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-        "rtdb_fold_persisted::history::fence_edits::turn::turn": "rust/crates/fold-persisted/src/history/fence_edits/turn.rs",
-        "rtdb_fold_persisted::history::fence_floors::fence_floors_step::change_version": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-        "rtdb_fold_persisted::history::fence_floors::fence_floors_step::enrollment_flags": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-        "rtdb_fold_persisted::history::fence_floors::fence_floors_step::enrollment_matches": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-        "rtdb_fold_persisted::history::fence_floors::fence_floors_step::floor_value": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-        "rtdb_fold_persisted::history::fence_floors::fence_floors_step::ledger_counts": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-        "rtdb_fold_persisted::history::fence_floors::fence_floors_step::list_count": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-        "rtdb_fold_persisted::history::fence_floors::fence_floors_step::read_image": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-        "rtdb_fold_persisted::history::fence_floors::fence_floors_step::write_image": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-        "rtdb_fold_persisted::history::fences_enrolled::fences_enrolled_step::is_own": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
-        "rtdb_fold_persisted::history::fences_enrolled::fences_enrolled_step::keeps_lineage": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
         "rtdb_fold_persisted::history::fork_child::fork_child_step::immediate_parent": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
         "rtdb_fold_persisted::history::fork_child::fork_child_step::rebased": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
         "rtdb_fold_persisted::history::fork_child::fork_child_step::root_version": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
@@ -43297,54 +43278,6 @@
           "find": "    match (a, b) {\n        (Some(left), Some(right)) => left == right,\n        (None, None) => true,\n        (Some(_), None) | (None, Some(_)) => false,\n    }\n",
           "replace": "    match (a, b) {\n        (Some(left), Some(right)) => left == right,\n        (None, None) => false,\n        (Some(_), None) | (None, Some(_)) => false,\n    }\n"
         },
-        "w23_c16_fence_floors_change_version": {
-          "function": "rtdb_fold_persisted::history::fence_floors::fence_floors_step::change_version",
-          "file": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-          "find": "        Some(0) => None,\n",
-          "replace": "        Some(0) => Some(0),\n"
-        },
-        "w23_c16_fence_floors_enrollment_flags": {
-          "function": "rtdb_fold_persisted::history::fence_floors::fence_floors_step::enrollment_flags",
-          "file": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-          "find": "    (Some(named), Some(claimed))\n",
-          "replace": "    (Some(claimed), Some(named))\n"
-        },
-        "w23_c16_fence_floors_enrollment_matches": {
-          "function": "rtdb_fold_persisted::history::fence_floors::fence_floors_step::enrollment_matches",
-          "file": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-          "find": "    named == enrolled\n",
-          "replace": "    named != enrolled\n"
-        },
-        "w23_c16_fence_floors_floor_value": {
-          "function": "rtdb_fold_persisted::history::fence_floors::fence_floors_step::floor_value",
-          "file": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-          "find": "    if at == 0 { None } else { Some(at) }\n",
-          "replace": "    if at == 0 { Some(0) } else { None }\n"
-        },
-        "w23_c16_fence_floors_ledger_counts": {
-          "function": "rtdb_fold_persisted::history::fence_floors::fence_floors_step::ledger_counts",
-          "file": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-          "find": "    (list_count(entries), list_count(seals), list_count(confirmations))\n",
-          "replace": "    (list_count(seals), list_count(entries), list_count(confirmations))\n"
-        },
-        "w23_c16_fence_floors_list_count": {
-          "function": "rtdb_fold_persisted::history::fence_floors::fence_floors_step::list_count",
-          "file": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-          "find": "    Some(length as u64)\n",
-          "replace": "    None\n"
-        },
-        "w23_c16_fence_floors_read_image": {
-          "function": "rtdb_fold_persisted::history::fence_floors::fence_floors_step::read_image",
-          "file": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-          "find": "    canonical && !empty\n",
-          "replace": "    canonical || !empty\n"
-        },
-        "w23_c16_fence_floors_write_image": {
-          "function": "rtdb_fold_persisted::history::fence_floors::fence_floors_step::write_image",
-          "file": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-          "find": "    !empty\n",
-          "replace": "    empty\n"
-        },
         "w23_c18_files_confirmed_name": {
           "function": "rtdb_fold_persisted::durable_roots::publication::files::files_step::confirmed_name",
           "file": "rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs",
@@ -43578,54 +43511,6 @@
           "file": "rust/crates/fold-persisted/src/history/owner_counters_step.rs",
           "find": "    serving == owner\n",
           "replace": "    serving != owner\n"
-        },
-        "w24_c17_fence_edits_changed": {
-          "function": "rtdb_fold_persisted::history::fence_edits::fence_edits_step::changed",
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "    before || edit",
-          "replace": "    before && edit"
-        },
-        "w24_c17_fence_edits_has_edits": {
-          "function": "rtdb_fold_persisted::history::fence_edits::fence_edits_step::has_edits",
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "    count != 0",
-          "replace": "    count > 1"
-        },
-        "w24_c17_fence_edits_issuer_changed": {
-          "function": "rtdb_fold_persisted::history::fence_edits::fence_edits_step::issuer_changed",
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "None => recorded,",
-          "replace": "None => false,"
-        },
-        "w24_c17_fence_edits_ledger_field": {
-          "function": "rtdb_fold_persisted::history::fence_edits::fence_edits_step::ledger_field",
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "None => Some(false)",
-          "replace": "None => None"
-        },
-        "w24_c17_fence_edits_misplaced": {
-          "function": "rtdb_fold_persisted::history::fence_edits::fence_edits_step::misplaced",
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "    ledger && !same_database",
-          "replace": "    ledger && same_database"
-        },
-        "w24_c17_fence_edits_sealed": {
-          "function": "rtdb_fold_persisted::history::fence_edits::fence_edits_step::sealed",
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "Some(whole) => whole",
-          "replace": "Some(whole) => !whole"
-        },
-        "w24_c17_fence_edits_sealed_count": {
-          "function": "rtdb_fold_persisted::history::fence_edits::fence_edits_step::sealed_count",
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "    Some(count as u64)",
-          "replace": "    None"
-        },
-        "w24_c17_fence_edits_valid_flag": {
-          "function": "rtdb_fold_persisted::history::fence_edits::fence_edits_step::valid_flag",
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "    !ledger || stamp",
-          "replace": "    !ledger && stamp"
         },
         "w24_c18_edits_definition_floor": {
           "function": "rtdb_fold_persisted::history::edits::edits_step::definition_floor",
@@ -43950,18 +43835,6 @@
           "file": "rust/crates/fold-persisted/src/typed_cell_step.rs",
           "find": "        Some(at) => Ok(Some(at)),\n",
           "replace": "        Some(_) => Ok(None),\n"
-        },
-        "w27_c10_fences_is_own": {
-          "function": "rtdb_fold_persisted::history::fences_enrolled::fences_enrolled_step::is_own",
-          "file": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
-          "find": "    same_database && named == marker\n}\n\n/// Whether a tag",
-          "replace": "    same_database\n}\n\n/// Whether a tag"
-        },
-        "w27_c10_fences_keeps_lineage": {
-          "function": "rtdb_fold_persisted::history::fences_enrolled::fences_enrolled_step::keeps_lineage",
-          "file": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
         },
         "w27_c12_retirement_identity": {
           "function": "rtdb_fold_persisted::catalog::retirement::retirement_step::identity",

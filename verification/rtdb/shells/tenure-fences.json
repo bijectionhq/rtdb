@@ -73,22 +73,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/fence_floors.rs"
-      ],
-      "require": {
-        "a new incarnation joins source floors and resets confirmations (R84 F1, F2)": "let mut floors = self\\.fence_floors\\(\\)\\.clone\\(\\);\\s*for listing in listings \\{\\s*floors\\s*\\.join\\(listing\\)\\s*\\.map_err\\(\\|_\\| invalid\\(\"Fence floor listings disagree on namespace authority\"\\)\\)\\?;\\s*\\}\\s*floors\\.reset_confirmations\\(\\);\\s*floors\\.clear_claim_enrollments\\(\\);\\s*Ok\\(self\\.with_fence_floors\\(floors\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history.rs"
-      ],
-      "require": {
-        "an untouched database writes no fence snapshot (R84 F4)": "if !fence_floors\\.0\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(fence_floors\\)\\?\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
@@ -112,14 +96,6 @@
       ],
       "require": {
         "RC7 joins the newest durable enrollment tags (R84 Appendix F G2)": "if let Some\\(issuer\\) = incoming\\.enrollment \\{\\s*joined\\.store_enrollment\\(namespace, ledger, issuer, false\\)\\?;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history/fences_enrolled.rs"
-      ],
-      "require": {
-        "each open replaces claim tags even if its enrollment is empty (R84 Appendix F T1)": "let mut register = before\\.clone\\(\\);\\s*register\\.clear_claim_enrollments\\(\\);\\s*for \\(&\\(namespace, ledger\\), &issuer\\) in &self\\.tags"
       }
     },
     {

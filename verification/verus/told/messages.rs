@@ -396,9 +396,6 @@ pub mod folded {
         pub through: Option<u64>, pub root: Option<Vec<u8>>, pub codec: Option<u64>, pub chain: Option<Vec<u8>>, pub fold: Option<Vec<u8>>,
         pub t_through: Option<i64>, pub reader_lease_floor: Option<i64>, pub writer_history_floor: Option<u64>, pub frontier: Option<u64>,
     }
-    pub mod fence_floors {
-        pub struct Issuer { pub generation: Option<u64>, pub lineage: u8, pub store_epoch: Option<u64> }
-    }
     pub mod instant_series_edit {
         pub struct Span { pub from_micros: Option<i64>, pub end: Option<span::End> }
         pub mod span {

@@ -5590,22 +5590,10 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
-    def test_tenure_fences_keep_floors_and_reset_admission_at_birth(self):
-        law = "a new incarnation joins source floors and resets confirmations (R84 F1, F2)"
-        for line in ('floors\n                .join(listing)\n                .map_err(|_| invalid("Fence floor listings disagree on namespace authority"))?;',
-                     "floors.reset_confirmations();", "floors.clear_claim_enrollments();"):
-            self.check_rejected_replacements("tenure-fences", law, line, ("",))
+    def test_tenure_fences_join_the_newest_durable_enrollment_tags(self):
         self.check_rejected_replacements(
             "tenure-fences", "RC7 joins the newest durable enrollment tags (R84 Appendix F G2)",
             "joined.store_enrollment(namespace, ledger, issuer, false)?;", ("let _ = issuer;",),
-        )
-        self.check_rejected_replacements(
-            "tenure-fences", "each open replaces claim tags even if its enrollment is empty (R84 Appendix F T1)",
-            "register.clear_claim_enrollments();", ("",),
-        )
-        self.check_rejected_replacements(
-            "tenure-fences", "an untouched database writes no fence snapshot (R84 F4)",
-            "if !fence_floors.0.is_empty() {", ("if true {",),
         )
 
     def test_tenure_fences_gate_both_arms_at_the_same_ordered_predecessor(self):

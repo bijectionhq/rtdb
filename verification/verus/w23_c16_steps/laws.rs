@@ -1,6 +1,6 @@
-//! Composition laws for the six production step modules.
+//! Composition laws for the production step modules.
 
-use crate::{columns_step, fence_floors_step, owed_erase_step, patch_step, reclamation_step, state_step};
+use crate::{columns_step, owed_erase_step, patch_step, reclamation_step, state_step};
 use vstd::prelude::*;
 
 verus! {
@@ -40,19 +40,6 @@ proof fn an_early_retry_preserves_the_drain(result: Option<bool>, prior: bool)
 proof fn the_best_lower_bound_never_decreases(held: i64, lower: i64, covers: bool)
     ensures reclamation_step::chosen(Some(held), lower, reclamation_step::eligible(Some(held), lower, covers))
         == Some(if covers && lower > held { lower } else { held }),
-{
-}
-
-proof fn written_enrollment_agrees_with_the_issuer(named: bool, claimed: bool)
-    ensures
-        fence_floors_step::flags(named, claimed).0 == Some(named),
-        fence_floors_step::agrees(named, named),
-        fence_floors_step::flags(named, claimed).1 == Some(claimed),
-{
-}
-
-proof fn a_valid_change_version_survives_another_read(at: Option<u64>)
-    ensures fence_floors_step::positive(fence_floors_step::positive(at)) == fence_floors_step::positive(at),
 {
 }
 

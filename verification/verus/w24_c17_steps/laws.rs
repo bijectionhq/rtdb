@@ -1,7 +1,7 @@
 //! Consequences of composing the decisions made at production boundaries.
 
 use crate::{
-    decimal_float_step as decimal, ending_step as ending, fence_edits_step as fences, history_floor_step as history, receipt_admission_step as receipt, system_tables_step as catalog,
+    decimal_float_step as decimal, ending_step as ending, history_floor_step as history, receipt_admission_step as receipt, system_tables_step as catalog,
 };
 use vstd::prelude::*;
 
@@ -65,15 +65,6 @@ fn a_clean_copy_does_not_cover_an_archived_run(preserved: bool) {
     let blocked = history::retained_blocks(history::RetainedCopy::Pruned { archive_below: below });
     assert(blocked <==> !preserved);
 }
-
-proof fn the_encoded_ledger_flag_passes_the_decoder(stamp: Option<bool>)
-    ensures fences::permitted(fences::mark(stamp), stamp is Some),
-{}
-
-proof fn regrouping_issuer_and_mutation_changes_preserves_the_fold(before: bool, issuer: bool, mutation: bool)
-    ensures fences::joined(before, fences::joined(issuer, mutation))
-        == fences::joined(fences::joined(before, issuer), mutation),
-{}
 
 proof fn changing_constraint_kind_does_not_remove_the_name(range: bool, grouped: bool)
     requires range || grouped,

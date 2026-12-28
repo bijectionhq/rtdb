@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for receipt seats, publication owners, history collection, fence edits, catalog changes and decimal rounding.",
+  "summary": "Pure decisions for receipt seats, publication owners, history collection, catalog changes and decimal rounding.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
     "rust/crates/unit-store/src/publication/ending.rs",
     "rust/crates/erasure/src/passes/collection/history_floor.rs",
-    "rust/crates/fold-persisted/src/history/fence_edits.rs",
     "rust/crates/tx/src/transact/system_tables.rs",
     "rust/crates/value/src/decimal_float.rs"
   ],
@@ -46,14 +45,6 @@
     "proof::history_floor_step::older_copy_blocks": "rust/crates/gc/src/history_floor_step.rs",
     "proof::history_floor_step::archive_blocks": "rust/crates/gc/src/history_floor_step.rs",
     "proof::history_floor_step::still_owed": "rust/crates/gc/src/history_floor_step.rs",
-    "proof::fence_edits_step::has_edits": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-    "proof::fence_edits_step::misplaced": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-    "proof::fence_edits_step::changed": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-    "proof::fence_edits_step::issuer_changed": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-    "proof::fence_edits_step::sealed": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-    "proof::fence_edits_step::ledger_field": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-    "proof::fence_edits_step::valid_flag": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-    "proof::fence_edits_step::sealed_count": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
     "proof::system_tables_step::previous": "rust/crates/tx/src/transact/system_tables_step.rs",
     "proof::system_tables_step::was_indexed": "rust/crates/tx/src/transact/system_tables_step.rs",
     "proof::system_tables_step::same_definition": "rust/crates/tx/src/transact/system_tables_step.rs",
@@ -75,8 +66,6 @@
     "proof::laws::the_owner_cannot_have_two_ends": "verification/verus/w24_c17_steps/laws.rs",
     "proof::laws::the_writer_owes_only_a_raise_supported_by_both_floors": "verification/verus/w24_c17_steps/laws.rs",
     "proof::laws::a_settled_floor_covers_every_earlier_copy_requirement": "verification/verus/w24_c17_steps/laws.rs",
-    "proof::laws::the_encoded_ledger_flag_passes_the_decoder": "verification/verus/w24_c17_steps/laws.rs",
-    "proof::laws::regrouping_issuer_and_mutation_changes_preserves_the_fold": "verification/verus/w24_c17_steps/laws.rs",
     "proof::laws::changing_constraint_kind_does_not_remove_the_name": "verification/verus/w24_c17_steps/laws.rs",
     "proof::laws::removing_both_index_kinds_is_the_only_way_to_lose_a_name": "verification/verus/w24_c17_steps/laws.rs",
     "proof::laws::the_bit_cutoff_cannot_discard_a_larger_coefficient": "verification/verus/w24_c17_steps/laws.rs",
@@ -544,142 +533,6 @@
         {
           "file": "rust/crates/gc/src/history_floor_step.rs",
           "function": "still_owed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c17_fence_edits_has_edits": {
-      "defect": "Rejects a single fence operation.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "    count != 0",
-          "replace": "    count > 1"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "function": "has_edits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c17_fence_edits_misplaced": {
-      "defect": "Rejects an issuer in its own database.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "    ledger && !same_database",
-          "replace": "    ledger && same_database"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "function": "misplaced",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c17_fence_edits_changed": {
-      "defect": "Drops the first change in a sequence.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "    before || edit",
-          "replace": "    before && edit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "function": "changed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c17_fence_edits_issuer_changed": {
-      "defect": "Discards an issuer update when there is no enrollment.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "None => recorded,",
-          "replace": "None => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "function": "issuer_changed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c17_fence_edits_sealed": {
-      "defect": "Applies a raise dominated by a whole seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "Some(whole) => whole",
-          "replace": "Some(whole) => !whole"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "function": "sealed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c17_fence_edits_ledger_field": {
-      "defect": "Omits the mandatory ledger flag for a non-stamp.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "None => Some(false)",
-          "replace": "None => None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "function": "ledger_field",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c17_fence_edits_valid_flag": {
-      "defect": "Forbids a stamp marked as a ledger write.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "    !ledger || stamp",
-          "replace": "    !ledger && stamp"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "function": "valid_flag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c17_fence_edits_sealed_count": {
-      "defect": "Drops the sealed ID count from the wire stamp.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "find": "    Some(count as u64)",
-          "replace": "    None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
-          "function": "sealed_count",
           "category": "postcondition not satisfied"
         }
       ]

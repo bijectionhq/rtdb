@@ -1,8 +1,7 @@
 {
-  "summary": "Runs of a family delta, answers of an OTLP endpoint, enrollments of fences and labels that a batch takes away.",
+  "summary": "Runs of a family delta, answers of an OTLP endpoint and labels that a batch takes away.",
   "caller_sources": [
     "rust/crates/typed-memory/src/durable/local/family/delta.rs",
-    "rust/crates/fold-persisted/src/history/fences_enrolled.rs",
     "rust/crates/telemetry/src/otlp.rs",
     "rust/crates/tx/src/transact/ended_labels.rs"
   ],
@@ -14,8 +13,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::fences_enrolled_step::is_own": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
-    "proof::fences_enrolled_step::keeps_lineage": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
     "proof::otlp_step::is_retried": "rust/crates/telemetry/src/otlp_step.rs",
     "proof::otlp_step::answer_of": "rust/crates/telemetry/src/otlp_step.rs",
     "proof::otlp_step::backoff_seconds": "rust/crates/telemetry/src/otlp_step.rs",
@@ -27,47 +24,12 @@
     "proof::removed_label_step::generation_of": "rust/crates/tx/src/transact/removed_label_step.rs",
     "proof::removed_label_step::takes_place": "rust/crates/tx/src/transact/removed_label_step.rs",
     "proof::removed_label_step::gives_label": "rust/crates/tx/src/transact/removed_label_step.rs",
-    "proof::laws::an_enrollment_has_one_incarnation": "verification/verus/w27_c10_steps/laws.rs",
     "proof::laws::each_backoff_doubles": "verification/verus/w27_c10_steps/laws.rs",
     "proof::laws::the_deadline_ends_a_delivery_before_its_last_attempt": "verification/verus/w27_c10_steps/laws.rs",
     "proof::laws::an_erase_takes_place_only_with_a_label": "verification/verus/w27_c10_steps/laws.rs",
     "proof::laws::a_slice_passes_over_an_earlier_table": "verification/verus/w27_c10_steps/laws.rs"
   },
   "controls": {
-    "w27_c10_fences_is_own": {
-      "defect": "Folds the enrollment of an earlier incarnation of the database.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
-          "find": "    same_database && named == marker\n}\n\n/// Whether a tag",
-          "replace": "    same_database\n}\n\n/// Whether a tag"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
-          "function": "is_own",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c10_fences_keeps_lineage": {
-      "defect": "Marks a tag that was never folded.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
-          "function": "keeps_lineage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w27_c10_otlp_is_retried": {
       "defect": "Gives up where a gateway timed out.",
       "mutate": [

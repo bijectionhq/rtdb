@@ -14660,7 +14660,7 @@ rust/crates/fold-persisted/src/history.rs	decode_evidence_definitions	shell	thin
 rust/crates/fold-persisted/src/history.rs	decode_history_catalog	shell	Decodes pin refusals, history limits, punctures and masks by SectionFamily and forwards publications.
 rust/crates/fold-persisted/src/history.rs	decode_lineage_retention	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	decode_publication	shell	Dispatches the catalog and root publication tags to their respective section decoders.
-rust/crates/fold-persisted/src/history.rs	decode_series	shell	Dispatches fence edits, fence enrollment and series deltas to their matching section decoders and leaves other families to the caller.
+rust/crates/fold-persisted/src/history.rs	decode_series	shell	Decodes an instant series delta and leaves other section families to the caller.
 rust/crates/fold-persisted/src/history.rs	decode_staging_state	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	defined_at	shell	gives back what `defined_at` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	definition	shell	gives back what `definition`, `lookup_basis` answer for its own arguments and fields
@@ -14837,42 +14837,11 @@ rust/crates/fold-persisted/src/history/expiry_carries.rs	settle_grouped_contribu
 rust/crates/fold-persisted/src/history/expiry_carries.rs	through	shell	Copies only admissions accepted by checkpoint::included at the selected cut.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	try_decode	shell	Reads required fields and ordered group components, supplies Arrow comparisons to coefficient, then inserts each read_slot admission once.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	validate	shell	Maps the per-admission cut checks and nonempty status through admits_checkpoint to a typed refusal.
-rust/crates/fold-persisted/src/history/fence_edits.rs	decode_fence_operation	shell	Checks the ledger flag and dispatches the required wire kind to typed constructors
-rust/crates/fold-persisted/src/history/fence_edits.rs	decode_raise	shell	Opens the fixed key, optional issuer and required positive or sealed raise value
-rust/crates/fold-persisted/src/history/fence_edits.rs	decode_seal	shell	Opens the lower and upper lineages and passes them through the checked span constructor
-rust/crates/fold-persisted/src/history/fence_edits.rs	encode	shell	puts each value in the field that names it; every field is written and none has a default
-rust/crates/fold-persisted/src/history/fence_edits.rs	encode_fence_operation	shell	Maps the four write variants and their typed bounds to the corresponding wire fields
-rust/crates/fold-persisted/src/history/fence_edits.rs	fold	shell	Applies each operation in order to the cloned register and reads the resulting states for the raised keys
-rust/crates/fold-persisted/src/history/fence_edits.rs	fold_issuer	shell	Checks the ledger database before recording and enrolling an issuer and maps register errors
-rust/crates/fold-persisted/src/history/fence_edits.rs	fold_operation	shell	Runs the enrollment turn before applying a mutation and combines its change with the issuer update
-rust/crates/fold-persisted/src/history/fence_edits.rs	ledger_field	shell	Projects the stamp flag or absence into the mandatory ledger field
-rust/crates/fold-persisted/src/history/fence_edits.rs	new	shell	Constructs the edit section only for a nonempty operation list
-rust/crates/fold-persisted/src/history/fence_edits.rs	stamp_to_wire	shell	puts each value in the field that names it; every field is written and none has a default
-rust/crates/fold-persisted/src/history/fence_edits.rs	try_decode	shell	Decodes required fixed fields and operation messages and constructs a nonempty edit section
-rust/crates/fold-persisted/src/history/fence_floors.rs	encode	shell	Rejects empty images under the checkpoint rule and encodes the register
-rust/crates/fold-persisted/src/history/fence_floors.rs	issuer_of	shell	Decodes the required issuer and forwards its fields to issued_of
-rust/crates/fold-persisted/src/history/fence_floors.rs	issuer_to_wire	shell	puts each value in the field that names it; every field is written and none has a default
-rust/crates/fold-persisted/src/history/fence_floors.rs	ledger_headers	shell	Builds the ordered ledger directory with the enrollment flags from fence_floors_step
-rust/crates/fold-persisted/src/history/fence_floors.rs	raised_at	shell	refuses the version 0
-rust/crates/fold-persisted/src/history/fence_floors.rs	restore_confirmation	shell	Decodes the lineage, incarnation and change version and confirms the register
-rust/crates/fold-persisted/src/history/fence_floors.rs	restore_entry	shell	Decodes the key and positive or sealed floor before raising the register
-rust/crates/fold-persisted/src/history/fence_floors.rs	restore_ledger	shell	Validates enrollment flags and restores the seals, entries and confirmations in wire order
-rust/crates/fold-persisted/src/history/fence_floors.rs	restore_seal	shell	Decodes the lineage endpoints and asks FenceSpan to validate their range
-rust/crates/fold-persisted/src/history/fence_floors.rs	stamp_of	shell	Reads the counted sealed set and reconstructs the stamp through LineageStamp
-rust/crates/fold-persisted/src/history/fence_floors.rs	try_decode	shell	Restores ledgers and authorities and checks the canonical reencoding with fence_floors_step
-rust/crates/fold-persisted/src/history/fence_floors.rs	wire	shell	Groups confirmations and writes the counts and authorities of the checkpoint
-rust/crates/fold-persisted/src/history/fence_floors.rs	with_fence_floors	shell	gives a copy whose `fence_floors` is the argument
-rust/crates/fold-persisted/src/history/fence_floors.rs	with_inherited_fence_floors	shell	Joins the source registers and clears confirmations and claims for the new incarnation
-rust/crates/fold-persisted/src/history/fence_floors.rs	write_floors	shell	Groups entries and seals by their owning ledger and encodes their wire variants
-rust/crates/fold-persisted/src/history/fences_enrolled.rs	encode	shell	puts each value in the field that names it; every field is written and none has a default
-rust/crates/fold-persisted/src/history/fences_enrolled.rs	fold	shell	Clears the claims and marks each tag where is_own and keeps_lineage take it.
-rust/crates/fold-persisted/src/history/fences_enrolled.rs	tag_of	shell	Reads the fields of one tag, each refused where it is absent or has another length.
-rust/crates/fold-persisted/src/history/fences_enrolled.rs	try_decode	shell	Reads the fields of the record and refuses tags that do not ascend.
 rust/crates/fold-persisted/src/history/fork_child.rs	check_birth_version	shell	refuses a cut below the birth; a shell rule holds the comparison
 rust/crates/fold-persisted/src/history/fork_child.rs	fork_cap	shell	Projects cap_required and the requested time ceilings into the selected or root ForkCap.
 rust/crates/fold-persisted/src/history/fork_child.rs	fork_child	shell	delegates an aligned root and parent clock to the placed fork constructor
 rust/crates/fold-persisted/src/history/fork_child.rs	fork_child_at_root	shell	forwards a root without a valid-time ceiling
-rust/crates/fold-persisted/src/history/fork_child.rs	fork_child_at_root_with_valid_time	shell	Checks depth and coordinates, builds the child at the selected cut and installs inherited fences and revocations.
+rust/crates/fold-persisted/src/history/fork_child.rs	fork_child_at_root_with_valid_time	shell	Checks depth and coordinates, builds the child at the selected cut and installs inherited revocations.
 rust/crates/fold-persisted/src/history/fork_child.rs	fork_definitions	shell	Rebases the visible definition history and its index start positions to the child.
 rust/crates/fold-persisted/src/history/fork_child.rs	fork_depth_overflow	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/fork_child.rs	fork_erasure	shell	Collects reflected erases and kept counts through the same selected cut.

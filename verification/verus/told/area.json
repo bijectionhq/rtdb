@@ -15,7 +15,6 @@
     "rust/crates/fold-persisted/src/history/cold_archive.rs",
     "rust/crates/fold-persisted/src/history/edits.rs",
     "rust/crates/fold-persisted/src/history/expiry_carries.rs",
-    "rust/crates/fold-persisted/src/history/fence_floors.rs",
     "rust/crates/fold-persisted/src/history/lineage_mask.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
@@ -151,7 +150,6 @@
     "proof::kept_fields::guarded_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::checkpoint::write_coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::checkpoint::coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
-    "proof::folded_fields::issuer_numbers": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::settled": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::series_span": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::span_message": "rust/crates/fold-persisted/src/history/folded_fields.rs",
@@ -1116,23 +1114,6 @@
         {
           "file": "rust/crates/tx/src/family/kept_fields.rs",
           "function": "delta",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_kept_issuer_swaps_its_numbers": {
-      "defect": "The epoch of a stored issuer is read from its generation.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
-          "find": "generation: *generation, store_epoch: *store_epoch }",
-          "replace": "generation: *store_epoch, store_epoch: *generation }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
-          "function": "issuer_numbers",
           "category": "postcondition not satisfied"
         }
       ]
