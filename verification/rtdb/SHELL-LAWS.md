@@ -72,7 +72,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`captured-erasure`](shells/captured-erasure.json) | 117 | 3 | - | `adapter-feeds`, `database`, `delivery`, `domain`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `format`, `native-api`, `query-scan`, `query`, `resolve`, `session`, `sql`, `trust`, `tx`, `typed-model`, `unit-store`, `value`, `writer` |
 | [`cell-aligned`](shells/cell-aligned.json) | 2 | 0 | - | `fold-persisted` |
 | [`cell-health-work-classes`](shells/cell-health-work-classes.json) | 7 | 0 | - | `host` |
-| [`cell-ingress`](shells/cell-ingress.json) | 36 | 0 | - | `adapter-services`, `cell-ingress`, `cell`, `grpc`, `identity`, `wire` |
+| [`cell-ingress`](shells/cell-ingress.json) | 37 | 0 | - | `adapter-services`, `cell-ingress`, `cell`, `grpc`, `identity`, `wire` |
 | [`cell-lifecycle-requests`](shells/cell-lifecycle-requests.json) | 4 | 0 | - | `adapter-services`, `cell` |
 | [`cell-published-audience`](shells/cell-published-audience.json) | 4 | 0 | - | `adapter-services`, `cell` |
 | [`certificate-role`](shells/certificate-role.json) | 14 | 0 | - | `cell-custody`, `cell-registers`, `host`, `identity`, `log` |
