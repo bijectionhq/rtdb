@@ -4,7 +4,36 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, utf8::encode_utf8};
+use rtdb_typed_model::filter::byte_match::{bytes_begin, same_bytes};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum JoinName<'a> {
+    TextIndex(&'a [u8]),
+    NearestOrigin(&'a [u8]),
+    SpatialOrigin,
+}
+
+/// The row marker reserves one index name. The spatial marker reserves every
+/// origin with that prefix, but an origin inside a tagged record only needs a value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> match field {
+        JoinName::TextIndex(marker) => encode_utf8(name@) != marker@,
+        JoinName::NearestOrigin(prefix) => !(prefix@.len() <= encode_utf8(name@).len()
+            && encode_utf8(name@).subrange(0, prefix@.len() as int) == prefix@),
+        JoinName::SpatialOrigin => encode_utf8(name@).len() > 0,
+    },
+    out matches Some(original) ==> original == name,
+))]
+pub(super) fn join_name_step<'a>(name: &'a str, field: JoinName<'_>) -> Option<&'a str> {
+    let bytes = name.as_bytes();
+    let allowed = match field {
+        JoinName::TextIndex(marker) => !same_bytes(bytes, marker),
+        JoinName::NearestOrigin(prefix) => !bytes_begin(bytes, prefix),
+        JoinName::SpatialOrigin => !bytes.is_empty(),
+    };
+    if allowed { Some(name) } else { None }
+}
 
 /// A nearest join owns the continuation of its bounded left selection.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

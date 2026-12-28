@@ -314,6 +314,7 @@
         "rtdb_adapter_api::typed::changes::changes_step::transition_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::comparison_step::operator": "rust/crates/adapter-api/src/typed/comparison_step.rs",
         "rtdb_adapter_api::typed::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+        "rtdb_adapter_api::typed::encode::encode_step::join_name_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::nearest_rows": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -498,6 +499,27 @@
           "find": " || matches!(beyond_end, Some(true))",
           "replace": " || false",
           "defect": "A visible hit may pass the resume prefix."
+        },
+        "adapter_join_exact_index": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::join_name_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "!same_bytes(bytes, marker)",
+          "replace": "!bytes_begin(bytes, marker)",
+          "defect": "Reject a longer text index sharing only the row marker prefix."
+        },
+        "adapter_join_origin_prefix": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::join_name_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "!bytes_begin(bytes, prefix)",
+          "replace": "!same_bytes(bytes, prefix)",
+          "defect": "Allow a nearest origin that decodes as a correlated spatial join."
+        },
+        "adapter_join_empty_origin": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::join_name_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "JoinName::SpatialOrigin => !bytes.is_empty(),",
+          "replace": "JoinName::SpatialOrigin => true,",
+          "defect": "Encode a correlated spatial join without an origin."
         },
         "adapter_nearest_rows": {
           "function": "rtdb_adapter_api::typed::encode::encode_step::nearest_rows",

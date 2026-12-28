@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::encode_step::join_name_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::nearest_rows": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::keyset_bound_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -67,6 +68,57 @@
     "proof::join_key_step::gather_failures_step": "rust/crates/query-operators/src/join_key/join_key_step.rs"
   },
   "controls": {
+    "adapter_join_exact_index": {
+      "defect": "Reject a longer text index sharing only the row marker prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "!same_bytes(bytes, marker)",
+          "replace": "!bytes_begin(bytes, marker)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "join_name_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_join_origin_prefix": {
+      "defect": "Allow a nearest origin that decodes as a correlated spatial join.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "!bytes_begin(bytes, prefix)",
+          "replace": "!same_bytes(bytes, prefix)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "join_name_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_join_empty_origin": {
+      "defect": "Encode a correlated spatial join without an origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "JoinName::SpatialOrigin => !bytes.is_empty(),",
+          "replace": "JoinName::SpatialOrigin => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "join_name_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "adapter_nearest_rows": {
       "defect": "An oversized left selection reaches the nearest join.",
       "mutate": [

@@ -19,7 +19,7 @@ use super::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod encode_step;
 
-use encode_step::{ChangeFields, Continuation, StagedForm};
+use encode_step::{ChangeFields, Continuation, JoinName, StagedForm, join_name_step};
 
 fn column_to_wire(column: &Column) -> proto::Column {
     use proto::column::Column as Wire;
@@ -450,7 +450,8 @@ fn join_selection_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::
                 query: serde_json::to_string(order).map_err(|_| invalid("invalid join row order"))?,
                 project: Some(projection_to_wire(project)), limit: *limit, after: None,
             })),
-        Shape::Text { index, .. } if index == super::JOIN_ROWS => Err(invalid("reserved join row tag")),
+        Shape::Text { index, .. } if join_name_step(index, JoinName::TextIndex(super::JOIN_ROWS.as_bytes())).is_none() =>
+            Err(invalid("reserved join row tag")),
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => nearest_rank_to_wire(query, shape),
         _ => Err(invalid("a join left page requires ordered rows or a single ranking without a cursor")),
     }
@@ -630,17 +631,19 @@ fn join_shape(query: &Query) -> Result<Option<proto::query::Shape>, Status> {
             after: after.as_ref().map(join_cursor_to_wire),
         }),
         Shape::CorrelatedSpatialJoin { left, origin, right, relation, distance_m, limit, after } => {
-            if origin.is_empty() { return Err(invalid("missing correlated spatial origin")); }
+            let origin = join_name_step(origin, JoinName::SpatialOrigin)
+                .ok_or_else(|| invalid("missing correlated spatial origin"))?;
             let code = spatial_relation_to_wire(*relation, *distance_m)?;
             correlated_join_to_wire(
                 query, left, format!("{}{code}:{origin}", super::JOIN_REGION), right,
                 *distance_m, *limit, after.as_ref(),
             )?
         }
-        Shape::NearestJoin { origin, .. } if origin.starts_with(super::JOIN_REGION) =>
-            return Err(invalid("reserved correlated spatial origin")),
-        Shape::NearestJoin { left, origin, right, radius_m, per, after } =>
-            correlated_join_to_wire(query, left, origin.clone(), right, *radius_m, *per, after.as_ref())?,
+        Shape::NearestJoin { left, origin, right, radius_m, per, after } => {
+            let origin = join_name_step(origin, JoinName::NearestOrigin(super::JOIN_REGION.as_bytes()))
+                .ok_or_else(|| invalid("reserved correlated spatial origin"))?;
+            correlated_join_to_wire(query, left, origin.to_owned(), right, *radius_m, *per, after.as_ref())?
+        }
         _ => return Ok(None),
     }))
 }
@@ -673,6 +676,22 @@ fn data_query(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn join_markers_reserve_an_exact_index_and_a_whole_origin_prefix() {
+        use super::super::{JOIN_REGION, JOIN_ROWS};
+        let index = |name| join_name_step(name, JoinName::TextIndex(JOIN_ROWS.as_bytes()));
+        let nearest = |name| join_name_step(name, JoinName::NearestOrigin(JOIN_REGION.as_bytes()));
+        let extended = format!("{JOIN_ROWS}x");
+        let tagged = format!("{JOIN_REGION}2:point");
+        assert_eq!(index(JOIN_ROWS), None);
+        assert_eq!(index(&extended), Some(extended.as_str()));
+        assert_eq!(nearest(JOIN_REGION), None);
+        assert_eq!(nearest(&tagged), None);
+        assert_eq!(nearest(""), Some(""));
+        assert_eq!(join_name_step("", JoinName::SpatialOrigin), None);
+        assert_eq!(join_name_step(&tagged, JoinName::SpatialOrigin), Some(tagged.as_str()));
+    }
 
     #[test]
     fn nearest_ordered_rows_are_bounded_and_unpaged() {

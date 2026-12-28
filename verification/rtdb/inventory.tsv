@@ -7562,6 +7562,7 @@ rust/crates/scalar/src/byte_order_keys.rs	trie_node	verus	keep	r-w1-core	Shared 
 rust/crates/scalar/src/byte_order_keys.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	unit_set	verus	keep	r-w1-core	Shared input of unit_set: the one trusted sentence on the order of byte strings	inferred	active
 rust/crates/scalar/src/byte_order_keys.rs	view_overlay	verus	keep	r-w1-core	Overlay in the key of a page view (no Lean rule): an entry reads back as written, and accepted bytes are the ones that are written for what they hold (view_overlay)	design	active
+rust/crates/scalar/src/byte_order_keys.rs	w19_c09_steps	verus	keep	r-w11-adapter	Byte equality and prefix tests for reserved join names in the query encoder.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	w21_c08_steps	verus	keep	r-w4-query	The ordered merge keeps each suffix and place with its range and distinguishes exhaustion from an empty suffix	design	active
 rust/crates/scalar/src/byte_order_keys.rs	w22_c04_steps	verus	keep	r-w1-core	W22-C04: Pure steps for local files, table schemas, Arrow pages, row charges, pins at a time and key services. (w22_c04_steps)	design	active
@@ -7806,6 +7807,7 @@ rust/crates/scalar/src/lex.rs	unit_set	verus	keep	r-w1-core	Shared input of unit
 rust/crates/scalar/src/lex.rs	value_bytes	verus	keep	r-w1-core	VALUE-BYTES-1..5: the bytes of a value end and say one thing, and two rows show the same bytes exactly where they are alike (value_bytes)	design	active
 rust/crates/scalar/src/lex.rs	view_overlay	verus	keep	r-w1-core	Overlay in the key of a page view (no Lean rule): an entry reads back as written, and accepted bytes are the ones that are written for what they hold (view_overlay)	design	active
 rust/crates/scalar/src/lex.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill version comparisons preserve byte order (w19_c05_steps)	design	active
+rust/crates/scalar/src/lex.rs	w19_c09_steps	verus	keep	r-w11-adapter	Byte equality and prefix tests for reserved join names in the query encoder.	design	active
 rust/crates/scalar/src/lex.rs	w20_c03_steps	verus	keep	r-w4-query	Version comparison used by the backfill span module (w20_c03_steps)	design	active
 rust/crates/scalar/src/lex.rs	w20_c16_steps	verus	keep	r-w1-core	Ordered SQL atoms preserve key families, the signed scale and the full coefficient when projected into key fields	design	active
 rust/crates/scalar/src/lex.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
@@ -7873,6 +7875,7 @@ rust/crates/scalar/src/lex_native.rs	subject_order	verus	keep	r-w1-core	The orde
 rust/crates/scalar/src/lex_native.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
 rust/crates/scalar/src/lex_native.rs	unit_set	verus	keep	r-w1-core	Shared input of unit_set: the comparison of slices by the standard library, under the contract of the byte order	inferred	active
 rust/crates/scalar/src/lex_native.rs	view_overlay	verus	keep	r-w1-core	Overlay in the key of a page view (no Lean rule): an entry reads back as written, and accepted bytes are the ones that are written for what they hold (view_overlay)	design	active
+rust/crates/scalar/src/lex_native.rs	w19_c09_steps	verus	keep	r-w11-adapter	Byte equality and prefix tests for reserved join names in the query encoder.	design	active
 rust/crates/scalar/src/lex_native.rs	w21_c08_steps	verus	keep	r-w4-query	The ordered merge keeps each suffix and place with its range and distinguishes exhaustion from an empty suffix	design	active
 rust/crates/scalar/src/lex_native.rs	w25_c10_steps	verus	keep	r-w1-core	W25-C10: Pure steps for the build side and row counts of a join, the lane that a request names and the rest before a pass, and the exact order of two numbers. (w25_c10_steps)	design	active
 rust/crates/scalar/src/lex_native.rs	w27_c08_steps	verus	keep	r-w1-core	W27-C08: Joined key ranges, the owed page of a due tenure, the end that a typed cell tells and the memory charge of transaction metadata. (w27_c08_steps)	design	active
@@ -10119,6 +10122,7 @@ rust/crates/typed-model/src/filter/byte_match.rs	filter_meaning	verus	keep	r-w4-
 rust/crates/typed-model/src/filter/byte_match.rs	filter_needs	verus	keep	r-w4-query	Byte prefix tests shared with the evaluator used by filter_needs	design	active
 rust/crates/typed-model/src/filter/byte_match.rs	filter_shape	verus	keep	r-w4-query	Byte prefix tests shared with the evaluator used by filter_shape	design	active
 rust/crates/typed-model/src/filter/byte_match.rs	id_bounds	verus	keep	r-w4-query	Byte prefix tests shared with the evaluator used by id_bounds	design	active
+rust/crates/typed-model/src/filter/byte_match.rs	w19_c09_steps	verus	keep	r-w11-adapter	Byte equality and prefix tests for reserved join names in the query encoder.	design	active
 rust/crates/typed-model/src/filter/filter_step.rs	typed_fold_core_steps	verus	keep	r-w1-core	Ledger boundary pruning and projection modes, filter and keyset admission, and the commit judge’s submission, overlay and counter decisions.	design	active
 rust/crates/typed-model/src/filter/instants.rs	adapter_submit_judge	verus	keep	pass-A	Shared input of adapter_submit_judge: when a version holds, and at which instants a guard is judged	inferred	active
 rust/crates/typed-model/src/filter/instants.rs	series_window	verus	keep	r-w4-query	SERIES-WINDOW-1..2: a series read looks at the instants that it was asked for, and depends on the gaps that it passed	design	active

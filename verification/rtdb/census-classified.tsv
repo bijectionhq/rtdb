@@ -690,8 +690,8 @@ rust/crates/adapter-api/src/typed/encode.rs	join_area_to_wire	shell	gives each a
 rust/crates/adapter-api/src/typed/encode.rs	join_cursor_to_wire	shell	copies the fields of a cursor
 rust/crates/adapter-api/src/typed/encode.rs	join_left_to_wire	shell	Encodes the ranked or ordered position of the left side.
 rust/crates/adapter-api/src/typed/encode.rs	join_right_to_wire	shell	maps the parts of the right side
-rust/crates/adapter-api/src/typed/encode.rs	join_selection_to_wire	shell	Encodes a single left ranking or bounded ordered selection in the v1 envelope.
-rust/crates/adapter-api/src/typed/encode.rs	join_shape	shell	Encodes correlated and spatial joins through the checked operand codecs.
+rust/crates/adapter-api/src/typed/encode.rs	join_selection_to_wire	shell	Uses nearest_rows for ordered rows and join_name_step for the reserved text index before encoding a ranking.
+rust/crates/adapter-api/src/typed/encode.rs	join_shape	shell	Passes each correlated origin through join_name_step before encoding its relation and operands.
 rust/crates/adapter-api/src/typed/encode.rs	keyset_bound_to_wire	shell	Projects the order and passes the encoded key and exhaustive side selection to keyset_bound_step.
 rust/crates/adapter-api/src/typed/encode.rs	measure_to_wire	shell	one wire form for each measure
 rust/crates/adapter-api/src/typed/encode.rs	membership_range_to_wire	shell	maps the two optional endpoints through membership_tuple_to_wire
