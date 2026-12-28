@@ -16,6 +16,7 @@
     "proof::admin_step::account_fits": "rust/crates/client/src/admin/admin_step.rs",
     "proof::admin_step::key_fits": "rust/crates/client/src/admin/admin_step.rs",
     "proof::admin_step::key_millis": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::admin_step::key_dated": "rust/crates/client/src/admin/admin_step.rs",
     "proof::window_step::registration": "rust/crates/client/src/window_step.rs",
     "proof::window_step::all_registered": "rust/crates/client/src/window_step.rs",
     "proof::window_step::page_step": "rust/crates/client/src/window_step.rs",
@@ -31,6 +32,7 @@
     "proof::numeric_w40_step::column_charge": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::plus": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
     "proof::laws::keys_keep_the_order_of_their_times": "verification/verus/w39_c08_steps/laws.rs",
+    "proof::laws::a_made_key_is_dated": "verification/verus/w39_c08_steps/laws.rs",
     "proof::laws::a_gap_takes_nothing_from_a_window": "verification/verus/w39_c08_steps/laws.rs",
     "proof::laws::a_tag_names_one_value": "verification/verus/w39_c08_steps/laws.rs",
     "proof::laws::a_tag_names_one_spacing": "verification/verus/w39_c08_steps/laws.rs"
@@ -83,6 +85,23 @@
         {
           "file": "rust/crates/client/src/admin/admin_step.rs",
           "function": "key_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c08_admin_key_dated": {
+      "defect": "Takes a key that begins with no time after 1970.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "Some(millis) => millis > 0,",
+          "replace": "Some(millis) => millis >= 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "function": "key_dated",
           "category": "postcondition not satisfied"
         }
       ]

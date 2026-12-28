@@ -16,6 +16,9 @@ pub(super) open spec fn millis_of(micros: int) -> Option<int> {
     if micros < 1000 { None } else { Some(micros / 1000) }
 }
 
+/// Whether a millisecond is one after 1970, as RTDB asks of the time of a key.
+pub(super) open spec fn after_1970(millis: int) -> bool { millis > 0 }
+
 }
 
 /// Whether an account can have the name. A colon would end the name inside a basic login.
@@ -42,5 +45,16 @@ pub(super) fn key_millis(micros: i64) -> Option<u64> {
         None
     } else {
         Some(micros as u64 / 1000)
+    }
+}
+
+/// Whether a key begins with a time that RTDB takes. A key too short to begin with one has none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (issued is Some && after_1970(issued->Some_0 as int)),
+))]
+pub(super) fn key_dated(issued: Option<i64>) -> bool {
+    match issued {
+        Some(millis) => millis > 0,
+        None => false,
     }
 }

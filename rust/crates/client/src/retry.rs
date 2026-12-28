@@ -30,10 +30,7 @@ impl Sends {
         // Without randomness the whole pause is waited for, which only costs time.
         let share = entropy.draw_u64().map_or(1.0, |drawn| drawn as f64 / u64::MAX as f64);
         let pause = longest.mul_f64(share).max(anomaly.retry_after().unwrap_or_default());
-        if budget.is_some_and(|limit| pause > limit) {
-            return None;
-        }
-        Some(pause)
+        retry_step::affords(pause.as_nanos(), budget.map(|most| most.as_nanos())).then_some(pause)
     }
 }
 

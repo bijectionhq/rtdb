@@ -57,3 +57,14 @@ pub(super) fn stays_open(open: bool, unanswered: bool) -> bool {
 pub(super) fn leaves_unsettled(open: bool, settles: bool) -> bool {
     open && !settles
 }
+
+/// Whether a caller that waits at most `budget` nanoseconds waits out a pause. One without a budget waits out each.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (budget is None || pause <= budget->Some_0),
+))]
+pub(super) fn affords(pause: u128, budget: Option<u128>) -> bool {
+    match budget {
+        Some(most) => pause <= most,
+        None => true,
+    }
+}

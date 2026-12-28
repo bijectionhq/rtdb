@@ -7728,7 +7728,7 @@ rust/crates/client/src/admin.rs	delete_database	shell	sends a delete to its data
 rust/crates/client/src/admin.rs	failover_region	shell	Forwards the certified digest to the takeover and the observed version to restored_cut.
 rust/crates/client/src/admin.rs	fmt	shell	formats a redacted login or the public database, key and fence of a suspension
 rust/crates/client/src/admin.rs	fork_database	shell	sends a fork to its parent; messages::named judges the answer
-rust/crates/client/src/admin.rs	from_bytes	shell	admin_step::key_fits decides
+rust/crates/client/src/admin.rs	from_bytes	shell	admin_step::key_fits decides over the length and key_dated over the leading time; keeps the bytes
 rust/crates/client/src/admin.rs	in_time	shell	races the admin response against the client timeout and maps each result through answers
 rust/crates/client/src/admin.rs	new	shell	admin_step::key_millis decides; joins the time and the drawn bytes
 rust/crates/client/src/admin.rs	ordered	shell	passes the send to the session, which repeats it
@@ -8066,7 +8066,7 @@ rust/crates/client/src/retry.rs	failed	shell	words the error by stays_open and h
 rust/crates/client/src/retry.rs	hear	shell	hands each answer to its ending and names the answers that a repeat cannot change
 rust/crates/client/src/retry.rs	may_repeat	shell	names what the anomaly says; repeats decides
 rust/crates/client/src/retry.rs	new	shell	starts with no send
-rust/crates/client/src/retry.rs	pause	shell	draws the share of a pause; doublings decides whether one is left
+rust/crates/client/src/retry.rs	pause	shell	doublings decides whether a send is left and affords whether its pause fits the budget; repeats at once where the kind says Retry::Now, and otherwise draws the share of the pause and keeps to retry_after
 rust/crates/client/src/retry.rs	unsettled	shell	names one refusal
 rust/crates/client/src/session.rs	learn	shell	reads the generation of a move; raised decides
 rust/crates/client/src/session.rs	new	shell	starts with no move

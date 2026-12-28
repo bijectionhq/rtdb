@@ -27884,6 +27884,7 @@
         "rtdb_client::admin::admin_step::account_fits": "rust/crates/client/src/admin/admin_step.rs",
         "rtdb_client::admin::admin_step::key_fits": "rust/crates/client/src/admin/admin_step.rs",
         "rtdb_client::admin::admin_step::key_millis": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::key_dated": "rust/crates/client/src/admin/admin_step.rs",
         "rtdb_client::admin::messages::messages_w40_step::accounts_for": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
         "rtdb_client::admin::messages::messages_w40_step::ends_each": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
         "rtdb_client::admin::messages::messages_w40_step::is_pair": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
@@ -28703,6 +28704,13 @@
           "find": "Some(micros as u64 / 1000)",
           "replace": "Some(micros as u64)",
           "defect": "Begins a key with its microsecond."
+        },
+        "w39_c08_admin_key_dated": {
+          "function": "rtdb_client::admin::admin_step::key_dated",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "Some(millis) => millis > 0,",
+          "replace": "Some(millis) => millis >= 0,",
+          "defect": "Takes a key that begins with no time after 1970."
         },
         "w39_c08_window_is_new_outage": {
           "function": "rtdb_client::window::window_w39_step::is_new_outage",

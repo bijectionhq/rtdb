@@ -73,11 +73,7 @@ impl OrderKey {
         if !admin_step::key_fits(bytes.len(), Self::SHORTEST, Self::LONGEST) {
             return Err(invalid("A key has 16 to 64 bytes"));
         }
-        let issued_at_millis = bytes
-            .split_first_chunk::<8>()
-            .map(|(issued, _)| i64::from_be_bytes(*issued))
-            .unwrap_or(0);
-        if issued_at_millis <= 0 {
+        if !admin_step::key_dated(bytes.first_chunk::<8>().map(|issued| i64::from_be_bytes(*issued))) {
             return Err(invalid("A key begins with a positive millisecond timestamp after 1970"));
         }
         Ok(Self(bytes))

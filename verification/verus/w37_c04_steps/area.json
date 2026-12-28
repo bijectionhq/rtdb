@@ -25,6 +25,7 @@
     "proof::retry_step::repeats": "rust/crates/client/src/retry/retry_step.rs",
     "proof::retry_step::stays_open": "rust/crates/client/src/retry/retry_step.rs",
     "proof::retry_step::leaves_unsettled": "rust/crates/client/src/retry/retry_step.rs",
+    "proof::retry_step::affords": "rust/crates/client/src/retry/retry_step.rs",
     "proof::recovery_envelope_step::log_standing": "rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs",
     "proof::recovery_envelope_step::is_restorable": "rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs",
     "proof::guard_token_step::token_len": "rust/crates/index/src/guard_token_step.rs",
@@ -207,6 +208,23 @@
         {
           "file": "rust/crates/client/src/retry/retry_step.rs",
           "function": "leaves_unsettled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_retry_affords": {
+      "defect": "A call waits longer than its caller does.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/retry/retry_step.rs",
+          "find": "        Some(most) => pause <= most,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/retry/retry_step.rs",
+          "function": "affords",
           "category": "postcondition not satisfied"
         }
       ]
