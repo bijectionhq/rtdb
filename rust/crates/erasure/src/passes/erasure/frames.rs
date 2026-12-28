@@ -26,7 +26,7 @@ use frames_step::Hold;
 /// database.
 const REVIEW: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
-pub use rtdb_typed_model::purge::FramesHeld;
+pub use rtdb_erase_ledger::purge::FramesHeld;
 
 /// Where the destruction of one surface of a member stands, `H` naming what holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

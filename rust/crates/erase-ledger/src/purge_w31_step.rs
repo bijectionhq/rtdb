@@ -41,7 +41,7 @@ pub(super) fn counted_time(pending: bool, settled: Option<i64>) -> Option<i64> {
 
 /// When the live files stopped holding the rows. Without a durable log they go with the image that `published` dates.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if durable { settled } else { published }))]
-pub(super) fn physical_time(durable: bool, published: Option<i64>, settled: Option<i64>) -> Option<i64> {
+pub fn physical_time(durable: bool, published: Option<i64>, settled: Option<i64>) -> Option<i64> {
     if durable { settled } else { published }
 }
 

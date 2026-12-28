@@ -36651,45 +36651,45 @@ rust/crates/typed-model/src/planning.rs	is_well_formed	shell	thin planning shell
 rust/crates/typed-model/src/planning.rs	may_reject	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/planning.rs	push_rejected	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/planning.rs	with_rejected	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/purge.rs	attests_destruction	shell	Projects distributed custody and the validated report variant into purge_step::attests_destruction.
-rust/crates/typed-model/src/purge.rs	counted	shell	reads the state of a line for purge_w31_step::counted_time
-rust/crates/typed-model/src/purge.rs	decode_kept_totals	shell	decodes ordered identities and forwards to kept_totals
-rust/crates/typed-model/src/purge.rs	decode_shredded_positions	shell	decodes ordered positions and forwards to shredded_positions
-rust/crates/typed-model/src/purge.rs	deserialize	shell	checks strict database order before collection
-rust/crates/typed-model/src/purge.rs	destroyed_log_line	shell	hashes ordered database identities into the destroyed log line
-rust/crates/typed-model/src/purge.rs	digest	shell	frames the ordered fields with the issuer and position for SHA-256
-rust/crates/typed-model/src/purge.rs	durable_line	shell	maps each surface to its required terminal state and checks replica_matches
-rust/crates/typed-model/src/purge.rs	durable_lines	shell	purge_step decides each state over the reviews of the logs
-rust/crates/typed-model/src/purge.rs	durable_shape	shell	checks membership and surface projections through family, backup_matches and durable_line
-rust/crates/typed-model/src/purge.rs	evidence	shell	requests the surface projections without a local file publication
-rust/crates/typed-model/src/purge.rs	evidence_at_local_barrier	shell	puts the lines of a purge together; purge_w31_step::physical_time dates the live files
-rust/crates/typed-model/src/purge.rs	has_destroyed_log_line	shell	compares the settled Log line with the one that destroyed_log_line makes
-rust/crates/typed-model/src/purge.rs	holds_stand	shell	purge_w31_step::hold_stands decides over each hold, in database order
-rust/crates/typed-model/src/purge.rs	kept_totals	shell	requires strict identity order and validates each identity before collection
-rust/crates/typed-model/src/purge.rs	key_posture	shell	encodes ordered review counts, timestamps and keyrings for the key digest
-rust/crates/typed-model/src/purge.rs	line_stamp	shell	gives the counted time of each line to record_at
-rust/crates/typed-model/src/purge.rs	lines_well_formed	shell	presents line dates and prior loss identities to dated_pending and valid_loss
-rust/crates/typed-model/src/purge.rs	local_lines	shell	dates the lines of a purge without a durable log by purge_step::local_file_time
-rust/crates/typed-model/src/purge.rs	log_stands	shell	looks for an owed Log line, else for the destroyed one
-rust/crates/typed-model/src/purge.rs	names	shell	encodes ordered names as digest fields
-rust/crates/typed-model/src/purge.rs	puncture_state	shell	maps the puncture verdict to its surface state
-rust/crates/typed-model/src/purge.rs	receipt_stands	shell	reads the lines for purge_step::receipt_stands and purge_w31_step::line_dated
-rust/crates/typed-model/src/purge.rs	record_at	shell	passes unheld well-formed line dates to the settlement fold
-rust/crates/typed-model/src/purge.rs	replica	shell	builds the recovery line and its digest from replica_punctured
-rust/crates/typed-model/src/purge.rs	report_at	shell	applies receipt_stands, times_in_order and is_retired before the native evidence fold
-rust/crates/typed-model/src/purge.rs	reviews_complete	shell	projects database and member coverage into complete_reviews
-rust/crates/typed-model/src/purge.rs	router_line	shell	hashes retired model identities and counts them for the router line
-rust/crates/typed-model/src/purge.rs	serialize	shell	writes the ordered member map through the selected serializer
-rust/crates/typed-model/src/purge.rs	settlement_stands	shell	compares the databases with the settlement; purge_w31_step::local_settled decides without one
-rust/crates/typed-model/src/purge.rs	settlement_well_formed	shell	reads the lines that purge_step::volatile_shape and durable_shape decide over
-rust/crates/typed-model/src/purge.rs	settles	shell	collects current sources and checks issuer membership and exact shredding with settles
-rust/crates/typed-model/src/purge.rs	shredded_positions	shell	checks positions_rise before collection
-rust/crates/typed-model/src/purge.rs	source	shell	projects each discharge into issuer coordinates with issuer_position
-rust/crates/typed-model/src/purge.rs	standing	shell	names the report by the time of its record and the kind of its log
-rust/crates/typed-model/src/purge.rs	storage_lines	shell	sends a purge to the lines of its kind of log
-rust/crates/typed-model/src/purge.rs	surface	shell	hashes the counts and nonpending settlement time of a surface
-rust/crates/typed-model/src/purge.rs	valid_total	shell	combines kept_total_valid with typed table and index name admission
-rust/crates/typed-model/src/purge.rs	well_formed	shell	indexes receipt lines and dispatches inventory, volatile and durable shape checks
+rust/crates/erase-ledger/src/purge.rs	attests_destruction	shell	Projects distributed custody and the validated report variant into purge_step::attests_destruction.
+rust/crates/erase-ledger/src/purge.rs	counted	shell	reads the state of a line for purge_w31_step::counted_time
+rust/crates/erase-ledger/src/purge.rs	decode_kept_totals	shell	decodes ordered identities and forwards to kept_totals
+rust/crates/erase-ledger/src/purge.rs	decode_shredded_positions	shell	decodes ordered positions and forwards to shredded_positions
+rust/crates/erase-ledger/src/purge.rs	deserialize	shell	checks strict database order before collection
+rust/crates/erase-ledger/src/purge.rs	destroyed_log_line	shell	hashes ordered database identities into the destroyed log line
+rust/crates/erase-ledger/src/purge.rs	digest	shell	frames the ordered fields with the issuer and position for SHA-256
+rust/crates/erase-ledger/src/purge.rs	durable_line	shell	maps each surface to its required terminal state and checks replica_matches
+rust/crates/erase-ledger/src/purge.rs	durable_lines	shell	purge_step decides each state over the reviews of the logs
+rust/crates/erase-ledger/src/purge.rs	durable_shape	shell	checks membership and surface projections through family, backup_matches and durable_line
+rust/crates/erase-ledger/src/purge.rs	evidence	shell	requests the surface projections without a local file publication
+rust/crates/erase-ledger/src/purge.rs	evidence_at_local_barrier	shell	puts the lines of a purge together; purge_w31_step::physical_time dates the live files
+rust/crates/erase-ledger/src/purge.rs	has_destroyed_log_line	shell	compares the settled Log line with the one that destroyed_log_line makes
+rust/crates/erase-ledger/src/purge.rs	holds_stand	shell	purge_w31_step::hold_stands decides over each hold, in database order
+rust/crates/erase-ledger/src/purge.rs	kept_totals	shell	requires strict identity order and validates each identity before collection
+rust/crates/erase-ledger/src/purge.rs	key_posture	shell	encodes ordered review counts, timestamps and keyrings for the key digest
+rust/crates/erase-ledger/src/purge.rs	line_stamp	shell	gives the counted time of each line to record_at
+rust/crates/erase-ledger/src/purge.rs	lines_well_formed	shell	presents line dates and prior loss identities to dated_pending and valid_loss
+rust/crates/erase-ledger/src/purge.rs	local_lines	shell	dates the lines of a purge without a durable log by purge_step::local_file_time
+rust/crates/erase-ledger/src/purge.rs	log_stands	shell	looks for an owed Log line, else for the destroyed one
+rust/crates/erase-ledger/src/purge.rs	names	shell	encodes ordered names as digest fields
+rust/crates/erase-ledger/src/purge.rs	puncture_state	shell	maps the puncture verdict to its surface state
+rust/crates/erase-ledger/src/purge.rs	receipt_stands	shell	reads the lines for purge_step::receipt_stands and purge_w31_step::line_dated
+rust/crates/erase-ledger/src/purge.rs	record_at	shell	passes unheld well-formed line dates to the settlement fold
+rust/crates/erase-ledger/src/purge.rs	replica	shell	builds the recovery line and its digest from replica_punctured
+rust/crates/erase-ledger/src/purge.rs	report_at	shell	applies receipt_stands, times_in_order and is_retired before the native evidence fold
+rust/crates/erase-ledger/src/purge.rs	reviews_complete	shell	projects database and member coverage into complete_reviews
+rust/crates/erase-ledger/src/purge.rs	router_line	shell	hashes retired model identities and counts them for the router line
+rust/crates/erase-ledger/src/purge.rs	serialize	shell	writes the ordered member map through the selected serializer
+rust/crates/erase-ledger/src/purge.rs	settlement_stands	shell	compares the databases with the settlement; purge_w31_step::local_settled decides without one
+rust/crates/erase-ledger/src/purge.rs	settlement_well_formed	shell	reads the lines that purge_step::volatile_shape and durable_shape decide over
+rust/crates/erase-ledger/src/purge.rs	settles	shell	collects current sources and checks issuer membership and exact shredding with settles
+rust/crates/erase-ledger/src/purge.rs	shredded_positions	shell	checks positions_rise before collection
+rust/crates/erase-ledger/src/purge.rs	source	shell	projects each discharge into issuer coordinates with issuer_position
+rust/crates/erase-ledger/src/purge.rs	standing	shell	names the report by the time of its record and the kind of its log
+rust/crates/erase-ledger/src/purge.rs	storage_lines	shell	sends a purge to the lines of its kind of log
+rust/crates/erase-ledger/src/purge.rs	surface	shell	hashes the counts and nonpending settlement time of a surface
+rust/crates/erase-ledger/src/purge.rs	valid_total	shell	combines kept_total_valid with typed table and index name admission
+rust/crates/erase-ledger/src/purge.rs	well_formed	shell	indexes receipt lines and dispatches inventory, volatile and durable shape checks
 rust/crates/typed-model/src/query.rs	admit_group	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	admits_expired	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	admits_section	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step

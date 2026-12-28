@@ -41,7 +41,7 @@ fn entry_answer(erase: Option<&CommittedErase>, ordinal: u32) -> Result<()> {
 }
 
 /// The final state of a retired erase, where its receipt records the operation at `ordinal`.
-fn receipt_answer(retired: RetiredErase, ordinal: u32) -> Result<rtdb_typed_model::purge::ErasureState> {
+fn receipt_answer(retired: RetiredErase, ordinal: u32) -> Result<rtdb_erasure::purge::ErasureState> {
     if !adapter_step::is_recorded(Some(retired.erase_ordinals.contains(&ordinal))) { return Err(unrecorded()); }
     Ok(retired.state)
 }
@@ -51,13 +51,13 @@ fn answers(ordinals: &BTreeSet<u32>, ordinal: Option<u32>) -> bool {
 }
 
 /// What a last word says, where it answers for `ordinal`.
-fn last_word(last: RetiredErase, ordinal: Option<u32>) -> Option<rtdb_typed_model::purge::ErasureState> {
+fn last_word(last: RetiredErase, ordinal: Option<u32>) -> Option<rtdb_erasure::purge::ErasureState> {
     answers(&last.erase_ordinals, ordinal).then_some(last.state)
 }
 
 /// One erase of an ancestor, as this database can still tell of it.
 pub(crate) struct InheritedErase {
-    pub(crate) state: rtdb_typed_model::purge::ErasureState,
+    pub(crate) state: rtdb_erasure::purge::ErasureState,
     /// The signed births that lead from this database to the issuer, the nearest first.
     pub(crate) births: Vec<rtdb_log::sealed_frame::SealedBirth>,
 }
@@ -79,7 +79,7 @@ impl DatabaseHandle {
     async fn kept_state(
         site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, issuer: rtdb_storage_encoding::coord::DatabaseId, position: u64,
         ordinal: Option<u32>,
-    ) -> Result<Option<rtdb_typed_model::purge::ErasureState>> {
+    ) -> Result<Option<rtdb_erasure::purge::ErasureState>> {
         match records.kept(position).await? {
             Some(KeptErase::Receipt(last) | KeptErase::Unproven(last)) => Ok(last_word(last, ordinal)),
             Some(KeptErase::Entry(entry)) if answers(&entry.entry().erase_ordinals, ordinal) => {
@@ -95,7 +95,7 @@ impl DatabaseHandle {
     /// then speaks for the erase.
     async fn entry_state(
         site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, issuer: rtdb_storage_encoding::coord::DatabaseId, position: u64,
-    ) -> Result<Option<rtdb_typed_model::purge::ErasureState>> {
+    ) -> Result<Option<rtdb_erasure::purge::ErasureState>> {
         let erased = rtdb_storage_encoding::coord::Cut::new(issuer.0, position);
         // No pin of this head is one that the issuer took.
         let error = match Self::live_erase_status(site, records, erased, |_| 0).await {
@@ -111,7 +111,7 @@ impl DatabaseHandle {
 
     /// Only a recorded typed operation may be signed. The immutable archive replaces the ledger at retirement, and then this
     /// answers the final state of the erase.
-    pub(crate) async fn recorded_erase(&self, position: u64, ordinal: u32) -> Result<Option<rtdb_typed_model::purge::ErasureState>> {
+    pub(crate) async fn recorded_erase(&self, position: u64, ordinal: u32) -> Result<Option<rtdb_erasure::purge::ErasureState>> {
         let site = self.writes.erase_site().await?;
         let records = erasure_records(&site);
         match records.committed(position).await {
@@ -218,7 +218,7 @@ impl DatabaseHandle {
     /// Where nothing kept speaks for the erase, the refusal is `ERASE_ISSUED_BY_ANCESTOR`. It never says that no erase was recorded.
     pub async fn erase_status(
         &self, erased: rtdb_storage_encoding::coord::Cut, head: &rtdb_adapter_feeds::read_capture::UnopenedHead,
-    ) -> Result<rtdb_typed_model::purge::ErasureState> {
+    ) -> Result<rtdb_erasure::purge::ErasureState> {
         let site = self.writes.erase_site().await?;
         let records = erasure_records(&site);
         let position = erased.position();
@@ -239,7 +239,7 @@ impl DatabaseHandle {
     }
 
     /// The state of the erase at a position that an ancestor wrote. `refused` stands where this database wrote it itself.
-    async fn ancestor_erase_status(&self, position: u64, refused: Anomaly) -> Result<rtdb_typed_model::purge::ErasureState> {
+    async fn ancestor_erase_status(&self, position: u64, refused: Anomaly) -> Result<rtdb_erasure::purge::ErasureState> {
         use rtdb_writer::cut_evidence::PositionHolder;
         let PositionHolder::Ancestor(issuer) = self.writes.position_holder(position).await? else { return Err(refused) };
         let inherited = match issuer {
@@ -254,7 +254,7 @@ impl DatabaseHandle {
     async fn live_erase_status(
         site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, erased: rtdb_storage_encoding::coord::Cut,
         backups: impl FnOnce(Timestamp) -> u64,
-    ) -> Result<rtdb_typed_model::purge::ErasureState> {
+    ) -> Result<rtdb_erasure::purge::ErasureState> {
         let issuer = rtdb_storage_encoding::coord::DatabaseId(erased.database_id()).uuid();
         let committed = records.committed(erased.position()).await?.ok_or_else(||
             Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"))?;
@@ -266,7 +266,7 @@ impl DatabaseHandle {
                 let live = records.state(erased, &committed, backups).await?;
                 let position = erased.position();
                 // The pass that owed the audit may have lost its due to another one that finished.
-                let pending = matches!(&live, rtdb_typed_model::purge::ErasureState::Pending { .. });
+                let pending = matches!(&live, rtdb_erasure::purge::ErasureState::Pending { .. });
                 if let Some(dues) = adapter_step::audit_reporter(dues, pending)
                     && records.audit_owed(position).await?
                 {
@@ -287,10 +287,10 @@ impl DatabaseHandle {
     }
 
     async fn collect_purged(
-        site: &rtdb_writer::EraseSite, issuer: uuid::Uuid, state: &rtdb_typed_model::purge::ErasureState,
+        site: &rtdb_writer::EraseSite, issuer: uuid::Uuid, state: &rtdb_erasure::purge::ErasureState,
     ) -> Result<()> {
         let dues = site.erase_dues();
-        let purged = matches!(state, rtdb_typed_model::purge::ErasureState::Purged { .. });
+        let purged = matches!(state, rtdb_erasure::purge::ErasureState::Purged { .. });
         if let Some(dues) = adapter_step::collection_due(dues, purged, issuer.as_u128(), site.database.as_u128()) {
             // Ordered ledger removal has its own invitation, independent of exact review. The disposal of an ended issuer needs none.
             dues.arm_erase_collection(site.database).await?;

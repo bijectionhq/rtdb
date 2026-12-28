@@ -56,7 +56,6 @@ pub mod request_limit;
 pub mod reservation;
 pub mod workspace;
 
-pub mod purge;
 pub mod changes;
 pub mod count_contributors;
 pub mod view;

@@ -66,7 +66,7 @@ fn neither_durable_storage_nor_distributed_custody_alone_proves_destruction() {
         barrier <= out,
         out == memory || out == barrier,
 ))]
-pub(crate) fn local_file_time(memory: i64, barrier: i64) -> i64 {
+pub fn local_file_time(memory: i64, barrier: i64) -> i64 {
     if memory < barrier { barrier } else { memory }
 }
 
@@ -143,28 +143,28 @@ pub(crate) fn replica_matches(punctured: bool, state: bool, time: bool, count: u
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (reviews == databases && listed && members),
 ))]
-pub(crate) fn complete_reviews(reviews: usize, databases: usize, listed: bool, members: bool) -> bool {
+pub fn complete_reviews(reviews: usize, databases: usize, listed: bool, members: bool) -> bool {
     reviews == databases && listed && members
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> closed(complete, judged, retired),
 ))]
-pub(crate) fn objects_punctured(complete: bool, judged: bool, retired: bool) -> bool {
+pub fn objects_punctured(complete: bool, judged: bool, retired: bool) -> bool {
     judged && complete && retired
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> recovered(objects, logged),
 ))]
-pub(crate) fn replica_punctured(objects: bool, logged: bool) -> bool {
+pub fn replica_punctured(objects: bool, logged: bool) -> bool {
     logged && objects
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if complete && logged { frames } else { None },
 ))]
-pub(crate) fn log_time(complete: bool, logged: bool, frames: Option<i64>) -> Option<i64> {
+pub fn log_time(complete: bool, logged: bool, frames: Option<i64>) -> Option<i64> {
     if logged && complete { frames } else { None }
 }
 

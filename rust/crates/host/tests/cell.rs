@@ -4221,7 +4221,7 @@ async fn a_parked_database_is_suspended_with_the_epoch_it_was_served_at() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     use rtdb_database::DatabaseHandle;
-    use rtdb_typed_model::purge::ErasureState;
+    use rtdb_erasure::purge::ErasureState;
     use rtdb_erase_ledger::erase_ledger;
     use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
     use rtdb_typed_model::submit::{EraseScope, Mutation, PutRow, Submit, Term};

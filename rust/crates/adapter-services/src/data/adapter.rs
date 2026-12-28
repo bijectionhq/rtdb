@@ -1317,11 +1317,7 @@ impl WriteCall {
         let issuer_lineage = births.iter().map(crate::protocol::pages::birth_cut_evidence).collect::<Result<Vec<_>, _>>()
             .map_err(|error| refusal_of(&error))?;
         use proto::erasure_certificate::Status;
-        use rtdb_typed_model::purge::ErasureState;
-        let (erased, attested) = match state {
-            ErasureState::Pending { erased, .. } | ErasureState::Unproven { erased, .. } => (erased, false),
-            ErasureState::Purged { erased, observed, evidence, .. } => (erased, evidence.attests_destruction(erased, observed)),
-        };
+        let (erased, attested) = state.attestation();
         let status = adapter_step::erasure_status(position.0, erased.basis.position(), attested, Status::Destroyed, Status::Pending)
             .ok_or(Reason::Unavailable(proto::Empty {}))?;
         let capability = self.principal.role_session().ok_or(Reason::Unavailable(proto::Empty {}))?;

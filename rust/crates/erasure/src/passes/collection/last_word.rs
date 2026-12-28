@@ -12,7 +12,7 @@ use rtdb_erase_ledger::{failed_read::FailedRead, purge_archive::GaveUp};
 use rtdb_log::DatabaseLog;
 use rtdb_reclaim_ledger::deadline::Verdict;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd};
-use rtdb_typed_model::purge::MissingLine;
+use rtdb_erase_ledger::purge::MissingLine;
 use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;

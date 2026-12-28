@@ -18,6 +18,7 @@ mod passes;
 mod pending_retirements;
 pub mod progress;
 pub mod receipt;
+pub mod purge;
 pub mod settlement;
 mod storage;
 

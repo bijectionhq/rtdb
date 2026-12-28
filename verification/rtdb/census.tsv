@@ -5613,9 +5613,9 @@ rust/crates/typed-model/src/planning/checked.rs	rust/crates/typed-model	kernel+t
 rust/crates/typed-model/src/planning/planning_step.rs	rust/crates/typed-model	kernel+test	39	31	0	0	0	0	0	0	1	7	31	0	w9_typed_mem_steps
 rust/crates/typed-model/src/planning/scope_admitted.rs	rust/crates/typed-model	kernel	10	7	0	0	0	0	0	0	0	3	7	0	plan_properties
 rust/crates/storage-encoding/src/primary_order.rs	rust/crates/typed-model	kernel	2	2	0	0	0	0	0	0	0	0	2	0	contributor_page;primary_walk;window_rows
-rust/crates/typed-model/src/purge.rs	rust/crates/typed-model	kernel+test	31	0	0	0	0	2	0	19	4	6	0	0	-
-rust/crates/typed-model/src/purge_step.rs	rust/crates/typed-model	kernel+test	23	20	2	0	0	0	0	0	1	0	22	0	w22_c18_steps
-rust/crates/typed-model/src/purge_w31_step.rs	rust/crates/typed-model	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w31_c05_steps
+rust/crates/erase-ledger/src/purge.rs	rust/crates/typed-model	kernel+test	31	0	0	0	0	2	0	19	4	6	0	0	-
+rust/crates/erase-ledger/src/purge_step.rs	rust/crates/typed-model	kernel+test	23	20	2	0	0	0	0	0	1	0	22	0	w22_c18_steps
+rust/crates/erase-ledger/src/purge_w31_step.rs	rust/crates/typed-model	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w31_c05_steps
 rust/crates/typed-model/src/query/answer_admission.rs	rust/crates/typed-model	kernel	20	8	9	0	0	0	0	0	0	3	17	0	w14_c01_steps;w22_c05_steps;w23_c10_steps
 rust/crates/typed-model/src/query/binding.rs	rust/crates/typed-model	kernel+test	12	6	1	0	0	0	0	0	3	2	7	0	cursor_binding
 rust/crates/typed-model/src/query/fuse.rs	rust/crates/typed-model	kernel+test	41	0	0	0	0	0	0	17	23	1	0	0	-

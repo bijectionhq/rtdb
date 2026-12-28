@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/purge_step.rs"]
+#[path = "../../../rust/crates/erase-ledger/src/purge_step.rs"]
 mod purge_step;
 #[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs"]
 mod home_archive_step;

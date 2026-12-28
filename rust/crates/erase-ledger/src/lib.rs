@@ -21,6 +21,7 @@ mod mark_age;
 mod mark_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operations;
+pub mod purge;
 pub mod purge_archive;
 pub mod retirement;
 pub mod settled;

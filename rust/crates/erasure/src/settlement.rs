@@ -23,10 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_erase_ledger::{erase_ledger::{self, Entry, MaskingMarks, PunctureLeft}, purge_archive::{ArchivedPurge, PurgeArchive}, retirement, unproven::UnprovenErase};
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_typed_model::purge::{
-    DurablePurge, DurableSettlement, ErasureState, FramesHeld, LogHold, LogReview, MemberDischarge, PurgeEvidence,
-    PurgeFacts, Retirement,
-};
+use crate::purge::{DurablePurge, ErasureState, LogReview, PurgeFacts};
+use rtdb_erase_ledger::purge::{DurableSettlement, FramesHeld, LogHold, MemberDischarge, PurgeEvidence, Retirement};
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId, TimedCut, Version}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_history::settle::record_at};
 use uuid::Uuid;

@@ -96,7 +96,7 @@ pub enum EraseProgress {
     FramesDestroyed { db: [u8; 16], through: u64, at_micros: i64 },
     /// A review found `held` holding frames of `db`, first at the keeper-witnessed `since_micros`. Recorded again only when
     /// the reason changes. It is a report and evidence of nothing: `FramesDestroyed` alone ends it.
-    FramesHeld { db: [u8; 16], held: rtdb_typed_model::purge::FramesHeld, since_micros: i64 },
+    FramesHeld { db: [u8; 16], held: rtdb_erase_ledger::purge::FramesHeld, since_micros: i64 },
     /// `db` stores no catalog image, census page or unrooted upload that can hold what the erase covers: every root it
     /// keeps, the oldest at `through`, reflects the erase, and collection finished with everything older.
     /// `lower` and `at_micros` are the lower and upper bounds of the keeper witness that judged it.
@@ -194,7 +194,7 @@ pub struct EraseEvidence {
     /// When each database's frame destruction was judged, by the latest record of it.
     pub destroyed_frames_at: BTreeMap<[u8; 16], i64>,
     /// What the newest review to change its finding found holding each database's frames, with that review's time.
-    pub held_frames: BTreeMap<[u8; 16], (i64, rtdb_typed_model::purge::FramesHeld)>,
+    pub held_frames: BTreeMap<[u8; 16], (i64, rtdb_erase_ledger::purge::FramesHeld)>,
     /// The databases that store nothing from before the erase outside their data files, with the oldest root each keeps.
     pub retired_images: BTreeMap<([u8; 16], [u8; 32]), i64>,
     /// When each of those retirements was judged, by the upper bound of the witness that recorded its `lower`.
@@ -349,7 +349,7 @@ impl EraseEvidence {
 
     /// What the last review found holding `database`'s frames, while [`Self::frames_destroyed_at`] has no time for their
     /// destruction: until then the receipt waits for them.
-    pub fn frames_held(&self, database: Uuid) -> Option<(i64, rtdb_typed_model::purge::FramesHeld)> {
+    pub fn frames_held(&self, database: Uuid) -> Option<(i64, rtdb_erase_ledger::purge::FramesHeld)> {
         let held = self.held_frames.get(database.as_bytes()).copied();
         if progress_step::frames_held_visible(held.is_some(), self.frames_destroyed_at(database).is_some()) {
             held
@@ -1402,7 +1402,7 @@ mod tests {
     /// P6-10-log-hold-reason: the newest finding stands whatever order the store lists them in, and destruction ends it.
     #[tokio::test]
     async fn the_newest_hold_stands_until_the_frames_are_destroyed_and_the_first_coverage_bounds_them() {
-        use rtdb_typed_model::purge::FramesHeld;
+        use rtdb_erase_ledger::purge::FramesHeld;
 
         let (_raw, units) = sealed_store().await;
         let issuer = Uuid::from_u128(8);

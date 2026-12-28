@@ -378,7 +378,7 @@ rust/crates/typed-model/src/owner_counter	rust/crates/typed-model	kernel	reachab
 rust/crates/typed-engine/src/place_census	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	336	281	100	0	adapter-services data service
 rust/crates/typed-model/src/operators/planning.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	3228	2698	97	64	adapter-services data service
 rust/crates/storage-encoding/src/primary_order.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	44	33	100	0	adapter-services data service
-rust/crates/typed-model/src/purge.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	483	356	92	17	adapter-services data service
+rust/crates/erase-ledger/src/purge.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	483	356	92	17	adapter-services data service
 rust/crates/typed-engine/src/query	rust/crates/typed-engine	kernel	reachable	typed reads and submits	18	10572	8683	98	165	adapter-services data service
 rust/crates/typed-engine/src/read	rust/crates/typed-engine	kernel	reachable	typed reads and submits	11	6709	5948	99	52	adapter-services data service
 rust/crates/typed-engine/src/query_witness	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	927	818	100	0	adapter-services data service

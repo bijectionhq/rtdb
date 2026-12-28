@@ -8,14 +8,14 @@
   },
   {
     "name": "local_custody_supports_destruction",
-    "file": "rust/crates/typed-model/src/purge_step.rs",
+    "file": "rust/crates/erase-ledger/src/purge_step.rs",
     "find": "    attested && durable",
     "replace": "    durable",
     "theorem": "link_supports_destruction"
   },
   {
     "name": "local_settlement_ignores_publication",
-    "file": "rust/crates/typed-model/src/purge_step.rs",
+    "file": "rust/crates/erase-ledger/src/purge_step.rs",
     "find": "if barrier < memory { memory } else { barrier }",
     "replace": "memory",
     "theorem": "link_removal_time"

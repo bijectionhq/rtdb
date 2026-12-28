@@ -13059,3 +13059,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Check locked resolution and the new history dependencies.
   Run the population page regression, history replication unit cases and hosted versus embedded capture equivalence including resume, closure and invalidation cases.
   Recheck the read and history proofs, the Verus inventory and in-place controls for w33_c09_steps, w34_c03_steps, w37_c09_steps and w40_c05_steps.
+
+- refactor(erasure): separate archived purge evidence from issuer settlement (unverified)
+  Check the ledger, erasure, writer, database, hosted and adapter feature sets.
+  Run archive decoding, durable and volatile settlement, erasure certificate, pending and unproven attestation, and retirement cases.
+  Recheck Verus w22_c18_steps, w31_c05_steps, the in-place controls, embedded_wal links, adapter-controls and erase-retirement shell coverage.

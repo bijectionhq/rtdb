@@ -1,7 +1,8 @@
 {
   "summary": "Pure decisions for purge settlement, Home archive search, JSON input, document writes, relayed orders and register bindings.",
   "caller_sources": [
-    "rust/crates/typed-model/src/purge.rs",
+    "rust/crates/erase-ledger/src/purge.rs",
+    "rust/crates/erasure/src/purge.rs",
     "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs",
     "rust/crates/pg-codec/src/text/json_input.rs",
     "rust/crates/resolve/src/resolver/transaction_documents.rs",
@@ -16,28 +17,28 @@
     "silent"
   ],
   "required_functions": {
-    "proof::purge_step::attests_destruction": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::kept_total_valid": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::receipt_stands": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::times_in_order": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::happened_by": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::is_retired": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::positions_rise": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::local_file_time": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::issuer_position": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::current_source": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::settles": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::inventory": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::dated_pending": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::valid_loss": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::volatile_shape": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::family": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::backup_matches": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::replica_matches": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::complete_reviews": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::objects_punctured": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::replica_punctured": "rust/crates/typed-model/src/purge_step.rs",
-    "proof::purge_step::log_time": "rust/crates/typed-model/src/purge_step.rs",
+    "proof::purge_step::attests_destruction": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::kept_total_valid": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::receipt_stands": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::times_in_order": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::happened_by": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::is_retired": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::positions_rise": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::local_file_time": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::issuer_position": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::current_source": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::settles": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::inventory": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::dated_pending": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::valid_loss": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::volatile_shape": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::family": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::backup_matches": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::replica_matches": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::complete_reviews": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::objects_punctured": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::replica_punctured": "rust/crates/erase-ledger/src/purge_step.rs",
+    "proof::purge_step::log_time": "rust/crates/erase-ledger/src/purge_step.rs",
     "proof::home_archive_step::selected_window": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
     "proof::home_archive_step::applied_top": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
     "proof::home_archive_step::positions": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
@@ -88,14 +89,14 @@
       "defect": "A pending report certifies destruction with only a custody attestation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    durable && attested",
           "replace": "    attested"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "attests_destruction",
           "category": "postcondition not satisfied"
         }
@@ -103,21 +104,21 @@
     },
     "local_receipt_predates_memory": {
       "defect": "A regressing clock dates file removal before in-memory settlement.",
-      "mutate": [{"file": "rust/crates/typed-model/src/purge_step.rs", "find": "if memory < barrier { barrier } else { memory }", "replace": "barrier"}],
-      "expect": [{"file": "rust/crates/typed-model/src/purge_step.rs", "function": "local_file_time", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/erase-ledger/src/purge_step.rs", "find": "if memory < barrier { barrier } else { memory }", "replace": "barrier"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/purge_step.rs", "function": "local_file_time", "category": "postcondition not satisfied"}]
     },
     "w22_c18_purge_issuer_position": {
       "defect": "Uses zero for coverage in member coordinates.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    match recorded { None => erased, Some(at) => at }",
           "replace": "    match recorded { None => 0, Some(at) => at }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "issuer_position",
           "category": "postcondition not satisfied"
         }
@@ -127,14 +128,14 @@
       "defect": "Refuses a discharge at the erase itself.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    at >= erased",
           "replace": "    at > erased"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "current_source",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +145,14 @@
       "defect": "Takes a position that is stated twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return false;",
           "replace": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "positions_rise",
           "category": "postcondition not satisfied"
         }
@@ -161,14 +162,14 @@
       "defect": "Takes a retirement at the erase itself.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    erased < floor\n}",
           "replace": "    erased <= floor\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "is_retired",
           "category": "postcondition not satisfied"
         }
@@ -178,14 +179,14 @@
       "defect": "Refuses what has no time.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "        Some(at) => at <= observed,\n        None => true,",
           "replace": "        Some(at) => at <= observed,\n        None => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "happened_by",
           "category": "postcondition not satisfied"
         }
@@ -195,14 +196,14 @@
       "defect": "Takes a receipt that was observed before the erase.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    erased <= observed\n",
           "replace": "    erased >= observed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "times_in_order",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +213,14 @@
       "defect": "Takes a region that was stated lost after the receipt.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    well_formed && in_order && lines && regions\n}",
           "replace": "    well_formed && in_order && lines\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "receipt_stands",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +231,14 @@
       "defect": "Admits an undeclared generation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    !database_zero && generation > 0\n",
           "replace": "    !database_zero\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "kept_total_valid",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +248,14 @@
       "defect": "Accepts shredding evidence without the issuer.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    issuer && exact",
           "replace": "    exact"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "settles",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +265,14 @@
       "defect": "Admits duplicate surface lines.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    distinct != 0 && databases == distinct && surfaces == named && base",
           "replace": "    distinct != 0 && databases == distinct && base"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "inventory",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +282,14 @@
       "defect": "Rejects an undated pending line.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    pending && dated",
           "replace": "    pending"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "dated_pending",
           "category": "postcondition not satisfied"
         }
@@ -298,14 +299,14 @@
       "defect": "Allows the same loss twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    cell != 0 && region != 0 && !repeated",
           "replace": "    cell != 0 && region != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "valid_loss",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +316,14 @@
       "defect": "Permits a key home without durable settlement.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    !mask && !retired && !home && !replica && !punctured",
           "replace": "    !mask && !retired && !replica && !punctured"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "volatile_shape",
           "category": "postcondition not satisfied"
         }
@@ -332,14 +333,14 @@
       "defect": "Admits an unlisted settlement member.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    mask && issuer && known",
           "replace": "    mask && issuer"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "family",
           "category": "postcondition not satisfied"
         }
@@ -349,14 +350,14 @@
       "defect": "Double counts object punctures in the backup line.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    state && time && punctured == 0",
           "replace": "    state && time"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "backup_matches",
           "category": "postcondition not satisfied"
         }
@@ -366,14 +367,14 @@
       "defect": "Accepts a replica with a different puncture count.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    punctured && state && time && count == objects",
           "replace": "    punctured && state && time"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "replica_matches",
           "category": "postcondition not satisfied"
         }
@@ -383,14 +384,14 @@
       "defect": "Ignores missing member reviews.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    reviews == databases && listed && members",
           "replace": "    reviews == databases && listed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "complete_reviews",
           "category": "postcondition not satisfied"
         }
@@ -400,14 +401,14 @@
       "defect": "Punctures objects before image retirement.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    judged && complete && retired",
           "replace": "    judged && complete"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "objects_punctured",
           "category": "postcondition not satisfied"
         }
@@ -417,14 +418,14 @@
       "defect": "Closes recovery without every logged mask.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    logged && objects",
           "replace": "    objects"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "replica_punctured",
           "category": "postcondition not satisfied"
         }
@@ -434,14 +435,14 @@
       "defect": "Settles the log from an incomplete review set.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "find": "    if logged && complete { frames } else { None }",
           "replace": "    if logged { frames } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
           "function": "log_time",
           "category": "postcondition not satisfied"
         }

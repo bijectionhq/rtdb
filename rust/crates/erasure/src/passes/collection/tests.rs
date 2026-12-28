@@ -2672,7 +2672,7 @@ mod erase_retirement {
         retirement::{self, EnabledRetirement, Windows},
     };
     use rtdb_fold_core::erasure::EraseInflight;
-    use rtdb_typed_model::purge::{
+    use rtdb_erase_ledger::purge::{
         DurableSettlement, MemberDischarge, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState,
     };
     use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
@@ -2739,7 +2739,7 @@ mod erase_retirement {
             observed: Timestamp(30), target: Timestamp(90), erase_by: entry.erase_by,
             evidence: PurgeEvidence {
                 surfaces: StoreSurface::BASE.into_iter().chain(entry.recovery_bucket.as_ref().map(|_| StoreSurface::Replica)).map(|surface| if surface == StoreSurface::Log {
-                    rtdb_typed_model::purge::destroyed_log_line(erased, [5; 32], [4; 32], &databases, Timestamp(25))
+                    rtdb_erase_ledger::purge::destroyed_log_line(erased, [5; 32], [4; 32], &databases, Timestamp(25))
                 } else { SurfaceLine {
                     surface, state: match surface {
                         StoreSurface::Objects | StoreSurface::Backups | StoreSurface::Replica => SurfaceState::Punctured,
@@ -2807,7 +2807,7 @@ mod erase_retirement {
     #[tokio::test]
     async fn no_receipt_is_published_over_a_failed_audit_until_a_later_audit_passes() {
         use crate::settlement::ErasureRecords;
-        use rtdb_typed_model::purge::ErasureState;
+        use crate::purge::ErasureState;
 
         let (cell, ledger, writer) = retirement_fixture();
         birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
@@ -2859,7 +2859,7 @@ mod erase_retirement {
     #[tokio::test]
     async fn an_erase_is_purged_only_once_the_resolution_of_each_fork_settled() {
         use crate::settlement::ErasureRecords;
-        use rtdb_typed_model::purge::ErasureState;
+        use crate::purge::ErasureState;
 
         let (cell, ledger, writer) = retirement_fixture();
         let store = &cell.store;
@@ -3073,7 +3073,7 @@ mod erase_retirement {
     async fn give_up_proof(cell: &Fixture, issuer: Uuid, position: u64) {
         let records = crate::settlement::ErasureRecords::new(&cell.store, DOMAIN, issuer, cell.erasure.masking_marks());
         let committed = records.committed(position).await.unwrap().unwrap();
-        records.record_unproven(&committed, [rtdb_typed_model::purge::MissingLine::Audit].into(), 0).await.unwrap();
+        records.record_unproven(&committed, [rtdb_erase_ledger::purge::MissingLine::Audit].into(), 0).await.unwrap();
     }
 
     async fn lose_entry(cell: &Fixture, issuer: Uuid, position: u64) {
@@ -3270,7 +3270,8 @@ mod erase_retirement {
     #[tokio::test]
     async fn the_ledger_of_an_ended_issuer_goes_only_after_the_last_word_on_its_erase() {
         use crate::settlement::{ErasureRecords, KeptErase};
-        use rtdb_typed_model::purge::{ErasureState, MissingLine};
+        use crate::purge::ErasureState;
+        use rtdb_erase_ledger::purge::MissingLine;
 
         for (held, imported) in [(false, false), (true, false), (false, true)] {
             let (cell, ledger, writer) = retirement_fixture();
@@ -3316,7 +3317,7 @@ mod erase_retirement {
     #[tokio::test]
     async fn a_disposal_publishes_the_receipt_that_nobody_asked_for() {
         use crate::settlement::{ErasureRecords, KeptErase};
-        use rtdb_typed_model::purge::ErasureState;
+        use crate::purge::ErasureState;
 
         let (cell, ledger, writer) = retirement_fixture();
         let store = cell.store.as_ref();
@@ -3347,7 +3348,8 @@ mod erase_retirement {
     async fn a_root_that_a_relative_owes_after_the_last_word_is_told_beside_it() {
         use crate::settlement::{ErasureRecords, KeptErase};
         use rtdb_erase_ledger::purge_archive::GaveUp;
-        use rtdb_typed_model::purge::{ErasureState, MissingLine};
+        use crate::purge::ErasureState;
+        use rtdb_erase_ledger::purge::MissingLine;
 
         let (cell, ledger, _) = retirement_fixture();
         let store = cell.store.as_ref();
@@ -3385,7 +3387,7 @@ mod erase_retirement {
     async fn a_pass_that_stopped_after_it_gave_a_receipt_up_is_followed_by_the_record() {
         use crate::settlement::{ErasureRecords, KeptErase};
         use rtdb_erase_ledger::purge_archive::GaveUp;
-        use rtdb_typed_model::purge::ErasureState;
+        use crate::purge::ErasureState;
 
         for owed_since in [false, true] {
             let (cell, ledger, writer) = retirement_fixture();
@@ -3611,7 +3613,7 @@ mod erase_retirement {
     async fn an_erase_of_an_imported_family_names_each_lost_region_until_it_is_stated_destroyed() {
         use rtdb_recovery_proof::replaced::{CertifiedControl, DestroyedRegion, SignedDestroyedRegion};
         use crate::settlement::ErasureRecords;
-        use rtdb_typed_model::purge::ErasureState;
+        use crate::purge::ErasureState;
 
         for imported in [false, true] {
             let (cell, ledger, writer) = retirement_over(fixture_with_keyrings(keyrings_that_state_local_files().await));
@@ -3715,7 +3717,7 @@ mod erase_retirement {
     #[tokio::test]
     async fn live_status_needs_the_committed_child_and_reports_the_captured_backup_count() {
         use crate::settlement::ErasureRecords;
-        use rtdb_typed_model::purge::ErasureState;
+        use crate::purge::ErasureState;
 
         let (cell, ledger, writer) = retirement_fixture();
         birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();

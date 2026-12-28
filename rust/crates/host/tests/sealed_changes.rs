@@ -967,7 +967,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let parent = DatabaseHandle::open(Arc::new(parent));
     let head = parent.applied_head().await.unwrap();
     assert!(matches!(parent.erase_status(erased, &head).await.unwrap(),
-        rtdb_typed_model::purge::ErasureState::Pending { family_masked: true, .. }));
+        rtdb_erasure::purge::ErasureState::Pending { family_masked: true, .. }));
     let after_erase = sealed_changes(&authorized, sealed_request(child_db, fork_at, None, 1)).await.unwrap();
     assert!(events(&after_erase).iter().all(|(_, _, kind)| *kind != "put"));
     assert_eq!(counted(&sealed_read(&authorized, count_at(child_db, kept_pos)).await.unwrap()), 0);

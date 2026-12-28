@@ -397,7 +397,7 @@ pub enum EraseStatusAnswer {
 
 /// The state of one erase and the head it was read at.
 pub struct EraseStatusRead {
-    pub state: rtdb_typed_model::purge::ErasureState,
+    pub state: rtdb_erasure::purge::ErasureState,
     pub read_at: rtdb_storage_encoding::coord::TimedCut,
     /// The signed births that lead from the database that was asked to the one that issued the erase, the nearest first. Empty
     /// where it issued the erase itself.

@@ -350,6 +350,9 @@ Each row names a kind of copy of an erased row, what removes it, and what checks
 
 What an audit proved counts only while each audit that failed has an answer from a later one that passed. `Audits` in `erasure/src/audits.rs` holds both, so no reader sees the one without the other. Verus area `erase_audits` proves it.
 `erasure/src/overlooked.rs` decides which file an erase passes over and which declared loss raises an alert. Verus area `overlooked_erase` proves both.
+The erase ledger owns the stored purge evidence, including the validation of each reported settlement against its issuer and cut.
+The erasure pass assembles this evidence from storage reviews and decides whether it attests physical destruction.
+Pending and unproven erasures never attest destruction.
 `erase-ledger/src/finished.rs` decides by which answers of the ledger an erase counts as finished. Verus area `finished_erase` proves that nothing unsettled lies below the position that a node remembers as settled.
 `gc/src/coverage/gaps.rs` names the generations of an ended database that nothing certifies. Verus area `generation_gaps` proves that each position up to the end is certified or named.
 `coverage/certified.rs` beside it states what Known coverage means over the manifest of the archive and the newest root, and the same area proves that each answer is Known exactly then.

@@ -30929,7 +30929,34 @@
         "rtdb_erase_ledger::settled::roots::RootPastErases::of": "rust/crates/erase-ledger/src/settled/roots.rs",
         "rtdb_erase_ledger::settled::roots::RootPastErases::through": "rust/crates/erase-ledger/src/settled/roots.rs",
         "rtdb_erase_ledger::settled::roots::carried": "rust/crates/erase-ledger/src/settled/roots.rs",
-        "rtdb_erase_ledger::settled::roots::is_same": "rust/crates/erase-ledger/src/settled/roots.rs"
+        "rtdb_erase_ledger::settled::roots::is_same": "rust/crates/erase-ledger/src/settled/roots.rs",
+        "rtdb_erase_ledger::purge::purge_step::attests_destruction": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::backup_matches": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::complete_reviews": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::current_source": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::dated_pending": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::family": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::happened_by": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::inventory": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::is_retired": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::issuer_position": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::kept_total_valid": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::local_file_time": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::log_time": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::objects_punctured": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::positions_rise": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::receipt_stands": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::replica_matches": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::replica_punctured": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::settles": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::times_in_order": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::valid_loss": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::volatile_shape": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_w31_step::counted_time": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+        "rtdb_erase_ledger::purge::purge_w31_step::hold_stands": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+        "rtdb_erase_ledger::purge::purge_w31_step::line_dated": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+        "rtdb_erase_ledger::purge::purge_w31_step::local_settled": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+        "rtdb_erase_ledger::purge::purge_w31_step::physical_time": "rust/crates/erase-ledger/src/purge_w31_step.rs"
       },
       "controls": {
         "erase_resolution_agreement": {
@@ -31172,6 +31199,170 @@
           "file": "rust/crates/erase-ledger/src/retirement/window.rs",
           "find": "    age > witness && age >= lease && lower > inflight",
           "replace": "    age >= witness && age >= lease && lower > inflight"
+        },
+        "purge_dates_publication_before_barrier": {
+          "function": "rtdb_erase_ledger::purge::purge_step::local_file_time",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    if memory < barrier { barrier } else { memory }",
+          "replace": "    memory"
+        },
+        "purge_step_attests_destruction": {
+          "function": "rtdb_erase_ledger::purge::purge_step::attests_destruction",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    durable && attested",
+          "replace": "    attested",
+          "defect": "A pending report certifies destruction with only a custody attestation."
+        },
+        "w22_c18_purge_backup_matches": {
+          "function": "rtdb_erase_ledger::purge::purge_step::backup_matches",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    state && time && punctured == 0",
+          "replace": "    state && time"
+        },
+        "w22_c18_purge_complete_reviews": {
+          "function": "rtdb_erase_ledger::purge::purge_step::complete_reviews",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    reviews == databases && listed && members",
+          "replace": "    reviews == databases && listed"
+        },
+        "w22_c18_purge_current_source": {
+          "function": "rtdb_erase_ledger::purge::purge_step::current_source",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    at >= erased",
+          "replace": "    at > erased"
+        },
+        "w22_c18_purge_dated_pending": {
+          "function": "rtdb_erase_ledger::purge::purge_step::dated_pending",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    pending && dated",
+          "replace": "    pending"
+        },
+        "w22_c18_purge_family": {
+          "function": "rtdb_erase_ledger::purge::purge_step::family",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    mask && issuer && known",
+          "replace": "    mask && issuer"
+        },
+        "w22_c18_purge_happened_by": {
+          "function": "rtdb_erase_ledger::purge::purge_step::happened_by",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "        Some(at) => at <= observed,\n        None => true,",
+          "replace": "        Some(at) => at <= observed,\n        None => false,"
+        },
+        "w22_c18_purge_inventory": {
+          "function": "rtdb_erase_ledger::purge::purge_step::inventory",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    distinct != 0 && databases == distinct && surfaces == named && base",
+          "replace": "    distinct != 0 && databases == distinct && base"
+        },
+        "w22_c18_purge_is_retired": {
+          "function": "rtdb_erase_ledger::purge::purge_step::is_retired",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    erased < floor\n}",
+          "replace": "    erased <= floor\n}"
+        },
+        "w22_c18_purge_issuer_position": {
+          "function": "rtdb_erase_ledger::purge::purge_step::issuer_position",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    match recorded { None => erased, Some(at) => at }",
+          "replace": "    match recorded { None => 0, Some(at) => at }"
+        },
+        "w22_c18_purge_kept_total_valid": {
+          "function": "rtdb_erase_ledger::purge::purge_step::kept_total_valid",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    !database_zero && generation > 0\n",
+          "replace": "    !database_zero\n"
+        },
+        "w22_c18_purge_log_time": {
+          "function": "rtdb_erase_ledger::purge::purge_step::log_time",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    if logged && complete { frames } else { None }",
+          "replace": "    if logged { frames } else { None }"
+        },
+        "w22_c18_purge_objects_punctured": {
+          "function": "rtdb_erase_ledger::purge::purge_step::objects_punctured",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    judged && complete && retired",
+          "replace": "    judged && complete"
+        },
+        "w22_c18_purge_positions_rise": {
+          "function": "rtdb_erase_ledger::purge::purge_step::positions_rise",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return false;",
+          "replace": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return true;"
+        },
+        "w22_c18_purge_receipt_stands": {
+          "function": "rtdb_erase_ledger::purge::purge_step::receipt_stands",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    well_formed && in_order && lines && regions\n}",
+          "replace": "    well_formed && in_order && lines\n}"
+        },
+        "w22_c18_purge_replica_matches": {
+          "function": "rtdb_erase_ledger::purge::purge_step::replica_matches",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    punctured && state && time && count == objects",
+          "replace": "    punctured && state && time"
+        },
+        "w22_c18_purge_replica_punctured": {
+          "function": "rtdb_erase_ledger::purge::purge_step::replica_punctured",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    logged && objects",
+          "replace": "    objects"
+        },
+        "w22_c18_purge_settles": {
+          "function": "rtdb_erase_ledger::purge::purge_step::settles",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    issuer && exact",
+          "replace": "    exact"
+        },
+        "w22_c18_purge_times_in_order": {
+          "function": "rtdb_erase_ledger::purge::purge_step::times_in_order",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    erased <= observed\n",
+          "replace": "    erased < observed\n",
+          "defect": "Refuses an observation at the instant of erasure."
+        },
+        "w22_c18_purge_valid_loss": {
+          "function": "rtdb_erase_ledger::purge::purge_step::valid_loss",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    cell != 0 && region != 0 && !repeated",
+          "replace": "    cell != 0 && region != 0"
+        },
+        "w22_c18_purge_volatile_shape": {
+          "function": "rtdb_erase_ledger::purge::purge_step::volatile_shape",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    !mask && !retired && !home && !replica && !punctured",
+          "replace": "    !mask && !retired && !replica && !punctured"
+        },
+        "w31_c05_purge_counted_time": {
+          "function": "rtdb_erase_ledger::purge::purge_w31_step::counted_time",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+          "find": "fn counted_time(pending: bool, settled: Option<i64>) -> Option<i64> {\n    if pending { None } else { settled }",
+          "replace": "fn counted_time(pending: bool, settled: Option<i64>) -> Option<i64> {\n    settled"
+        },
+        "w31_c05_purge_hold_stands": {
+          "function": "rtdb_erase_ledger::purge::purge_w31_step::hold_stands",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+          "find": "Some(at) => listed && at <= observed,",
+          "replace": "Some(at) => at <= observed,"
+        },
+        "w31_c05_purge_line_dated": {
+          "function": "rtdb_erase_ledger::purge::purge_w31_step::line_dated",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+          "find": "        None => pending,\n",
+          "replace": "        None => true,\n"
+        },
+        "w31_c05_purge_local_settled": {
+          "function": "rtdb_erase_ledger::purge::purge_w31_step::local_settled",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+          "find": "regions == 0 && holds == 0",
+          "replace": "regions == 0"
+        },
+        "w31_c05_purge_physical_time": {
+          "function": "rtdb_erase_ledger::purge::purge_w31_step::physical_time",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+          "find": "    if durable { settled } else { published }\n}",
+          "replace": "    published\n}"
         }
       }
     },
@@ -133433,33 +133624,6 @@
         "rtdb_typed_model::planning::scope_admitted::RejectionReason::is_shown": "rust/crates/typed-model/src/planning/scope_admitted.rs",
         "rtdb_typed_model::planning::scope_admitted::SelectionBasis::shown": "rust/crates/typed-model/src/planning/scope_admitted.rs",
         "rtdb_typed_model::planning::scope_admitted::is_public_clear": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-        "rtdb_typed_model::purge::purge_step::attests_destruction": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::backup_matches": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::complete_reviews": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::current_source": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::dated_pending": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::family": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::happened_by": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::inventory": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::is_retired": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::issuer_position": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::kept_total_valid": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::local_file_time": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::log_time": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::objects_punctured": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::positions_rise": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::receipt_stands": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::replica_matches": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::replica_punctured": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::settles": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::times_in_order": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::valid_loss": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_step::volatile_shape": "rust/crates/typed-model/src/purge_step.rs",
-        "rtdb_typed_model::purge::purge_w31_step::counted_time": "rust/crates/typed-model/src/purge_w31_step.rs",
-        "rtdb_typed_model::purge::purge_w31_step::hold_stands": "rust/crates/typed-model/src/purge_w31_step.rs",
-        "rtdb_typed_model::purge::purge_w31_step::line_dated": "rust/crates/typed-model/src/purge_w31_step.rs",
-        "rtdb_typed_model::purge::purge_w31_step::local_settled": "rust/crates/typed-model/src/purge_w31_step.rs",
-        "rtdb_typed_model::purge::purge_w31_step::physical_time": "rust/crates/typed-model/src/purge_w31_step.rs",
         "rtdb_typed_model::query::answer_admission::admits_nearest_join_bounds": "rust/crates/typed-model/src/query/answer_admission.rs",
         "rtdb_typed_model::query::answer_admission::admits_vector_counts": "rust/crates/typed-model/src/query/answer_admission.rs",
         "rtdb_typed_model::query::answer_admission::admits_vector_exactness": "rust/crates/typed-model/src/query/answer_admission.rs",
@@ -134698,19 +134862,6 @@
           "file": "rust/crates/typed-model/src/query/row_admission_step.rs",
           "find": "(Some(start), Some(end)) => start == end,",
           "replace": "(Some(start), Some(end)) => true,"
-        },
-        "purge_dates_publication_before_barrier": {
-          "function": "rtdb_typed_model::purge::purge_step::local_file_time",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    if memory < barrier { barrier } else { memory }",
-          "replace": "    memory"
-        },
-        "purge_step_attests_destruction": {
-          "function": "rtdb_typed_model::purge::purge_step::attests_destruction",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    durable && attested",
-          "replace": "    attested",
-          "defect": "A pending report certifies destruction with only a custody attestation."
         },
         "put_without_a_start_covers_all_time": {
           "function": "rtdb_typed_model::submit::edit_time::written",
@@ -136680,127 +136831,6 @@
           "replace": "{ Some(held) }",
           "defect": "Leaves the last block out of the sum."
         },
-        "w22_c18_purge_backup_matches": {
-          "function": "rtdb_typed_model::purge::purge_step::backup_matches",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    state && time && punctured == 0",
-          "replace": "    state && time"
-        },
-        "w22_c18_purge_complete_reviews": {
-          "function": "rtdb_typed_model::purge::purge_step::complete_reviews",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    reviews == databases && listed && members",
-          "replace": "    reviews == databases && listed"
-        },
-        "w22_c18_purge_current_source": {
-          "function": "rtdb_typed_model::purge::purge_step::current_source",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    at >= erased",
-          "replace": "    at > erased"
-        },
-        "w22_c18_purge_dated_pending": {
-          "function": "rtdb_typed_model::purge::purge_step::dated_pending",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    pending && dated",
-          "replace": "    pending"
-        },
-        "w22_c18_purge_family": {
-          "function": "rtdb_typed_model::purge::purge_step::family",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    mask && issuer && known",
-          "replace": "    mask && issuer"
-        },
-        "w22_c18_purge_happened_by": {
-          "function": "rtdb_typed_model::purge::purge_step::happened_by",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "        Some(at) => at <= observed,\n        None => true,",
-          "replace": "        Some(at) => at <= observed,\n        None => false,"
-        },
-        "w22_c18_purge_inventory": {
-          "function": "rtdb_typed_model::purge::purge_step::inventory",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    distinct != 0 && databases == distinct && surfaces == named && base",
-          "replace": "    distinct != 0 && databases == distinct && base"
-        },
-        "w22_c18_purge_is_retired": {
-          "function": "rtdb_typed_model::purge::purge_step::is_retired",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    erased < floor\n}",
-          "replace": "    erased <= floor\n}"
-        },
-        "w22_c18_purge_issuer_position": {
-          "function": "rtdb_typed_model::purge::purge_step::issuer_position",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    match recorded { None => erased, Some(at) => at }",
-          "replace": "    match recorded { None => 0, Some(at) => at }"
-        },
-        "w22_c18_purge_kept_total_valid": {
-          "function": "rtdb_typed_model::purge::purge_step::kept_total_valid",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    !database_zero && generation > 0\n",
-          "replace": "    !database_zero\n"
-        },
-        "w22_c18_purge_log_time": {
-          "function": "rtdb_typed_model::purge::purge_step::log_time",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    if logged && complete { frames } else { None }",
-          "replace": "    if logged { frames } else { None }"
-        },
-        "w22_c18_purge_objects_punctured": {
-          "function": "rtdb_typed_model::purge::purge_step::objects_punctured",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    judged && complete && retired",
-          "replace": "    judged && complete"
-        },
-        "w22_c18_purge_positions_rise": {
-          "function": "rtdb_typed_model::purge::purge_step::positions_rise",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return false;",
-          "replace": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return true;"
-        },
-        "w22_c18_purge_receipt_stands": {
-          "function": "rtdb_typed_model::purge::purge_step::receipt_stands",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    well_formed && in_order && lines && regions\n}",
-          "replace": "    well_formed && in_order && lines\n}"
-        },
-        "w22_c18_purge_replica_matches": {
-          "function": "rtdb_typed_model::purge::purge_step::replica_matches",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    punctured && state && time && count == objects",
-          "replace": "    punctured && state && time"
-        },
-        "w22_c18_purge_replica_punctured": {
-          "function": "rtdb_typed_model::purge::purge_step::replica_punctured",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    logged && objects",
-          "replace": "    objects"
-        },
-        "w22_c18_purge_settles": {
-          "function": "rtdb_typed_model::purge::purge_step::settles",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    issuer && exact",
-          "replace": "    exact"
-        },
-        "w22_c18_purge_times_in_order": {
-          "function": "rtdb_typed_model::purge::purge_step::times_in_order",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    erased <= observed\n",
-          "replace": "    erased < observed\n",
-          "defect": "Refuses an observation at the instant of erasure."
-        },
-        "w22_c18_purge_valid_loss": {
-          "function": "rtdb_typed_model::purge::purge_step::valid_loss",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    cell != 0 && region != 0 && !repeated",
-          "replace": "    cell != 0 && region != 0"
-        },
-        "w22_c18_purge_volatile_shape": {
-          "function": "rtdb_typed_model::purge::purge_step::volatile_shape",
-          "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    !mask && !retired && !home && !replica && !punctured",
-          "replace": "    !mask && !retired && !replica && !punctured"
-        },
         "w23_c10_join_admits": {
           "function": "rtdb_typed_model::query::spatial_join::spatial_join_step::admits",
           "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
@@ -137484,36 +137514,6 @@
           "find": "pub(super) fn range_agrees(stated: u64, admitted: u64) -> bool {\n    stated == admitted\n}",
           "replace": "pub(super) fn range_agrees(stated: u64, admitted: u64) -> bool {\n    stated >= admitted\n}",
           "defect": "Lets a range claim more than the page completes."
-        },
-        "w31_c05_purge_counted_time": {
-          "function": "rtdb_typed_model::purge::purge_w31_step::counted_time",
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
-          "find": "fn counted_time(pending: bool, settled: Option<i64>) -> Option<i64> {\n    if pending { None } else { settled }",
-          "replace": "fn counted_time(pending: bool, settled: Option<i64>) -> Option<i64> {\n    settled"
-        },
-        "w31_c05_purge_hold_stands": {
-          "function": "rtdb_typed_model::purge::purge_w31_step::hold_stands",
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
-          "find": "Some(at) => listed && at <= observed,",
-          "replace": "Some(at) => at <= observed,"
-        },
-        "w31_c05_purge_line_dated": {
-          "function": "rtdb_typed_model::purge::purge_w31_step::line_dated",
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
-          "find": "        None => pending,\n",
-          "replace": "        None => true,\n"
-        },
-        "w31_c05_purge_local_settled": {
-          "function": "rtdb_typed_model::purge::purge_w31_step::local_settled",
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
-          "find": "regions == 0 && holds == 0",
-          "replace": "regions == 0"
-        },
-        "w31_c05_purge_physical_time": {
-          "function": "rtdb_typed_model::purge::purge_w31_step::physical_time",
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
-          "find": "    if durable { settled } else { published }\n}",
-          "replace": "    published\n}"
         },
         "w35_c06_query_distinct_charge": {
           "function": "rtdb_typed_model::query::query_w35_step::distinct_charge",

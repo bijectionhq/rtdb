@@ -2036,7 +2036,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         use bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning};
         use rtdb_erasure::progress::EraseProgressRecords;
         use rtdb_keys::{keyrings::{KeyringRegions, UnitKeyrings}, memory::ManualLeaseClock};
-        use rtdb_typed_model::purge::ErasureState;
+        use rtdb_erasure::purge::ErasureState;
         use rtdb_storage_encoding::coord::Cut;
 
         struct LaggingRecovery {

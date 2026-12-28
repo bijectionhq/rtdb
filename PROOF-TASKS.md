@@ -1108,7 +1108,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P5-10-log-frame-destruction Destroyed frames are evidenced by settled drops alone
 
 - status: todo (implementation only, Phase 5 lane 10; nothing proved, model-checked or run). Replaces `P4-09-log-frame-destruction`.
-- files: `rust/crates/erasure/src/passes/erasure/frames.rs` (`frames_destroyed`, `frames_through`, `review_frames`, `lost_databases`), `rust/crates/erasure/src/settlement.rs` (`MemberLog`), `rust/crates/typed-model/src/purge.rs` (`PurgeFacts::evidence`, the `Log` line), `rust/crates/reclaim-ledger/src/collection.rs` (`segment_collection_frontier`, `SegmentRetirementState`), `rust/crates/cell/src/maintenance/executor.rs` (`destroy_frames`, `drive_frame_drops`).
+- files: `rust/crates/erasure/src/passes/erasure/frames.rs` (`frames_destroyed`, `frames_through`, `review_frames`, `lost_databases`), `rust/crates/erasure/src/settlement.rs` (`MemberLog`), `rust/crates/erase-ledger/src/purge.rs` (`PurgeFacts::evidence`, the `Log` line), `rust/crates/reclaim-ledger/src/collection.rs` (`segment_collection_frontier`, `SegmentRetirementState`), `rust/crates/cell/src/maintenance/executor.rs` (`destroy_frames`, `drive_frame_drops`).
 - propositions:
   1. Bound. For a member log whose commit times strictly increase, every frame with time `<= t_e` has position `<= through`, where `through` is that of a published root with `t_through >= t_e`, or the recorded position of a Cold or End head read after a witness whose lower bound exceeds `t_e`.
   2. Frontier. `frames_destroyed(through, now, rows) = Ok` implies each position in `[first local, through]` lies in a `Settled` extent whose lease deadline is `Past` at `now`, and no `Pending` or `Withdrawn` extent overlaps it.
@@ -1157,7 +1157,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P6-10-log-hold-reason A reason never reports a destruction
 
 - status: todo (implementation only, Phase 6 lane 10; nothing proved or run).
-- files: `rust/crates/typed-model/src/purge.rs` (`FramesHeld`, `LogHold`), `rust/crates/erasure/src/settlement.rs` (`MemberLog::hold`), `rust/crates/adapter-api/src/typed/purge.rs` (`log_holds_from_wire`), `rust/crates/adapter-api/src/evidence/purge.rs` (`receipt_digest`), `rust/crates/cell/src/maintenance/executor.rs` (`drive_frame_drops`).
+- files: `rust/crates/erase-ledger/src/purge.rs` (`FramesHeld`, `LogHold`), `rust/crates/erasure/src/settlement.rs` (`MemberLog::hold`), `rust/crates/adapter-api/src/typed/purge.rs` (`log_holds_from_wire`), `rust/crates/adapter-api/src/evidence/purge.rs` (`receipt_digest`), `rust/crates/cell/src/maintenance/executor.rs` (`drive_frame_drops`).
 - propositions:
   1. `log_holds` is empty iff the Log line is `Punctured`, and otherwise names exactly the databases not both logged and destroyed.
   2. No `FramesHeld` fact is read by `frames_destroyed`, `frames_through` or the archive check. It can be deleted without changing any settlement.

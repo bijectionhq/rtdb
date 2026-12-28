@@ -1,7 +1,8 @@
 {
   "summary": "Pure decisions for purge reports, overlay repairs and covered counts.",
   "caller_sources": [
-    "rust/crates/typed-model/src/purge.rs",
+    "rust/crates/erase-ledger/src/purge.rs",
+    "rust/crates/erasure/src/purge.rs",
     "rust/crates/erasure/src/passes/erasure/swap.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
   ],
@@ -13,11 +14,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::purge_w31_step::line_dated": "rust/crates/typed-model/src/purge_w31_step.rs",
-    "proof::purge_w31_step::counted_time": "rust/crates/typed-model/src/purge_w31_step.rs",
-    "proof::purge_w31_step::physical_time": "rust/crates/typed-model/src/purge_w31_step.rs",
-    "proof::purge_w31_step::hold_stands": "rust/crates/typed-model/src/purge_w31_step.rs",
-    "proof::purge_w31_step::local_settled": "rust/crates/typed-model/src/purge_w31_step.rs",
+    "proof::purge_w31_step::line_dated": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+    "proof::purge_w31_step::counted_time": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+    "proof::purge_w31_step::physical_time": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+    "proof::purge_w31_step::hold_stands": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+    "proof::purge_w31_step::local_settled": "rust/crates/erase-ledger/src/purge_w31_step.rs",
     "proof::swap_w31_step::links_metadata": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
     "proof::swap_w31_step::records_landing": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
     "proof::adapter_read_w31_step::has_ancestry": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w31_step.rs",
@@ -31,14 +32,14 @@
       "defect": "Lets a settled line stand without a time.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
           "find": "        None => pending,\n",
           "replace": "        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
           "function": "line_dated",
           "category": "postcondition not satisfied"
         }
@@ -48,14 +49,14 @@
       "defect": "Counts the time of an owed line.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
           "find": "fn counted_time(pending: bool, settled: Option<i64>) -> Option<i64> {\n    if pending { None } else { settled }",
           "replace": "fn counted_time(pending: bool, settled: Option<i64>) -> Option<i64> {\n    settled"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
           "function": "counted_time",
           "category": "postcondition not satisfied"
         }
@@ -65,14 +66,14 @@
       "defect": "Dates the files of a durable log by the published image.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
           "find": "    if durable { settled } else { published }\n}",
           "replace": "    published\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
           "function": "physical_time",
           "category": "postcondition not satisfied"
         }
@@ -82,14 +83,14 @@
       "defect": "Takes a hold on a database that the report does not name.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
           "find": "Some(at) => listed && at <= observed,",
           "replace": "Some(at) => at <= observed,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
           "function": "hold_stands",
           "category": "postcondition not satisfied"
         }
@@ -99,14 +100,14 @@
       "defect": "Lets a report without a durable log keep a hold.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
           "find": "regions == 0 && holds == 0",
           "replace": "regions == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/purge_w31_step.rs",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
           "function": "local_settled",
           "category": "postcondition not satisfied"
         }

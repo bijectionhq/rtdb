@@ -7178,7 +7178,7 @@ async fn an_erase_names_the_labels_of_the_samples_that_it_removes() {
 async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
     use std::{collections::BTreeMap, time::Duration};
     use rtdb_erase_ledger::{erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement, Windows}};
-    use rtdb_typed_model::purge::{
+    use rtdb_erase_ledger::purge::{
         DurableSettlement, MemberDischarge, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState,
         destroyed_log_line,
     };
