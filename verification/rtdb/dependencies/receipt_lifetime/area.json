@@ -925,8 +925,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/lapse/deadline.rs",
-          "find": "Lease::<()>::grant(Some(ceiling.0), length)?",
-          "replace": "Lease::<()>::grant(Some(0), length)?"
+          "find": "Some(Timestamp(ceiling.0.checked_add_unsigned(length)?))",
+          "replace": "Some(Timestamp(0i64.checked_add_unsigned(length)?))"
         }
       ],
       "expect": [
@@ -942,8 +942,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/lapse/deadline.rs",
-          "find": "checked_key_lease_wait_us(length, rate)?",
-          "replace": "checked_key_lease_wait_us(length, 0)?"
+          "find": "ceiling.0.checked_add_unsigned(wait)?",
+          "replace": "ceiling.0.checked_add_unsigned(length)?"
         }
       ],
       "expect": [
@@ -959,8 +959,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/lapse/deadline.rs",
-          "find": "Some(t) => Some(t.0), None => None",
-          "replace": "Some(t) => Some(t.0), None => Some(0)"
+          "find": "match witnessed_lo { Some(lo) => lo.0 >= deadline.0, None => false }",
+          "replace": "match witnessed_lo { Some(lo) => lo.0 >= deadline.0, None => 0 >= deadline.0 }"
         }
       ],
       "expect": [
@@ -976,8 +976,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/lapse/deadline.rs",
-          "find": "Lease::<()>::pending_at(deadline.0).usable(WitnessedTime::at_most(witnessed_upper.0))",
-          "replace": "Lease::<()>::pending_at(witnessed_upper.0).usable(WitnessedTime::at_most(deadline.0))"
+          "find": "    witnessed_upper.0 < deadline.0\n",
+          "replace": "    deadline.0 < witnessed_upper.0\n"
         }
       ],
       "expect": [
@@ -3250,7 +3250,7 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/lapse/deadline.rs",
-          "find": "    Lease::<()>::grant(Some(ceiling.0), recorded)?;\n",
+          "find": "    ceiling.0.checked_add_unsigned(recorded)?;\n",
           "replace": ""
         }
       ],
@@ -3267,8 +3267,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/lapse/deadline.rs",
-          "find": "Lease::<()>::grant(Some(ceiling.0), recorded - reserve)?",
-          "replace": "Lease::<()>::grant(Some(ceiling.0), recorded)?"
+          "find": "ceiling.0.checked_add_unsigned(recorded - reserve)?",
+          "replace": "ceiling.0.checked_add_unsigned(recorded)?"
         }
       ],
       "expect": [

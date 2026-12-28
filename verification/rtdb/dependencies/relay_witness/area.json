@@ -49,8 +49,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/relay_witness.rs",
-          "find": "arm_deadline(Some(floor_us), remaining_us)",
-          "replace": "arm_deadline(Some(ceiling_us), remaining_us)"
+          "find": "match floor_us.checked_add_unsigned(remaining_us)",
+          "replace": "match ceiling_us.checked_add_unsigned(remaining_us)"
         }
       ],
       "expect": [
@@ -66,7 +66,7 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/relay_witness.rs",
-          "find": "arm_deadline(Some(self.ceiling_us), elapsed_us), self.deadline_us)",
+          "find": "self.ceiling_us.checked_add_unsigned(elapsed_us), self.deadline_us)",
           "replace": "Some(self.ceiling_us), self.deadline_us)"
         }
       ],
