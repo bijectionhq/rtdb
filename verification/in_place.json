@@ -60389,6 +60389,48 @@
           "find": "roles: nodes, key: exposures,",
           "replace": "roles: nodes, key: cell,",
           "defect": "Give partner nodes the cell fence key instead of the exposure subtree."
+        },
+        "iam-register-broaden-read": {
+          "function": "rtdb_iam::right_step::Grant::read",
+          "file": "rust/crates/iam/src/right_step.rs",
+          "find": "Self { read: Some(reach), write: None }",
+          "replace": "Self { read: Some(if matches!(reach, OwnPool) { EveryPool } else { reach }), write: None }",
+          "defect": "Extend an own-pool read grant to every pool."
+        },
+        "iam-register-swap-reaches": {
+          "function": "rtdb_iam::right_step::Grant::write",
+          "file": "rust/crates/iam/src/right_step.rs",
+          "find": "Self { read: Some(read), write: Some((write, reach)) }",
+          "replace": "Self { read: Some(reach), write: Some((write, read)) }",
+          "defect": "Use the read reach for writes and the write reach for reads."
+        },
+        "iam-register-ingress-membership": {
+          "function": "rtdb_iam::right_step::grant",
+          "file": "rust/crates/iam/src/right_step.rs",
+          "find": "(Ingress, SelfOwned) => Grant::read(EveryPool),",
+          "replace": "(Ingress, SelfOwned) => Grant::write(EveryPool, Write::Membership, OwnPool),",
+          "defect": "Let ingress write a membership record."
+        },
+        "iam-register-list-writers": {
+          "function": "rtdb_iam::right_step::may_list",
+          "file": "rust/crates/iam/src/right_step.rs",
+          "find": "own.read.is_some()",
+          "replace": "own.write.is_some()",
+          "defect": "Exclude read-only grants from class listings."
+        },
+        "iam-register-domain-as-cell": {
+          "function": "rtdb_iam::right_step::scope_of",
+          "file": "rust/crates/iam/src/right_step.rs",
+          "find": "(ScopeKind::Domain, Scope) => Some(RegisterScope::Domain),",
+          "replace": "(ScopeKind::Domain, Scope) => Some(RegisterScope::Cell),",
+          "defect": "Render a domain grant under the cell prefix."
+        },
+        "iam-register-shield-membership": {
+          "function": "rtdb_iam::right_step::shields",
+          "file": "rust/crates/iam/src/right_step.rs",
+          "find": "Some((Write::Conditional | Write::Membership, _))",
+          "replace": "Some((Write::Conditional, _))",
+          "defect": "Deny replacement even when the node has membership write access."
         }
       }
     },
