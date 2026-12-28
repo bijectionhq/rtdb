@@ -7,9 +7,9 @@ use rtdb_domain::principal_revocation::PrincipalRevocations;
 use rtdb_store::register::{Cell, Db};
 use rtdb_typed_model::reservation::{Limits};
 use rtdb_value::error::Result;
-use rtdb_writer::{CensusFenceReader, PrincipalRevocationReader, ReservationLimitsReader};
+use rtdb_writer::{RestoreTimeFenceReader, PrincipalRevocationReader, ReservationLimitsReader};
 
-/// The control records behind the ports of a writer: the census fence, the revoked principals and the reservation limits.
+/// The control records behind the ports of a writer: the restore time fence, the revoked principals and the reservation limits.
 pub struct WriterPorts(ControlRecords);
 
 impl WriterPorts {
@@ -17,9 +17,9 @@ impl WriterPorts {
 }
 
 #[async_trait::async_trait]
-impl CensusFenceReader for WriterPorts {
+impl RestoreTimeFenceReader for WriterPorts {
     async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>> {
-        self.0.read_census_fence(cell, db).await
+        self.0.read_restore_time_fence(cell, db).await
     }
 }
 

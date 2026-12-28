@@ -328,7 +328,7 @@ pub trait DueExecutor: Send + Sync {
     /// armed this due can hide the head no more. `due_since` is the time the due was armed for, which no later wait moves.
     async fn settle_restore(&self, db: Db, due_since: Millis) -> Result<FireOutcome>;
 
-    /// Runs any generic pool-level or wake-based purpose (`Erase`, `Collect`, `App`, `Dispose`, ...).
+    /// Runs any generic pool-level or wake-based purpose (`Erase`, `Collect`, `Dispose`, ...).
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome>;
     /// Retires a disposed database's cell registers, named by the `register_disposal` invitation this node's claim
     /// indexed. A node's role cannot delete them, so the node asks the control process ([`RegisterDisposal`]).

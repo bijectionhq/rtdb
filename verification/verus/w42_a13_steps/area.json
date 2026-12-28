@@ -1,8 +1,7 @@
 {
   "summary": "Publication refusals carry the recorded file and version evidence, and session rights follow grant order across reserved bits.",
   "caller_sources": [
-    "rust/crates/catalog/src/publish.rs",
-    "rust/crates/grpc/src/caller.rs"
+    "rust/crates/catalog/src/publish.rs"
   ],
   "flags": [
     "--edition",
@@ -12,32 +11,13 @@
     "silent"
   ],
   "required_functions": {
-    "proof::caller_w42_step::reported_rights": "rust/crates/grpc/src/caller/caller_w42_step.rs",
     "proof::publish_w42_step::version_or_zero": "rust/crates/catalog/src/publish/publish_w42_step.rs",
     "proof::publish_w42_step::report": "rust/crates/catalog/src/publish/publish_w42_step.rs",
-    "proof::caller_w42_step::told": "rust/crates/grpc/src/caller/caller_w42_step.rs",
     "proof::laws::erase_refusals_share_the_table_cut": "verification/verus/w42_a13_steps/laws.rs",
     "proof::laws::a_false_witness_never_substitutes_the_erase": "verification/verus/w42_a13_steps/laws.rs",
     "proof::laws::wire_numbers_preserve_grant_order": "verification/verus/w42_a13_steps/laws.rs"
   },
   "controls": {
-    "grpc_reported_rights": {
-      "defect": "Reports every held right as birth-gated, including rights already available everywhere.",
-      "mutate": [
-        {
-          "file": "rust/crates/grpc/src/caller/caller_w42_step.rs",
-          "find": "(everywhere, held.without(everywhere))",
-          "replace": "(everywhere, held)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/grpc/src/caller/caller_w42_step.rs",
-          "function": "reported_rights",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w42-a13-publish-version-or-zero": {
       "defect": "Invents version one when no version was recorded.",
       "mutate": [
@@ -68,23 +48,6 @@
         {
           "file": "rust/crates/catalog/src/publish/publish_w42_step.rs",
           "function": "report",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w42-a13-caller-told": {
-      "defect": "Reports Erase as Export.",
-      "mutate": [
-        {
-          "file": "rust/crates/grpc/src/caller/caller_w42_step.rs",
-          "find": "        Right::Erase => 8,",
-          "replace": "        Right::Erase => 9,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/grpc/src/caller/caller_w42_step.rs",
-          "function": "told",
           "category": "postcondition not satisfied"
         }
       ]

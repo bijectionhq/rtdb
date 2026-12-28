@@ -41,7 +41,7 @@ pub enum Reason {
     OtherDatabase,
     /// The cut lies past the head.
     PastHead,
-    /// The order would end the suspension, but nothing is undone at the head.
+    /// The cut is not kept, or nothing proves it.
     NoCut,
 }
 

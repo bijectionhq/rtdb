@@ -66,79 +66,6 @@ message HeadQuery {
   optional string incarnation_name = 3;
 }
 
-// RetainedFootprint. Unary, with no rows or database route.
-// A footprint capability or permission to read the database's head admits
-// the call. It never wakes, attaches, or resumes a database.
-//
-// The caller must also be in the audience of each database it names. Only a
-// chain under a root that the pool's configuration lists in censusClientRoots
-// needs no place there. TableStorageTotals and RetainedFloor ask
-// the same. A database outside the audience is refused with
-// Unauthorized{outside_footprint_audience}, as one that does not exist is.
-// RetainedFootprint and TableStorageTotals never leave such a database out: each
-// named id has its entry in request order, so a sum over the answered entries is
-// partial exactly when some entry holds a refusal.
-//
-// Whether the caller may read footprints at all is judged before the ids are.
-// A request that names no database asks only that. It is answered with an
-// empty RetainedFootprints if the caller holds the right, and with a refusal of
-// the whole reply otherwise: Unauthorized if it does not. The right on one
-// database is still judged in its entry. A malformed id is refused in its entry,
-// with InvalidRequest to a caller that holds the right and Unauthorized to one
-// that does not. More than 1024 entries or a repeated id refuse the call with
-// INVALID_ARGUMENT before any of this.
-// TableStorageTotals and RetainedFloor judge the right before the
-// ids as well: a caller without it gets Unauthorized whatever id it sends. To a
-// caller that holds it they refuse a malformed id with INVALID_ARGUMENT.
-// The all-zero id counts as malformed in all four.
-
-message RetainedFootprintRequest {
-  // At most 1024 entries, with distinct database ids. May be empty.
-  repeated HeadQuery databases = 1;
-}
-
-message RetainedFootprints {
-  // One entry per query, in request order.
-  repeated RetainedFootprintEntry databases = 1;
-}
-
-message RetainedFootprintEntry {
-  bytes database_id = 1;
-  oneof outcome {
-    RetainedFootprint footprint = 2;
-    Refusal refusal = 3;
-  }
-}
-
-message RetainedFootprint {
-  enum BoundReason {
-    BOUND_REASON_UNSPECIFIED = 0;
-    BOUND_REASON_WRITER_QUARANTINED = 1;
-    BOUND_REASON_AWAKE = 2;
-    BOUND_REASON_INVENTORY_UNAVAILABLE = 3;
-    BOUND_REASON_HEAD_CHANGED = 4;
-    BOUND_REASON_INCOMPLETE_INVENTORY = 5;
-  }
-
-  uint64 head_version = 1;
-  // The head register's recorded cut. For an unknown footprint this only
-  // identifies the observation.
-  Cut cut = 2;
-  WorkBound retained_bytes = 3;
-  // The inclusive restore boundary in the same head observation.
-  Cut restorable_floor = 4;
-  // Set for every non-exact bound.
-  BoundReason bound_reason = 5;
-  reserved 6;
-}
-
-message RetainedFootprintReply {
-  oneof outcome {
-    RetainedFootprints read = 1;
-    Refusal refusal = 2;
-  }
-}
-
 // RaiseFloor. Unary. Raises a database's history floor to the batch at a
 // cut: from the raise on, no read below it is served (CutRetired, live and
 // sealed alike), and the history below it, pages, roots and log, is left to
@@ -230,7 +157,7 @@ message AdvanceRetentionFloorReply {
 }
 
 // RetainedFloor. Unary. Reads a database's floor and durable collection
-// progress under the same authority as RetainedFootprint.
+// progress under whole-database ReadFootprint authority.
 message RetainedFloorRequest {
   bytes database_id = 1;
 }
@@ -251,86 +178,6 @@ message RetainedFloorReply {
   bytes database_id = 100;
   oneof outcome {
     RetainedFloor retained = 1;
-    Refusal refusal = 2;
-  }
-}
-
-// TableStorageTotals. A batched footprint read of the live rows and the bytes of
-// each table, with no rows or database route. A parked or suspended database is
-// read at its recorded cut, and an awake one at the durable end of its log.
-//
-// A caller that must know that nothing changed since it looked names the head
-// version that it saw. The answer is HeadChanged if the head moved on.
-
-message TableStorageTotalsRequest {
-  // At most 1024 entries, with distinct database ids. An entry holds one row per table, so ask for few databases at
-  // once if they have many tables.
-  repeated TableStorageTotalsQuery databases = 1;
-}
-
-message TableStorageTotalsQuery {
-  bytes database_id = 1;
-  // The head that the totals must belong to, for a caller that holds a park or a suspension of it. The entry is
-  // HeadChanged if the database is at another one: a wake, a resume or an erase came in between.
-  // Leave it out for an awake database. Its totals name their own cut, and its head may move on.
-  optional uint64 expected_head_version = 2;
-}
-
-enum TotalsUnknown {
-  TOTALS_UNKNOWN_UNSPECIFIED = 0;
-  TOTALS_UNKNOWN_WRITER_QUARANTINED = 1;
-}
-
-// The rows of one table that are live at the cut, and their logical bytes.
-message TableTotals {
-  Table table = 1;
-  // Every number is required. A lost one is no zero.
-  optional uint64 live_rows = 2;
-  optional uint64 key_bytes = 3;
-  optional uint64 value_bytes = 4;
-  // The value bytes that belong to index columns.
-  optional uint64 index_bytes = 5;
-}
-
-message TableStorageTotals {
-  // One entry for each table that has a live row, in the order of schema and name.
-  message Tables {
-    repeated TableTotals tables = 1;
-  }
-  uint64 head_version = 1;
-  // The version that the totals hold at. An awake database is read at the durable end of its log.
-  Cut cut = 2;
-  // Every batch after cut is timed at or after this moment, by its census moment and by its commit time.
-  // With unknown contents it is only the time of the read.
-  sint64 as_of_micros = 4;
-  oneof contents {
-    TotalsUnknown unknown = 5;
-    Tables tables = 6;
-  }
-}
-
-message TableStorageTotalsEntry {
-  message HeadChanged {
-    uint64 current_head_version = 1;
-    // The version of the recorded cut of the head.
-    Cut current_cut = 2;
-  }
-  oneof outcome {
-    TableStorageTotals totals = 1;
-    HeadChanged head_changed = 2;
-    Refusal refusal = 3;
-  }
-  bytes database_id = 4;
-}
-
-message TableStorageTotalsList {
-  // One entry per query, in request order.
-  repeated TableStorageTotalsEntry databases = 1;
-}
-
-message TableStorageTotalsReply {
-  oneof outcome {
-    TableStorageTotalsList read = 1;
     Refusal refusal = 2;
   }
 }

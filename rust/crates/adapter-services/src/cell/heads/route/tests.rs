@@ -30,7 +30,7 @@ use crate::protocol::decode::cell::DecodedDatabaseEnd;
 use super::*;
 use super::test_fixtures::{
     Fixture, NamedCommits, Q, SeedCustody, address, configured_reader, empty_root, evidence_record,
-    evidence_record_at, evidence_record_with_birth, footprint_query, footprint_reader, placed, query,
+    evidence_record_at, evidence_record_with_birth, placed, query,
     reader, restored_evidence_record, route_feed_chains, sealed_restore_from_singleton,
 };
 
@@ -1055,42 +1055,6 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
     assert_eq!(after, proto::DatabaseRoute { pool: "dest".into(), route_generation: before.route_generation + 1 });
 }
 
-#[tokio::test]
-async fn footprint_binding_storage_failure_is_unavailable_for_both_authorities() {
-    use proto::retained_footprint_entry::Outcome;
-    use rtdb_trust::capability::Coverage;
-
-    let store = rtdb_store::register::RegisterStore::in_memory();
-    let fixture = Fixture::with_registers(DueStore::new(store.space().clone()));
-    let cell = Cell::new("cell");
-    let pool = Pool::new("pool");
-    let database = Db(Uuid::from_u128(60));
-    let move_candidate = Db(Uuid::from_u128(61));
-    let records = fixture.registers.control_records();
-    records.create_named(&cell, move_candidate, &NamedRecord {
-        birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::Open),
-        ..NamedRecord::new("moving", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
-    }).await.unwrap();
-    records.claim_route(&cell, "moving", &pool, move_candidate, true).await.unwrap();
-    for key in [records.named_key(&cell, database).unwrap(), records.name_key(&pool, "moving").unwrap()] {
-        store.create(key.as_str(), Bytes::from_static(b"invalid register envelope")).await.unwrap();
-    }
-    let issue = route_feed_chains(&fixture, store.space().clone()).await;
-    let capable = issue(Coverage::Cell, RightSet::only(Right::ReadFootprint));
-    let expected = Outcome::Refusal(proto::Refusal::new(
-        Reason::Unavailable(Empty {}), crate::protocol::RefusalEffect::NotApplied,
-    ));
-    let configured = Arc::clone(&fixture.heads).bind(footprint_reader(&["moving"]).await, None);
-    let entries = configured.retained_footprint(vec![footprint_query(database)]).await.into_parts().0;
-    assert_eq!(entries[0].outcome.as_ref(), Some(&expected));
-
-    let bound = Arc::clone(&fixture.heads).bind(capable, None);
-    let entries = bound.retained_footprint(vec![footprint_query(database), footprint_query(move_candidate)]).await.into_parts().0;
-    assert_eq!(entries.len(), 2);
-    assert!(entries.iter().all(|entry| entry.outcome.as_ref() == Some(&expected)));
-}
-
-/// What the reads of a head, of its seals, of its restores and of a sealed database refuse `bound` for `database`.
 async fn directory_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 4] {
     let [head, seals, restores] = history_refusals(bound, database).await;
     [head, seals, restores, bound.sealed_read_scope(database.uuid()).await.map(drop).unwrap_err()]
@@ -1302,7 +1266,7 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
     let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(1)));
     let fixture = Fixture::with_parts(DueStore::new(store.clone()), CellHeadsCollaborators {
         incidents: Some(incidents.clone()),
-        footprint_inventory: Some(rtdb_cell::head_access::FootprintInventory::new(storage.storage().clone())), ..Default::default()
+        database_opener: Some(storage.storage().clone()), ..Default::default()
     });
     let issue = route_feed_chains(&fixture, store).await;
     let (pool, successor) = (Pool::new("pool"), Uuid::from_u128(90));
@@ -2266,123 +2230,6 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     assert_eq!(Some(&checkpoint), parked.value.checkpoint());
     assert!(verify_parked_exact(&heads[0]).is_err());
     assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
-
-    use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
-    let route = fixture.heads.clone();
-    let answer = route.bind(footprint_reader(&["parked"]).await, None).retained_footprint(vec![footprint_query(db)]).await.into_parts().0;
-    let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
-    assert_eq!(footprint.head_version, parked.version.0);
-    assert_eq!(footprint.cut.as_ref().unwrap().position.unwrap(), at.0);
-    assert_eq!(footprint.restorable_floor.as_ref().unwrap().position.unwrap(), 0);
-    assert_eq!(footprint.bound_reason, BoundReason::InventoryUnavailable as i32);
-    assert_eq!(footprint.retained_bytes.as_ref().unwrap().bound, Some(Bound::Unknown(Empty {})));
-    assert!(fixture.take().0.is_empty());
-}
-
-#[tokio::test]
-async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
-    use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
-    use rtdb_cell::head_access::FootprintInventory;
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, put_birth_root}};
-    use rtdb_cell_registers::records::{QuarantineRecord, QuarantineStatus};
-
-    let cell = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(1)));
-    let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
-        footprint_inventory: Some(FootprintInventory::new(cell.storage().clone())), ..Default::default()
-    });
-    let blank = fixture.bind("blank", 1).await;
-    let blank_db = blank;
-    let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    put_birth_root(cell.storage().store().as_ref(), blank.0, &birth, None).await.unwrap();
-    fixture.born(blank, &birth.root).await.unwrap();
-    let quarantined = fixture.create("incident", 2).await;
-    let incident = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
-    fixture.registers.control_records().record_quarantine(&Cell::new("cell"), quarantined, &incident).await.unwrap();
-    let denied = fixture.create("private", 3).await;
-    fixture.take();
-
-    let route = fixture.heads.clone();
-    let answer = route.bind(footprint_reader(&["blank", "incident"]).await, None)
-        .retained_footprint(vec![footprint_query(quarantined), footprint_query(denied), footprint_query(blank)]).await.into_parts().0;
-    let [incident, private, blank] = answer.as_slice() else { panic!("{answer:?}") };
-    let Some(Outcome::Footprint(incident)) = &incident.outcome else { panic!("{incident:?}") };
-    assert_eq!(incident.bound_reason, BoundReason::WriterQuarantined as i32);
-    assert_eq!(incident.retained_bytes.as_ref().unwrap().bound, Some(Bound::Unknown(Empty {})));
-    assert!(matches!(private.outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { evidence: Some(proto::refusal::Evidence::Unauthorized(_)), .. }))));
-    let Some(Outcome::Footprint(blank)) = &blank.outcome else { panic!("{blank:?}") };
-    assert_eq!(blank.cut.as_ref().unwrap().position.unwrap(), 0);
-    assert_eq!(blank.restorable_floor.as_ref().unwrap().position.unwrap(), 0);
-    assert_eq!(blank.retained_bytes.as_ref().unwrap().bound, Some(Bound::Exact(birth.stored_bytes(blank_db.0).unwrap().len() as u64)));
-    assert!(fixture.take().0.is_empty());
-}
-
-#[tokio::test]
-async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
-    use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
-    use rtdb_cell::head_access::FootprintInventory;
-    use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootRef, root_object};
-    use rtdb_log::restorable_floor::RestorableFloor;
-
-    let cell = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(1)));
-    let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
-        footprint_inventory: Some(FootprintInventory::new(cell.storage().clone())), ..Default::default()
-    });
-    let db = fixture.create("parked", 1).await;
-    let address = address(db);
-    let cold = fixture.log.head(&log_address::log_ref(&address)).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let writer = writer.unwrap();
-    let segment = writer.segment().clone();
-    let bytes = 9i64.to_be_bytes();
-    let records = vec![evidence_record(segment.id, &bytes)];
-    let expected = logkeeper_proto::AppendExpectation::for_records(segment.id, Lsn(1), &records).unwrap();
-    let end = writer.send(Lsn(1), records).unwrap()
-        .resolve_verified(&segment, &expected, &*fixture.memory.identities()).await.unwrap();
-    let root = ColdRoot::Root(RootRef {
-        history: Default::default(),
-        through: end.end(), last_masking: Lsn(0), depth: 0, owed: Vec::new(),
-        root_publish: rtdb_catalog::publish::RootPublish {
-            frontier: rtdb_storage_encoding::coord::Version(1), through: rtdb_storage_encoding::coord::Lsn(1),
-            root: [7; 32], chain: end.chain(), fold: [8; 32],
-            t_through: rtdb_value::timestamp::Timestamp(9), reader_lease_floor: rtdb_value::timestamp::Timestamp(0),
-            writer_history_floor: 0,
-        },
-    }).encode().unwrap();
-    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
-    let frame = evidence_record(segment.id, &bytes);
-    let digest = rtdb_log::segment_log::commitment::frame_digest(&frame.bytes).unwrap();
-    let parked = log.seal_parked(hot.version, rtdb_log::ParkedRoot::assumed(root.clone(), end.end(), end.chain(), Lsn(0)),
-        RecordedCut::parked(Some(9), digest)).await.unwrap();
-    let basis = rtdb_log::RootBasis::Checkpoint(Box::new(parked.value.checkpoint().unwrap().clone()));
-    let image = ColdImage::of(&ColdRoot::decode(&root).unwrap(), basis).unwrap();
-    let stored = image.stored_bytes(db.0).unwrap();
-    root_object(db.0, image.through, hot.version.0, image.catalog().unwrap(), &stored).unwrap().write(cell.storage().store().as_ref(), stored.clone()).await.unwrap();
-    fixture.take();
-
-    let route = fixture.heads.clone();
-    let backend = route.bind(footprint_reader(&["parked"]).await, None);
-    let answer = backend.retained_footprint(vec![footprint_query(db)]).await.into_parts().0;
-    let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
-    assert_eq!(footprint.head_version, parked.version.0);
-    assert_eq!(footprint.cut.as_ref().unwrap().position.unwrap(), 1);
-    assert_eq!(footprint.cut.as_ref().unwrap().time_micros, Some(9));
-    assert_eq!(footprint.retained_bytes.as_ref().unwrap().bound, Some(Bound::LowerBound(stored.len() as u64)));
-    assert!(fixture.take().0.is_empty());
-
-    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
-    let key = head_key(&log_address::log_ref(&address));
-    let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 1, time_micros: Some(9) }, logkeeper_contract::Lsn(1))
-        .await.unwrap();
-    let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    fixture.changing.inner.put_if(&key, old, Condition::Matches(tag)).await.unwrap();
-    *fixture.changing.after_get.lock().unwrap() = Some(new);
-
-    let answer = backend.retained_footprint(vec![footprint_query(db)]).await.into_parts().0;
-    let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
-    assert_eq!(footprint.head_version, parked.version.0);
-    assert_eq!(footprint.bound_reason, BoundReason::HeadChanged as i32);
-    assert_eq!(footprint.retained_bytes.as_ref().unwrap().bound, Some(Bound::Unknown(Empty {})));
 }
 
 #[tokio::test]
@@ -2480,23 +2327,20 @@ async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_compon
 }
 
 #[tokio::test]
-async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_root_of_the_chain() {
-    use proto::{table_storage_totals_entry::Outcome as TotalsOutcome, retained_footprint_entry::Outcome as FootprintOutcome};
+async fn floors_never_cross_database_access_boundaries() {
     use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::{names::CellName, tenant::{PrincipalIdentity, DatabaseAudience}};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
     let outside = Reason::Unauthorized(proto::refusal::Unauthorized { outside_footprint_audience: true, ..Default::default() });
-    let refusal = proto::Refusal::new(outside.clone(), crate::protocol::RefusalEffect::NotApplied);
     let of = |key: u8| Some(TenantAccess::restricted(DatabaseAudience::try_from(BTreeSet::from([PrincipalIdentity::CapabilityKey {
         cell: CellName::try_from("cell".to_owned()).unwrap(), key_digest: [key; 32],
     }])).unwrap(), Default::default()));
-    for assigned in [false, true] {
+    {
         let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
         let history = rtdb_unit_store::memory::writer_for(Uuid::from_u128(91));
         let fixture = Fixture::with_parts(DueStore::new(store.clone()), CellHeadsCollaborators {
             seal_history: Some(rtdb_cell::seal_history::StoredSealHistory::new(history, "domain".into())),
-            census_client_roots: assigned.then(|| RootId::try_from("assignment".to_owned()).unwrap()).into_iter().collect(),
             ..Default::default()
         });
         let own = fixture.bind_with_birth_access("own", 91, of(7)).await;
@@ -2513,34 +2357,26 @@ async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_r
         let database = |db: Db| Coverage::Database {
             id: *db.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0), labels: LabelCoverage::All,
         };
-        let expected_head_version = std::num::NonZeroU64::new(fixture.log.head(&log_address::log_ref(&address(own))).await.unwrap().unwrap().version.0);
         for (asked, coverage, answers) in [
             (own, Coverage::Cell, true),
             (own, database(own), true),
-            (foreign, Coverage::Cell, assigned),
-            (foreign, database(foreign), assigned),
+            (foreign, Coverage::Cell, false),
+            (foreign, database(foreign), false),
             (absent, Coverage::Cell, false),
             (absent, database(absent), false),
             (foreign, database(own), false),
         ] {
             let bound = fixture.heads.clone().bind(issue(coverage, RightSet::only(Right::Read).with(Right::ReadFootprint)), None);
             let id = DatabaseId(asked.0.into_bytes());
-            let footprints = bound.retained_footprint(vec![footprint_query(asked), footprint_query(own)]).await.into_parts().0;
-            let totals = bound.table_storage_totals(vec![TotalsQuery { database: id, expected_head_version }]).await.into_parts().0;
-            assert_eq!(footprints.len(), 2, "a refused database has its own entry");
-            assert_eq!(matches!(footprints[0].outcome, Some(FootprintOutcome::Footprint(_))), answers, "{asked:?}");
-            assert_eq!(matches!(totals[0].outcome, Some(TotalsOutcome::Totals(_))), answers, "{asked:?}");
             assert_eq!([
-                footprints[0].outcome == Some(FootprintOutcome::Refusal(refusal.clone())),
-                totals[0].outcome == Some(TotalsOutcome::Refusal(refusal.clone())),
                 bound.retained_floor(id).await.err().as_ref() == Some(&outside),
                 bound.restorable_floors(id).await.err().as_ref() == Some(&outside),
-            ], [!answers; 4], "{asked:?}");
+            ], [!answers; 2], "{asked:?}");
             if asked == foreign {
                 let feed = bound.floors_sealer(&query(asked).database_id).await.map(drop);
-                assert_eq!(feed, Err(outside.clone()), "a change feed asks the audience of a census client too");
+                assert_eq!(feed, Err(outside.clone()));
                 let head = bound.heads(DecodedHeadsRequest::unchallenged(vec![id.into()])).await.into_parts().0.remove(0).head;
-                assert!(matches!(head, Some(Kind::Refusal(_))), "a census client reads no head");
+                assert!(matches!(head, Some(Kind::Refusal(_))));
             }
         }
     }

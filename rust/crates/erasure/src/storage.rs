@@ -22,7 +22,7 @@ use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_unit_store::lineage;
-use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
+use rtdb_unit_store::birth_records::StorageKeys;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedLower};
 use uuid::Uuid;
 
@@ -79,7 +79,7 @@ pub struct ErasureStorage {
     store: Arc<UnitStore>,
     keys: Arc<dyn KeyService>,
     options: ErasureOptions,
-    families: KeyHomeLineageSecrets,
+    families: StorageKeys,
     units: UnitStore,
     reclaim_registers: rtdb_store::register::RegisterStore,
     masking_marks: Option<MaskingMarks>,
@@ -97,7 +97,7 @@ impl ErasureStorage {
         store: Arc<UnitStore>,
         keys: Arc<dyn KeyService>,
         options: ErasureOptions,
-        families: KeyHomeLineageSecrets,
+        families: StorageKeys,
         units: UnitStore,
         reclaim_registers: rtdb_store::register::RegisterStore,
         incidents: Arc<dyn IncidentSink>,
@@ -265,7 +265,7 @@ impl ErasureStorage {
         &self.options
     }
 
-    pub fn families(&self) -> &KeyHomeLineageSecrets {
+    pub fn families(&self) -> &StorageKeys {
         &self.families
     }
 

@@ -19,8 +19,6 @@ mod write_step;
 mod set;
 #[path = "../../../rust/crates/catalog/src/publish/publish_w42_step.rs"]
 mod publish_w42_step;
-#[path = "../../../rust/crates/grpc/src/caller/caller_w42_step.rs"]
-mod caller_w42_step;
 
 pub use set::{Right, RightSet};
 mod laws;

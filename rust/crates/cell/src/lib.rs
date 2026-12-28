@@ -76,6 +76,5 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod serving_tests;
 
-pub mod node_dues;
 
 pub mod maintenance;

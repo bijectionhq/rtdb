@@ -202,7 +202,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
                 }
             }
         }).await.unwrap();
-        assert!(capabilities.caller.is_some());
+        assert!(!capabilities.features.is_empty());
     }
 
     let writer = assignment_chain(

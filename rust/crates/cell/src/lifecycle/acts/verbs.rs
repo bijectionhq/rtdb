@@ -120,8 +120,8 @@ impl LifecycleActs {
 
     async fn dispatch_change(&self, act: LifecycleAct) -> Result<LifecycleOutcome> {
         match act {
-            LifecycleAct::Create { name, db, window, custody, access, statement, claim } => {
-                self.create(db, &name, super::Created { window, custody, access, statement, claim }).await
+            LifecycleAct::Create { name, db, window, access, statement, claim } => {
+                self.create(db, &name, super::Created { window, access, statement, claim }).await
             }
             LifecycleAct::Fork { child, db, parent, cut_position, window } => {
                 self.fork(parent, db, &child, cut_position, window).await

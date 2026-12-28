@@ -35,7 +35,7 @@ use crate::protocol::decode::cell::{
 use crate::cell::heads::route::BoundHeads;
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::protocol::decode::data::{
-    DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
+    DecodedChangesOpen, DecodedFloorRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     DecodedEraseStatus, DecodedRaiseFloor, FeedCursor, SealedChangeRange,
 };
 use bijection_effects::WallTime;
@@ -890,25 +890,6 @@ pub async fn retained_floor(
     })
 }
 
-pub async fn retained_footprint(
-    backend: &BoundHeads, request: proto::RetainedFootprintRequest,
-) -> Result<UnaryAnswer<proto::RetainedFootprintReply>, Status> {
-    use proto::retained_footprint_reply::Outcome;
-    if request.databases.is_empty() {
-        let outcome = match backend.footprint_right() {
-            Ok(()) => Outcome::Read(proto::RetainedFootprints::default()),
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Query, reason, true)),
-        };
-        return Ok(UnaryAnswer::refused(proto::RetainedFootprintReply { outcome: Some(outcome) }));
-    }
-    let DecodedFootprintRequest(queries) = DecodedFootprintRequest::try_from(&request)?;
-    let answer = backend.retained_footprint(queries).await;
-    directory::footprint_reply(&request, answer.reply())?;
-    Ok(answer.map(|databases| proto::RetainedFootprintReply {
-        outcome: Some(Outcome::Read(proto::RetainedFootprints { databases })),
-    }))
-}
-
 /// Where one database lives: its pool and RTDB's route generation (round 28 G3).
 pub async fn database_route(
     backend: &BoundHeads,
@@ -1181,7 +1162,6 @@ pub fn capabilities() -> proto::Capabilities {
         revision: option_env!("RTDB_REVISION").unwrap_or_default().into(),
         features: data_features().to_vec(),
         logkeeper_revision: option_env!("RTDB_LOGKEEPER_REVISION").unwrap_or_default().into(),
-        caller: None,
     }
 }
 

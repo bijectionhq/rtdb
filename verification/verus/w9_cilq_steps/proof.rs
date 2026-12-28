@@ -9,8 +9,8 @@ pub mod spill_step;
 #[path = "../../../rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs"]
 pub mod fork_fence_step;
 
-#[path = "../../../rust/crates/cell/src/node_dues/node_dues_step.rs"]
-pub mod node_dues_step;
+#[path = "../../../rust/crates/cell/src/maintenance/executor/executor_step.rs"]
+pub mod executor_step;
 
 #[path = "../../../rust/crates/cell/src/control/control_step.rs"]
 pub mod control_step;

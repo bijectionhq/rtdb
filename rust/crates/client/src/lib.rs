@@ -17,7 +17,6 @@ pub use rtdb_client_api as api;
 pub use rtdb_domain::names::{CellName, RootId};
 mod answers;
 mod arrow;
-mod caller;
 mod capabilities;
 mod connections;
 mod credentials;
@@ -44,7 +43,6 @@ mod submission_step;
 mod test_clock;
 
 pub use arrow::{ERROR_HEADER, ReadError, ReadStatus};
-pub use caller::{AccessVerb, DatabaseGrant, EffectiveCapabilities, Reach, Right, RightSet};
 pub use capabilities::Capabilities;
 pub use connections::{Connections, Effects, Origin};
 pub use credentials::{BearerToken, Credentials, FixedCredentials};

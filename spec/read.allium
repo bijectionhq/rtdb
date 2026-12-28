@@ -482,9 +482,8 @@
 -- A mismatched table and key type or a lookup combined with any other read constraint is InvalidRequest.
 -- rtdb.sys.erasure_status uses the writer's erasure authority.
 -- rtdb.sys.recovery_certificate requires unrestricted read authority at the requested writer epoch.
--- rtdb.sys.retained_footprint and rtdb.sys.table_storage_totals admit batches of database keys.
 -- rtdb.sys.restorable_floors and rtdb.sys.retained_floor take one database identity.
--- All four directory tables check footprint authority before exposing any result.
+-- Both floor tables check footprint authority before exposing any result.
 -- Hosted and embedded Data serving recheck access and the captured erasure basis.
 -- The C cursor re-admits the producing session and held statement after preparing each schema or row batch, before assigning the C output.
 -- Losing the producing attachment before that claim withholds both cached schema and prepared row buffers.
@@ -2334,7 +2333,7 @@ entity FollowedRead {
     -- Feed positions and pool polls require current Read over the selected intervals.
     -- A database route is released after confirming the destination under the caller's grant, and journal changes, cursor floors and snapshots require current whole-cell authority.
     -- Watch events and pool feed pages recheck authority before entering the queue.
-    -- RetainedFloor, RestorableFloors, RetainedFootprint and TableStorageTotals require whole-database ReadFootprint.
+    -- RetainedFloor and RestorableFloors require whole-database ReadFootprint.
     -- A capability requires a current Permit on the exact birth in its pool, and a configured principal requires its current whole grant on the bound name.
     -- A batch retains refusals alongside the entries whose checks passed.
     -- A routed Changes batch carries the origin keeper witness for peer validation.

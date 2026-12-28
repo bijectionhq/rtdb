@@ -42,7 +42,7 @@ impl BoundHeads {
         let now = watch.wall.now();
         capability.check(now).map_err(|error| refusal(&error))?;
         let db = database.uuid();
-        let answer = access.stated_end(db, self.principal.tenant_member(), covers(capability, db, now), &birth_key, self.heads.footprint_inventory.as_ref())
+        let answer = access.stated_end(db, self.principal.tenant_member(), covers(capability, db, now), &birth_key, self.heads.database_opener.as_ref())
             .await.map_err(|error| refusal(&error))?;
         let (pool, end) = match answer {
             EndAnswer::Unknown => return Err(Reason::Unauthorized(Default::default())),

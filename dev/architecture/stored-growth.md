@@ -113,7 +113,7 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `register/principal-receipt-birth` | deleted | First use of a retry key by a principal | Retry key | Control's sweep, below the floor |
 | `register/principal-receipt-birth-floor` | overwritten | Floor of those births | One per cell | Never |
 | `register/terminal-principal-revocation` | stays | Final revocation of a principal | One per revoked principal | Never |
-| `register/census-fence` | deleted | Lower bound of a census read | One per database | At disposal |
+| `register/restore-time-fence` | deleted | Lower bound of a census read | One per database | At disposal |
 | `register/parked-seal` | deleted | Newest parked end | One per database, written at each park | At disposal |
 | `register/pool-segment-hold` | deleted | Segments that a moved database left behind | Move between pools | `PoolHolds` in the pool that the database left, every 30 seconds, once Logkeeper has no segment of the database on record that this pool wrote |
 | `register/grant-roots` | overwritten | Grant roots | One per cell | Never |

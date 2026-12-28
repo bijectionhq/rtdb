@@ -1854,7 +1854,7 @@ mod tests {
         async fn writer(cell: &HostedCell, registers: &DueStore) -> (Arc<HostedDatabase>, u64, Seat) {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-                ports.census_fence_reader = Some(rtdb_cell::databases::census_fence_reader(registers.control_records()));
+                ports.restore_time_fence_reader = Some(rtdb_cell::databases::restore_time_fence_reader(registers.control_records()));
             }));
             let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
             let writer = Arc::new(HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));

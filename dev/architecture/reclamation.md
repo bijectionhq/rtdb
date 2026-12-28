@@ -747,21 +747,6 @@ The census holds what is there at a cut: live keys and the logical bytes of keys
 It keeps no sum over time and no counter of its own, because metering and billing are a caller's concern: a caller reads the census when it wants to and adds up what it reads.
 An `AtomicAdd` column is an ordinary typed value, which a caller reads as it reads any row.
 
-`TableStorageTotals` answers the live rows and the logical bytes of each table at a cut and a moment `as_of`, and it answers `HeadChanged` without totals where the caller expected another head version.
-No batch after the cut is timed below `as_of`, neither by its census moment nor by its commit time.
-For an awake database the order of the log proves it: `RecordOrder::check` refuses a record whose census moment lies below its predecessor's, in the writer and in every replay.
-A restore marker and an inherited erase are held to the same order.
-The census reads a copy of the database at the durable end of its log, and `as_of` is the moment of the last batch in it.
-A busy writer pays nothing for it: the node that answers replays the records since the newest root, and the writer neither waits nor holds a commit back.
-A quiet database answers the moment of its last batch too, and no writer is asked for a Beacon.
-The caller judges whether `as_of` is late enough for it.
-For a parked or suspended database `as_of` is the keeper time of the read.
-Nothing in its log carries that time, so the census writes it as a durable fence that the next writer reads.
-The census first makes the fence durable and then looks at the head again, and it answers only if the head is still parked at the same version.
-The next writer first moves the head and then reads the fence, once for its whole tenure, so it finds the fence of every census that answered (`RTDB.Read.CensusFence`).
-A batch in a log whose commit time lies before its census moment would break the promise. Every replay looks for one and logs an incident with its position, but does not refuse it.
-The retained size of the files is not read at the same cut: a cut of an awake database lies above its newest root, and only a root names files.
-
 
 ## Purge exactness across regions
 

@@ -1,11 +1,11 @@
 //! End-to-end laws over the pure Verus decision modules carved out of
 //! `index-witness` (`witness`), `query-operators` (`spill`), `lineage` (`lineage/fork_fence`),
-//! `cell` (`node_dues`, `control`), `cell-records` (`records/names`), and `eval` (`parameters`).
+//! `cell` (`executor`, `control`), `cell-records` (`records/names`), and `eval` (`parameters`).
 
 use crate::control_step::*;
 use crate::fork_fence_step::*;
 use crate::names_step::*;
-use crate::node_dues_step::*;
+use crate::executor_step::*;
 use crate::parameters_step::*;
 use crate::spill_step::*;
 use crate::witness_step::*;
@@ -63,7 +63,7 @@ proof fn hold_fence_cas_and_retirement_sound(
 
 /// A suspension whose finite window is exceeded triggers `suspension_elapsed_outlasts`,
 /// and an import-window lookup is always refused once disposal has been admitted.
-proof fn node_dues_suspension_and_import_sound(
+proof fn executor_suspension_and_import_sound(
     elapsed: i64,
     window_millis_fits: bool,
     window_millis: i64,

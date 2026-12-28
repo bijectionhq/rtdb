@@ -42,8 +42,15 @@ impl PoolKeyPurpose {
     pub const fn context_start(&self) -> &'static [u8] { self.context }
 }
 
+/// Where a pool's grant signing keys lie, and how each is wrapped.
+pub static POOL_SIGNER: PoolKeyPurpose = PoolKeyPurpose {
+    name: "due-signing",
+    format: b"RDS1",
+    context: b"rtdb/keyhome/due-signing/v1\0",
+};
+
 /// The key generations of one pool for one [`PoolKeyPurpose`].
-pub(crate) struct PoolKeys {
+pub struct PoolKeys {
     purpose: &'static PoolKeyPurpose,
     domain: String,
     /// The directory of the generations, relative to the domain's keys.
@@ -58,7 +65,7 @@ pub(crate) struct PoolKeys {
 
 impl PoolKeys {
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
+    pub fn new(
         purpose: &'static PoolKeyPurpose, domain: &DomainName, cell: &CellName, pool: &PoolName,
         primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>, runtime: KeyRuntime,
     ) -> Self {
@@ -87,7 +94,7 @@ impl PoolKeys {
 
     /// Stages generation `version`, generating it if the primary never held it: every caller gets the one key. The replica has it,
     /// or is owed it.
-    pub(crate) async fn stage(&self, version: u64) -> Result<Key32> {
+    pub async fn stage(&self, version: u64) -> Result<Key32> {
         let (home, path) = (self.home().await?, self.path(version));
         match pool_keys_step::prepare(slot(home.standing(&path).await?)) {
             Prepare::Open(stored) => return self.unwrap(&path, stored.payload()).await,
@@ -107,7 +114,7 @@ impl PoolKeys {
     }
 
     /// Opens staged generation `version`. It writes nothing.
-    pub(crate) async fn open(&self, version: u64) -> Result<Key32> {
+    pub async fn open(&self, version: u64) -> Result<Key32> {
         let (home, path) = (self.home().await?, self.path(version));
         let stored = home.storage().read(&path).await?.ok_or_else(|| self.missing())?;
         self.unwrap(&path, stored.payload()).await
@@ -168,4 +175,57 @@ pub(crate) mod test_support {
     }
 
     pub(crate) fn runtime() -> KeyRuntime { crate::keyrings::key_runtime(&rtdb_effects::system::effects()) }
+}
+
+#[cfg(test)]
+mod signer_tests {
+    use {keyhome::{Change, Error}, bijection_object_store::Objects as _};
+
+    use super::*;
+    use crate::pool_keys::test_support::{TestCustody, runtime};
+
+    fn keys(at: &TestCustody) -> PoolKeys {
+        PoolKeys::new(&POOL_SIGNER, &at.domain, &at.cell, &at.pool, at.primary.clone(), at.replica.clone(), at.kms.clone(), runtime())
+    }
+
+    #[tokio::test]
+    async fn concurrent_pool_signer_key_staging_keeps_one_wrapped_generation_in_both_buckets() {
+        let at = TestCustody::new();
+        let (first, second) = (keys(&at), keys(&at));
+        let (a, b) = tokio::join!(first.stage(1), second.stage(1));
+        let key = a.unwrap();
+        assert_eq!(b.unwrap().as_bytes(), key.as_bytes());
+        assert_eq!(keys(&at).open(1).await.unwrap().as_bytes(), key.as_bytes());
+        assert_ne!(keys(&at).stage(2).await.unwrap().as_bytes(), key.as_bytes());
+        let path = "keys/domain/due-signing/v1/cell/pool/1";
+        let stored = at.primary.get(path).await.unwrap().unwrap().0;
+        assert_eq!(at.replica.get(path).await.unwrap().unwrap().0, stored);
+        let home = at.home().await;
+        let relative = first.path(1);
+        let held = home.storage().read(&relative).await.unwrap().unwrap();
+        let ciphertext = held.payload().strip_prefix(POOL_SIGNER.format).unwrap();
+        assert!(at.kms.unwrap(&first.context(&relative), ciphertext).await.is_ok());
+        assert!(at.kms.unwrap(&first.context(&first.path(2)), ciphertext).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn pool_signer_key_refuses_unframed_ciphertext() {
+        let at = TestCustody::new();
+        let keys = keys(&at);
+        let path = keys.path(1);
+        let unframed = at.kms.wrap(&keys.context(&path), &Key32::new([5; 32])).await.unwrap();
+        at.home().await.storage().commit(&path, Change::Create(&unframed)).await.unwrap();
+        assert!(matches!(keys.open(1).await, Err(Error::Corrupt(_))));
+        assert!(matches!(keys.stage(1).await, Err(Error::Corrupt(_))));
+    }
+
+    #[tokio::test]
+    async fn a_retired_pool_signer_key_is_never_drawn_again() {
+        let at = TestCustody::new();
+        let keys = keys(&at);
+        keys.stage(1).await.unwrap();
+        at.home().await.storage().commit(&keys.path(1), Change::Retire).await.unwrap();
+        assert!(matches!(keys.stage(1).await, Err(Error::Punctured)));
+        assert!(matches!(keys.open(1).await, Err(Error::Punctured)));
+    }
 }

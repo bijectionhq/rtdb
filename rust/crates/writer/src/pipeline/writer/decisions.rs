@@ -2436,7 +2436,7 @@ pub(super) mod tests {
         // Seed the table so column types exist before pre-resolution.
         let seed = put(1, 1, "seed");
         database.apply_transaction(&seed).await.unwrap();
-        database.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
+        database.seat.phase.writer_mut().unwrap().restore_time_fence = Timestamp(15_000);
         let claims = VerifiedClaims::default();
 
         // Build 16 disjoint requests mixing 1-row and 8-row SQL-style puts, all prefetched at the same snapshot.
@@ -2493,7 +2493,7 @@ pub(super) mod tests {
         let mut fresh_db = fresh_cell.writer(DATABASE, 1).await;
         fresh_cell.at(10_000);
         fresh_db.apply_transaction(&seed).await.unwrap();
-        fresh_db.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
+        fresh_db.seat.phase.writer_mut().unwrap().restore_time_fence = Timestamp(15_000);
         fresh_cell.at(20_000);
         let mut slow_none: Vec<Option<Prefetched>> = (0..16).map(|_| None).collect();
         let slow_inputs = batch_requests.iter().zip(slow_none.iter_mut()).map(|((request, _), prefetched)| DecisionInput {
@@ -2597,7 +2597,7 @@ pub(super) mod tests {
         let cell = Cell::new();
         let (mut database, epoch) = seed_db(&cell).await;
         let db_id = database.database_id();
-        database.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
+        database.seat.phase.writer_mut().unwrap().restore_time_fence = Timestamp(15_000);
         let claims = VerifiedClaims::default();
         let vis = DecisionScope::unrestricted();
 
@@ -2680,7 +2680,7 @@ pub(super) mod tests {
         // Compare bit-for-bit against fresh non-preresolved dispatch on an identical database state.
         let fresh_cell = Cell::new();
         let (mut fresh_db, _) = seed_db(&fresh_cell).await;
-        fresh_db.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
+        fresh_db.seat.phase.writer_mut().unwrap().restore_time_fence = Timestamp(15_000);
         fresh_cell.at(20_000);
         let mut slow_none: Vec<Option<Prefetched>> = (0..12).map(|_| None).collect();
         let slow_inputs = batch_requests.iter().zip(slow_none.iter_mut()).map(|((request, _), prefetched)| DecisionInput {

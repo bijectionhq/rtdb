@@ -1312,7 +1312,6 @@ mod tests {
             statement: BirthStatement::new([0x5a; 32]).unwrap(),
             ordering: rtdb_cell_registers::records::DatabaseOrdering::Shared, stale_work_bound_micros: None,
             pool_class: PoolClass::parse("hot").unwrap(), name: DatabaseName::parse(name).unwrap(), database, history_window: None,
-            custody: rtdb_history::disposal::Custody::Standalone, 
             audience: DatabaseAudience::provision(holder(&harness.cell), None).unwrap(), feed_key: Vec::new(), ceilings: Default::default(),
         }
     }

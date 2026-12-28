@@ -153,8 +153,6 @@ pub enum LifecycleRequest {
         pool: Pool,
         history_window: Option<Duration>,
         planned: Db,
-        /// The lineage policy the database is born with, fixed for its life.
-        custody: rtdb_history::disposal::Custody,
         /// Signed in the birth and kept for the database's life. RTDB never interprets it.
         statement: rtdb_history::lineage::BirthStatement,
         audience: rtdb_domain::tenant::DatabaseAudience,
@@ -344,12 +342,11 @@ impl LifecycleRequest {
 
     fn fingerprint_birth(&self, h: &mut Sha256) -> Result<()> {
         match self {
-            Self::Create { founder, history_window, planned, custody, statement, audience, ceilings, .. } => {
+            Self::Create { founder, history_window, planned, statement, audience, ceilings, .. } => {
                 self.fingerprint_header(h, Tag::Create);
                 h.update(planned.0.as_bytes());
                 h.update(statement.bytes());
                 window(h, *history_window);
-                h.update([u8::from(*custody == rtdb_history::disposal::Custody::Standalone)]);
                 json(h, audience)?;
                 // A birth without extensions keeps its original fingerprint.
                 if !ceilings.is_empty() {
@@ -518,7 +515,6 @@ pub enum LifecycleAct {
         name: DatabaseName,
         db: Db,
         window: Duration,
-        custody: rtdb_history::disposal::Custody,
         access: TenantAccess,
         statement: rtdb_history::lineage::BirthStatement,
         claim: IdClaim,
@@ -568,8 +564,8 @@ impl LifecycleAct {
     /// This act as a retry of its receipt dispatches it: a create no longer claims its id.
     fn retried(self) -> Self {
         match self {
-            Self::Create { name, db, window, custody, access, statement, .. } => {
-                Self::Create { name, db, window, custody, access, statement, claim: IdClaim::Again }
+            Self::Create { name, db, window, access, statement, .. } => {
+                Self::Create { name, db, window, access, statement, claim: IdClaim::Again }
             }
             other => other,
         }

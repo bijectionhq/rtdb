@@ -1,10 +1,10 @@
 {
-  "summary": "Pure Verus-verified state machines and decision steps carved out of index-witness (witness), query-operators (spill), lineage (lineage/fork_fence), cell (node_dues, control), cell-records (records/names), and eval (parameters).",
+  "summary": "Pure Verus-verified state machines and decision steps carved out of index-witness (witness), query-operators (spill), lineage (lineage/fork_fence), cell (executor, control), cell-records (records/names), and eval (parameters).",
   "caller_sources": [
     "rust/crates/index-witness/src/witness.rs",
     "rust/crates/query-operators/src/spill.rs",
     "rust/crates/unit-store/src/lineage/fork_fence.rs",
-    "rust/crates/cell/src/node_dues.rs",
+    "rust/crates/cell/src/maintenance/executor.rs",
     "rust/crates/cell/src/control.rs",
     "rust/crates/cell-registers/src/records/names.rs",
     "rust/crates/eval/src/parameters.rs"
@@ -56,19 +56,19 @@
     "proof::fork_fence_step::publication_mark_settled": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
     "proof::fork_fence_step::gating_is_open": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
     "proof::fork_fence_step::slot_retire_blocked": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::node_dues_step::suspension_elapsed_outlasts": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::restore_incident_due": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::dispose_waited_since": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::awake_dispatch": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::classify_standing_head": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::maintenance_dispatch": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::archive_owes_collection": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::follow_up_uuid_matches": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::import_window_eligible": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::late_birth_checks_import": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::pin_expiry_action": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::row_expiry_dispatch": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::destroy_late_result_action": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+    "proof::executor_step::suspension_elapsed_outlasts": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::restore_incident_due": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::dispose_waited_since": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::awake_dispatch": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::classify_standing_head": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::maintenance_dispatch": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::archive_owes_collection": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::follow_up_uuid_matches": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::import_window_eligible": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::late_birth_checks_import": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::pin_expiry_action": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::row_expiry_dispatch": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::destroy_late_result_action": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
     "proof::control_step::none_answered_use_failure": "rust/crates/cell/src/control/control_step.rs",
     "proof::control_step::dial_retry_changed_address": "rust/crates/cell/src/control/control_step.rs",
     "proof::control_step::grant_roots_version_changed": "rust/crates/cell/src/control/control_step.rs",
@@ -111,11 +111,11 @@
     "proof::laws::witness_bounds_and_clock_sound": "verification/verus/w9_cilq_steps/laws.rs",
     "proof::laws::spill_marker_and_record_body_fail_closed": "verification/verus/w9_cilq_steps/laws.rs",
     "proof::laws::hold_fence_cas_and_retirement_sound": "verification/verus/w9_cilq_steps/laws.rs",
-    "proof::laws::node_dues_suspension_and_import_sound": "verification/verus/w9_cilq_steps/laws.rs",
+    "proof::laws::executor_suspension_and_import_sound": "verification/verus/w9_cilq_steps/laws.rs",
     "proof::laws::control_retire_key_and_reclaim_bound_sound": "verification/verus/w9_cilq_steps/laws.rs",
     "proof::laws::names_generation_and_forget_sound": "verification/verus/w9_cilq_steps/laws.rs",
     "proof::laws::parameters_bounds_and_split_sound": "verification/verus/w9_cilq_steps/laws.rs",
-    "proof::node_dues_step::restore_collection": "rust/crates/cell/src/node_dues/node_dues_step.rs"
+    "proof::executor_step::restore_collection": "rust/crates/cell/src/maintenance/executor/executor_step.rs"
   },
   "controls": {
     "w9_control_rotation_ask": {
@@ -785,14 +785,14 @@
       "defect": "Suspension outlasts ignores whether window fits i64.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "    window_millis_fits && elapsed > window_millis\n}",
           "replace": "    elapsed > window_millis\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "suspension_elapsed_outlasts",
           "category": "postcondition not satisfied"
         }
@@ -802,14 +802,14 @@
       "defect": "Restore incident check uses strict > instead of >=.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "    waited >= threshold\n}",
           "replace": "    waited > threshold\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "restore_incident_due",
           "category": "postcondition not satisfied"
         }
@@ -819,14 +819,14 @@
       "defect": "Dispose waited since ignores zero sentinel.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "    if since == 0 { 0 } else { elapsed }\n}",
           "replace": "    let _ = since; elapsed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "dispose_waited_since",
           "category": "postcondition not satisfied"
         }
@@ -836,14 +836,14 @@
       "defect": "The awake timer starts a quorum round for a live writer.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "        WriterRead::Live => AwakeStanding::Ask,",
           "replace": "        WriterRead::Live => AwakeStanding::ProveFence,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "awake_dispatch",
           "category": "postcondition not satisfied"
         }
@@ -853,14 +853,14 @@
       "defect": "The awake timer discards the settled absence of the bound writer.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "        WriterRead::Absent(absence) => AwakeStanding::Wake(absence),",
           "replace": "        WriterRead::Absent(absence) => AwakeStanding::ProveFence,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "awake_dispatch",
           "category": "postcondition not satisfied"
         }
@@ -870,14 +870,14 @@
       "defect": "The awake timer asks an unresolved writer without proving its segment fence.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "        WriterRead::Unknown => AwakeStanding::ProveFence,",
           "replace": "        WriterRead::Unknown => AwakeStanding::Ask,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "awake_dispatch",
           "category": "postcondition not satisfied"
         }
@@ -887,14 +887,14 @@
       "defect": "Classify standing head maps Parked to Hot.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "            PlaceKind::Parked => HeadStateDecision::Cold,",
           "replace": "            PlaceKind::Parked => HeadStateDecision::Hot,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "classify_standing_head",
           "category": "postcondition not satisfied"
         }
@@ -904,14 +904,14 @@
       "defect": "Maintenance dispatch runs work on suspended non-pass non-held-copies.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "            } else {\n                MaintenanceAction::Deferred\n            }",
           "replace": "            } else {\n                MaintenanceAction::RunWork\n            }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "maintenance_dispatch",
           "category": "postcondition not satisfied"
         }
@@ -921,14 +921,14 @@
       "defect": "Archive collection check ignores Pending visit.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "    is_pending || (is_reviewed && (has_windows || settled_below_position))\n}",
           "replace": "    is_reviewed && (has_windows || settled_below_position)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "archive_owes_collection",
           "category": "postcondition not satisfied"
         }
@@ -938,14 +938,14 @@
       "defect": "Follow-up UUID match ignores low 64 bits.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "    target_hi == due_hi && target_lo == due_lo\n}",
           "replace": "    target_hi == due_hi\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "follow_up_uuid_matches",
           "category": "postcondition not satisfied"
         }
@@ -955,14 +955,14 @@
       "defect": "Import window eligibility ignores disposal_admitted.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "    !disposal_admitted && has_distinct_founder && !has_parent\n}",
           "replace": "    has_distinct_founder && !has_parent\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "import_window_eligible",
           "category": "postcondition not satisfied"
         }
@@ -972,14 +972,14 @@
       "defect": "Late birth import check ignores explicit import due flag.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "    has_import_window || is_import_due\n}",
           "replace": "    has_import_window\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "late_birth_checks_import",
           "category": "postcondition not satisfied"
         }
@@ -989,14 +989,14 @@
       "defect": "Pin expiry collects even on an ended head.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "    if head_ended {\n        PinExpiryAction::Superseded",
           "replace": "    if head_ended {\n        PinExpiryAction::CollectDone"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "pin_expiry_action",
           "category": "postcondition not satisfied"
         }
@@ -1006,14 +1006,14 @@
       "defect": "Row expiry wakes a suspended database instead of deferring.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "        HeadStateDecision::Suspended => RowExpiryAction::DeferSuspended,",
           "replace": "        HeadStateDecision::Suspended => RowExpiryAction::WakeCold,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "row_expiry_dispatch",
           "category": "postcondition not satisfied"
         }
@@ -1023,14 +1023,14 @@
       "defect": "Late destroy returns Done while lost regions remain elsewhere.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "    } else if elsewhere {\n        DestroyLateAction::RemindTomorrow",
           "replace": "    } else if elsewhere {\n        DestroyLateAction::Done"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "destroy_late_result_action",
           "category": "postcondition not satisfied"
         }
@@ -1703,14 +1703,14 @@
       "defect": "A local collection is restored before it is due.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "due && !elsewhere",
           "replace": "!elsewhere"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "restore_collection",
           "category": "postcondition not satisfied"
         }

@@ -5,7 +5,6 @@ package rtdb.v1.tables;
 import "v1/evidence.proto";
 import "v1/submit.proto";
 import "v1/types.proto";
-import "rtdb.session.v1.proto";
 
 import "v1/erasure_and_retention.proto";
 
@@ -20,9 +19,6 @@ message Capabilities {
   // Logkeeper commit compiled into this process, empty when the build did not supply it.
   // It says nothing about the keepers this process talks to.
   string logkeeper_revision = 7;
-  // What the caller of this call may do. Present in every answer of Capabilities. A client that finds none takes it as an
-  // answer that settles nothing.
-  rtdb.session.v1.EffectiveCapabilities caller = 8;
 }
 
 // What one Submit may hold. No caller divides a batch that fits. The erases of one batch
@@ -464,9 +460,7 @@ message SystemQuery {
   string table = 1;
   oneof keys {
     EraseStatusRequest erasure_status = 2;
-    RetainedFootprintRequest retained_footprint = 4;
     RetainedFloorRequest retained_floor = 6;
-    TableStorageTotalsRequest table_storage_totals = 7;
   }
 }
 

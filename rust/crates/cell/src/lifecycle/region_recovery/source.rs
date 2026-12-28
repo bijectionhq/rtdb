@@ -88,7 +88,7 @@ impl WriterImageSource {
             step::BirthFault::MissingStatement => fault("A barrier database's birth record names no birth statement"),
         })?;
         let audience_seed = binding.birth.seed(Db(database))?;
-        Ok(ImageBirth { realm, custody: binding.birth.custody, access, statement, audience_seed })
+        Ok(ImageBirth { realm, access, statement, audience_seed })
     }
 
     /// The family founder's stale-work bound under this Cell's verified founder entry, by the witness-certified founder.

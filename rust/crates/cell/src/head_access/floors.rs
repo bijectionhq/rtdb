@@ -236,8 +236,8 @@ async fn include_birth(
 
 impl HeadAccess {
     /// The restorable floor of every writer incarnation of `database` in `pool` ([`IncarnationFloors`]), its restore
-    /// chain read through `history`, confirmed against an unchanged head. A moved or ended database is refused as the
-    /// footprint is; past [`MAX_INCARNATIONS`] incarnations or [`MAX_RESTORE_TARGETS`] promotable descendants it is
+    /// chain read through `history`, confirmed against an unchanged head. A moved or ended database is refused.
+    /// Past [`MAX_INCARNATIONS`] incarnations or [`MAX_RESTORE_TARGETS`] promotable descendants it is
     /// refused `rtdb.cell/restore-targets`.
     pub async fn incarnation_floors(
         &self, pool: &str, database: AdmittedDatabase, history: &StoredSealHistory,

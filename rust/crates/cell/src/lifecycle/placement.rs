@@ -27,7 +27,6 @@ pub struct PlacedCreate {
     pub name: DatabaseName,
     pub database: Db,
     pub history_window: Option<Duration>,
-    pub custody: rtdb_history::disposal::Custody,
     pub statement: BirthStatement,
     pub audience: DatabaseAudience,
     /// The birth's explicit Erase and Export extensions, each naming a stable assigned key of the final audience.
@@ -76,7 +75,6 @@ impl DatabaseCreate {
             pool,
             history_window: None,
             planned: self.database,
-            custody: rtdb_history::disposal::Custody::Managed,
             statement: self.statement,
             audience,
             // The audience is the administrator's proved account, which takes Erase and Export from configured grants.

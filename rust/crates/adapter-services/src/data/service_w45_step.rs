@@ -11,8 +11,6 @@ pub(super) enum LookupResult<T> {
     Indexed(T),
     ErasureStatus(T),
     RetainedFloor(T),
-    RetainedFootprint,
-    TableStorageTotals,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -22,13 +20,11 @@ pub(super) open spec fn marked<T>(result: LookupResult<T>) -> bool {
     !(result is Indexed)
 }
 
-pub(super) open spec fn identity<T>(result: LookupResult<T>) -> Option<T> {
+pub(super) open spec fn identity<T>(result: LookupResult<T>) -> T {
     match result {
-        LookupResult::Indexed(id) => Some(id),
-        LookupResult::ErasureStatus(id) => Some(id),
-        LookupResult::RetainedFloor(id) => Some(id),
-        LookupResult::RetainedFootprint
-        | LookupResult::TableStorageTotals => None,
+        LookupResult::Indexed(id) => id,
+        LookupResult::ErasureStatus(id) => id,
+        LookupResult::RetainedFloor(id) => id,
     }
 }
 
@@ -40,20 +36,17 @@ pub(super) open spec fn identity<T>(result: LookupResult<T>) -> Option<T> {
 pub(super) fn operational<T>(result: &LookupResult<T>) -> bool {
     match result {
         LookupResult::Indexed(_) => false,
-        LookupResult::ErasureStatus(_) | LookupResult::RetainedFloor(_)
-        | LookupResult::RetainedFootprint | LookupResult::TableStorageTotals => true,
+        LookupResult::ErasureStatus(_) | LookupResult::RetainedFloor(_) => true,
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == identity(result),
 ))]
-pub(super) fn database_id<T>(result: LookupResult<T>) -> Option<T> {
+pub(super) fn database_id<T>(result: LookupResult<T>) -> T {
     match result {
-        LookupResult::Indexed(database) => Some(database),
-        LookupResult::ErasureStatus(id) => Some(id),
-        LookupResult::RetainedFloor(id) => Some(id),
-        LookupResult::RetainedFootprint
-        | LookupResult::TableStorageTotals => None,
+        LookupResult::Indexed(database) => database,
+        LookupResult::ErasureStatus(id) => id,
+        LookupResult::RetainedFloor(id) => id,
     }
 }

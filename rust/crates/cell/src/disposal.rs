@@ -317,7 +317,7 @@ async fn unwritten_fork(store: &rtdb_unit_store::unit_store::UnitStore, db: Db, 
 async fn forget_disposed_registers(registers: &DueStore, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
     let shared = registers.directory().shared();
     registers.control_records().forget_parked_seal(cell, db).await?;
-    registers.control_records().forget_census_fence(cell, db).await?;
+    registers.control_records().forget_restore_time_fence(cell, db).await?;
     registers.control_records().forget_quarantine(cell, db).await?;
     rtdb_log::terminal_register::TerminalRegisters::new(shared).forget_seal(cell, db).await?;
     let timers = registers.timers();

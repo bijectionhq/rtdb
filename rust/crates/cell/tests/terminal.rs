@@ -214,7 +214,6 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
             pool: Pool::new("p"),
             history_window: None,
             planned: db,
-            custody: rtdb_history::disposal::Custody::Standalone, 
             ceilings: Default::default(),
         },
     )
@@ -260,7 +259,6 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
             pool: Pool::new("p"),
             history_window: None,
             planned: db,
-            custody: rtdb_history::disposal::Custody::Standalone, 
             ceilings: Default::default(),
         },
     )

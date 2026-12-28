@@ -12,7 +12,6 @@ pub mod traffic_lane;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod traffic_lane_step;
 pub mod attempt;
-pub mod caller;
 pub mod client;
 pub mod deadline;
 pub mod egress;

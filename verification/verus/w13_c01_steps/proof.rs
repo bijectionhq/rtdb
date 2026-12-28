@@ -6,8 +6,6 @@ mod execute_step;
 mod mutation_encoding_step;
 #[path = "../../../rust/crates/unit-store/src/birth_records_step.rs"]
 mod birth_records_step;
-#[path = "../../../rust/crates/keys/src/family_secrets/family_secrets_step.rs"]
-mod family_secrets_step;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/logical/time_unit.rs"]

@@ -155,8 +155,8 @@ pub struct WriterOptions {
     /// Where the writer advances the database's masking mark, which its descendants read in place of its ledgers;
     /// with `None` no erase commits, and a chain that ever erased is not read.
     pub masking_marks: Option<rtdb_erase_ledger::erase_ledger::MaskingMarks>,
-    /// The database's census read fence, which the writer honours when attached.
-    pub census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
+    /// The database's restore time fence, which the writer honours when attached.
+    pub restore_time_fence_reader: Option<Arc<dyn crate::RestoreTimeFenceReader>>,
     pub principal_revocations: Option<Arc<dyn PrincipalRevocationReader>>,
     /// Whether the roots that a write was admitted under still stand. A writer of no cell has none.
     /// Where the writer makes an equivocation durable before it answers. Without it the report waits for the acting cell.
@@ -264,7 +264,7 @@ struct Speculation {
     pipeline: SpeculativeHead,
     keeper_time: rtdb_log::KeeperTime,
     /// The time that a census of the parked database promised, as the open read it. No batch of this writer is timed below.
-    census_fence: Timestamp,
+    restore_time_fence: Timestamp,
     /// Paces owner-read Beacons after seating, committing a batch or appending a Beacon.
     idle_since: bijection_effects::Tick,
     /// When the keepers last answered an append of this writer, or when it was seated.
@@ -296,7 +296,7 @@ impl sequencer::Fault {
 
 impl Speculation {
     /// The least census moment that this writer grants to its next batch.
-    fn census_floor(&self) -> Timestamp { self.pipeline.meta().census_floor().max(self.census_fence) }
+    fn census_floor(&self) -> Timestamp { self.pipeline.meta().census_floor().max(self.restore_time_fence) }
 
     /// Reserves the next log position for a record that is not a decision (`Pin`, `Beacon`, …).
     fn reserve(&mut self) -> Result<Lsn> {
@@ -708,10 +708,10 @@ impl WriterCore {
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
     async fn start_writer(
-        &mut self, writer_epoch: AppendAuthority, serving: writer::Serving, census_fence: Timestamp,
+        &mut self, writer_epoch: AppendAuthority, serving: writer::Serving, restore_time_fence: Timestamp,
         first: Option<seat::FirstRecord>, birth_at: Option<Lsn>,
     ) -> Result<()> {
-        self.writes().install_writer(writer_epoch, serving, census_fence)?;
+        self.writes().install_writer(writer_epoch, serving, restore_time_fence)?;
         let started = async {
             // Nothing precedes the first record on the segment.
             let cut_boundary = match first {
@@ -1079,7 +1079,7 @@ impl WriterCore {
         ).await
     }
 
-    /// The next census moment, bounded by the keeper witness, the prior moments and witnesses of the log, and the census read fence.
+    /// The next census moment, bounded by the keeper witness, the prior moments and witnesses of the log, and the restore time fence.
     pub async fn census_moment(&self) -> Result<Timestamp> {
         let witnessed = self.keeper_time().await?.upper();
         self.census_moment_at(witnessed)

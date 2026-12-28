@@ -1,5 +1,5 @@
 //! The checks of the directory verbs: heads, seals after a cut, restore chains, the pool feed's position, poll and head
-//! replay, sealed changes, the retained footprint and the table totals, and their answers.
+//! replay and sealed changes, and their answers.
 
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::evidence::recovery_certificate::{self, CellCoverageRead};
@@ -19,8 +19,6 @@ use crate::protocol::fields::*;
 use rtdb_storage_encoding::counter::follows;
 use rtdb_wire::told::cut::Named;
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod totals_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod directory_step;
 use directory_step::{Anchor, Anchoring, PagePlace};
@@ -271,104 +269,6 @@ pub(crate) fn retained_floor_reply(database_id: &[u8], retained: &proto::Retaine
 pub(crate) fn restorable_floors_reply(database_id: &[u8], floors: &proto::RestorableFloors) -> Result<(), Status> {
     rtdb_adapter_api::evidence::floors::admit_inventory(database_id, floors)
         .map(|_| ()).map_err(|_| internal("invalid adapter restorable floors"))
-}
-
-pub(crate) fn table_totals_batch_reply(
-    request: &proto::TableStorageTotalsRequest, entries: &[proto::TableStorageTotalsEntry],
-) -> Result<(), Status> {
-    let invalid = || internal("invalid adapter table totals batch");
-    if entries.len() != request.databases.len() { return Err(invalid()); }
-    for (query, entry) in request.databases.iter().zip(entries) {
-        let outcome = totals_step::slot(&query.database_id, &entry.database_id, entry.outcome.as_ref()).ok_or_else(invalid)?;
-        table_totals_reply(query, outcome)?;
-    }
-    Ok(())
-}
-
-fn require_totals(valid: bool) -> Result<(), Status> {
-    if valid { Ok(()) } else { Err(internal("invalid adapter table totals")) }
-}
-
-/// Every number of a named table is told.
-fn totals_stand(totals: &proto::TableTotals) -> bool {
-    let told = totals.live_rows.is_some() && totals.key_bytes.is_some() && totals.value_bytes.is_some() && totals.index_bytes.is_some();
-    totals.table.as_ref().is_some_and(|table| totals_step::name_fits(table.schema.len(), told) && totals_step::name_fits(table.name.len(), told))
-}
-
-/// Whether `before` comes before `after` by schema and then by name.
-fn tables_advance(before: &proto::TableTotals, after: &proto::TableTotals) -> bool {
-    let (Some(before), Some(after)) = (before.table.as_ref(), after.table.as_ref()) else { return false };
-    totals_step::names_advance(before.schema.as_bytes(), after.schema.as_bytes())
-        || before.schema == after.schema && totals_step::names_advance(before.name.as_bytes(), after.name.as_bytes())
-}
-
-/// The totals are unknown only behind a quarantined writer.
-fn contents_stand(totals: &proto::TableStorageTotals) -> bool {
-    use proto::table_storage_totals::Contents;
-    match totals.contents.as_ref() {
-        Some(Contents::Unknown(reason)) => *reason == i32::from(proto::TotalsUnknown::WriterQuarantined),
-        Some(Contents::Tables(tables)) => tables.tables.iter().all(totals_stand) && tables.tables.iter().is_sorted_by(|before, after| tables_advance(before, after)),
-        None => false,
-    }
-}
-
-fn moved_head(request: &proto::TableStorageTotalsQuery, changed: &proto::table_storage_totals_entry::HeadChanged) -> Result<(), Status> {
-    require_totals(directory_step::head_moved(request.expected_head_version, changed.current_head_version))?;
-    outcome_cut(changed.current_cut.as_ref(), &request.database_id)?;
-    require_totals(changed.current_cut.as_ref().is_some_and(valid_read_cut))
-}
-
-fn taken_totals(request: &proto::TableStorageTotalsQuery, totals: &proto::TableStorageTotals) -> Result<(), Status> {
-    require_totals(directory_step::head_stands(request.expected_head_version, totals.head_version))?;
-    outcome_cut(totals.cut.as_ref(), &request.database_id)?;
-    require_totals(totals.cut.as_ref().is_some_and(valid_read_cut)
-        && contents_stand(totals))
-}
-
-pub(crate) fn table_totals_reply(
-    request: &proto::TableStorageTotalsQuery, outcome: &proto::table_storage_totals_entry::Outcome,
-) -> Result<(), Status> {
-    use proto::table_storage_totals_entry::Outcome;
-    match outcome {
-        Outcome::HeadChanged(changed) => moved_head(request, changed),
-        Outcome::Totals(totals) => taken_totals(request, totals),
-        Outcome::Refusal(refusal) => require_totals(refusal_told(refusal) && refusal.recorded_cut.is_none()),
-    }
-}
-
-/// A bound that is not exact says why, and an exact one has no reason.
-fn bound_told(footprint: &proto::RetainedFootprint) -> bool {
-    use proto::{retained_footprint::BoundReason, work_bound::Bound};
-    let bound = footprint.retained_bytes.as_ref().and_then(|bound| bound.bound.as_ref());
-    directory_step::bound_fits(
-        bound.map(|bound| matches!(bound, Bound::Exact(_))),
-        BoundReason::try_from(footprint.bound_reason).ok().map(|reason| reason != BoundReason::Unspecified),
-    )
-}
-
-fn footprint_stands(entry: &proto::RetainedFootprintEntry, footprint: &proto::RetainedFootprint) -> bool {
-    let own = |cut: Option<&proto::Cut>| cut.is_some_and(|cut| cut.database_id == entry.database_id);
-    directory_step::footprint_fits(
-        entry.database_id.len(), footprint.head_version, own(footprint.restorable_floor.as_ref()), own(footprint.cut.as_ref()),
-        bound_told(footprint),
-    )
-}
-
-fn footprint_entry_stands(entry: &proto::RetainedFootprintEntry) -> bool {
-    use proto::retained_footprint_entry::Outcome;
-    match entry.outcome.as_ref() {
-        Some(Outcome::Refusal(refusal)) => refusal_told(refusal) && refusal.recorded_cut.is_none(),
-        Some(Outcome::Footprint(footprint)) => footprint_stands(entry, footprint),
-        None => false,
-    }
-}
-
-pub(crate) fn footprint_reply(
-    request: &proto::RetainedFootprintRequest, databases: &[proto::RetainedFootprintEntry],
-) -> Result<(), Status> {
-    let paired = databases.len() == request.databases.len() && request.databases.iter().zip(databases)
-        .all(|(query, entry)| query.database_id == entry.database_id && footprint_entry_stands(entry));
-    if paired { Ok(()) } else { Err(internal("invalid adapter retained footprint")) }
 }
 
 fn invalid_head() -> Status { internal("invalid adapter head evidence") }

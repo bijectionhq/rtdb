@@ -24,7 +24,7 @@ mod pipeline;
 pub mod speculation;
 
 pub use opener::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts};
-pub use policy::{CensusFenceReader, ReservationLimitsReader, ReservationPolicy};
+pub use policy::{RestoreTimeFenceReader, ReservationLimitsReader, ReservationPolicy};
 pub use pipeline::{
     Drained, EquivocationRecorder, EquivocationReport, FollowerSeed, Narrowing, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_LEGAL_ERASURE_BOUND, EraseSite, WriterOptions, retired_suspension, Parked, PlannedPublisher, RegionExposure, Role, WriterHandle, WriterStatus,
 };

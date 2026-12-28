@@ -393,7 +393,7 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
             }
         }
     }).await.unwrap();
-    assert!(capabilities.caller.is_some());
+    assert!(!capabilities.features.is_empty());
 
     for protocols in [vec![], vec![b"postgresql".to_vec(), b"h2".to_vec()], vec![b"h2".to_vec(), b"postgresql".to_vec()]] {
         assert!(dial(grpc.clone(), protocols).await.is_err());

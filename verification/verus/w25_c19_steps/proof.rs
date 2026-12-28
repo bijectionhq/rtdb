@@ -2,8 +2,6 @@
 
 #[path = "../../../rust/crates/cell/src/control/act_sends_step.rs"]
 mod act_sends_step;
-#[path = "../../../rust/crates/cell/src/head_access/footprint_step.rs"]
-mod footprint_step;
 #[path = "../../../rust/crates/log/src/ended_node_step.rs"]
 mod ended_node_step;
 #[path = "../../../rust/crates/log/src/scoped_head/replaced_step.rs"]

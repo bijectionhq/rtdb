@@ -3662,7 +3662,7 @@ impl Writes<'_> {
     /// Seats a writer that acknowledges exactly the head `serving` claimed and replayed. The first writer of a seat takes
     /// it from the same token as one that recovers. Lean `RTDB.System.Multi.SuccessionTokens.own_head_serves`.
     pub(in crate::pipeline) fn install_writer(
-        &mut self, writer_epoch: AppendAuthority, serving: Serving, census_fence: Timestamp,
+        &mut self, writer_epoch: AppendAuthority, serving: Serving, restore_time_fence: Timestamp,
     ) -> Result<()> {
         let state = self.database.require_prefix()?;
         let head = Lsn(serving.head());
@@ -3674,7 +3674,7 @@ impl Writes<'_> {
             writer_epoch,
             pipeline,
             keeper_time: rtdb_log::KeeperTime::seated(&seat),
-            census_fence,
+            restore_time_fence,
             idle_since: self.database.options.monotonic.now(),
             answered: self.database.options.monotonic.now(),
             hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, head)?,

@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues.rs"
+        "rust/crates/cell/src/maintenance/executor.rs"
       ],
       "require": {
         "an erase timer runs the erase pass regardless of lifecycle": "DuePurpose::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s*Ok\\(if self\\.work\\.erase\\(db\\)\\.await\\? \\{ FireOutcome::Done \\} else \\{ FireOutcome::NotYet \\}\\)\\s*\\}",
@@ -147,10 +147,10 @@
     },
     {
       "paths": [
-        "rust/crates/keys/src/family_secrets.rs"
+        "rust/crates/unit-store/src/birth_records.rs"
       ],
       "require": {
-        "the key home checks retirement of the exact founder lineage": "pub async fn destroyed\\(&self, founder: Uuid\\) -> Result<bool> \\{\\s*self\\.0\\.keys\\.retired\\(lineage\\(founder\\)\\)\\.await\\.map_err\\(\\|error\\| key_home_error\\(founder, error\\)\\)\\s*\\}[\\s\\S]*?fn lineage\\(founder: Uuid\\) -> LineageId \\{ LineageId\\(founder\\.into_bytes\\(\\)\\) \\}"
+        "the key home checks retirement of the exact founder lineage": "async fn destroyed\\(&self, founder: Uuid\\) -> Result<bool> \\{\\s*self\\.keys\\.retired\\(lineage\\(founder\\)\\)\\.await\\.map_err\\(\\|error\\| key_home_error\\(founder, error\\)\\)\\s*\\}[\\s\\S]*?fn lineage\\(founder: Uuid\\) -> LineageId \\{ LineageId\\(founder\\.into_bytes\\(\\)\\) \\}"
       }
     },
     {
@@ -158,7 +158,7 @@
         "rust/crates/unit-store/src/birth_records.rs"
       ],
       "require": {
-        "only the key home's whole-lineage destruction witnesses a database destroy": "pub async fn database_destroyed\\(store: &UnitStore, secrets: &KeyHomeLineageSecrets, database: Uuid\\) -> Result<bool> \\{\\s*let Some\\(birth\\) = read_birth\\(store, database\\)\\.await\\? else \\{ return Ok\\(false\\); \\};\\s*secrets\\.destroyed\\(birth\\.founder\\(\\)\\)\\.await\\s*\\}"
+        "only the key home's whole-lineage destruction witnesses a database destroy": "pub async fn database_destroyed\\(store: &UnitStore, secrets: &StorageKeys, database: Uuid\\) -> Result<bool> \\{\\s*let Some\\(birth\\) = read_birth\\(store, database\\)\\.await\\? else \\{ return Ok\\(false\\); \\};\\s*secrets\\.destroyed\\(birth\\.founder\\(\\)\\)\\.await\\s*\\}"
       }
     },
     {

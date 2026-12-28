@@ -117,7 +117,7 @@ pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_obse
         rtdb_reclaim::physical::METRICS.into_iter().chain(rtdb_writer::incidents::METRICS)
             .chain(rtdb_maintenance::incidents::REWRITE_METRICS).chain(rtdb_maintenance::incidents::PLANNING_METRICS)
             .chain(rtdb_cell::agent::key_watch::METRICS)
-            .chain(rtdb_cell::damaged_receipts::METRICS).chain(rtdb_cell::node_dues::METRICS).chain(rtdb_cell::agent::METRICS)
+            .chain(rtdb_cell::damaged_receipts::METRICS).chain(rtdb_cell::maintenance::executor::METRICS).chain(rtdb_cell::agent::METRICS)
             .chain(rtdb_cell::head_access::ended::METRICS).chain(rtdb_cell::lifecycle::seats::refused_open::METRICS).chain(rtdb_unit_store::damaged::METRICS),
     )
 }
@@ -238,7 +238,8 @@ impl KeyHomeMedia {
         let domain = rtdb_domain::names::DomainName::try_from(self.domain().as_str().to_owned())?;
         let cell = rtdb_domain::names::CellName::try_from(cell.to_owned())?;
         let pool = rtdb_domain::names::PoolName::try_from(pool.to_owned())?;
-        let keys = rtdb_keys::due_signing::DueSigningKeys::new(
+        let keys = rtdb_keys::pool_keys::PoolKeys::new(
+            &rtdb_keys::pool_keys::POOL_SIGNER,
             &domain, &cell, &pool, Arc::clone(&self.buckets.primary), self.buckets.secondary(), Arc::clone(&self.kms),
             self.buckets.runtime.clone(),
         );

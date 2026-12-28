@@ -81,7 +81,7 @@ async fn image_objects(
         founder: FounderBound::Unregistered,
         replaced: Default::default(),
         destroyed: Vec::new(),
-        birth: ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: CellName::try_from("source".to_owned()).unwrap(), access: ImageAccess::Open,
+        birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), access: ImageAccess::Open,
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) },
     }.encode(&rtdb_dr_recovery::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();

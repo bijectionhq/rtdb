@@ -307,7 +307,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues.rs"
+        "rust/crates/cell/src/maintenance/executor.rs"
       ],
       "require": {
         "a prune owed by an awake database goes to its writer on whichever node it sits": "\\(HistoryWriter::Prune, Head::Open \\{ \\.\\. \\}\\) => \\{\\s*mover\\.maintain\\(db, &MaintenanceWork::PruneHistory\\)\\.await\\?;"

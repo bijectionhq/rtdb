@@ -1,7 +1,7 @@
 //! The permission to destroy the lineage key of a fork family.
 //!
 //! A wrong value makes every database of the family unreadable for good, and a destroyed key is never adopted again. So it
-//! is neither `Clone` nor `Copy`, and `rtdb_keys::family_secrets::KeyHomeLineageSecrets::destroy` takes it
+//! is neither `Clone` nor `Copy`, and `rtdb_unit_store::birth_records::StorageKeys::destroy` takes it
 //! by value.
 //!
 //! A family that was imported from a lost region can grow for as long as an image of it can be imported. An import writes

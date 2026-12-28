@@ -8,7 +8,7 @@
 mod asked_dues_step;
 
 use super::*;
-use crate::node_dues::{LedgerSays, ledger_says};
+use crate::maintenance::executor::{LedgerSays, ledger_says};
 use crate::maintenance::asked_dues::{AskedDues, AskedFollowUp, AskedWork, WORKS_PER_REQUEST};
 use crate::maintenance::asked_step::{Asker, closes_hold, may_ask};
 use crate::maintenance::database_dues::DatabaseDue;

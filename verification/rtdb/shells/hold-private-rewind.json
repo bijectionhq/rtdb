@@ -161,7 +161,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues.rs"
+        "rust/crates/cell/src/maintenance/executor.rs"
       ],
       "require": {
         "a due finishes the restore that hides its head before it reads the head": "async\\s+fn\\s+classify_head\\(\\&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<HeadFireState>\\s+\\{\\s+self\\.acts\\.settle_hidden_restore\\(db\\)\\.await\\?;\\s+let\\s+mut\\s+place\\s+=\\s+self\\.acts\\.heads\\(\\)\\.locate\\(db\\)\\.await\\?;"
@@ -204,7 +204,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues.rs"
+        "rust/crates/cell/src/maintenance/executor.rs"
       ],
       "require": {
         "a restore that stays unfinished for an hour tells an operator with the last error": "let\\s+ended\\s+=\\s+self\\.end_restore\\(db\\)\\.await;\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+\\&ended\\s+\\{[^{}]*saturating_sub\\(due_since\\);\\s+if\\s+waited\\s+>=\\s+RESTORE_UNFINISHED_AFTER\\s+\\{[\\s\\S]{0,400}?error\\.code\\.name\\);\\s+self\\.incidents\\.record\\(",

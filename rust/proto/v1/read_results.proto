@@ -341,9 +341,7 @@ message LookupRows {
   oneof rows {
     CertifiedIndex indexed = 1;
     EraseStatusReply erasure_status = 2;
-    RetainedFootprintReply retained_footprint = 4;
     RetainedFloorReply retained_floor = 6;
-    TableStorageTotalsReply table_storage_totals = 7;
   }
 }
 

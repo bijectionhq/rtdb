@@ -94,7 +94,6 @@ mod tests {
             "authn: !UserList {users: {principal: {incarnation: 00000000-0000-0000-0000-000000000001, password: !BCrypt fixture}}}",
             "modules: []",
             "{defaultTz: ~, compactor: ~, modules: ~}",
-            "censusClientRoots: [metering]",
             "domainStorage: {collectionInterval: PT10S, plaintextCache: {memoryBytes: 1024}}",
             "domainStorage: {coldTier: {enabled: true, warmWindowDays: 7, indexedRowGroupRows: 8192, archiveRowGroupRows: 32768, maxPatchRatioBps: 2000}}",
             "analytical: {mode: stateless_reader, analyticalMemoryBytes: 67108864, parallelSlices: 4, analyticalEndpoints: ['grpc+tls://r1:50051']}",

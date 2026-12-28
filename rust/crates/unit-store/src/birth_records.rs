@@ -1,19 +1,17 @@
 //! The birth record of each database, which contains the founder of its fork family, and what is recorded of a family that was
-//! imported from a lost region. `rtdb_keys::family_secrets` holds the family's secret, and finds the founder here.
+//! imported from a lost region.
 
 use rtdb_reclaim::CondemnedFamily;
 use crate::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::sync::Arc;
 
-use async_trait::async_trait;
-
 use crate::passthrough::{framed, unframed};
 use rtdb_recovery_proof::replaced::{
     CertifiedControl, CheckedDestruction, ControlStatements, DestroyedRegion, ReplacedRegion, ReplacedRegions,
     SignedDestroyedRegion,
 };
-use rtdb_keys::{family_secrets::{Family, FamilyRecords, KeyHomeLineageSecrets}, keyrings::LineageSecrets};
+use rtdb_keys::{DataKey, keyrings::{LineageKey, LineageSecrets}, lineage::LineageSecret, names::LineageId};
 use rtdb_blob::error::Error as StorageError;
 use crate::passthrough::{Passthrough, Register};
 use rtdb_blob::key::ObjectKey;
@@ -336,26 +334,82 @@ pub async fn lineage_of(store: &UnitStore, database: Uuid) -> Result<Uuid> {
         format!("{database} has no birth record, so its fork family and lineage secret are unknown")))
 }
 
-/// Resolves each database to its founding lineage for the domain’s key store.
-struct BirthRecords(Arc<UnitStore>);
+/// Database key resolution follows immutable physical birth records. A shared CoW
+/// page must keep its object names and row identifiers in every reader.
+#[derive(Clone)]
+pub struct StorageKeys {
+    store: Arc<UnitStore>,
+    keys: Arc<LineageSecrets>,
+}
 
-#[async_trait]
-impl FamilyRecords for BirthRecords {
-    async fn family(&self, database: Uuid) -> Result<Family> {
-        let founder = lineage_of(self.0.as_ref(), database).await?;
-        Ok(Family { founder, imported: read_replaced(self.0.as_ref(), founder).await?.is_some() })
+impl StorageKeys {
+    pub fn new(store: Arc<UnitStore>, keys: Arc<LineageSecrets>) -> Self {
+        Self { store, keys }
+    }
+
+    async fn secret(&self, database: Uuid) -> Result<DataKey> {
+        let founder = lineage_of(&self.store, database).await?;
+        let id = LineageId(founder.into_bytes());
+        // Recovery must adopt the original key before opening shared storage.
+        if read_replaced(&self.store, founder).await?.is_none() {
+            self.keys.create(id).await.map_err(|error| key_home_error(founder, error))?;
+        }
+        let secret = self.keys.lineage_secret(id).await.map_err(|error| key_home_error(founder, error))?;
+        let mut key = DataKey::new([0; 32]);
+        key.copy_from_slice(secret.as_bytes());
+        Ok(key)
+    }
+
+    async fn destroy(&self, condemned: CondemnedFamily) -> Result<()> {
+        let founder = condemned.founder().uuid();
+        self.keys.delete(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
+    }
+
+    pub async fn adopt(&self, key: &LineageKey) -> Result<()> {
+        self.keys.adopt_recovered(key).await.map_err(|error| key_home_error(key.founder(), error))
+    }
+
+    pub async fn holds(&self, founder: Uuid) -> Result<bool> {
+        self.keys.held(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
+    }
+
+    async fn destroyed(&self, founder: Uuid) -> Result<bool> {
+        self.keys.retired(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
 }
 
-/// The lineage secrets of the databases whose birth records `store` holds, which is the storage domain's. `keys` holds the
-/// domain's lineage keys, as `UnitKeyrings::lineages` gives them.
-pub fn family_secrets(store: Arc<UnitStore>, keys: Arc<LineageSecrets>) -> KeyHomeLineageSecrets {
-    KeyHomeLineageSecrets::new(Arc::new(BirthRecords(store)), keys)
+impl rtdb_keys::lineage::LineageSecrets for StorageKeys {
+    fn of(&self, database: [u8; 16]) -> Arc<dyn LineageSecret> {
+        Arc::new(DatabaseSecret { storage: self.clone(), database: Uuid::from_bytes(database) })
+    }
+}
+
+struct DatabaseSecret {
+    storage: StorageKeys,
+    database: Uuid,
+}
+
+impl LineageSecret for DatabaseSecret {
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<DataKey>> + Send + '_>> {
+        Box::pin(self.storage.secret(self.database))
+    }
+}
+
+fn key_home_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
+    match error {
+        keyhome::Error::Denied { operation, object } => Anomaly::from_code(
+            rtdb_blob::error::PERMISSION_DENIED, format!("The key home denied {} of {object}", operation.name()),
+        ),
+        keyhome::Error::Punctured => Anomaly::from_code(rtdb_keys::errors::LINEAGE_DESTROYED,
+            format!("The fork family of {founder} was destroyed with its last member")),
+        keyhome::Error::Unavailable(_) | keyhome::Error::Unsettled(_) | keyhome::Error::Busy(_) | keyhome::Error::Conflict => Anomaly::from_code(rtdb_keys::errors::KEY_HOME, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
+        error => Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
+    }
 }
 
 /// Destroys the family secret and retires the idle hold fence after the family's last member here is removed. An
 /// inherited root releases its own member lease first, since no founder record here will.
-pub async fn destroy_last_member(store: &UnitStore, secrets: &KeyHomeLineageSecrets, condemned: CondemnedFamily) -> Result<()> {
+pub async fn destroy_last_member(store: &UnitStore, secrets: &StorageKeys, condemned: CondemnedFamily) -> Result<()> {
     let [database, founder] = [condemned.last(), condemned.founder()].map(|id| id.uuid());
     if step::release_lease(database.as_u128(), founder.as_u128()) {
         super::lineage::fork_fence::delete_lease(store, founder, database).await?;
@@ -364,7 +418,7 @@ pub async fn destroy_last_member(store: &UnitStore, secrets: &KeyHomeLineageSecr
 }
 
 /// Checks for a key-home destruction of the entire lineage of `database`.
-pub async fn database_destroyed(store: &UnitStore, secrets: &KeyHomeLineageSecrets, database: Uuid) -> Result<bool> {
+pub async fn database_destroyed(store: &UnitStore, secrets: &StorageKeys, database: Uuid) -> Result<bool> {
     let Some(birth) = read_birth(store, database).await? else { return Ok(false); };
     secrets.destroyed(birth.founder()).await
 }
@@ -382,19 +436,19 @@ mod tests {
     const GRANDCHILD: Uuid = Uuid::from_u128(3);
     const OTHER: Uuid = Uuid::from_u128(4);
 
-    async fn secrets(store: Arc<UnitStore>) -> KeyHomeLineageSecrets {
+    async fn secrets(store: Arc<UnitStore>) -> StorageKeys {
         let home = Arc::new(PublicationKeyHome::open(
             "d", Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")),
             keyhome::KeyRuntime::host(),
         ).await.unwrap());
-        family_secrets(store, Arc::new(LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]), rtdb_effects::system::entropy())))))
+        StorageKeys::new(store, Arc::new(LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]), rtdb_effects::system::entropy())))))
     }
 
-    async fn secret(secrets: &KeyHomeLineageSecrets, database: Uuid) -> Result<DataKey> {
+    async fn secret(secrets: &StorageKeys, database: Uuid) -> Result<DataKey> {
         secrets.of(database.into_bytes()).lineage_secret().await
     }
 
-    async fn iid(secrets: &KeyHomeLineageSecrets, database: Uuid) -> rtdb_storage_encoding::id::Iid {
+    async fn iid(secrets: &StorageKeys, database: Uuid) -> rtdb_storage_encoding::id::Iid {
         LineageKeys::of(&*secrets.of(database.into_bytes())).await.unwrap().table(&TableRef::new("public", "docs")).of(&EntityId::Integer(1))
     }
 

@@ -700,17 +700,17 @@ async fn control_names_enforce_transitions_and_envelope_format() {
 }
 
 #[tokio::test]
-async fn control_census_fence_only_moves_forward_and_forgets() {
+async fn control_restore_time_fence_only_moves_forward_and_forgets() {
     let records = ControlRecords::on(RegisterStore::in_memory());
     let cell = Cell::new("cell");
     let db = Db(Uuid::from_u128(1));
-    assert_eq!(records.read_census_fence(&cell, db).await.unwrap(), None);
-    assert_eq!(records.advance_census_fence(&cell, db, 500).await.unwrap(), 500);
-    assert_eq!(records.advance_census_fence(&cell, db, 300).await.unwrap(), 500);
-    assert_eq!(records.advance_census_fence(&cell, db, 900).await.unwrap(), 900);
-    assert_eq!(records.read_census_fence(&cell, db).await.unwrap(), Some(900));
-    records.forget_census_fence(&cell, db).await.unwrap();
-    assert_eq!(records.read_census_fence(&cell, db).await.unwrap(), None);
+    assert_eq!(records.read_restore_time_fence(&cell, db).await.unwrap(), None);
+    assert_eq!(records.advance_restore_time_fence(&cell, db, 500).await.unwrap(), 500);
+    assert_eq!(records.advance_restore_time_fence(&cell, db, 300).await.unwrap(), 500);
+    assert_eq!(records.advance_restore_time_fence(&cell, db, 900).await.unwrap(), 900);
+    assert_eq!(records.read_restore_time_fence(&cell, db).await.unwrap(), Some(900));
+    records.forget_restore_time_fence(&cell, db).await.unwrap();
+    assert_eq!(records.read_restore_time_fence(&cell, db).await.unwrap(), None);
 }
 
 #[tokio::test]

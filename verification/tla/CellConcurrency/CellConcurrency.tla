@@ -1,7 +1,7 @@
 --------------------------- MODULE CellConcurrency ---------------------------
 \* Cell runtime concurrency protocol for rust/crates/cell beyond AttachTurns and Passes:
 \* agent residency, admission control, mover, key/store watches (agent/*, store_admission.rs,
-\* node_dues.rs), per-database lifecycle turns, birth/fork/seat-wake/cut-view/handoff/follower
+\* maintenance/executor.rs), per-database lifecycle turns, birth/fork/seat-wake/cut-view/handoff/follower
 \* coordination (lifecycle/*, seat.rs, cut_views.rs, databases.rs, handoff.rs, followers.rs,
 \* head_access/route_view.rs), region recovery shipping/buckets/enrollment (lifecycle/region_recovery/*),
 \* and peer/edge ingress framing (peer.rs, peer/idle_owner.rs, edge/ingress.rs).

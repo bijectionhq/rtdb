@@ -10,7 +10,7 @@ pub const ACT_OUTCOME: Code = Code::new("rtdb.multi/act-outcome", Kind::Unavaila
 pub const READ_ONLY_DOMAIN: Code = Code::new("rtdb.multi/read-only-domain", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const ADVERTISE: Code = Code::new("rtdb.multi/advertise", Kind::Incorrect(IncorrectKind::Invalid));
 pub const BELOW_ROOT: Code = Code::new("rtdb.cell-logs/below-root", Kind::NotFound(NotFoundKind::NotFound));
-pub const CENSUS_FENCE_CONTENDED: Code = Code::new("rtdb.directory/census-fence-contended", Kind::Busy(BusyKind::Busy));
+pub const CENSUS_FENCE_CONTENDED: Code = Code::new("rtdb.directory/restore-time-fence-contended", Kind::Busy(BusyKind::Busy));
 /// The code of a create that claims a caller's id something already used: a head, a birth root, or a live
 /// concurrent claim of it. `Forbidden`: the id is another database's.
 pub const CLAIMED_ID_BOUND: Code = public::ID_TAKEN.named("rtdb.multi/claimed-id-bound");

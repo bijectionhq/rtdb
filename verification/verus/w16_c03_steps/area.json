@@ -480,23 +480,6 @@
         }
       ]
     },
-    "w16_c03_footprint_reach": {
-      "defect": "Every operator root reads the databases of every audience.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
-          "find": "if census { Reach::CensusClient } else { Reach::Audience }",
-          "replace": "Reach::CensusClient"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
-          "function": "reach",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w16_c03_footprint_marker_version": {
       "defect": "A marker whose version differs is told without it.",
       "mutate": [

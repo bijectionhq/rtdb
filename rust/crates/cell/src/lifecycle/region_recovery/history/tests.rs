@@ -17,7 +17,7 @@ use rtdb_dr_recovery::family_head::recovery::{
 use rtdb_keys::keyrings::LineageKey;
 use rtdb_recovery_proof::replaced::{DestroyedRegion, ReplacedRegion, ReplacedRegions, SignedDestroyedRegion};
 use rtdb_unit_store::birth_records::{RegionDestruction, region_destruction, replaced_regions};
-use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
+use rtdb_unit_store::birth_records::StorageKeys;
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore};
 use rtdb_storage_encoding::coord::{Cut, TimedCut};
 use sha2::{Digest as _, Sha256};
@@ -80,7 +80,7 @@ async fn image_of(
         deadlines: b"deadlines".to_vec().into(),
         open_erases: b"open erases".to_vec().into(),
         units: Vec::new(),
-        birth: ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: realm("source"), access, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+        birth: ImageBirth { realm: realm("source"), access, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) },
         founder: CERTIFIED_BOUND,
         replaced,
@@ -194,7 +194,7 @@ struct Fixture {
     node: Arc<StagedNode>,
     records: ControlRecords,
     units: Arc<UnitStore>,
-    families: KeyHomeLineageSecrets,
+    families: StorageKeys,
     root: Arc<CountingRoot>,
     /// What the keepers answer. The images of the family end at the time of the certified cut.
     clock: Arc<AtomicI64>,
@@ -217,7 +217,7 @@ async fn fixture() -> Fixture {
     let units = Arc::new(units.with_statement_roots(Arc::new(
         rtdb_cell_registers::records::ControlStatementCheck::new(records.clone(), Cell::new("partner")),
     )));
-    let families = rtdb_unit_store::birth_records::family_secrets(Arc::clone(&units), Arc::clone(units.keys().lineages()));
+    let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&units), Arc::clone(units.keys().lineages()));
     let root = Arc::new(CountingRoot { units: Arc::clone(&units), born: Mutex::new(BTreeSet::new()) });
     let clock = Arc::new(AtomicI64::new(0));
     let plane = ReplacementPlane::new(
@@ -541,7 +541,6 @@ async fn a_cell_pool_catalog_root_data_database_is_born_and_admitted_like_any_da
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
     fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
     let binding = fixture.records.binding(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().expect("admitted");
-    assert_eq!(binding.birth.custody, rtdb_history::disposal::Custody::Managed);
     assert_eq!(binding.birth.birth_access, None, "a Cell-pool database serves no tenant before or after recovery");
     assert!(matches!(binding.access, rtdb_history::attachment::access::AttachmentAccess::Closed));
     assert_eq!(fixture.records.read_route(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().unwrap().value.pool, Pool::new("partner"));

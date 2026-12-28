@@ -117,7 +117,6 @@ pub enum ImageAccess {
 /// Birth-gated rights (Erase and Export beyond an assignment root's ceiling) apply only where these facts extend them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImageBirth {
-    pub custody: rtdb_history::disposal::Custody,
     pub realm: CellName,
     pub access: ImageAccess,
     /// What the source's birth states. The replacement's birth repeats it.
@@ -143,7 +142,7 @@ impl ImageBirth {
             }
             other => other.clone(),
         };
-        Ok(Self { realm: to.clone(), custody: self.custody, access, statement: self.statement, audience_seed: self.audience_seed })
+        Ok(Self { realm: to.clone(), access, statement: self.statement, audience_seed: self.audience_seed })
     }
 
     /// What the birth of a replacement in the Cell `to` signs: the source's statement, and the digest of the source's
@@ -339,7 +338,7 @@ const SELECTOR_OIDC: u8 = 1;
 const SELECTOR_KEY: u8 = 2;
 
 fn write_birth(out: &mut Writer, birth: &ImageBirth) {
-    out.array(5).str(birth.realm.as_str()).bool(birth.custody == rtdb_history::disposal::Custody::Managed)
+    out.array(4).str(birth.realm.as_str())
         .bytes(&birth.statement.bytes()).bytes(&birth.audience_seed.bytes());
     match &birth.access {
         ImageAccess::Closed => { out.array(1).u8(ACCESS_CLOSED); }
@@ -371,13 +370,12 @@ fn write_selector(out: &mut Writer, selector: &PrincipalIdentity) {
 }
 
 fn read_birth(input: &mut Reader<'_>) -> Option<ImageBirth> {
-    array(input, 5)?;
+    array(input, 4)?;
     let realm = CellName::try_from(input.str()?.to_owned()).ok()?;
-    let custody = if input.bool()? { rtdb_history::disposal::Custody::Managed } else { rtdb_history::disposal::Custody::Standalone };
     let statement = BirthStatement::from_slice(input.bytes()?)?;
     let audience_seed = AudienceSeed::new(input.bytes()?.try_into().ok()?);
     let access = read_access(input)?;
-    Some(ImageBirth { realm, custody, access, statement, audience_seed })
+    Some(ImageBirth { realm, access, statement, audience_seed })
 }
 
 fn read_access(input: &mut Reader<'_>) -> Option<ImageAccess> {

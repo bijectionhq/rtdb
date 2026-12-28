@@ -149,7 +149,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues.rs"
+        "rust/crates/cell/src/maintenance/executor.rs"
       ],
       "require": {
         "successful live archive review retains the exact timer through later losses": "(?s)AfterErasePurpose::ReviewArchive \\{ turn \\} => \\{.*?self\\.work\\.resume_archive\\(issuer, after\\.position, turn\\)\\.await\\?.*?ArchiveVisit::Done => FireOutcome::Done,\\s*ArchiveVisit::Pending => FireOutcome::NotYet,\\s*ArchiveVisit::Reviewed => \\{.*?FireOutcome::Later \\{ at: now\\.saturating_add\\(ARCHIVE_REVIEW_MS\\) \\}"

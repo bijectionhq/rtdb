@@ -39,9 +39,9 @@ impl DatabaseWork {
 }
 
 #[derive(Debug)]
-struct DatabaseGrant(Arc<DatabaseWork>);
+struct AdminAuthority(Arc<DatabaseWork>);
 
-impl DatabaseAdminAuthority for DatabaseGrant {
+impl DatabaseAdminAuthority for AdminAuthority {
     fn authorize(&self, actor: &PrincipalIdentity, _: DatabaseAdminAction<'_>) -> Result<()> {
         self.0.admission.fetch_add(1, Ordering::Relaxed);
         if !matches!(actor, PrincipalIdentity::Local { realm, subject, .. } if realm.as_str() == "cell" && subject == OWNER) {
@@ -121,7 +121,7 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_da
         let routes = AdminRoutes {
             retention: None,
             lifecycle: Some(Arc::new(AdministeredDatabase { present, work: Arc::clone(&work) })),
-            authority: Some(Arc::new(DatabaseGrant(Arc::clone(&work)))),
+            authority: Some(Arc::new(AdminAuthority(Arc::clone(&work)))),
         };
         let AuthConfig::UserList { users, mut grants, rules } = auth_config() else { unreachable!() };
         grants.get_mut(OWNER).unwrap().insert(TENANT.into(), PolicyGrant::rights(RightSet::only(Right::Erase)));

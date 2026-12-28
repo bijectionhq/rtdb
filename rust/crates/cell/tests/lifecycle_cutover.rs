@@ -464,7 +464,7 @@ async fn a_named_fork_keeps_its_parents_tenant_access() {
     heads.insert_live(parent, 3, 12, 1);
 
     let name = DatabaseName::parse("orders-fork").unwrap();
-    acts.fork(parent, child, &name, 12, None, None).await.unwrap();
+    acts.fork(parent, child, &name, 12, None).await.unwrap();
     let source = records.binding(&cell, parent).await.unwrap().unwrap();
     let fork = records.binding(&cell, child).await.unwrap().unwrap();
     assert_eq!(fork.access, source.access);
@@ -694,7 +694,7 @@ struct RecordingPoolWork {
 }
 
 #[async_trait]
-impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
+impl rtdb_cell::maintenance::executor::PoolDueWork for RecordingPoolWork {
     async fn serve_woken(&self, db: Db) { self.ops.lock().push(format!("serve:{db}")); }
 
     async fn maintain(&self, db: Db, _work: &rtdb_cell::maintenance::due_runner::MaintenanceWork) -> Result<rtdb_cell::maintenance::due_runner::FireOutcome> {
@@ -745,10 +745,6 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
     }
     async fn import_window(&self, db: Db) -> Result<Option<rtdb_reclaim::ImportWindow>> {
         Ok(self.import_windows.lock().get(&db).copied())
-    }
-    async fn run_app_due(&self, db: Db, app: &rtdb_history::attachment::due::AppDue) -> Result<rtdb_cell::maintenance::due_runner::FireOutcome> {
-        self.ops.lock().push(format!("app:{db}:{}", app.at_micros));
-        Ok(rtdb_cell::maintenance::due_runner::FireOutcome::Done)
     }
     async fn after_erase_owed(&self, _issuer: Db, after: &rtdb_history::attachment::due::AfterErase) -> Result<bool> {
         Ok(!self.settled.lock().contains(after))
@@ -967,7 +963,7 @@ impl rtdb_cell::maintenance::due_runner::ShardOwnership for EveryShard {
 struct NoControlProcess;
 
 #[async_trait::async_trait]
-impl rtdb_cell::node_dues::RegisterDisposal for NoControlProcess {
+impl rtdb_cell::maintenance::executor::RegisterDisposal for NoControlProcess {
     async fn dispose(&self, claimed: &rtdb_cell::maintenance::due_queue::DueMarker) -> rtdb_value::error::Result<rtdb_cell::maintenance::due_runner::Disposal> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL_UNAVAILABLE,
             format!("No control process answers {} in this harness", claimed.key())))
@@ -979,7 +975,7 @@ type DueHarness = (
     Arc<FakeHeads>,
     Arc<LifecycleActs>,
     Arc<RecordingPoolWork>,
-    Arc<rtdb_cell::node_dues::NodeDueExecutor>,
+    Arc<rtdb_cell::maintenance::executor::NodeDueExecutor>,
     Arc<rtdb_cell::maintenance::due_runner::DueRunner>,
 );
 
@@ -1004,7 +1000,7 @@ fn due_harness_recording(
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let work = Arc::new(RecordingPoolWork::default());
-    let executor = Arc::new(rtdb_cell::node_dues::NodeDueExecutor::new(rtdb_cell::node_dues::NodeDueParts {
+    let executor = Arc::new(rtdb_cell::maintenance::executor::NodeDueExecutor::new(rtdb_cell::maintenance::executor::NodeDueParts {
         cell: Cell::new("c1"),
         pool: Pool::new("p1"),
         acts: acts.clone(),
@@ -1057,7 +1053,7 @@ async fn a_due_finishes_the_restore_that_hides_its_head() {
     assert!(executor.settle_restore(waited, now - 3_600_000).await.is_err());
     let told = incidents.take();
     let [unfinished] = told.as_slice() else { panic!("one incident: {told:?}") };
-    assert_eq!(unfinished.kind, rtdb_cell::node_dues::RESTORE_UNFINISHED_TOTAL);
+    assert_eq!(unfinished.kind, rtdb_cell::maintenance::executor::RESTORE_UNFINISHED_TOTAL);
     assert_eq!(unfinished.database, Some(waited.to_string()));
     assert!(unfinished.detail.contains(rtdb_cell_registers::errors::ACT_OUTCOME.name), "the last error is the cause: {}", unfinished.detail);
     heads.hidden_dbs.lock().insert(waited, true);

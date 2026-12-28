@@ -30,7 +30,6 @@ mod service_w50_step;
 #[path = "service_w45_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod service_w45_step;
-mod directory;
 use call_step::{Carried, Leaves, Listener, Needed, ReplyKind, Values, carried, enters_scoped, has, leaves, reads_parked};
 use index_step::{Asked, Named, Served, serve};
 use super::writer_step::{Entry, Needs, WriterVerb, enter, needs, read_needs, reopens};
@@ -134,7 +133,7 @@ pub enum DataRoutes {
 pub struct PoolData {
     /// Each request is routed by its `database` field, read locally and written on, or relayed to, the database's writer.
     pub ingress: Arc<dyn AdapterIngress>,
-    /// The batched directory reads: sealed changes, retained footprint, table storage totals.
+    /// Batched sealed changes.
     pub heads: Arc<NodeHeads>,
 }
 
@@ -1186,9 +1185,7 @@ impl RtdbService {
             .ok_or_else(|| invalid_request_status("Expected the system table matching these keys"))?;
         Ok(match keys {
             Keys::ErasureStatus(keys) => self.erase_status(request.map(|_| keys)).await?.map(Rows::ErasureStatus),
-            Keys::RetainedFootprint(keys) => self.retained_footprint(request.map(|_| keys)).await?.map(Rows::RetainedFootprint),
             Keys::RetainedFloor(keys) => self.retained_floor(request.map(|_| keys)).await?.map(Rows::RetainedFloor),
-            Keys::TableStorageTotals(keys) => self.table_storage_totals(request.map(|_| keys)).await?.map(Rows::TableStorageTotals),
         })
     }
 
@@ -1200,8 +1197,6 @@ impl RtdbService {
             Rows::Indexed(index) => LookupResult::Indexed(index.database_id.clone()),
             Rows::ErasureStatus(status) => LookupResult::ErasureStatus(status.database_id.clone()),
             Rows::RetainedFloor(floor) => LookupResult::RetainedFloor(floor.database_id.clone()),
-            Rows::RetainedFootprint(_) => LookupResult::RetainedFootprint,
-            Rows::TableStorageTotals(_) => LookupResult::TableStorageTotals,
         }
     }
 
@@ -1223,7 +1218,7 @@ impl RtdbService {
         if service_w45_step::operational(&result) {
             response.metadata_mut().insert(SYSTEM_RESULT, tonic::metadata::MetadataValue::from_static("operational"));
         }
-        let database_id = service_w45_step::database_id(result).unwrap_or_default();
+        let database_id = service_w45_step::database_id(result);
         Ok(response.map(|rows| {
             let lookup = proto::LookupRows { rows: Some(rows) };
             let reply = v1::QueryFrame { database_id, outcome: Some(v1::query_frame::Outcome::Lookup(lookup)) };
@@ -1914,14 +1909,6 @@ impl RtdbService {
         }
     }
 
-    // The shared heads route admits ReadFootprint against each exact target before opening its operational projection.
-    async fn retained_footprint(&self, request: Request<proto::RetainedFootprintRequest>) -> Result<Response<proto::RetainedFootprintReply>, Status> {
-        let request = self.unary_request(request, UnaryBudget::Uncharged)?;
-        self.released_directory(Verb::Query, request, |heads, body| async move {
-            verbs::retained_footprint(&heads, body).await
-        }).await
-    }
-
     async fn retained_floor(&self, request: Request<proto::RetainedFloorRequest>) -> Result<Response<proto::RetainedFloorReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
         self.released_directory(Verb::Query, request, |heads, body| async move {
@@ -1933,10 +1920,9 @@ impl RtdbService {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let _controls = self.admit_controls(&admitted, request.metadata(), false)?;
-        let caller = rtdb_grpc::caller::effective_capabilities(admitted.principal()).map_err(pre)?;
         let offered = advertised_capabilities(self.supports_owner_feeds());
-        let session = self.1.as_ref().map(|sql| sql.capabilities(caller.clone()));
-        let tables = Some(proto::Capabilities { caller: Some(caller), ..offered });
+        let session = self.1.as_ref().map(|sql| sql.capabilities());
+        let tables = Some(offered);
         Ok(Response::new(v1::Capabilities { session, tables }))
     }
 }
@@ -2352,19 +2338,17 @@ mod tests {
     }
 
     #[test]
-    fn lookup_rows_select_the_database_and_operational_marker_independently() {
+    fn lookup_rows_identify_their_database_and_mark_system_reads() {
         use proto::lookup_rows::Rows;
         let id = to_wire(rtdb_storage_encoding::coord::DatabaseId([7; 16]));
-        for (rows, marked, database) in [
-            (Rows::Indexed(proto::CertifiedIndex { database_id: id.clone(), ..Default::default() }), false, Some(&id)),
-            (Rows::ErasureStatus(proto::EraseStatusReply { database_id: id.clone(), ..Default::default() }), true, Some(&id)),
-            (Rows::RetainedFloor(proto::RetainedFloorReply { database_id: id.clone(), ..Default::default() }), true, Some(&id)),
-            (Rows::RetainedFootprint(Default::default()), true, None),
-            (Rows::TableStorageTotals(Default::default()), true, None),
+        for (rows, marked) in [
+            (Rows::Indexed(proto::CertifiedIndex { database_id: id.clone(), ..Default::default() }), false),
+            (Rows::ErasureStatus(proto::EraseStatusReply { database_id: id.clone(), ..Default::default() }), true),
+            (Rows::RetainedFloor(proto::RetainedFloorReply { database_id: id.clone(), ..Default::default() }), true),
         ] {
             let result = RtdbService::lookup_result(&rows);
             assert_eq!(service_w45_step::operational(&result), marked);
-            assert_eq!(service_w45_step::database_id(result).as_ref(), database);
+            assert_eq!(service_w45_step::database_id(result), id);
         }
     }
 
@@ -2584,7 +2568,7 @@ mod tests {
         let db_uuid = Uuid::from_bytes(db_id.0);
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.census_fence_reader = Some(rtdb_cell::databases::census_fence_reader(registers.control_records()));
+            ports.restore_time_fence_reader = Some(rtdb_cell::databases::restore_time_fence_reader(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
         let placed = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
@@ -2902,7 +2886,7 @@ mod tests {
         let db_uuid = Uuid::from_bytes(db_id.0);
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.census_fence_reader = Some(rtdb_cell::databases::census_fence_reader(registers.control_records()));
+            ports.restore_time_fence_reader = Some(rtdb_cell::databases::restore_time_fence_reader(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
         let placed = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
@@ -3171,7 +3155,7 @@ mod tests {
         let db_uuid = Uuid::from_bytes(db_id.0);
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.census_fence_reader = Some(rtdb_cell::databases::census_fence_reader(registers.control_records()));
+            ports.restore_time_fence_reader = Some(rtdb_cell::databases::restore_time_fence_reader(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
         let pool = seat.handle().files().engine_files().clone();

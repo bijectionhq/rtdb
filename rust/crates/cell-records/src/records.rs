@@ -41,7 +41,7 @@ impl ControlFamily {
         Self::Receipt,
         Self::ReceiptWatermark,
         Self::ReceiptSweep,
-        Self::CensusFence,
+        Self::RestoreTimeFence,
         Self::ParkedSeal,
         Self::NameIndex,
         Self::Quarantine,

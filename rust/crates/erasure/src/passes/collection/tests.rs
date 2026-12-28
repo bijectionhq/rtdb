@@ -253,7 +253,7 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
     let units = units.with_statement_roots(Arc::new(SignsAsOne));
     let store = Arc::new(units.clone());
     let unit_store: Arc<UnitStore> = Arc::new(units.clone());
-    let families = rtdb_unit_store::birth_records::family_secrets(Arc::clone(&unit_store), Arc::clone(keyrings.lineages()));
+    let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&unit_store), Arc::clone(keyrings.lineages()));
     let wall = Arc::new(AtomicI64::new(10));
     let options = crate::ErasureOptions {
         cache_bytes: 1 << 20,
@@ -2529,7 +2529,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
     let wall = Arc::new(AtomicI64::new(10));
     let store = Arc::new(units.clone());
     assert!(store_slot.set(Arc::clone(&store)).is_ok());
-    let families = rtdb_unit_store::birth_records::family_secrets(Arc::clone(&store), Arc::clone(keyrings.lineages()));
+    let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
     let options = crate::ErasureOptions {
         cache_bytes: 1 << 20,
         memory: rtdb_budget::memory::MemoryBudget::new(64 << 20),

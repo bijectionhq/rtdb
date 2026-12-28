@@ -1747,7 +1747,7 @@ async fn the_census_of_a_table_equals_a_recount_after_a_restore_and_after_an_era
 
 /// The register's fence is read once, when a writer opens, and holds for every batch of that writer.
 #[tokio::test]
-async fn a_writer_reads_the_census_fence_when_it_opens_and_never_again() {
+async fn a_writer_reads_the_restore_time_fence_when_it_opens_and_never_again() {
     use std::sync::atomic::{AtomicI64, AtomicUsize};
     use rtdb_store::register::{Cell as DirectoryCell, Db};
 
@@ -1755,7 +1755,7 @@ async fn a_writer_reads_the_census_fence_when_it_opens_and_never_again() {
     struct Fence { at: AtomicI64, reads: AtomicUsize }
 
     #[async_trait::async_trait]
-    impl crate::CensusFenceReader for Fence {
+    impl crate::RestoreTimeFenceReader for Fence {
         async fn read(&self, cell: &DirectoryCell, db: Db) -> Result<Option<i64>> {
             assert_eq!((cell.as_str(), db), ("cell", Db(DATABASE)));
             self.reads.fetch_add(1, Ordering::SeqCst);
@@ -1765,7 +1765,7 @@ async fn a_writer_reads_the_census_fence_when_it_opens_and_never_again() {
 
     let cell = Cell::new();
     let fence = Arc::new(Fence::default());
-    let shared_logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.census_fence_reader = Some(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>)));
+    let shared_logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.restore_time_fence_reader = Some(Arc::clone(&fence) as Arc<dyn crate::RestoreTimeFenceReader>)));
     shared_logs.create(DATABASE).await.unwrap();
     shared_logs.set_time(10_000);
     fence.at.store(75_000, Ordering::SeqCst);
@@ -1778,20 +1778,20 @@ async fn a_writer_reads_the_census_fence_when_it_opens_and_never_again() {
 }
 
 #[tokio::test]
-async fn no_writer_opens_over_a_census_fence_that_it_cannot_read() {
+async fn no_writer_opens_over_a_restore_time_fence_that_it_cannot_read() {
     use rtdb_store::register::{Cell as DirectoryCell, Db};
 
     struct Unavailable;
 
     #[async_trait::async_trait]
-    impl crate::CensusFenceReader for Unavailable {
+    impl crate::RestoreTimeFenceReader for Unavailable {
         async fn read(&self, _: &DirectoryCell, _: Db) -> Result<Option<i64>> {
             Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "The register does not answer"))
         }
     }
 
     let cell = Cell::new();
-    let shared_logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.census_fence_reader = Some(Arc::new(Unavailable))));
+    let shared_logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.restore_time_fence_reader = Some(Arc::new(Unavailable))));
     shared_logs.create(DATABASE).await.unwrap();
     let refused = shared_logs.writer(DATABASE, 1).await.err().expect("the fence is unknown");
     assert_eq!(refused.code, rtdb_value::errors::FOLLOWER_UNAVAILABLE);

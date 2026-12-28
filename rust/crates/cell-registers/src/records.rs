@@ -322,10 +322,10 @@ impl NameRecord {
     }
 }
 
-/// Monotone keeper-witnessed census read fence per database (`ControlFamily::CensusFence`).
+/// Monotone keeper-witnessed restore time fence per database (`ControlFamily::RestoreTimeFence`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CensusFenceRecord {
+pub struct RestoreTimeFenceRecord {
     pub as_of_micros: i64,
 }
 
@@ -333,8 +333,6 @@ pub struct CensusFenceRecord {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NamedRecord {
-    /// Fixed by Control at creation. Missing custody is never treated as standalone.
-    pub custody: rtdb_history::disposal::Custody,
     pub ordering: DatabaseOrdering,
     pub name: Option<String>,
     pub feed_key: Vec<u8>,
@@ -375,7 +373,6 @@ impl NamedRecord {
 
     pub fn at_birth(name: Option<String>, statement: Option<BirthStatement>) -> Self {
         Self {
-            custody: rtdb_history::disposal::Custody::Standalone,
             ordering: DatabaseOrdering::Shared,
             name,
             feed_key: Vec::new(),
@@ -852,7 +849,7 @@ impl ControlRecords {
     pub fn receipts(&self) -> RemovableRegister<ReceiptRecord> { self.store.removable(removable_family!(ControlFamily::Receipt.declaration())) }
     pub fn receipt_watermarks(&self) -> Register<i64> { self.store.family(ControlFamily::ReceiptWatermark.declaration()) }
     fn pool_domains(&self) -> Register<PoolDomainRecord> { self.store.family(PoolDomainRecord::FAMILY) }
-    pub fn census_fences(&self) -> RemovableRegister<CensusFenceRecord> { self.store.removable(removable_family!(ControlFamily::CensusFence.declaration())) }
+    pub fn restore_time_fences(&self) -> RemovableRegister<RestoreTimeFenceRecord> { self.store.removable(removable_family!(ControlFamily::RestoreTimeFence.declaration())) }
     pub fn parked_seals(&self) -> RemovableRegister<ParkedSeal> { self.store.removable(removable_family!(ControlFamily::ParkedSeal.declaration())) }
     pub fn name_indexes(&self) -> RemovableRegister<()> { self.store.removable(removable_family!(ControlFamily::NameIndex.declaration())) }
     pub fn parked_seal_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
@@ -904,10 +901,10 @@ impl ControlRecords {
         Ok(databases)
     }
 
-    /// A pre-birth fence or an absent record supplies no exemption.
-    pub async fn custody(&self, cell: &Cell, db: Db) -> Result<rtdb_history::disposal::Custody> {
+    /// An order requires a published birth, even for an unnamed database.
+    pub async fn require_birth(&self, cell: &Cell, db: Db) -> Result<()> {
         self.named(cell, db).await?.filter(|named| named.value.statement.is_some())
-            .map(|named| named.value.custody).ok_or_else(|| unrecorded_birth(db))
+            .map(|_| ()).ok_or_else(|| unrecorded_birth(db))
     }
 
     /// What `db`'s signed birth binds ([`DatabaseBinding::terms`]) and its seed. A birth derived from `db` may repeat the terms.
@@ -1080,30 +1077,30 @@ impl ControlRecords {
         Ok(self.names().delete_tagged(observed.tag.at(&key)?).await?.is_absent())
     }
 
-    pub fn census_fence_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
+    pub fn restore_time_fence_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
         let id = db.to_string();
-        ControlFamily::CensusFence.key(cell.as_str(), &[&id])
+        ControlFamily::RestoreTimeFence.key(cell.as_str(), &[&id])
     }
 
-    pub async fn read_census_fence(&self, cell: &Cell, db: Db) -> Result<Option<i64>> {
-        let key = self.census_fence_key(cell, db)?;
-        Ok(self.census_fences().read(&key).await?.map(|tagged| tagged.value.as_of_micros))
+    pub async fn read_restore_time_fence(&self, cell: &Cell, db: Db) -> Result<Option<i64>> {
+        let key = self.restore_time_fence_key(cell, db)?;
+        Ok(self.restore_time_fences().read(&key).await?.map(|tagged| tagged.value.as_of_micros))
     }
 
-    pub async fn forget_census_fence(&self, cell: &Cell, db: Db) -> Result<()> {
-        let key = self.census_fence_key(cell, db)?;
-        self.census_fences().delete(&key).await
+    pub async fn forget_restore_time_fence(&self, cell: &Cell, db: Db) -> Result<()> {
+        let key = self.restore_time_fence_key(cell, db)?;
+        self.restore_time_fences().delete(&key).await
     }
 
-    /// Advances `db`'s census read fence to at least `at` by bounded monotone CAS and returns the resulting fence.
+    /// Advances `db`'s restore time fence to at least `at` by bounded monotone CAS and returns the resulting fence.
     ///
     /// Only a parked head needs it: nothing in its log carries the keeper time that its census promised, and keepers that lost
     /// their media can witness an earlier one to the next writer, which reads the fence once, after the head names it. A restore
     /// time that is read from a parked head raises it as well.
-    pub async fn advance_census_fence(&self, cell: &Cell, db: Db, at: i64) -> Result<i64> {
-        let key = self.census_fence_key(cell, db)?;
-        let raised = self.census_fences().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
-            raise_step::raising(held.map(|held| &held.as_of_micros), at).map(|as_of_micros| CensusFenceRecord { as_of_micros })
+    pub async fn advance_restore_time_fence(&self, cell: &Cell, db: Db, at: i64) -> Result<i64> {
+        let key = self.restore_time_fence_key(cell, db)?;
+        let raised = self.restore_time_fences().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            raise_step::raising(held.map(|held| &held.as_of_micros), at).map(|as_of_micros| RestoreTimeFenceRecord { as_of_micros })
         }).await?;
         match raised.into_update(&key)? {
             UpdateOutcome::Applied(tagged) => Ok(tagged.value.as_of_micros),

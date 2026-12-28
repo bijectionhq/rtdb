@@ -1041,7 +1041,7 @@ async fn a_quarantined_parent_is_not_forked() {
 
     let child = Db(uuid::Uuid::from_u128(77));
     for cut in [0, 1] {
-        let refused = x.acts.fork(parent, child, &DatabaseName::parse("copy").unwrap(), cut, None, None)
+        let refused = x.acts.fork(parent, child, &DatabaseName::parse("copy").unwrap(), cut, None)
             .await.unwrap_err();
         assert_eq!(refused.code, rtdb_writer::errors::WRITER_QUARANTINED);
     }
@@ -1099,7 +1099,6 @@ async fn a_redirect_uses_the_writer_without_modifying_the_membership_rank() {
 }
 
 // -------------------------------------------------------------------------------------------------
-// Gate 6 uses a scoped keeper head in head_access::table_storage_totals::tests.
 
 #[tokio::test]
 async fn before_seal_hook_runs_once_per_seal() {

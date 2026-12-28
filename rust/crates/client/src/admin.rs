@@ -18,7 +18,7 @@ use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use rtdb_wire::{admin::v1 as proto, grpc::database::target_database};
 use tonic::{Request, Response, Status, metadata::AsciiMetadataValue};
 
-use crate::{TrustBundle, DatabaseSession, EffectiveCapabilities, EvidenceVerifier, answers::{self, invalid}, connections::{AdminCalls, Connections}};
+use crate::{TrustBundle, DatabaseSession, EvidenceVerifier, answers::{self, invalid}, connections::{AdminCalls, Connections}};
 
 /// The account under which the orders are given.
 ///
@@ -229,17 +229,6 @@ pub struct AdminClient {
 
 impl AdminClient {
     pub fn new(connections: Arc<Connections>, config: AdminConfig) -> Self { Self { connections, config } }
-
-    /// What the account may do on the databases of the cell, by their names. Ask before the first order, and give none if it is too
-    /// little. The grant to administer databases is another one, and only an order tells whether the account has it.
-    ///
-    /// This call needs no existing database. After an error ask again.
-    pub async fn caller(&self) -> Result<EffectiveCapabilities, Anomaly> {
-        let request = self.signed(Request::new(rtdb_adapter_api::v1::CapabilitiesRequest {}));
-        let mut client = self.connections.call(self.connections.turn());
-        let told = self.in_time(client.capabilities(request)).await?;
-        EffectiveCapabilities::told(told.caller)
-    }
 
     pub async fn database_status(&self, database: DatabaseId) -> Result<DatabaseHead, Anomaly> {
         let session = DatabaseSession::new(database);

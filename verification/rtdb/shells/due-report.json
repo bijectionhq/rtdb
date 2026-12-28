@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues.rs"
+        "rust/crates/cell/src/maintenance/executor.rs"
       ],
       "require": {
         "a pass that a damaged relative stops arms the collection of that relative": "let damaged = matches!\\(&done, Err\\(error\\) if error\\.code == rtdb_erasure::errors::ROOT_DAMAGED\\);\\s*if damaged && let Err\\(error\\) = self\\.arm_damaged\\(asker, db\\)\\.await \\{[\\s\\S]*?async fn arm_damaged[\\s\\S]*?damaged_members\\(&self\\.databases\\.opener\\(\\)\\.domain_floor\\(\\), db\\.0\\)\\.await\\?[\\s\\S]*?arm_member_drops\\(&self\\.registers, &self\\.cell, &self\\.pool, Db\\(member\\), asker, &\\[DueKind::Collect\\]\\)\\.await\\?;[\\s\\S]*?run_erasures\\([^\\n]*\\n\\s*self\\.arming_damaged\\(db, db, erased\\)\\.await[\\s\\S]*?let reviewed = review\\(\\)\\.await;\\s*let \\(frames, images, regions\\) = self\\.arming_damaged\\(issuer, member, reviewed\\)\\.await\\?;",

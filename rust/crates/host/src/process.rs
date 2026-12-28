@@ -27,7 +27,7 @@ use rtdb_cell_custody::logkeeper_logs::LogkeeperLogs;
 use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
 use crate::{HostedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
 use rtdb_read_tiers::DiskCache;
-use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
+use rtdb_unit_store::birth_records::StorageKeys;
 use rtdb_unit_store::plaintext_cache::{PlaintextCacheConfig, PlaintextTier, SpillConfig};
 use rtdb_erasure::{ByReachability, CollectionParts, DomainCollection};
 use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
@@ -108,7 +108,7 @@ pub struct NodeDomain {
     pub jobs: Arc<DomainJobs>,
     /// The domain's units and its fork families' key home, which the designated recovery node bears replacements in.
     pub units: Arc<UnitStore>,
-    pub families: KeyHomeLineageSecrets,
+    pub families: StorageKeys,
     /// Cold-tier Parquet promotion policy resolved from `domainStorage.coldTier`.
     pub cold_tier_policy: Option<rtdb_maintenance::ColdTierPolicy>,
 }
@@ -350,7 +350,7 @@ struct OpenedDomain {
     units: UnitStore,
     registers: rtdb_store::register::RegisterStore,
     settings: DatabaseSettings,
-    families: KeyHomeLineageSecrets,
+    families: StorageKeys,
 }
 
 #[expect(clippy::too_many_arguments, reason = "the domain's media, caches and incidents are each the caller's")]
@@ -391,7 +391,7 @@ fn open_domain(
         None => units,
     };
     let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
-    let families = rtdb_unit_store::birth_records::family_secrets(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
+    let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(families.clone());
     let settings = DatabaseSettings {
         erase_ledger_bytes: settings.erase_ledger_bytes(memory.limit_bytes())?,
@@ -991,7 +991,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     opener.buffers().object_store().clone(), opener.domain_name().into(),
                 );
                 #[cfg(feature = "servers")]
-                let footprint_inventory = rtdb_cell::head_access::FootprintInventory::new(opener.clone());
+                let database_opener = opener.clone();
                 #[cfg(feature = "servers")]
                 let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
                 // The node's one cut-view opener: retained-history reads, family member reads and every other one-off read
@@ -1014,9 +1014,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                         )),
                         seal_history: Some(seal_history),
                         sealed_changes_reader: Some(reader),
-                        footprint_inventory: Some(footprint_inventory),
+                        database_opener: Some(database_opener),
                         incidents: Some(incidents),
-                        census_client_roots: configuration.census_client_roots.clone(),
                     });
                     configuration.adapter_heads = Some(Arc::clone(&heads));
                     configuration.cell_trust = Some(crate::config::CellTrust { realm, roots: heads.clone() });
@@ -1425,7 +1424,7 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
         database: &str,
         principal: &rtdb_auth::Principal,
         cancellation: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_session::StatelessDatabaseGrant> {
+    ) -> Result<rtdb_session::AnalyticalReadPermit> {
         if cancellation.is_cancelled() {
             return Err(Anomaly::from_code(
                 rtdb_database::errors::OPERATION_CANCELLED,
@@ -1472,7 +1471,7 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
             principal.configured_read(database).map_err(|_| rtdb_session::catalog_not_admitted())?;
             scope
         };
-        Ok(rtdb_session::StatelessDatabaseGrant {
+        Ok(rtdb_session::AnalyticalReadPermit {
             database_id: db_id,
             reader_scope,
         })
@@ -1664,7 +1663,6 @@ async fn stateless_analytical_node(
                     )),
                     seal_history: Some(seal_history),
                     incidents: Some(incidents),
-                    census_client_roots: configuration.census_client_roots.clone(),
                     ..Default::default()
                 });
                 configuration.adapter_heads = Some(Arc::clone(&heads));

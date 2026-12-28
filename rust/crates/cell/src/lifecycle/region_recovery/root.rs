@@ -318,7 +318,7 @@ pub(in crate::lifecycle) mod tests {
             root_publish: exported.base.root_publish.clone(),
             units: exported.base.units.clone(),
             open_erases: open.map_or_else(|| exported.open_erases.clone(), Into::into),
-            birth: ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: CellName::try_from("source".to_owned()).unwrap(), access: ImageAccess::Open,
+            birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), access: ImageAccess::Open,
                 statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) },
             founder: FounderBound::Declared(0),

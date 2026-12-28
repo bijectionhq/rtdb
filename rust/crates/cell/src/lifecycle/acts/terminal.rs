@@ -606,7 +606,7 @@ impl LifecycleActs {
         let named = NamedRecord {
             succeeds: Some(db),
             succeeds_at: Some(over),
-            ordering: origin.ordering, custody: origin.custody,
+            ordering: origin.ordering,
             birth_access: Some(self.inherited_tenant_access(db).await?),
             audience_seed: Some(seed),
             ..NamedRecord::new(successor_name.as_str(), terms.statement)

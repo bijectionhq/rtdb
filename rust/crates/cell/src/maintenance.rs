@@ -15,6 +15,7 @@ pub mod due;
 pub mod due_kind;
 pub mod due_queue;
 pub mod due_runner;
+pub mod executor;
 pub mod due_store;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

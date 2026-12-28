@@ -3991,7 +3991,7 @@ class WriterShellTests(ShellCase):
         leave = "self.database.leave_settled_rows(cold).await?;\n            "
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", catch_up,
-            ("", "self.database.start_writer(writer_epoch, serving, census_fence, first, birth_at).await?;\n        " + catch_up),
+            ("", "self.database.start_writer(writer_epoch, serving, restore_time_fence, first, birth_at).await?;\n        " + catch_up),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
@@ -4189,15 +4189,6 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(
                 "suspension", "Peer feed reads bind the writer epoch without waking a database", dispatch,
                 (dispatch.replace("body.writer_epoch", "None"),))
-        # A data directory read that checked a writer scope first would refuse a suspended database's evidence.
-        scope = "self.unbound(&admitted, body.writer_epoch).bound_scope().await.map_err(pre)?;\n        "
-        for verb, law in (
-            ("RetainedFootprint", "data directory reads go directly to their evidence route"),
-            ("TableStorageTotals", "the table totals open evidence independently of the serving epoch"),
-        ):
-            dispatch = f"self.released_directory(Verb::{verb}, request,"
-            self.check_rejected_replacements(
-                "suspension", law, dispatch, (scope + dispatch, dispatch.replace("request,", "request, body.writer_epoch,")))
         self.check_rejected_replacements(
             "suspension", "the directory executor opens the evidence route directly",
             "let heads = self.heads(&admitted, epoch)?;",
@@ -4205,12 +4196,12 @@ class WriterShellTests(ShellCase):
         self.check_rejected_replacements(
             "suspension", "data directory reads go directly to their evidence route",
             ("let _controls = self.admit_controls(&admitted, request.metadata(), false)?;\n"
-             "        let caller = "),
+             "        let offered = "),
             (("let _controls = self.admit_controls(&admitted, request.metadata(), false)?;\n"
               "        self.heads(&Admitted::of(&request)?, None)?;\n"
-              "        let caller = "),
+              "        let offered = "),
              ("let _controls = self.admit_controls(&admitted, request.metadata(), false)?;\n"
-              "        let caller = Default::default(); let _ = "),),
+              "        let offered = Default::default(); let _ = "),),
         )
         manifest = RULES / "suspension.json"
         forbid_check = next(

@@ -10,7 +10,7 @@ use std::pin::Pin;
 
 
 use rtdb_history::attachment::{
-    due::{AfterErase, AppDue, DuePurpose, DueSet, HoldFenceClose, ReportPosition, ScopeJobDue},
+    due::{AfterErase, DuePurpose, DueSet, HoldFenceClose, ReportPosition, ScopeJobDue},
 };
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -44,8 +44,6 @@ pub struct DeriveInput {
     pub earliest_receipt_reclamation_micros: Option<i64>,
     /// Whether a serving database has yet to name the rows hidden by a family erase.
     pub has_unfinished_erase: bool,
-    /// Optional single application due entry.
-    pub app_due: Option<AppDue>,
     /// Optional disposal instant for `Ended(Dropped)`.
     pub dispose_at_micros: Option<i64>,
 }
@@ -73,7 +71,6 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
     }
     items.extend(input.earliest_receipt_reclamation_micros.map(|at_micros| DuePurpose::ReceiptReclamation { at_micros }));
     items.extend(derive_step::owed(input.has_unfinished_erase, DuePurpose::FinishErase));
-    items.extend(input.app_due.clone().map(DuePurpose::App));
     DueSet::from_iter(items)
 }
 
@@ -227,7 +224,7 @@ mod tests {
     fn failure_between_due_cover_and_park_preserves_both_surviving_writer_and_park_hedge() {
         let expiry = DueSet::from_iter([DuePurpose::RowExpiry { at_micros: 10 }]);
         let erase = DueSet::from_iter([DuePurpose::Erase { due_at_micros: Some(20) }]);
-        let app = DueSet::from_iter([DuePurpose::App(AppDue { at_micros: 500, opaque: vec![1] })]);
+        let pin = DueSet::from_iter([DuePurpose::PinExpiry { at_micros: 500 }]);
 
         // Initial pre-seal cover stored when no earlier report existed.
         let ReportApplied::Updated { position, set, superseded } =
@@ -250,7 +247,7 @@ mod tests {
 
         // H2 (landed park, lost exact report): a later delayed report from epoch 1 also joins without dropping RowExpiry.
         let ReportApplied::Updated { position: pos_after_h2, set: set_after_h2, superseded } =
-            DueSet::apply_report(Some((pos_after_h1, &set_after_h1)), ReportPosition::sealed(1, Lsn(6)), app.clone())
+            DueSet::apply_report(Some((pos_after_h1, &set_after_h1)), ReportPosition::sealed(1, Lsn(6)), pin.clone())
         else {
             panic!("subsequent lower-tenure report joins without dropping cover hedge");
         };
@@ -258,7 +255,7 @@ mod tests {
         assert!(superseded.is_empty());
         assert!(set_after_h2.by_key().contains_key(&DueKey::RowExpiry));
         assert!(set_after_h2.by_key().contains_key(&DueKey::Erase));
-        assert!(set_after_h2.by_key().contains_key(&DueKey::App));
+        assert!(set_after_h2.by_key().contains_key(&DueKey::PinExpiry));
 
         // Confirmed successor seal at version 2 replaces the cover cleanly and supersedes old keys.
         let ReportApplied::Updated { position: confirmed_pos, set: confirmed_set, superseded } =
@@ -269,7 +266,7 @@ mod tests {
         assert_eq!(confirmed_pos, ReportPosition::sealed(2, Lsn(5)));
         assert_eq!(confirmed_set, expiry);
         assert!(superseded.contains(&DueKey::Erase));
-        assert!(superseded.contains(&DueKey::App));
+        assert!(superseded.contains(&DueKey::PinExpiry));
 
         // Once a confirmed Sealed report exists at version 2, any stale epoch-1 report is strictly ignored.
         assert_eq!(
@@ -284,7 +281,6 @@ mod tests {
             has_open_erase: true,
             erase_due_micros: Some(100),
             row_expiry_micros: Some(33),
-            app_due: Some(AppDue { at_micros: 99, opaque: vec![5] }),
             dispose_at_micros: Some(1_000),
             ..DeriveInput::default()
         };
@@ -296,7 +292,6 @@ mod tests {
 
         let dropped = derive(&input, Disposition::Ended(EndDisposition::Dropped)).by_key();
         assert!(dropped.contains_key(&DueKey::Dispose));
-        assert!(!dropped.contains_key(&DueKey::App));
 
         assert!(derive(&input, Disposition::Ended(EndDisposition::Moved)).is_empty());
     }

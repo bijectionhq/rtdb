@@ -250,12 +250,8 @@ fn database_administration_grants_require_explicit_principals() {
 }
 
 #[test]
-fn no_root_is_a_census_client_unless_the_configuration_names_it() {
-    assert!(decode("").unwrap().census_client_roots.is_empty());
-    let named = decode("censusClientRoots: [metering]").unwrap().census_client_roots;
-    assert_eq!(named.iter().map(|root| root.as_str()).collect::<Vec<_>>(), ["metering"]);
-    assert!(decode("censusClientRoots: metering").is_err());
-    assert!(decode("censusClientRoots: ['two words']").is_err());
+fn unknown_metering_configuration_is_rejected() {
+    assert!(decode("censusClientRoots: [metering]").is_err());
 }
 
 const DOMAIN_STORAGE: &str = "domainStorage:

@@ -14,8 +14,6 @@ pub mod compartment;
 #[cfg(test)]
 mod contract;
 pub mod database_keys;
-pub mod due_signing;
-pub mod family_secrets;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faulty;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -31,7 +29,7 @@ pub mod keystore;
 pub mod lineage;
 pub mod memory;
 pub mod names;
-mod pool_keys;
+pub mod pool_keys;
 pub use pool_keys::PoolKeyPurpose;
 pub mod pool_lineage;
 pub mod service;

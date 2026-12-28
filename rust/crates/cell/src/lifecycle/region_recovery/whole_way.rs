@@ -339,7 +339,7 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
     let roots = ImportedRoots::new(
         Cell::new(PARTNER_CELL), Databases::of(&partner), partner.logs().observer_pool(), DueStore::in_memory(), "node-1".into(),
     );
-    let families = rtdb_unit_store::birth_records::family_secrets(partner.store().clone(), partner.storage().units().keys().lineages().clone());
+    let families = rtdb_unit_store::birth_records::StorageKeys::new(partner.store().clone(), partner.storage().units().keys().lineages().clone());
     let node = PartnerRecovery::new(PartnerRecoveryPorts {
         active, cell: name.clone(), region: RECOVERY.into(), clock: Arc::new(KeeperAt(clock.clone())),
         view: partner_witness.clone(), source: Arc::new(surviving),

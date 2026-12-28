@@ -1,20 +1,12 @@
-//! Laws of the audience, restore chain, hosted settings and control readiness decisions.
+//! Laws of restore chain, hosted settings and control readiness decisions.
 
-use crate::{audience_step, control_step, floors_step, hosted_step};
-use audience_step::Reader;
+use crate::{control_step, floors_step, hosted_step};
 use control_step::{Presence, Readiness};
 use floors_step::PageEnd;
 use hosted_step::{Check, Rule, Shape};
 use vstd::prelude::*;
 
 verus! {
-
-/// Only the word of the audience ever refuses a read.
-proof fn a_refused_reader_is_a_member(reader: Reader)
-    requires !audience_step::admitted(reader),
-    ensures reader == Reader::Member(false),
-{
-}
 
 /// No entry of the table lets a value through unchecked, except one plain value under a scalar entry.
 proof fn an_accepted_setting_is_empty_or_scalar<M, S, T, F, I, G>(value: Shape<M, S, T>, rule: Rule<F, I, G>)

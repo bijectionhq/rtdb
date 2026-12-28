@@ -420,8 +420,8 @@ impl rtdb_adapter_api::rpc::Statements for NativeService {
         Box::pin(self.tx_status(request))
     }
 
-    fn capabilities(&self, caller: rtdb_wire::session::v1::EffectiveCapabilities) -> Capabilities {
-        native_capabilities(caller)
+    fn capabilities(&self) -> Capabilities {
+        native_capabilities()
     }
 }
 
@@ -450,7 +450,7 @@ mod tests {
 
     #[test]
     fn capabilities_advertise_the_limits_the_service_enforces() {
-        let limits = native_capabilities(Default::default()).limits.expect("limits");
+        let limits = native_capabilities().limits.expect("limits");
         assert_eq!(limits.max_page_rows, rtdb_storage_encoding::MAX_ANSWER_ROWS);
         assert_eq!(limits.max_change_groups, MAX_CHANGE_GROUPS);
         assert_eq!(limits.max_wait_millis, MAX_WAIT.as_millis() as u64);

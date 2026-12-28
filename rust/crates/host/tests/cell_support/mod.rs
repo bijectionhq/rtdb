@@ -925,7 +925,7 @@ impl Cell {
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
         let store: Arc<UnitStore> = Arc::new(units.clone());
-        let lineage_secrets = Arc::new(rtdb_unit_store::birth_records::family_secrets(Arc::clone(&store), Arc::clone(keyrings.lineages())));
+        let lineage_secrets = Arc::new(rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
         let effects = rtdb_effects::system::effects();
         let settings = DatabaseSettings {
             staging_stock_bytes: 64 << 20,
@@ -1469,7 +1469,7 @@ impl Node {
         };
         let child = Db(uuid::Uuid::new_v4());
         let name = DatabaseName::parse(child_name)?;
-        match self.acts().fork(parent, child, &name, cut, None, None).await? {
+        match self.acts().fork(parent, child, &name, cut, None).await? {
             LifecycleOutcome::Forked { child, birth_bytes, .. } => Ok((child, birth_bytes)),
             other => Err(Anomaly::from_code(FORK, format!("fork answered {other:?}"))),
         }
@@ -1542,7 +1542,6 @@ impl Node {
                     stated_by: "operator.e2e.alice".into(),
                     stated_at_millis: 1_000,
                 },
-                None,
             )
             .await
     }

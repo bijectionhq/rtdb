@@ -36,7 +36,7 @@ use rtdb_log::database_scope::PoolLog;
 use rtdb_unit_store::birth_records::{
     RegionDestruction, family_root, lineage_of, record_region_destruction, replaced_regions,
 };
-use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
+use rtdb_unit_store::birth_records::StorageKeys;
 use rtdb_reclaim::ImportWindow;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
@@ -123,7 +123,6 @@ pub struct PartnerBirthRequest {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartnerBirth {
-    pub custody: rtdb_history::disposal::Custody,
     pub source: Uuid,
     pub replacement: Uuid,
     /// The source's logical version and system time at the certified cut.
@@ -213,7 +212,7 @@ fn check_replacement(birth: &ReplacementBirth<'_>) -> Result<()> {
 pub struct ReplacementPlane {
     cell: CellName,
     units: Arc<UnitStore>,
-    families: KeyHomeLineageSecrets,
+    families: StorageKeys,
     root: Arc<dyn ReplacementRoot>,
     clock: Arc<dyn KeeperClock>,
 }
@@ -221,7 +220,7 @@ pub struct ReplacementPlane {
 impl ReplacementPlane {
     /// `clock` is the keepers' clock that ends the imports of a family ([`Self::require_images`]).
     pub fn new(
-        cell: CellName, units: Arc<UnitStore>, families: KeyHomeLineageSecrets, root: Arc<dyn ReplacementRoot>,
+        cell: CellName, units: Arc<UnitStore>, families: StorageKeys, root: Arc<dyn ReplacementRoot>,
         clock: Arc<dyn KeeperClock>,
     ) -> Self {
         Self { cell, units, families, root, clock }
@@ -256,7 +255,6 @@ impl ReplacementPlane {
             binding: bound,
             database_certificate_digest: binding.certificate_digest,
             access,
-            custody: image.birth().custody,
             statement: image.birth().statement,
             audience_seed: image.birth().audience_seed,
             founder: lineage.founder(),

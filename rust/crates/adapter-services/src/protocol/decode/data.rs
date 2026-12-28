@@ -1,6 +1,6 @@
 //! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.v1.tables` requests (I09-54).
 
-use std::{collections::BTreeSet, num::NonZeroU64, sync::{Arc, LazyLock}, time::Duration};
+use std::{sync::{Arc, LazyLock}, time::Duration};
 
 use bytes::{Buf, Bytes};
 use super::data_step::{self, AnswerWitnessKind};
@@ -649,88 +649,6 @@ impl DecodedSealedChanges {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TotalsQuery {
-    pub database: DatabaseId,
-    pub expected_head_version: Option<NonZeroU64>,
-}
-
-/// The batch of a read of table totals as it is admitted before the right of the caller is judged. It says nothing about the ids.
-#[derive(Clone, Copy, Debug)]
-pub struct TotalsBatch<'a>(&'a [proto::TableStorageTotalsQuery]);
-
-impl<'a> TryFrom<&'a proto::TableStorageTotalsRequest> for TotalsBatch<'a> {
-    type Error = Status;
-
-    fn try_from(request: &'a proto::TableStorageTotalsRequest) -> std::result::Result<Self, Status> {
-        const SIZE: &str = "a read of table totals names 1 to 1024 databases";
-        require(!request.databases.is_empty(), SIZE)?;
-        require_at_most(request.databases.len(), MAX_HEADS, proto::refusal::LimitKind::BatchSize, SIZE)?;
-        let mut ids = BTreeSet::new();
-        for query in &request.databases {
-            require(ids.insert(query.database_id.as_ref()), "a read of table totals names each database once")?;
-        }
-        Ok(Self(&request.databases))
-    }
-}
-
-impl TotalsBatch<'_> {
-    /// The answer to a caller that may read no totals at all: each entry is refused, whatever its id is.
-    pub fn refused(self, reason: &proto::Reason) -> Vec<proto::TableStorageTotalsEntry> {
-        self.0.iter().map(|query| proto::TableStorageTotalsEntry {
-            database_id: query.database_id.clone(),
-            outcome: Some(proto::table_storage_totals_entry::Outcome::Refusal(proto::Refusal::for_verb(
-                Verb::Query, reason.clone(), true,
-            ))),
-        }).collect()
-    }
-}
-
-#[derive(Debug)]
-pub struct DecodedTotalsRequest(pub Vec<TotalsQuery>);
-
-impl TryFrom<TotalsBatch<'_>> for DecodedTotalsRequest {
-    type Error = Status;
-
-    fn try_from(batch: TotalsBatch<'_>) -> std::result::Result<Self, Status> {
-        let mut queries = Vec::with_capacity(batch.0.len());
-        for query in batch.0 {
-            let database = measured(&query.database_id)?;
-            let expected_head_version = query.expected_head_version.map(|version| NonZeroU64::new(version)
-                .ok_or_else(|| invalid_request_status("a read of table totals names a positive head version"))).transpose()?;
-            queries.push(TotalsQuery { database, expected_head_version });
-        }
-        Ok(Self(queries))
-    }
-}
-
-/// Footprint lookup preserves a malformed identity in its own refusal entry.
-#[derive(Debug, PartialEq, Eq)]
-pub enum FootprintQuery {
-    Database(DatabaseId),
-    InvalidIdentity(Bytes),
-}
-
-#[derive(Debug)]
-pub struct DecodedFootprintRequest(pub Vec<FootprintQuery>);
-
-impl TryFrom<&proto::RetainedFootprintRequest> for DecodedFootprintRequest {
-    type Error = Status;
-
-    fn try_from(request: &proto::RetainedFootprintRequest) -> std::result::Result<Self, Status> {
-        require_at_most(request.databases.len(), MAX_HEADS, proto::refusal::LimitKind::BatchSize, "a retained footprint read names at most 1024 databases")?;
-        let mut ids = BTreeSet::new();
-        let mut queries = Vec::with_capacity(request.databases.len());
-        for query in &request.databases {
-            require(ids.insert(query.database_id.as_ref()), "a retained footprint read names each database once")?;
-            let database = measured(&query.database_id).ok()
-                .map_or_else(|| FootprintQuery::InvalidIdentity(query.database_id.clone()), FootprintQuery::Database);
-            queries.push(database);
-        }
-        Ok(Self(queries))
-    }
-}
-
 /// The database of a footprint read. No database has the all-zero id, so it names a mistake of the caller and not a database
 /// that is not the caller's.
 fn measured(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
@@ -1101,12 +1019,6 @@ mod tests {
         let zero = Bytes::from_static(&[0; 16]);
         let retained = proto::RetainedFloorRequest { database_id: zero.clone() };
         assert_eq!(DecodedFloorRequest::try_from(retained).unwrap_err().code(), tonic::Code::InvalidArgument);
-        let footprints = proto::RetainedFootprintRequest {
-            databases: vec![proto::HeadQuery { database_id: zero.clone(), incarnation_name: None }],
-        };
-        assert_eq!(DecodedFootprintRequest::try_from(&footprints).unwrap().0, [FootprintQuery::InvalidIdentity(zero.clone())]);
-        let totals = [proto::TableStorageTotalsQuery { database_id: zero, expected_head_version: Some(1) }];
-        assert_eq!(DecodedTotalsRequest::try_from(TotalsBatch(&totals)).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 
     #[test]

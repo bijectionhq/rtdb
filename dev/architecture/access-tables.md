@@ -130,7 +130,6 @@ These stay outside, because they take an id and answer no caller by themselves:
 - `told_end`, `moved_from`, `route` and the answers on ended and attachable databases: each asks the audience itself;
 - the listing of fired and armed deadlines: a gate asks the audience of each database;
 - positions of the pool feed, the route journal and the pool envelope: they name no database, or every one;
-- `FootprintAudience::CensusClient` and `Unreleased` make a proof without asking. The first is the configured exception, the second serves a feed that checks its caller before delivery;
 - the lifecycle orders and the Data service, which have their own one door.
 
 ### Lifecycle orders and observations
@@ -174,7 +173,7 @@ The rows say what a call asks for beyond that, and what is marked.
 | Read of rtdb.sys.erasure_status | The right to erase the name | Nothing |
 | Admin.AdvanceRetentionFloor | A proved configured account that controls the name, or an assigned RaiseFloor grant with Read and Write on every row of exactly this database | Audience and exact birth for a grant. The writer clamps the raise and seals the reply under the pool signer |
 | `Read` and `Changes` of a sealed database, `PendingRowDues` | A grant to read. The audience is asked by the same rule as for the Cell reads, and no writer is needed | Nothing |
-| Read of retained footprint, storage totals or floors | The right to footprints. The audience is asked as for the Cell reads | Nothing. **Marked:** a grant root in `censusClientRoots` reads sizes, counts and floors of every database that it covers |
+| Read of history floors | The right to footprints. The audience is asked as for the Cell reads | Nothing. **Marked:** a grant root in `censusClientRoots` reads sizes, counts and floors of every database that it covers |
 | `rtdb.peer.family.v1.Family`, which no client may call: `DescendantBindingProbe` | A node of the pool, under a delegation that the pool signed over its caller's own grant to write the member that is named | **Marked.** `ProtectedRowUnreadable` tells that a descendant exists which the caller may not read. It names none |
 | `Capabilities` | Any admitted caller | What this build can do |
 | Read of rtdb.sys.recovery_certificate | Unrestricted read at the requested writer epoch | Nothing |

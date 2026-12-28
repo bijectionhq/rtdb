@@ -502,7 +502,6 @@ impl ControlPlane {
         }
         let record = NamedRecord {
             ordering: request.ordering,
-            custody: request.custody, 
             feed_key: request.feed_key.clone(),
             provisioned: Some(Provisioned {
                 owner: owner.clone(), request: fingerprint.clone(), pool: pool.clone(),
@@ -564,7 +563,7 @@ impl ControlPlane {
         self.desk.admit_placed(&caller, order, now, LifecycleRequest::Create {
             founder: FounderProvision::Reserved(reserved),
             name: request.name, pool, history_window: request.history_window, planned: db,
-            custody: request.custody, statement: request.statement, audience: request.audience,
+            statement: request.statement, audience: request.audience,
             ceilings: request.ceilings,
         }, node).await.map_err(|refused| if unborn { refused } else { refused.open() })
     }
@@ -970,7 +969,7 @@ impl ControlPlane {
                     // an interrupted one left, and the operator orders the create again.
                     founder: FounderProvision::Declare { stale_work_bound_micros, id_chosen: false },
                     name: db_name, pool, history_window: window_secs.map(Duration::from_secs),
-                    planned: Db(crate::fresh_uuid(self.desk.entropy())?), custody: rtdb_history::disposal::Custody::Standalone, statement,
+                    planned: Db(crate::fresh_uuid(self.desk.entropy())?), statement,
                     audience, ceilings: Default::default(),
                 }, budget).await?;
                 self.created_reply(name, outcome)

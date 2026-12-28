@@ -2,8 +2,6 @@
 
 #[path = "../../../rust/crates/client/src/admin/messages/messages_w40_step.rs"]
 mod messages_w40_step;
-#[path = "../../../rust/crates/client/src/caller/caller_w40_step.rs"]
-mod caller_w40_step;
 #[path = "../../../rust/crates/log/src/log_address/log_address_w40_step.rs"]
 mod log_address_w40_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs"]

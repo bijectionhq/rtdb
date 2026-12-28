@@ -5,10 +5,10 @@ use bytes::Bytes;
 use {logkeeper_contract::Lsn, logkeeper_proto::Next};
 use prost::Message as _;
 use crate::cell::heads::route::{refused, test_fixtures::{
-    Fixture, address, configured_reader, evidence_record, evidence_record_at, footprint_query, footprint_reader,
+    Fixture, address, configured_reader, evidence_record, evidence_record_at, footprint_reader,
     query, reader, restored_evidence_record, route_feed_chains, sealed_restore_from_singleton,
 }};
-use crate::protocol::{decode::{cell::DecodedRestoreChain, data::{TotalsQuery, DecodedSealedChanges}}, proto::{self, Empty, Reason}};
+use crate::protocol::{decode::{cell::DecodedRestoreChain, data::{DecodedSealedChanges}}, proto::{self, Empty, Reason}};
 use crate::protocol::seal_evidence::seal_evidence;
 use rtdb_auth::{AuthConfig, Authenticator, LabelCoverage};
 use rtdb_budget::memory::MemoryBudget;
@@ -19,24 +19,7 @@ use rtdb_storage_encoding::coord::DatabaseId;
 use uuid::Uuid;
 
 #[tokio::test]
-async fn each_answered_birth_contributes_a_window_to_the_footprint_batch() {
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
-    let first = fixture.create("first", 1).await;
-    let second = fixture.create("second", 2).await;
-    let issue = route_feed_chains(&fixture, store).await;
-    let principal = issue(rtdb_auth::Coverage::Cell, RightSet::only(Right::ReadFootprint));
-    let route = fixture.heads.bind(principal, None);
-    let request = proto::RetainedFootprintRequest {
-        databases: vec![query(first), query(second)],
-    };
-    let (_, checked) = crate::verbs::retained_footprint(&route, request).await.unwrap().into_parts();
-    assert!(checked.is_some());
-}
-
-#[tokio::test]
-async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
-    use proto::retained_footprint_entry::Outcome;
+async fn floor_access_grants_no_heads_or_sealed_changes() {
     use rtdb_cell_registers::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
@@ -104,48 +87,6 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         until: Some(proto::sealed_range::Until::Terminal(proto::Empty {})), ..Default::default()
     };
     assert!(matches!(bound.sealed_changes(DecodedSealedChanges::page(&open, &range).unwrap()).await, Err(Reason::Unauthorized(_))));
-    let malformed = Bytes::from_static(&[0; 15]);
-    let request = proto::RetainedFootprintRequest {
-        databases: vec![query(allowed), proto::HeadQuery { database_id: malformed.clone(), incarnation_name: None }, query(denied)],
-    };
-    let (reply, checked) = crate::verbs::retained_footprint(&bound, request).await.unwrap().into_parts();
-    assert!(checked.is_some());
-    let Some(proto::retained_footprint_reply::Outcome::Read(answer)) = reply.outcome else { panic!("{reply:?}") };
-    let answer = answer.databases;
-    assert_eq!(answer.len(), 3);
-    assert_eq!(answer[0].database_id, query(allowed).database_id);
-    assert_eq!(answer[1].database_id, malformed);
-    assert_eq!(answer[2].database_id, query(denied).database_id);
-    assert!(matches!(answer[0].outcome.as_ref(), Some(Outcome::Footprint(_))));
-    assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { evidence: Some(proto::refusal::Evidence::InvalidRequest(_)), .. }))));
-    assert!(matches!(answer[2].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { evidence: Some(proto::refusal::Evidence::Unauthorized(_)), .. }))));
-    let current = fixture.log.head(&rtdb_log::log_address::log_ref(&address(allowed))).await.unwrap().unwrap().version.0;
-    let lookup = |db, expected_head_version| TotalsQuery {
-        database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
-        expected_head_version: std::num::NonZeroU64::new(expected_head_version),
-    };
-    let (entries, checked) = bound.table_storage_totals(vec![lookup(allowed, current), lookup(denied, current)]).await.into_parts();
-    assert!(checked.is_some());
-    use proto::table_storage_totals_entry::Outcome as TotalsOutcome;
-    assert_eq!(entries.len(), 2);
-    assert_eq!(entries[0].database_id, query(allowed).database_id);
-    assert_eq!(entries[1].database_id, query(denied).database_id);
-    let Some(TotalsOutcome::Totals(totals)) = entries[0].outcome.as_ref() else {
-        panic!("expected totals: {:?}", entries[0].outcome);
-    };
-    assert_eq!(totals.head_version, current);
-    assert!(totals.as_of_micros >= 0, "TableStorageTotals carries keeper-witnessed as_of_micros");
-    let Some(proto::table_storage_totals::Contents::Tables(tables)) = totals.contents.as_ref() else {
-        panic!("expected exact totals: {:?}", totals.contents);
-    };
-    assert!(tables.tables.is_empty(), "no table has a live row");
-    assert!(matches!(entries[1].outcome.as_ref(), Some(TotalsOutcome::Refusal(proto::Refusal { evidence: Some(proto::refusal::Evidence::Unauthorized(_)), .. }))));
-
-    let (entries, checked) = bound.table_storage_totals(vec![lookup(allowed, current + 1)]).await.into_parts();
-    assert!(checked.is_some());
-    assert!(matches!(entries[0].outcome.as_ref(), Some(TotalsOutcome::HeadChanged(changed))
-        if changed.current_head_version == current && changed.held.is_none()
-            && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: Some(0), time_micros: None })));
     let read_only = DatabaseClaims { rights: RightSet::only(Right::Read), ..leaf };
     let signed = Signed::sign(&read_only, key.signer().as_ref()).unwrap();
     let raw = DatabaseToken::from_signed(signed).unwrap().encode_cbor();
@@ -157,57 +98,14 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let empty_labels = configured_reader(&["orders"], rtdb_auth::PolicyGrant::scoped(
         RightSet::only(Right::Read), rtdb_domain::scope::ScopeGrant::default(),
     )).await;
-    let not_applied = proto::Refusal::new(Reason::Unauthorized(Default::default()), crate::protocol::RefusalEffect::NotApplied);
     for denied_principal in [beside, empty_labels] {
         let denied = route.bind(denied_principal, None);
-        let (totals, checked) = denied.table_storage_totals(vec![lookup(allowed, current)]).await.into_parts();
-        assert!(checked.is_none());
-        assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(not_applied.clone())));
-        let (footprint, checked) = denied.retained_footprint(vec![footprint_query(allowed)]).await.into_parts();
-        assert!(checked.is_none());
-        assert_eq!(footprint[0].outcome, Some(Outcome::Refusal(not_applied.clone())));
         let id = DatabaseId(allowed.0.into_bytes());
         assert_eq!(denied.retained_floor(id).await.err(), Some(Reason::Unauthorized(Default::default())));
         assert_eq!(denied.restorable_floors(id).await.err(), Some(Reason::Unauthorized(Default::default())));
     }
     let backend = route.bind(principal, None);
     assert_eq!(backend.heads(crate::protocol::decode::cell::DecodedHeadsRequest::unchallenged(vec![DatabaseId(allowed.0.into_bytes()).into()])).await.into_parts().0[0].head, Some(refused(Reason::Unauthorized(Default::default()))));
-}
-
-#[tokio::test]
-async fn the_right_to_footprints_is_judged_before_what_a_footprint_read_asks() {
-    use proto::{retained_footprint_entry::Outcome as Entry, retained_footprint_reply::Outcome};
-
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
-    let issue = route_feed_chains(&fixture, store).await;
-    let chain = |right| issue(rtdb_auth::Coverage::Cell, RightSet::only(right));
-    let scoped = |rights| rtdb_auth::PolicyGrant::scoped(rights, rtdb_domain::scope::ScopeGrant::default());
-    let not_applied = |reason| proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied);
-    let asks = |principal: Arc<rtdb_auth::Principal>, ids: Vec<&'static [u8]>| {
-        let heads = fixture.heads.bind(principal, None);
-        async move {
-            let databases = ids.into_iter()
-                .map(|id| proto::HeadQuery { database_id: Bytes::from_static(id), incarnation_name: None }).collect();
-            let answer = crate::verbs::retained_footprint(&heads, proto::RetainedFootprintRequest { databases }).await.unwrap();
-            answer.into_parts().0.outcome.unwrap()
-        }
-    };
-    for holder in [chain(Right::ReadFootprint), footprint_reader(&["orders"]).await] {
-        assert_eq!(asks(holder.clone(), Vec::new()).await, Outcome::Read(proto::RetainedFootprints::default()));
-        let Outcome::Read(read) = asks(holder, vec![b"fifteen bytes..".as_slice()]).await else { panic!("each malformed id has its own refusal") };
-        assert_eq!(read.databases[0].outcome, Some(Entry::Refusal(not_applied(Reason::InvalidRequest(Default::default())))));
-    }
-    for stranger in [
-        chain(Right::Read),
-        configured_reader(&["orders"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await,
-        configured_reader(&["orders"], scoped(RightSet::only(Right::Read).with(Right::ReadFootprint))).await,
-    ] {
-        let unauthorized = not_applied(Reason::Unauthorized(Default::default()));
-        assert_eq!(asks(stranger.clone(), Vec::new()).await, Outcome::Refusal(unauthorized.clone()));
-        let Outcome::Read(read) = asks(stranger, vec![b"fifteen bytes..".as_slice()]).await else { panic!("each malformed id has its own refusal") };
-        assert_eq!(read.databases[0].outcome, Some(Entry::Refusal(unauthorized)));
-    }
 }
 
 
@@ -712,9 +610,6 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     assert_eq!(generation as u64, 7);
     let marker = head.last_restore.as_ref().unwrap();
     assert_eq!(marker.marker.as_ref().unwrap().position.unwrap(), 7);
-    let footprints = route.retained_footprint(vec![footprint_query(db)]).await.into_parts().0;
-    let Some(proto::retained_footprint_entry::Outcome::Footprint(footprint)) = &footprints[0].outcome else { panic!("{footprints:?}") };
-    assert_eq!(footprint.cut.as_ref().unwrap().time_micros, head.cut.as_ref().unwrap().time_micros);
     assert_eq!(marker.opening.as_ref().unwrap().marker_version, Some(8));
 
     let chain_request = crate::protocol::decode::cell::DecodedRestoreChain::try_from(

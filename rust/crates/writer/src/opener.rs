@@ -23,7 +23,7 @@ mod opener_step;
 use rtdb_writer_retention::parked_floor::{ParkedFloor, ParkedFloorParts};
 use crate::pipeline::{WriterCore, seat::TerminalRead};
 use crate::{WriterOptions, WriterHandle};
-pub use crate::policy::{CensusFenceReader, ReservationLimitsReader, ReservationPolicy};
+pub use crate::policy::{RestoreTimeFenceReader, ReservationLimitsReader, ReservationPolicy};
 
 /// What every database an opener opens shares. Each field is the deployment's choice, so none defaults.
 #[derive(Clone)]
@@ -103,8 +103,8 @@ pub struct PoolPorts {
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers.
     /// Without it no erase commits, and a chain that ever erased is not read.
     pub masking_marks: Option<MaskingMarks>,
-    /// The census read fence the writers honour.
-    pub census_fence_reader: Option<Arc<dyn CensusFenceReader>>,
+    /// The restore time fence the writers honour.
+    pub restore_time_fence_reader: Option<Arc<dyn RestoreTimeFenceReader>>,
     /// Control's live reservation charging limits, read when the writer admits a new grant.
     pub reservation_policy: ReservationPolicy,
     pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
@@ -119,7 +119,7 @@ impl PoolPorts {
         Self {
             due_reporter: None,
             masking_marks: None,
-            census_fence_reader: None,
+            restore_time_fence_reader: None,
             reservation_policy: ReservationPolicy::Fixed(None),
             principal_revocations: None,
             equivocations: None,
@@ -390,7 +390,7 @@ impl DatabaseOpener {
             page_cache: Arc::clone(&self.page_cache),
             successors: Arc::clone(&self.reclaim) as Arc<dyn SuccessorSource>,
             masking_marks: self.ports.masking_marks.clone(),
-            census_fence_reader: self.ports.census_fence_reader.clone(),
+            restore_time_fence_reader: self.ports.restore_time_fence_reader.clone(),
             principal_revocations: self.ports.principal_revocations.clone(),
             equivocations: self.ports.equivocations.clone(),
             incidents: Arc::clone(&self.incidents),

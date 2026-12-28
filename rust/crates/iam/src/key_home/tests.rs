@@ -1,4 +1,4 @@
-use rtdb_keys::{due_signing::DUE_SIGNING, names::directory, session_state::SESSION_STATE};
+use rtdb_keys::{pool_keys::POOL_SIGNER, names::directory, session_state::SESSION_STATE};
 use rtdb_value::ordered_hex::hex_bytes;
 use serde_json::Value;
 
@@ -36,7 +36,7 @@ fn keys() -> [(&'static str, String); 10] {
         ("lineage KEK", rtdb(&format!("{}/c1/p1", directory::LINEAGE_KEKS))),
         ("tokens", rtdb(&format!("{tokens}/00000000000000000001"))),
         ("recovery", rtdb(&format!("{}/{tokens}/00000000000000000001", directory::RECOVERY_KEYS))),
-        ("due signing", rtdb(&format!("{}/1", DUE_SIGNING.directory("c1", "p1")))),
+        ("due signing", rtdb(&format!("{}/1", POOL_SIGNER.directory("c1", "p1")))),
         ("session state", rtdb(&format!("{}/1", SESSION_STATE.directory("c1", "p1")))),
         ("segment", log("log/l1/seg/s1")),
         ("log KEK", log("kek/p1/g2")),
@@ -107,7 +107,7 @@ fn a_pools_own_keys_are_those_of_no_other_pool() {
     for statement in [section(Some("p1"), "node"), section(Some("p1"), "follower")].concat() {
         for pattern in strings(&statement["Resource"]) {
             for foreign in ["p2", "p12"] {
-                assert!(!covers(&pattern, &rtdb(&format!("{}/1", DUE_SIGNING.directory("c1", foreign)))), "{statement}");
+                assert!(!covers(&pattern, &rtdb(&format!("{}/1", POOL_SIGNER.directory("c1", foreign)))), "{statement}");
                 assert!(!covers(&pattern, &rtdb(&format!("{}/1", SESSION_STATE.directory("c1", foreign)))), "{statement}");
             }
         }
@@ -119,7 +119,7 @@ fn control_wraps_due_signing_keys_and_no_other_key() {
     let wrap = statement(&section(None, "control"), "WrapDueSigningKeys");
     let pattern = wrap["Condition"]["StringLike"]["kms:EncryptionContext:keyhome-context"].as_str().unwrap().to_owned();
     let context = |start: &[u8], path: &str| hex_bytes(&[start, path.as_bytes()].concat());
-    assert!(covers(&pattern, &context(DUE_SIGNING.context_start(), "keys/d1/due-signing/v1/c1/p1/1")));
+    assert!(covers(&pattern, &context(POOL_SIGNER.context_start(), "keys/d1/due-signing/v1/c1/p1/1")));
     assert!(!covers(&pattern, &context(SESSION_STATE.context_start(), "keys/d1/session-state/v1/c1/p1/1")));
     assert_eq!(wrap["Condition"]["StringEquals"]["kms:EncryptionContext:scope"], "d1");
 }

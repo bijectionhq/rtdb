@@ -278,14 +278,10 @@ A feed uses its opening principal for all interests.
 
 ## Footprint reads
 
-`RetainedFootprint`, `TableStorageTotals`, `RetainedFloor` and `RestorableFloors` ask the audience of each database, as every read of its rows does.
+`RetainedFloor` and `RestorableFloors` ask the audience of each database, as every read of its rows does.
 A `Coverage::Cell` grant alone therefore tells nothing about a database of another tenant.
 
-A deployment can restrict census readers to its configured issuer.
-Do not list `assignment` for the sake of one client: every leaf below that root with `ReadFootprint` would read every tenant.
-
 A caller with the right to footprints is refused `Unauthorized { outside_footprint_audience }` for a database outside its audience, for one that its grant does not cover and for one that does not exist.
-`RetainedFootprint` and `TableStorageTotals` answer one entry for each named database, in request order, so a refused database is told and no partial sum passes for the whole.
 A database that the grant covers in a pool outside its pool ceiling is refused `Unauthorized { outside_pool_ceiling }`, and the pool is not named.
 
 ## Whole-cell route grants

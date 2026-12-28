@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use {rtdb_domain::end_order::{DropOrdered, EndOrder}, rtdb_value::error::{Anomaly, Code, Result}};
 use uuid::Uuid;
 
-use super::{Db, FootprintInventory, HeadAccess, Pool, keeper_refusal};
+use super::{Db, DatabaseOpener, HeadAccess, Pool, keeper_refusal};
 use crate::lifecycle::acts::DropEvidence;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -248,14 +248,14 @@ impl LookedEnd {
 
 /// Adds to the end of the lost `db` the cut that a pass recorded for exactly this loss. An end whose cut could not be read is
 /// not told: silence would say that nothing is recorded yet.
-async fn with_lost_cut(answer: EndAnswer, db: Db, inventory: Option<&FootprintInventory>) -> EndAnswer {
+async fn with_lost_cut(answer: EndAnswer, db: Db, inventory: Option<&DatabaseOpener>) -> EndAnswer {
     let stated = match answer {
         EndAnswer::Ended(stated) => stated,
         other => return other,
     };
     let Some(heir) = heir_of(&stated.end) else { return EndAnswer::Ended(stated) };
     let Some(inventory) = inventory else { return EndAnswer::AskAgain(None) };
-    match CollectionRecords::new(inventory.0.store().as_ref()).lost_cut(db.0).await {
+    match CollectionRecords::new(inventory.store().as_ref()).lost_cut(db.0).await {
         Ok(Some(cut)) if cut.successor.as_u128() != heir => {
             EndAnswer::Disagreement("The head and the record of the lost cut name different successors".to_owned())
         }
@@ -343,7 +343,7 @@ impl HeadAccess {
     /// `inventory` reads what a loss lost, and a node without one tells no loss.
     pub async fn stated_end(
         &self, database: Uuid, member: Option<TenantMember<'_>>, covers: impl Fn(&Pool, &[u8]) -> Result<bool>, birth_key: &[u8],
-        inventory: Option<&FootprintInventory>,
+        inventory: Option<&DatabaseOpener>,
     ) -> Result<EndAnswer> {
         let db = Db(database);
         let records = self.registers.control_records();

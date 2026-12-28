@@ -432,7 +432,7 @@ impl Seats {
             }
             Settling::Fence => {
                 // The fence is durable before the head is looked at again, so whoever wakes the database reads it.
-                let fence = self.records.advance_census_fence(&self.cell, db, floor).await?;
+                let fence = self.records.advance_restore_time_fence(&self.cell, db, floor).await?;
                 let current = self.observe(db).await?.map(|current| current.head.version.0);
                 if restore_step::has_moved(current, head.version.0) {
                     return Err(head_moved(db, "it was woken while its restore time was read"));

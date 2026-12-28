@@ -62,7 +62,7 @@ pub fn writer_databases(
 /// The pool's ports a node's writers are opened with:
 /// - they advance each database's masking mark in `registers` before acknowledging an erase or revocation, which every
 ///   database of a descendant reads in place of listing the ledgers, held for `lease`'s key lease;
-/// - they honour the census read fence the control records serve;
+/// - they honour the restore time fence the control records serve;
 /// - they drop a segment that every keeper lost once the operator recorded the destroyed stores.
 pub fn pool_ports(
     registers: &DueStore, cell: &Cell, pool: &Pool, node: &rtdb_store::register::NodeId, domain: &StorageDomain,
@@ -73,7 +73,7 @@ pub fn pool_ports(
         masking_marks: Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             registers.directory().shared().clone(), domain.as_str().to_owned(), lease,
         )),
-        census_fence_reader: Some(census_fence_reader(registers.control_records())),
+        restore_time_fence_reader: Some(restore_time_fence_reader(registers.control_records())),
         reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(WriterPorts::new(registers.control_records()))),
         principal_revocations: Some(Arc::new(WriterPorts::new(registers.control_records()))),
         // The serving host injects the cell's grant-root observation (`rtdb_host::process::node_domain`).
@@ -294,7 +294,7 @@ mod tests {
     }
 }
 
-/// Bind the writer's census fence to the same control records as the cell.
-pub fn census_fence_reader(records: rtdb_cell_registers::records::ControlRecords) -> Arc<dyn rtdb_writer::CensusFenceReader> {
+/// Bind the writer's restore time fence to the same control records as the cell.
+pub fn restore_time_fence_reader(records: rtdb_cell_registers::records::ControlRecords) -> Arc<dyn rtdb_writer::RestoreTimeFenceReader> {
     Arc::new(WriterPorts::new(records))
 }

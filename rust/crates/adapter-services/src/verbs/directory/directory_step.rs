@@ -1,5 +1,5 @@
 //! What the answers of the directory verbs must state: the cut and the anchor of a sealed page, the order of incarnations,
-//! and when a head, table totals or a footprint answers what was asked.
+//! and when a head answers what was asked.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -39,22 +39,6 @@ pub(super) struct PagePlace {
     /// The most groups of a page. 0 sets no limit.
     pub(super) limit: u32,
     pub(super) groups: usize,
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-/// A head stands at another version than the caller expected.
-pub open spec fn moved(expected: Option<u64>, current: u64) -> bool {
-    current > 0 && expected is Some && expected->0 != current
-}
-
-/// A head stands at the version that the caller expected, if they expected one.
-pub open spec fn stands(expected: Option<u64>, head: u64) -> bool {
-    head > 0 && (expected is Some ==> expected->0 == head)
-}
-
-
 }
 
 /// Whether a sealed read answers whole, and at exactly the named cut.
@@ -147,24 +131,6 @@ pub(super) fn is_new_pin(timed: bool, digest: usize, same: bool) -> bool {
     timed && digest == 32 && !same
 }
 
-/// Whether a head is another than the expected one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> moved(expected, current)))]
-pub(super) fn head_moved(expected: Option<u64>, current: u64) -> bool {
-    match expected {
-        Some(version) => current > 0 && version != current,
-        None => false,
-    }
-}
-
-/// Whether a head is the expected one, or any one where the caller expected none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stands(expected, head)))]
-pub(super) fn head_stands(expected: Option<u64>, head: u64) -> bool {
-    match expected {
-        Some(version) => head != 0 && version == head,
-        None => head != 0,
-    }
-}
-
 /// Whether none of these parts is there.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> forall|i: int| 0 <= i < parts@.len() ==> !(#[trigger] parts@[i]),
@@ -208,28 +174,6 @@ pub(super) fn restore_told(marker: u64, marker_time: Option<i64>, cap: u64, cap_
         _ => false,
     };
     marker != 0 && one_time
-}
-
-/// Only an exact byte count may omit a reason. Missing bounds and unknown reason tags fail closed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (exact is Some && explained is Some && exact->0 != explained->0),
-))]
-pub(super) fn bound_fits(exact: Option<bool>, explained: Option<bool>) -> bool {
-    match (exact, explained) {
-        (Some(exact), Some(explained)) => exact != explained,
-        _ => false,
-    }
-}
-
-/// Both cuts belong to the named database.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (id_bytes == 16 && head > 0 && own_floor && own_cut
-        && valid_bound),
-))]
-pub(super) fn footprint_fits(
-    id_bytes: usize, head: u64, own_floor: bool, own_cut: bool, valid_bound: bool,
-) -> bool {
-    id_bytes == 16 && head != 0 && own_floor && own_cut && valid_bound
 }
 
 /// Only a positive position can have a frame digest.
@@ -412,7 +356,6 @@ mod tests {
         assert!(range_outside_skip(3, 5, 6));
     }
 
-    use super::{bound_fits, footprint_fits};
 
     #[test]
     fn a_birth_claim_identifies_the_origin_and_belongs_to_the_head() {
@@ -488,19 +431,5 @@ mod tests {
         assert!(!parked_fits(32, 1, 2));
         assert!(refusal_fits(0, &[false, false], true));
         assert!(!refusal_fits(0, &[false, true], true));
-    }
-
-    #[test]
-    fn only_a_known_inexact_bound_needs_an_explanation() {
-        assert!(bound_fits(Some(true), Some(false)));
-        assert!(bound_fits(Some(false), Some(true)));
-        assert!(!bound_fits(Some(false), Some(false)));
-        assert!(!bound_fits(Some(true), Some(true)));
-        assert!(!bound_fits(None, Some(true)));
-        assert!(!bound_fits(Some(true), None));
-        assert!(footprint_fits(16, 1, true, true, Some(4), Some(4), true));
-        assert!(!footprint_fits(16, 1, false, true, Some(4), Some(4), true));
-        assert!(!footprint_fits(16, 1, true, true, Some(3), Some(4), true));
-        assert!(!footprint_fits(16, 1, true, true, None, None, false));
     }
 }

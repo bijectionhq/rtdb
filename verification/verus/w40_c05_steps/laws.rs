@@ -1,6 +1,5 @@
 //! Laws over the decisions of orders, rights, service groups, refusals and custodian pages.
 
-use crate::caller_w40_step::{ToldOrder, ToldRight, order_number, right_number};
 use crate::log_address_w40_step::{ServicePool, service_name};
 use crate::messages_w40_step::accounted;
 use crate::observation_w40_step::paged;
@@ -8,25 +7,6 @@ use crate::submit_stream_w40_step::below;
 use vstd::prelude::*;
 
 verus! {
-
-/// Each right has its own number, so a cell never tells one for another.
-proof fn rights_have_their_own_numbers(one: ToldRight, other: ToldRight)
-    requires right_number(one) == right_number(other),
-    ensures one == other,
-{
-}
-
-proof fn orders_have_their_own_numbers(one: ToldOrder, other: ToldOrder)
-    requires order_number(one) == order_number(other),
-    ensures one == other,
-{
-}
-
-/// The number of an unset enum gives nothing.
-proof fn zero_names_no_right_and_no_order(right: ToldRight, order: ToldOrder)
-    ensures right_number(right) != 0, order_number(order) != 0,
-{
-}
 
 /// Neither service group is the one that Logkeeper keeps for its keepers, so each names an owner group.
 proof fn a_service_group_is_not_that_of_the_keepers(pool: ServicePool)

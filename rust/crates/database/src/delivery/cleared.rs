@@ -43,13 +43,6 @@ pub enum NoErasable {
     /// Where databases are served and how far their signed logs reach: routes, scopes, head versions, positions, seals,
     /// frame digests and restore markers.
     Directory,
-    /// The selection a fork was born with, as the forking caller stated it: tables, places and id ranges, never read
-    /// from a row.
-    /// The bytes a database retains.
-    Footprint,
-    /// The cut of the table totals of a database and its suspension identity, with no total, or the totals of a birth root
-    /// that holds no row.
-    TableTotals,
 }
 
 /// A value whose closure check has passed, or a value no erase can reach.

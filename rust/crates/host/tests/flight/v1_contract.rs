@@ -7,7 +7,7 @@ use rtdb_unit_store::cache::BufferPool;
 
 use arrow_array::ArrayRef;
 use rtdb_native_api::grpc::NativeClient;
-use rtdb_wire::session::v1::{Capabilities, Feature, Right as ToldRight};
+use rtdb_wire::session::v1::{Capabilities, Feature};
 use rtdb_wire::v1::sql::{self as v1, at::Selection};
 use rtdb_value::{error::AnomalyCategory, id::EntityId};
 
@@ -1576,9 +1576,6 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
     assert!(caps.features.contains(&(Feature::ChangesAppliedPositions as i32)));
     let limits = caps.limits.unwrap();
     assert_eq!((limits.min_key_bytes, limits.max_key_bytes), (24, 64));
-    let root = caps.caller.unwrap().databases.unwrap();
-    assert!(root.all_places && root.control);
-    assert!(root.rights.contains(&(ToldRight::Write as i32)) && !root.rights.contains(&(ToldRight::Erase as i32)));
     client
         .update(
             "INSERT INTO wire_rows (_id, n) VALUES (1, 10), (2, 20), (3, 30)",

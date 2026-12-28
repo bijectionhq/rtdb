@@ -26,7 +26,7 @@ pub struct AnalyticalStatementSettings {
 
 /// Admitted identity, reader scope, and per-page answer release for a pool database opened
 /// on a disaggregated stateless analytical reader node.
-pub struct StatelessDatabaseGrant {
+pub struct AnalyticalReadPermit {
     pub database_id: rtdb_storage_encoding::coord::DatabaseId,
     pub reader_scope: rtdb_domain::scope::ScopeFilter,
 }
@@ -34,7 +34,7 @@ pub struct StatelessDatabaseGrant {
 /// Cut-pinned stateless analytical read opened on demand from shared sealed storage without
 /// acquiring a writer seat or pre-attaching a writer catalog.
 pub struct OpenedStatelessRead {
-    pub grant: StatelessDatabaseGrant,
+    pub grant: AnalyticalReadPermit,
     pub reader: rtdb_adapter_feeds::read_capture::StatelessAnalyticalReader,
     pub read: rtdb_database::held_read::HeldRead,
     /// Judges every delivery of the statement against the erases that followed the capture.
@@ -55,7 +55,7 @@ pub trait StatelessAnalyticalPort: std::fmt::Debug + Send + Sync {
         database: &str,
         principal: &rtdb_trust::principal::Principal,
         cancellation: &tokio_util::sync::CancellationToken,
-    ) -> Result<StatelessDatabaseGrant>;
+    ) -> Result<AnalyticalReadPermit>;
 
     /// Authorizes `principal` and opens a cut-pinned [`StatelessAnalyticalReader`] and [`HeldRead`]
     /// for `database` at `cut` (or at the latest coalesced head when `cut` is `None`), optionally

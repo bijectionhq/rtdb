@@ -23,7 +23,6 @@ use rtdb_cell_registers::records::{
 use rtdb_cell_registers::standing::{KeptSeal, ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
 use bijection_effects::WallClock;
 use rtdb_domain::tenant::PrincipalIdentity;
-use rtdb_history::disposal::Custody;
 use rtdb_history::lineage::{AdmittedDigest, BirthStatement};
 use rtdb_log::physical::Replication;
 use rtdb_log::sealed_frame::{FrameProof, SealedBirth};
@@ -151,19 +150,14 @@ impl LifecycleApi {
         self.desk.records().require_current_actor(self.desk.cell(), actor).await
     }
 
-    /// For whom a configured account restores `database`. An account that the birth names is the custodian of what it made. Any
-    /// other one acts for the cell, which restores no managed database.
+    /// A named account may end its own suspension.
     pub(super) async fn account_acts(&self, actor: &PrincipalIdentity, database: Db) -> Reply<Acts> {
         let realm = self.administrator_realm().map_err(|error| refusal(&error))?;
         let binding = self.desk.records().binding(self.desk.cell(), database).await.map_err(|error| refusal(&error))?;
         let Some(binding) = binding else { return Ok(Acts::Operator) };
         let named = matches!(binding.access, rtdb_history::attachment::access::AttachmentAccess::Restricted { .. })
             && actor.member_in(&realm).is_some_and(|member| binding.access.admits(Some(member)));
-        match (named, binding.birth.custody) {
-            (true, _) => Ok(Acts::Custodian),
-            (false, Custody::Standalone) => Ok(Acts::Operator),
-            (false, Custody::Managed) => Err(Reason::Forbidden(Empty {})),
-        }
+        Ok(if named { Acts::Custodian } else { Acts::Operator })
     }
 
     pub(super) async fn database_status(&self, caller: &CallerScope, database: Db) -> Reply<admin::DatabaseStatus> {

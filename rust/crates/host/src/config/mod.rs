@@ -10,7 +10,7 @@ mod node;
 mod hosted;
 mod domain;
 
-use std::{collections::BTreeSet, path::PathBuf, time::Duration};
+use std::{path::PathBuf, time::Duration};
 use rtdb_auth::AuthConfig;
 use rtdb_wire::analytical::AnalyticalSettings;
 use rtdb_outbound::binding::ExportEndpoint;
@@ -130,9 +130,6 @@ pub struct NodeConfiguration {
     /// The bound AWS use a CloudWatch module publishes through, joined from the process's providers; never decoded.
     pub(crate) cloudwatch: Option<rtdb_outbound::AwsScope>,
     pub read_only_databases: bool,
-    /// The operator roots under which a chain reads footprints, censuses and floors outside the audience of a database
-    /// (`censusClientRoots`). None by default.
-    pub census_client_roots: BTreeSet<rtdb_domain::names::RootId>,
     pub node_id: String,
     /// Overrides the per-query spill limit: `query.spillLimitBytes`.
     pub query_spill_limit_bytes: Option<u64>,
@@ -235,7 +232,7 @@ fn decode_serving_services(fields: &mut YamlFields) -> Result<(Option<PgwireSett
     Ok((pgwire, grpc, analytical, default_timezone, statement_timeout))
 }
 
-fn decode_serving_modules(fields: &mut YamlFields) -> Result<(Vec<ModuleSettings>, bool, BTreeSet<rtdb_domain::names::RootId>)> {
+fn decode_serving_modules(fields: &mut YamlFields) -> Result<(Vec<ModuleSettings>, bool)> {
     let raw_modules = match fields.sequence("modules")? {
         Some(list) => list,
         None => Vec::new(),
@@ -245,14 +242,7 @@ fn decode_serving_modules(fields: &mut YamlFields) -> Result<(Vec<ModuleSettings
         Some(v) => v,
         None => false,
     };
-    let raw_roots = match fields.sequence("censusClientRoots")? {
-        Some(list) => list,
-        None => Vec::new(),
-    };
-    let census_client_roots = raw_roots.iter()
-        .map(|value| rtdb_domain::names::RootId::try_from(scalar_string(value, "censusClientRoots")?))
-        .collect::<Result<_>>()?;
-    Ok((modules, read_only_databases, census_client_roots))
+    Ok((modules, read_only_databases))
 }
 
 fn decode_serving_config(
@@ -270,7 +260,7 @@ fn decode_serving_config(
     #[cfg(not(feature = "servers"))]
     let _ = (fields.sequence("databaseAdminPrincipals")?, fields.sequence("databaseCreatePrincipals")?);
     let tracing = tracing(fields.take("tracer"))?;
-    let (modules, read_only_databases, census_client_roots) = decode_serving_modules(fields)?;
+    let (modules, read_only_databases) = decode_serving_modules(fields)?;
     let config = NodeConfiguration {
         scratch_parent: fields.string("scratchParent")?.map(PathBuf::from).unwrap_or_else(|| rtdb_engine::process_runtime::SCRATCH_PARENT.into()),
         playground: false, pgwire, grpc,
@@ -284,7 +274,7 @@ fn decode_serving_config(
         memory_cache: shared.memory_cache, disk_cache: shared.disk_cache, peer_cache: shared.peer_cache,
         default_timezone, statement_timeout, compactor, garbage, search, auth, tracing, modules,
         cloudwatch: None, read_only_databases, query_spill_limit_bytes: shared.query_spill_limit_bytes,
-        census_client_roots, node_id: shared.node_id, domain_storage: shared.domain_storage, analytical,
+        node_id: shared.node_id, domain_storage: shared.domain_storage, analytical,
     };
     config.validate_analytical()?;
     Ok(config)

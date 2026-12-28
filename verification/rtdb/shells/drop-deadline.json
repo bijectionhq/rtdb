@@ -86,7 +86,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues.rs"
+        "rust/crates/cell/src/maintenance/executor.rs"
       ],
       "require": {
         "a disposal timer acts on the checked drop with no database wake": "match\\s+LogEnded::read\\(self\\.registers\\.directory\\(\\)\\.shared\\(\\),\\s+\\&self\\.cell,\\s+db\\.0,\\s+\\&head\\)\\.await\\s+\\{\\s*Ok\\(ended\\)\\s+=>\\s+match\\s+self\\.work\\.dispose\\(ended\\)\\.await\\?",
@@ -134,7 +134,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues.rs"
+        "rust/crates/cell/src/maintenance/executor.rs"
       ],
       "require": {
         "a node's register disposal goes to the control process through its disposal port": "async\\s+fn\\s+dispose_registers\\(&self,\\s*claimed:\\s*&crate::maintenance::due_queue::DueMarker\\)\\s*->\\s*Result<Disposal>\\s*\\{\\s*self\\.disposal\\.dispose\\(claimed\\)\\.await\\s*\\}"
@@ -142,7 +142,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues.rs",
+        "rust/crates/cell/src/maintenance/executor.rs",
         "rust/crates/cell/src/maintenance/due_runner/firing.rs",
         "rust/crates/cell/src/maintenance/due_runner.rs",
         "rust/crates/cell/src/agent.rs"
@@ -169,7 +169,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues/register_disposal.rs"
+        "rust/crates/cell/src/maintenance/executor/register_disposal.rs"
       ],
       "require": {
         "a control replica's not-owner refusal is a re-route to the shard's next owner, and every other refusal stays a failure": "match self\\.dialer\\.request_control_member\\(&records, member, &request\\)\\.await \\{\\s*Ok\\(Answer::Done\\) => return Ok\\(Disposal::Disposed\\),\\s*Ok\\(Answer::Refused\\(refusal\\)\\) if refusal\\.has_detail\\(public::NOT_OWNER\\) => return Ok\\(Disposal::NotOwner\\),\\s*Ok\\(Answer::Refused\\(refusal\\)\\) => return Err\\(refusal\\),"
@@ -177,7 +177,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues.rs"
+        "rust/crates/cell/src/maintenance/executor.rs"
       ],
       "require": {
         "a disposal asking to fire later re-fires when it asked, and an admitted drop whose head never seals is a failure that escalates": "async fn run_dispose\\(&self, db: Db, since: Millis\\)[\\s\\S]*?return\\s+match\\s+self\\.work\\.dispose\\(ended\\)\\.await\\?\\s*\\{\\s*None => Ok\\(FireOutcome::Done\\),\\s*Some\\(at\\) => Ok\\(FireOutcome::Later \\{ at \\}\\),[\\s\\S]*?self\\.dispose_head\\(db, head, since\\)\\.await\\s*\\}\\s*async fn dispose_head\\(&self, db: Db, head: Versioned<Head>, since: Millis\\) -> Result<FireOutcome> \\{\\s*match rtdb_log::ended::feed_end\\(&head\\)\\? \\{\\s*Some\\(HeadEnd::Dropped \\| HeadEnd::Decided\\(_\\)\\) => \\{\\s*self\\.dispose_terminal\\(db, head\\)\\.await\\s*\\}\\s*None\\s*=> self\\.look_at_unended\\(db, since\\)\\.await,[\\s\\S]*?async fn dispose_terminal\\(&self, db: Db, head: Versioned<Head>\\) -> Result<FireOutcome> \\{\\s*match LogEnded::read\\(self\\.registers\\.directory\\(\\)\\.shared\\(\\), &self\\.cell, db\\.0, &head\\)\\.await \\{\\s*Ok\\(ended\\)\\s*=>\\s*match\\s+self\\.work\\.dispose\\(ended\\)\\.await\\?\\s*\\{\\s*None => Ok\\(FireOutcome::Done\\),\\s*Some\\(at\\) => Ok\\(FireOutcome::Later \\{ at \\}\\),[\\s\\S]*?async fn look_at_unended\\(&self, db: Db, since: Millis\\)[\\s\\S]*?match unended\\(&view\\.standing, waited\\) \\{\\s*Unended::Wait => \\{\\}\\s*Unended::Left\\(suspension\\) => \\{[\\s\\S]*?self\\.incidents\\.record\\([\\s\\S]*?Unended::Refused => return Ok\\(FireOutcome::Superseded\\),\\s*\\}\\s*Ok\\(FireOutcome::Failed \\{"

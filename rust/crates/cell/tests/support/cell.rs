@@ -23,7 +23,7 @@ pub(crate) use rtdb_budget::memory::MemoryBudget;
 pub(crate) use rtdb_cell_registers::pool_logs::PoolLogs;
 pub(crate) use rtdb_cell::databases::WriterDatabases;
 pub(crate) use {rtdb_cell::decide::LossEvidence, rtdb_cell_records::outcome::Outcome};
-pub(crate) use {rtdb_cell::maintenance::due_runner::{CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, ShardOwnership}, rtdb_cell::node_dues::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal}};
+pub(crate) use {rtdb_cell::maintenance::due_runner::{CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, ShardOwnership}, rtdb_cell::maintenance::executor::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal}};
 
 /// The fixture node owns every due-queue shard of its pool.
 pub struct EveryShard;
@@ -626,7 +626,6 @@ impl<L> Node<L> {
         let created = Created {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             window,
-            custody: rtdb_history::disposal::Custody::Standalone,
             access: rtdb_history::attachment::tenant_access::TenantAccess::for_local(
                 rtdb_domain::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT,
             )?,

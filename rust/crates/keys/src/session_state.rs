@@ -119,9 +119,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_session_state_key_is_not_the_pool_s_due_signing_key() {
+    async fn session_state_and_pool_signer_keys_are_distinct() {
         let at = TestCustody::new();
-        let due = crate::due_signing::DueSigningKeys::new(
+        let due = crate::pool_keys::PoolKeys::new(
+            &crate::pool_keys::POOL_SIGNER,
             &at.domain, &at.cell, &at.pool, at.primary.clone(), at.replica.clone(), at.kms.clone(), runtime(),
         );
         keys(&at).stage(1).await.unwrap();

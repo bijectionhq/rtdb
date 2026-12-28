@@ -20,7 +20,7 @@ use tonic::{Request, Streaming, metadata::MetadataValue};
 use self::database_w40_step::Judge;
 use self::database_w45_step::Submission;
 use crate::{
-    Capabilities, DatabaseSession, EffectiveCapabilities, answers::{self, malformed}, connections::{Connections, Lane},
+    Capabilities, DatabaseSession, answers::{self, malformed}, connections::{Connections, Lane},
     credentials::{self, Credentials}, evidence::HandleEvidence, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed}, footprint::Footprint, hedge::Copied,
     retry::{self, Next, Sends, Told},
 };
@@ -156,12 +156,6 @@ impl HostedDatabase {
     /// it in [`HostedConfig::requires`]. This tells beforehand what a cell lacks: see [`Capabilities::missing`].
     pub async fn capabilities(&self) -> Result<Capabilities, Anomaly> {
         Capabilities::new(self.offered().await?.features).map_err(|_| malformed())
-    }
-
-    /// What the credentials of this handle may do in the cell. A host that needs more does not serve: a read under too narrow a
-    /// scope leaves rows out without an error.
-    pub async fn caller(&self) -> Result<EffectiveCapabilities, Anomaly> {
-        EffectiveCapabilities::told(self.offered().await?.caller)
     }
 
     async fn offered(&self) -> Result<proto::Capabilities, Anomaly> {

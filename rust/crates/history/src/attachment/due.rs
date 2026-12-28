@@ -21,7 +21,7 @@ use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub use purpose::{AfterErase, AfterErasePurpose, AppDue, DueKey, DuePurpose, HoldFenceClose, ScopeJobDue};
+pub use purpose::{AfterErase, AfterErasePurpose, DueKey, DuePurpose, HoldFenceClose, ScopeJobDue};
 use purpose::OwedAfterErase;
 use report_step::{ReportStep, report_step};
 
@@ -369,10 +369,10 @@ mod tests {
     #[test]
     fn equal_covers_join_toward_firing_and_higher_exact_supersedes() {
         let a = DueSet::from_iter([
-            DuePurpose::App(AppDue { at_micros: 500, opaque: vec![1] }),
+            DuePurpose::PinExpiry { at_micros: 500 },
         ]);
         let b = DueSet::from_iter([
-            DuePurpose::App(AppDue { at_micros: 200, opaque: vec![2] }),
+            DuePurpose::PinExpiry { at_micros: 200 },
         ]);
 
         let cover_pos = ReportPosition::cover(3);
@@ -384,8 +384,8 @@ mod tests {
         assert!(superseded.is_empty());
         let map = merged.by_key();
         assert_eq!(
-            map.get(&DueKey::App),
-            Some(&DuePurpose::App(AppDue { at_micros: 200, opaque: vec![2] })),
+            map.get(&DueKey::PinExpiry),
+            Some(&DuePurpose::PinExpiry { at_micros: 200 }),
             "earlier instant wins"
         );
 
@@ -396,7 +396,7 @@ mod tests {
         else {
             panic!("exact report must supersede cover");
         };
-        assert!(superseded.contains(&DueKey::App));
+        assert!(superseded.contains(&DueKey::PinExpiry));
 
         // A losing racer's cover arriving after the winner's exact is ignored.
         assert_eq!(
@@ -428,27 +428,27 @@ mod tests {
     #[test]
     fn a_refused_parks_cover_never_outranks_the_tenure_that_stays() {
         let expiry = DueSet::from_iter([DuePurpose::RowExpiry { at_micros: 10 }]);
-        let app = DueSet::from_iter([DuePurpose::App(AppDue { at_micros: 500, opaque: vec![1] })]);
+        let pin = DueSet::from_iter([DuePurpose::PinExpiry { at_micros: 500 }]);
         let tenure = ReportPosition::sealed(4, Lsn(10));
 
         let ReportApplied::Updated { position, set, superseded } =
-            DueSet::apply_report(Some((tenure, &app)), ReportPosition::cover(9), expiry.clone())
+            DueSet::apply_report(Some((tenure, &pin)), ReportPosition::cover(9), expiry.clone())
         else { panic!("the cover is hedged") };
-        assert_eq!((position, &set), (tenure, &app.join(&expiry)));
+        assert_eq!((position, &set), (tenure, &pin.join(&expiry)));
         assert!(superseded.is_empty());
         assert_eq!(DueSet::apply_report(Some((position, &set)), ReportPosition::cover(9), expiry.clone()), ReportApplied::Ignored);
 
         assert_eq!(
-            DueSet::apply_report(Some((position, &set)), ReportPosition::sealed(4, Lsn(11)), app.clone()),
-            ReportApplied::Updated { position: ReportPosition::sealed(4, Lsn(11)), set: app.clone(), superseded: vec![DueKey::RowExpiry] },
+            DueSet::apply_report(Some((position, &set)), ReportPosition::sealed(4, Lsn(11)), pin.clone()),
+            ReportApplied::Updated { position: ReportPosition::sealed(4, Lsn(11)), set: pin.clone(), superseded: vec![DueKey::RowExpiry] },
             "the writer that stayed reports on",
         );
         assert_eq!(
             DueSet::apply_report(Some((position, &set)), ReportPosition::sealed(9, Lsn(10)), expiry.clone()),
-            ReportApplied::Updated { position: ReportPosition::sealed(9, Lsn(10)), set: expiry, superseded: vec![DueKey::App] },
+            ReportApplied::Updated { position: ReportPosition::sealed(9, Lsn(10)), set: expiry, superseded: vec![DueKey::PinExpiry] },
             "a park that seals replaces its own cover",
         );
-        assert_eq!(DueSet::apply_report(Some((tenure, &app)), ReportPosition::cover(4), DueSet::empty()), ReportApplied::Ignored);
+        assert_eq!(DueSet::apply_report(Some((tenure, &pin)), ReportPosition::cover(4), DueSet::empty()), ReportApplied::Ignored);
     }
 
     #[test]

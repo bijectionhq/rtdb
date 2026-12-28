@@ -3,7 +3,7 @@
 //! Each authorized database is answered from one head register observation. Parked evidence
 //! matches the cut of that observation.
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use futures::{StreamExt, stream};
@@ -13,11 +13,11 @@ use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, Reason, r
 use crate::protocol::{Outcome as Reply, Verb, gone, seal_evidence::seal_evidence, status::RefusalVerbExt as _};
 use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
-use rtdb_cell::head_access::{AdmittedDatabase, Binding, FootprintAudience, HeadAccess, SealedChangesReader, Served};
+use rtdb_cell::head_access::{AdmittedDatabase, Binding, HeadAccess, SealedChangesReader, Served};
 use rtdb_cell_registers::records::Pool;
 use rtdb_history::continuation::Continuation;
 use crate::protocol::decode::cell::{DecodedFeedPosition, DecodedHeadsRequest, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
-use crate::protocol::decode::data::{TotalsQuery, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
+use crate::protocol::decode::data::{DecodedSealedChanges, DecodedSealedRead};
 use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_value::timestamp::Timestamp;
@@ -26,7 +26,6 @@ use crate::protocol::lifecycle::refusal;
 use crate::protocol::release::UnaryAnswer;
 use crate::protocol::renewed::Renewed;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
-use rtdb_domain::names::RootId;
 use rtdb_trust::{authorization::DirectoryRead, trust_roots::DatabaseSession};
 
 use reach_step::{CellHeld, CellRead, cell_reach, in_pool, stands_without_epoch};
@@ -74,9 +73,8 @@ pub struct NodeHeads {
     /// What the domain's objects keep of each log. A role that opens its storage after its heads binds it then.
     seal_history: std::sync::OnceLock<rtdb_cell::seal_history::StoredSealHistory>,
     sealed_changes_reader: Option<SealedChangesReader>,
-    footprint_inventory: Option<rtdb_cell::head_access::FootprintInventory>,
+    database_opener: Option<rtdb_writer::DatabaseOpener>,
     incidents: Option<Arc<dyn rtdb_observe::IncidentSink>>,
-    census_client_roots: BTreeSet<RootId>,
 
     frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
 }
@@ -104,9 +102,8 @@ impl NodeHeads {
             pool_watch: collaborators.pool_watch,
             seal_history: collaborators.seal_history.map(std::sync::OnceLock::from).unwrap_or_default(),
             sealed_changes_reader: collaborators.sealed_changes_reader,
-            footprint_inventory: collaborators.footprint_inventory,
+            database_opener: collaborators.database_opener,
             incidents: collaborators.incidents,
-            census_client_roots: collaborators.census_client_roots,
             frame_facts,
         })
     }
@@ -390,20 +387,12 @@ impl BoundHeads {
         self.heads.answer(&self.principal, asked, self.writer_epoch).await
     }
 
-    pub async fn retained_footprint(&self, queries: Vec<FootprintQuery>) -> crate::protocol::release::UnaryAnswer<Vec<proto::RetainedFootprintEntry>> {
-        self.footprints(queries).await
-    }
-
     pub async fn restorable_floors(&self, database: DatabaseId) -> Reply<proto::RestorableFloors> {
         self.told(self.incarnation_floors(database).await)
     }
 
     pub async fn retained_floor(&self, database: DatabaseId) -> Reply<proto::RetainedFloor> {
         self.told(self.retained_history_floor(database).await)
-    }
-
-    pub async fn table_storage_totals(&self, queries: Vec<TotalsQuery>) -> crate::protocol::release::UnaryAnswer<Vec<proto::TableStorageTotalsEntry>> {
-        self.storage_totals(queries).await
     }
 
     pub async fn seals_after(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {

@@ -328,14 +328,14 @@ Only `rtdb-reclaim-ledger` may name the module, in tests either: `EXCLUSIVE_MODU
 `rtdb-log`'s `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` declares the injected `Keystore` port, which wraps and unwraps one 32-byte key under a key of the host, and `rtdb-aws-dr` implements it over KMS.
-`rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, the lineage key of each fork family with every use of it (`KeyHomeLineageSecrets`), the key generations that a pool signs and seals session state under, and protected-read token key custody.
+`rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, the physical storage key of shared pages, the key generations that a pool signs and seals session state under, and protected-read token key custody.
 `rtdb-dr-recovery` owns what a Cell does about the loss of its region: the witnessed head of each fork family, the shipping of certified images to the partner region, the settlement of their keys and the succession of the lost writer.
 `KeyRetirement::destroy_recovery_generation` is the one destruction that `rtdb-keys` lets it order, and it names a recovery generation alone.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
 `rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, the buffer-pool admission Monitor `CacheBudget` with its cache of decoded pages, upload tagging (`UploadTag` / `claims`) and immutable unit publication, unit names, page overlays and object retirement.
 `rtdb-lineage` describes the parent database, cut and catalog of a snapshot.
 `rtdb-unit-store` owns the reverse references, birth records and holds that protect shared files and keys during collection.
-It gives the birth records to `rtdb_keys::family_secrets` through the port `FamilyRecords`, and holds no key itself.
+`StorageKeys` resolves the storage key from the immutable birth record and the key home.
 `rtdb-reclaim-ledger` owns durable collection records, staged payload custody, sealed adapter evidence and the held answers: how a read announces, fills and confirms what it records, over the two lease writes of the unit store.
 `rtdb-record-payload` owns the erasable payload of a log frame: its salt and commitment opening, its compression, and its seal as a unit of the database.
 `rtdb-token-issuer` owns the tokens that a read hands out and takes back, and the stored keys that they are sealed under.

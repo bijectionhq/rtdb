@@ -80,15 +80,6 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("suspension", law, original, (mutant,))
 
-    def test_table_totals_require_their_query_and_distinct_names(self):
-        self.check_rejected_replacements(
-            "history-evidence-requests", "Each entry of table totals is checked against its own query in a complete batch",
-            "totals_step::slot(&query.database_id, &entry.database_id, entry.outcome.as_ref())",
-            ("totals_step::slot(&entry.database_id, &entry.database_id, entry.outcome.as_ref())",))
-        self.check_rejected_replacements(
-            "history-evidence-requests", "The table totals name each table once and in order",
-            "totals_step::names_advance(before.name.as_bytes(), after.name.as_bytes())", ("true",))
-
     def test_typed_query_wire_bindings(self):
         filters = "Typed predicates preserve keyset, logical structure and membership residuals"
         shape = "Typed queries check the continuation, bind both total coordinates and keep predicates local to fusion components"
@@ -682,19 +673,6 @@ class ProtocolsShellTests(ShellCase):
             ("Ok(Some(held.expires))", "Ok(longer(held, held.expires, terms.settling))"),
         )
 
-    def test_history_evidence_calls_pass_decoded_requests(self):
-        shell = "history-evidence-requests"
-        self.check_rejected_replacements(
-            shell, "restorable floor directory calls pass decoded database identities",
-            "heads.restorable_floors(database).await",
-            ("heads.restorable_floors(&body.database_id).await",),
-        )
-        self.check_rejected_replacements(
-            shell, "the table totals dispatch decoded identities and versions and retain their batch evidence checks",
-            "directory::table_totals_batch_reply(&body, answer.reply())?;",
-            ("let _ = &body;",),
-        )
-
     def test_drop_carries_its_admitted_scope_into_the_lifecycle_record(self):
         shell = "cell-lifecycle-requests"
         self.check_rejected_replacements(
@@ -706,19 +684,6 @@ class ProtocolsShellTests(ShellCase):
             shell, "drop records the caller label and admitted writer epoch",
             "req.scope.writer_epoch, req.caller_label.to_vec(), req.statement,",
             ("0, req.caller_label.to_vec(), req.statement,", "req.scope.writer_epoch, Vec::new(), req.statement,"),
-        )
-
-    def test_retained_footprint_decodes_each_query_and_rejects_malformed_identities(self):
-        shell = "history-evidence-requests"
-        self.check_rejected_replacements(
-            shell, "retained footprint passes each decoded identity to the evidence route",
-            "backend.retained_footprint(queries).await",
-            ("backend.retained_footprint(request.databases.clone()).await",),
-        )
-        self.check_rejected_replacements(
-            shell, "a malformed footprint identity produces a refusal entry without a database lookup",
-            "(database_id, Err(reason))",
-            ("(database_id, self.footprint(default_database, grant).await)",),
         )
 
     def test_native_submit_evidence_and_mutation_carriers(self):

@@ -70,7 +70,7 @@ It carries neither the set of all minimum contributors nor a history of transien
 | `Submit` | Commit. A large batch is [one request](#one-submit-for-every-batch) of the stream. |
 | `Place` | Commit, as an edit of a system table. |
 | `Read`, `ReadIndex` | Read. A sealed database is a cut that no longer moves, and `Read` answers it as such. |
-| `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `TableStorageTotals`, `EraseStatus` | Read, over system tables. |
+| `PlaceCensus`, `ReadPinRegister`, `RestorableFloors`, `RetainedFloor`, `EraseStatus` | Read, over system tables. |
 | `PendingRowDues` | Read over the table of pending deadlines, then Watch. |
 | `Changes` | Watch. The history of a sealed database is a range that ends. |
 | `PinFeed`, `ReleaseFeedPin`, `RaiseFloor` | Retain. |

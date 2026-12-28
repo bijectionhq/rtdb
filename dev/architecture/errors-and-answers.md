@@ -195,21 +195,20 @@ A row can name several functions that ask one question.
 | `cell/src/lifecycle/desk/genesis.rs` | `validate_all` | `.is_ok()` | Do the ceilings fit the grants? | safe | Refused. |
 | `cell/src/lifecycle/copy_export.rs` | `claim`, `copy_export` | `.is_err()` | Is the export current? | safe | Refused. |
 | `cell/src/head_access.rs` | `verified_exact` | `.is_ok_and` | Does the seal hold the position? | safe | No exact evidence is given. |
-| `cell/src/head_access/footprint.rs` | `measure`, `retained_footprint` | `Lower`, `.ok().flatten()` | How many bytes does it retain? | safe | Answers a lower bound, or `Unknown`. |
 | `cell/src/agent.rs`, `peer/image_holders.rs`, `pool_reads.rs` | `writer_peer`, `holder`, `peer_of` | `.ok()?`, `Unknown` | Who writes this database? | safe | `Unknown` is its own answer. No redirect is given. |
 | `cell/src/peer/image_holders.rs` | `refresh_park` | timeout as an empty list | Who can refresh the image? | safe | With no candidate the refresh is refused. |
 | `cell/src/agent/residency.rs` | `departed_wake` | `let Ok(..) = ..? else` | Is the name bound? | cannot fail | The inner error is the typed refusal of the register. Read errors propagate. |
 | `cell/src/agent.rs`, `agent/residency.rs` | `run_idle_reclamation`, `maintain_held` | `let Ok else continue` | Is there a witnessed time? | safe | Nothing is reclaimed. |
 | `cell/src/control/reclamation.rs` | `next_reclamation_wait`, `reclamation_leader_authority`, `reclaim_cell_step` | `let Ok else` | Is this node the leader, and is there a witness? | safe | It does not lead, or another keeper is asked. |
 | `cell/src/control/store_admission.rs` | `keeper_witness` | `let Ok` | Is there a witness? | safe | Another answer is used, or none. |
-| `cell/src/node_dues.rs` | `fire_after_erase`, `fire_hold_fence_close` | `.is_err()` | Did the park succeed? | safe | The due stays and fires again. |
+| `cell/src/maintenance/executor.rs` | `fire_after_erase`, `fire_hold_fence_close` | `.is_err()` | Did the park succeed? | safe | The due stays and fires again. |
 | `cell/src/pool_reads/family.rs` | `decode` | `.ok()?` | Which members does the cursor name? | safe | The cursor is refused. |
 | `cell-ingress/src/ingress.rs` | `offer`, `offer_to` | `Err(_) => next` | Does this node take the connection? | safe | The next node is asked. None means `NO_NODE`. |
 | `cell-membership/src/membership/agent.rs` | `renew_once` | `Err(_) => ConflictAbsent` | Does the membership record still stand? | safe | The node counts itself lapsed and serves nothing until it rejoins. |
 | `cell-membership/src/membership.rs` | `resolve_named_writer` | `?.ok()??` | Who is this member? | safe | No redirect is given. |
 | `cell/src/lifecycle/seats.rs`, `pool_heads.rs` | `observe`, `read`, `read_for_attach` | `Err(NotFound) => Ok(None)` | Is there a head? | cannot fail | `DatabaseLog::head` gives `NotFound` only for a register that was read and is empty. |
 | `cell/src/lifecycle/seats/restore.rs` | the replay of a recorded restore | `Err(NotFound) => false` | Does this pool still serve the database? | safe | No timer is reconciled for a database without a head. |
-| `cell/src/node_dues.rs` | `drive_frame_drops`, `due_place` | `Err(NotFound) => Ok(..)` | Is there a head to act on? | safe | Without a head there is nothing to park or move. The due then reads the head itself before it acts. |
+| `cell/src/maintenance/executor.rs` | `drive_frame_drops`, `due_place` | `Err(NotFound) => Ok(..)` | Is there a head to act on? | safe | Without a head there is nothing to park or move. The due then reads the head itself before it acts. |
 | `cell/src/head_access.rs`, `head_access/row_deadlines.rs` | `read_feed_head`, `moved_from`, `row_deadline_read` | `Err(NotFound) => Ok(None)` | Does this pool hold the database? | cannot fail | The register was read and holds no head. |
 | `cell/src/lifecycle/acts/birth.rs` | `refused_fork` | `Ok(false) or Err(_) => refused` | Can no fork exist under this id any more? | safe | The first refusal stands. "Spent" is said only after the id is read as spent or its head slot is fenced. |
 | `cell/src/lifecycle/pool_heads.rs` | `birth_slot` | `Err(NotFound) => Free` | What does the head slot hold? | cannot fail | The register was read and is empty. A fenced slot has its own answer. |
@@ -225,8 +224,7 @@ A row can name several functions that ask one question.
 | `cell/src/pool_reads.rs` | `admit` | a name that this pool does not bind as "gone" | Is the database gone? | fixed | The name can have moved or be not bound yet. An admitted caller hears `Moved` or a retry, and anybody else hears what an unknown name is told. |
 | `cell/src/head_evidence.rs`, `head_access.rs`, `head_access/row_deadlines.rs` | `told`, `headless` | a missing route, name or head as "gone" | Did it end? | fixed | `NameGone::UnderWay` while the birth record stands. A caller asks again. |
 | `writer/src/pipeline/grant.rs`, `cell/src/lifecycle/seats/parking.rs`, `acts/suspension.rs` | `retired_suspension` | a retired epoch as "gone" | Does the database live? | fixed | The refusal carries the scope in force. |
-| `cell/src/node_dues.rs` | `after_erase_owed` | absent ledger entry as "nothing owed" | Does the erase still owe a router retirement? | fixed | Only a retired entry owes none (`ledger_says`). Before, an entry that was not shown settled the due for good, and a retired one kept it for ever. |
-| `cell/src/node_dues.rs` | `run_app_due` | `Done` for work that nobody ran | Did the application's due run? | fixed | No application is mounted, so a due of one is refused and stays. |
+| `cell/src/maintenance/executor.rs` | `after_erase_owed` | absent ledger entry as "nothing owed" | Does the erase still owe a router retirement? | fixed | Only a retired entry owes none (`ledger_says`). Before, an entry that was not shown settled the due for good, and a retired one kept it for ever. |
 | `cell/src/lifecycle/region_recovery/enrollment.rs` | `check` | `Err(_) => Unreachable` | Does this cell still have the writer generation? | safe | The write is refused, and its outcome is not claimed. |
 
 ### Cell records and timers

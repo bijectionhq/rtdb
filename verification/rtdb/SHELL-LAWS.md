@@ -1472,7 +1472,7 @@ No shared descriptor source changed in S3E.
 - `hold-undone-everywhere` · G10 every settled descendant member's undone intervals are captured over its retained history at its settled cut (§2.10-H.19 G10) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
 - `hold-undone-everywhere` · G10 the issuer's undone intervals are captured as before (§2.10-H.19 G10) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
 - `page-successors` · the final owed set retains failed, unfinished, recovery, retirement and staging work · `rust/crates/erasure/src/passes/erasure.rs`
-- `shard-routers` · a router follow-up stays owed until the Home retirement witness is recorded · `rust/crates/cell/src/node_dues.rs`
+- `shard-routers` · a router follow-up stays owed until the Home retirement witness is recorded · `rust/crates/cell/src/maintenance/executor.rs`
 
 ### MOVED base bindings
 
@@ -1506,8 +1506,8 @@ No shared descriptor source changed in S3E.
 - `expiry-folded-total` · compaction combines an exact count per place strictly below the floor · `rust/crates/fold-persisted/src/history/erasure.rs`
 - `fold-subfolds` · fork carries shared state at its selected cut and starts local state fresh · `rust/crates/fold-persisted/src/history/fork_child.rs`
 - `fork-filter-opening` · fork admission constructs the filter before returning the decoded order · `rust/crates/adapter-services/src/protocol/decode/cell.rs`
-- `hold-close-due` · A hold-close visit reparks a transient seat and retries only an unreachable Home · `rust/crates/cell/src/node_dues.rs`
-- `hold-close-due` · a one-log hold close leaves no placed fence work · `rust/crates/cell/src/node_dues.rs`
+- `hold-close-due` · A hold-close visit reparks a transient seat and retries only an unreachable Home · `rust/crates/cell/src/maintenance/executor.rs`
+- `hold-close-due` · a one-log hold close leaves no placed fence work · `rust/crates/cell/src/maintenance/executor.rs`
 - `home-unit-prefix` · Place publishes the prefix from the same authorized cell capture (HP-4) · `rust/crates/adapter-services/src/data/service.rs`
 - `inherited-restore` · a scoped head encodes birth and restore evidence slots · `rust/crates/log/src/scoped_head.rs`
 - `inherited-restore` · the scoped codec writes evidence in the same birth then restores order · `rust/crates/log/src/scoped_head.rs`
@@ -1552,7 +1552,7 @@ No shared descriptor source changed in S3E.
 - `receipt-handoff` · the receipt flag is not encoded, so every record a log holds decodes it clear · `rust/crates/tx/src/transact/outcome.rs`
 - `restore-scales` · floor projection compares the requested version against the applied version frontier · `rust/crates/writer/src/pipeline/fork.rs`
 - `restore-scales` · the writer signs the inherited version of its authenticated cold birth · `rust/crates/writer/src/pipeline/seat.rs`
-- `shard-routers` · a router follow-up is owed only once the erase reached what it waits on (SHARD-v2 ix-routers I3) · `rust/crates/cell/src/node_dues.rs`
+- `shard-routers` · a router follow-up is owed only once the erase reached what it waits on (SHARD-v2 ix-routers I3) · `rust/crates/cell/src/maintenance/executor.rs`
 - `shard-runtime` · the writer resumes after the aligned replay version · `rust/crates/writer/src/pipeline.rs`
 
 ### C1 MOVED aligned transaction captures
@@ -1665,7 +1665,7 @@ No shared descriptor source changed in S3E.
 - `hold-close-due` · Standing-fence wait outcomes are gone with the placed visit.
   A hold-close visit reparks a transient seat and retries only an unreachable Home.
   The peer decoder admits the existing `Nothing` and `Elsewhere` results and refuses retired replies.
-- `hold-close-due` · a one-log hold close leaves nothing without a running hold-closing runtime moves to H.2.5 local hold-close dispatch settles at the held Home · `rust/crates/cell/src/node_dues.rs`
+- `hold-close-due` · a one-log hold close leaves nothing without a running hold-closing runtime moves to H.2.5 local hold-close dispatch settles at the held Home · `rust/crates/cell/src/maintenance/executor.rs`
 - `multi-replay` · the authenticated admission selects the catalog reference interpreter moves to catalog opening refuses retired schema admission before walking references · `rust/crates/fold-persisted/src/catalog/pages/root.rs`
 - `n1-idle-floor` · An unseated same-pool caller reaches only a held seat unless a placed endpoint takes precedence moves to An unseated same-pool caller must find a held seat after the live member check · `rust/crates/cell/src/peer/idle_owner.rs`
 - `n1-idle-floor` · The node installs the owner-time client and protocol independently of the placed extension moves to The node installs the owner-time client and protocol · `rust/crates/host/src/process.rs`
@@ -2349,7 +2349,7 @@ The selftest controls follow `19f593963f`, which split out `rtdb-index-witness` 
 ## PC-D37 awake live redirect before the quorum fence
 
 The `tenure-fences` rules bind the exact membership read to `awake_standing` and the resulting action to `awake_basis`.
-The `w9_cilq_steps` area and the in-place cell manifest require `node_dues_step::awake_dispatch` and challenge all three cases.
+The `w9_cilq_steps` area and the in-place cell manifest require `executor_step::awake_dispatch` and challenge all three cases.
 
 | Writer at the exact read | Contract | Shell binding |
 | --- | --- | --- |
@@ -2371,7 +2371,7 @@ Each retired shell's inventory row is marked `retired`.
 | `terminal-retention` · direct disposal checks retention before authorization | MOVED. | `terminal-disposal.json`, same law name, `erasure/src/passes/collector.rs`. |
 | `terminal-retention` · each floor CAS attempt refuses a raise against an ended head | MOVED. | `terminal-disposal.json`, same law name, `log/src/restorable_floor.rs`. |
 | `terminal-retention` · an erase timer runs the erase pass regardless of lifecycle | MOVED. | `terminal-disposal.json`, same law name, `cell/src/due_runner/node_executor.rs`. |
-| `terminal-retention` · a sweep on a terminal decision still runs collection for custody destroys | RESTATED. | `terminal-disposal.json`: "a collect timer runs the collection pass regardless of lifecycle", `cell/src/node_dues.rs`. The sweep timer that the old law read was never armed and is gone. |
+| `terminal-retention` · a sweep on a terminal decision still runs collection for custody destroys | RESTATED. | `terminal-disposal.json`: "a collect timer runs the collection pass regardless of lifecycle", `cell/src/maintenance/executor.rs`. The sweep timer that the old law read was never armed and is gone. |
 | `terminal-retention` · the predicate job completes from the exact retained terminal root | MOVED. | `terminal-disposal.json`, same law name, `cell/src/databases.rs`. |
 | `terminal-retention` · settlement measures the hold on the keepers and publishes its expiry with the decision | MOVED. | `terminal-disposal.json`, same law name, `cell/src/lifecycle/acts/terminal.rs`. |
 | `terminal-retention` · the serving tier caps a hold before ordering the end | MOVED. | `terminal-disposal.json`, same law name, `cell/src/lifecycle/desk/admission.rs`. |

@@ -4,7 +4,7 @@ use bytes::Bytes;
 use {bijection_object_store::{Condition, Objects, RegisterError, Tag}, logkeeper::{KeeperSet, Log, LogConfig}, logkeeper_testkit::MemoryRegisters};
 use {logkeeper_proto::{Birth, BoxFuture, Head, Versioned, WriteResult}, logkeeper_contract::{EvidenceVerifier, NodeId, Record, root_digest}};
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
-use crate::protocol::{decode::data::FootprintQuery, proto};
+use crate::protocol::proto;
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Principal};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_registers::pool_logs::PoolLogs;
@@ -22,10 +22,6 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{CellHeadsCollaborators, NodeHeads, PoolWatch};
-
-pub fn footprint_query(database: Db) -> FootprintQuery {
-    FootprintQuery::Database(DatabaseId(database.0.into_bytes()))
-}
 
 pub(super) const Q: Duration = Duration::from_millis(1000);
 

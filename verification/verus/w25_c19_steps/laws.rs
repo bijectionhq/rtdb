@@ -1,6 +1,6 @@
 //! Composition of the production steps at retry, counting, sealing and answer boundaries.
 
-use crate::{act_sends_step, ended_node_step, footprint_step, import_step, replaced_step, stages_step};
+use crate::{act_sends_step, ended_node_step, import_step, replaced_step, stages_step};
 use vstd::prelude::*;
 
 verus! {
@@ -23,20 +23,6 @@ proof fn uncertainty_survives_the_next_refusal(prior: bool, unknown: bool, marke
     ensures
         marked || act_sends_step::mark(act_sends_step::outstanding(prior, unknown), marked),
         act_sends_step::outstanding(act_sends_step::outstanding(prior, unknown), false),
-{
-}
-
-proof fn object_order_preserves_the_lower_bound(bytes: u64, first: u64, second: u64)
-    ensures
-        footprint_step::total(footprint_step::total(bytes as int, first as int), second as int)
-            == footprint_step::total(footprint_step::total(bytes as int, second as int), first as int),
-        footprint_step::total(footprint_step::total(bytes as int, first as int), second as int) >= bytes,
-{
-}
-
-proof fn an_exact_empty_root_has_no_suffix(empty: bool, bare: bool, position: u64, bytes: u64)
-    requires footprint_step::exact(empty, bare, position),
-    ensures footprint_step::total(bytes as int, position as int) == bytes,
 {
 }
 

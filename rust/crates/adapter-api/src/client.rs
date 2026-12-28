@@ -191,9 +191,7 @@ macro_rules! system_tables {
 
 system_tables! {
     EraseStatusRequest => "rtdb.sys.erasure_status", ErasureStatus, EraseStatusReply;
-    RetainedFootprintRequest => "rtdb.sys.retained_footprint", RetainedFootprint, RetainedFootprintReply;
     RetainedFloorRequest => "rtdb.sys.retained_floor", RetainedFloor, RetainedFloorReply;
-    TableStorageTotalsRequest => "rtdb.sys.table_storage_totals", TableStorageTotals, TableStorageTotalsReply;
 }
 
 client!(
@@ -443,10 +441,8 @@ mod tests {
         }
         read!(IndexedQuery);
         read!(EraseStatusRequest);
-        read!(RetainedFootprintRequest);
         read!(RetainedFloorRequest);
-        read!(TableStorageTotalsRequest);
-        assert_eq!(*paths.lock().unwrap(), [rtdb_paths::QUERY; 5]);
+        assert_eq!(*paths.lock().unwrap(), [rtdb_paths::QUERY; 3]);
     }
 
     #[tokio::test]

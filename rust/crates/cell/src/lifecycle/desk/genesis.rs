@@ -95,7 +95,6 @@ impl GenesisDatabase {
     pub(crate) fn matches_birth(name: &DatabaseName, access: &TenantAccess, statement: BirthStatement, birth: &NamedRecord) -> bool {
         genesis_step::matches_birth(genesis_step::Birth {
             same_name: birth.name.as_deref() == Some(name.as_str()),
-            standalone: birth.custody == rtdb_history::disposal::Custody::Standalone,
             same_access: birth.birth_access.as_ref() == Some(access),
             same_statement: birth.statement == Some(statement),
             provisioned: birth.provisioned.is_some(),
@@ -234,7 +233,6 @@ impl LifecycleDesk {
             name: name.clone(),
             db: *database_id,
             window: self.policy.resolve(None)?,
-            custody: rtdb_history::disposal::Custody::Standalone, 
             access: access.clone(),
             statement: *statement,
             claim: IdClaim::Genesis,

@@ -16,7 +16,7 @@ pub trait Statements: Send + Sync {
     fn changes(&self, request: Request<v1::ChangesScan>) -> Answer<'_, Frames<v1::ChangesFrame>>;
     fn transact(&self, request: Request<v1::TransactRequest>) -> Answer<'_, v1::Receipt>;
     fn tx_status(&self, request: Request<v1::TxStatusRequest>) -> Answer<'_, v1::Receipt>;
-    fn capabilities(&self, caller: rtdb_wire::session::v1::EffectiveCapabilities) -> Capabilities;
+    fn capabilities(&self) -> Capabilities;
 }
 
 /// Check the entire frame before extracting the result promised by the request.

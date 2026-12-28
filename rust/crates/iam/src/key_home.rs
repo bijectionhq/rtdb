@@ -28,7 +28,7 @@
 //!   `partner_bucket` sections. In a key's own policy the key is `*`.
 
 use rtdb_storage_encoding::object::path::KEY_HOME_PREFIX;
-use rtdb_keys::{PoolKeyPurpose, due_signing::DUE_SIGNING, names::{DOMAIN_CONTEXT, directory}, session_state::SESSION_STATE};
+use rtdb_keys::{PoolKeyPurpose, pool_keys::POOL_SIGNER, names::{DOMAIN_CONTEXT, directory}, session_state::SESSION_STATE};
 use rtdb_value::ordered_hex::hex_bytes;
 use serde_json::{Value, json};
 
@@ -62,8 +62,8 @@ fn directory_name(directory: Directory) -> &'static str {
 fn pool_pattern(keys: PoolKeys, cell: &str, pool: &str) -> String {
     let purpose = |purpose: &PoolKeyPurpose| format!("{}/*", purpose.directory(cell, pool));
     match keys {
-        PoolKeys::EveryDueSigning => DUE_SIGNING.directory(cell, "*"),
-        PoolKeys::DueSigning => purpose(&DUE_SIGNING),
+        PoolKeys::EveryDueSigning => POOL_SIGNER.directory(cell, "*"),
+        PoolKeys::DueSigning => purpose(&POOL_SIGNER),
         PoolKeys::SessionState => purpose(&SESSION_STATE),
     }
 }
@@ -168,7 +168,7 @@ impl Wrapping {
 
     /// The pattern of the wrapping context, if only some of these keys count. Logkeeper gives KMS the context in hex.
     fn context(self) -> Option<String> {
-        names_purpose(self).then(|| format!("{}*", hex_bytes(DUE_SIGNING.context_start())))
+        names_purpose(self).then(|| format!("{}*", hex_bytes(POOL_SIGNER.context_start())))
     }
 
     pub(super) fn concrete(self, facts: &Facts) -> Vec<(String, Value)> {

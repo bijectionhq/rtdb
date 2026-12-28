@@ -14,6 +14,7 @@ test-support = ["rtdb-keys/test-support"]
 verus = ["bijection-effects/verus", "rtdb-domain/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-dr-recovery/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-recovery-proof/verus", "rtdb-store/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
+keyhome.workspace = true
 rtdb-register-schema.workspace = true
 rtdb-buggify.workspace = true
 arrow-array.workspace = true
@@ -59,7 +60,6 @@ libc = "0.2"
 [dev-dependencies]
 logkeeper-primitives.workspace = true
 bijection-object-store.workspace = true
-keyhome.workspace = true
 tempfile.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { path = ".", features = ["test-support"] }

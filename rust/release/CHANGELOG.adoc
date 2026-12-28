@@ -130,15 +130,6 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
-=== A caller is told what it may do
-
-`Capabilities` of `rtdb.v1.Rtdb` and of `rtdb.data.v1.Data` has the field `caller`, an `rtdb.session.v1.EffectiveCapabilities`.
-It tells the rights of the authenticated caller on each database, whether it sees the rows of every place (`all_places`), the reach of a capability and the lifecycle orders that it may give.
-A host that needs more stops at its start. Until now an account with too narrow a grant read without the missing rows and without an error.
-The Rust client asks with `HostedDatabase::caller` and `AdminClient::caller`.
-A node whose configured policy is not the recorded one refuses `Capabilities` to an account, as it refuses its other calls.
-The grants in `databaseAdminPrincipals` and `databaseCreatePrincipals` are not part of the answer.
-
 === Every table keeps a version, and no table declares a domain
 
 Each commit that writes at least one row of a table advances the version of that table by one, however many rows it writes.
@@ -188,7 +179,6 @@ Names are stored, so reset the databases.
 
 === RTDB tells the stored size of each table, and no declared groups
 
-`TableStorageTotals` of the data service answers, for each named database, the live rows and the logical bytes of keys, values and index entries of every table with a live row, at one cut.
 A name that the database never had, or a table without a live row, is not in the answer.
 A caller that has to know that nothing happened gives `expected_head_version`. A database at another head version answers `HeadChanged` with its own version and cut, and no totals.
 The declared census register is gone: `CreateRequest.census_register`, the edit of the register, its digest and version in `ReadPage` and in the totals, and the error `rtdb.census/register`.
@@ -215,13 +205,10 @@ A local or OIDC account can no longer be admitted through these calls. The genes
 `rtdb.admission.v1.HoldDecision` is gone. `DropRequest.statement` (5), `DeleteDatabaseRequest.statement` (2) and `DisposeFenceRebuildMemberRequest.statement` (4) are a `rtdb.disposal.v1.DropStatement`, under the numbers that `holds` had.
 It names the dropped database, the listed one and the hidden restore as before, and says what the end covers:
 
-* `family`: the database and what was forked from it. It carries `statement_digest`, 32 bytes that name your own record of the decision, and the fence of the suspension. It takes the place of `none_stands` and of `released`.
-* `target_only`: this database alone, for a standalone one.
-* `ended_branch`: a branch whose end its parent recorded, in place of `parent_end`. It carries no position.
+* `attested` carries the digest of a decision about this database and the fence of its suspension.
+* `target_only` cannot release an unreadable range.
 
-RTDB no longer hears where the holds were read, so it no longer refuses a read of the dropped database that stopped before the fence. Read through the fence before you state anything.
-The drop of an original settles its branch only if both orders carry the same 32 bytes. Give two databases one digest only where one decision covers both.
-Every End of a `family` order is named by this digest. Whoever has it can tell that the End was made on it, so take a digest that nobody guesses.
+Each fork needs its own order, even when two orders use the same digest.
 The operator's JSON order `drop` has `statement` in place of `holds`.
 Stored drop records of an earlier build are not read: reset the deployment.
 
@@ -263,7 +250,6 @@ Databases and Control records of an earlier build are not read: reset them.
 === A census counts what is there, and no longer over time
 
 A census has no first moments (`live_keys_moment` and the three others) and no counters any more, and the outcome `not_final` is gone with `final_at_micros`.
-A caller that meters use over time reads `TableStorageTotals` at the times it chooses and adds up what it reads.
 A caller that read a counter through the census reads its row instead. A `BoundedAdd` column has not changed.
 
 An erase no longer waits for a census.
@@ -1296,7 +1282,6 @@ Other errors that say that a node is stopping have the state `57P01` too, where 
 
 === A logical census says what its time covers
 
-`TableStorageTotals` promised that every later batch is timed at or after `as_of_micros`.
 That did not hold for an awake database: the totals ended at the last root that its head names, and `as_of_micros` was the time of the read, so batches in between were in neither this census nor, by their time, the next one.
 Totals of an awake database now hold every batch that was acknowledged before the call, and `as_of_micros` is the time of the last one.
 Take a census of an awake database again if you relied on one.
@@ -2293,23 +2278,14 @@ A worker now also reads the writer's membership entry for each job. Without a li
 A peer cache answers a process that its pool no longer lists as if it did not hold the object.
 A worker needs its read right on the membership entries of its pool for this, which its policy already gives.
 
-=== RetainedFootprint without a database
 
-A `RetainedFootprint` that names no database now asks whether the caller may read footprints at all.
-A caller without the right gets a refusal with `Unauthorized`; earlier releases sent it an empty page.
-A configured account without that right on any database now also gets `Unauthorized` for a malformed id, instead of `InvalidRequest`.
-
-`TableStorageTotals`, `RetainedFloor` and `RestorableFloors` judge this right first as well.
-A caller without it that sends a malformed id now gets a reply with `Unauthorized` instead of the status `INVALID_ARGUMENT`.
 
 === Footprint reads ask the audience
 
-`RetainedFootprint`, `TableStorageTotals`, `RetainedFloor` and `RestorableFloors` now answer a capability only for databases that name its stable key in their audience.
 Until now `ReadFootprint` on the whole cell read them for the databases of every tenant.
 A refused caller gets `Unauthorized` with `outside_footprint_audience` set, and the same for a database that does not exist.
 It is never `Gone`, so a refusal does not say that a database ended.
 The all-zero id is now refused as malformed.
-In a `RetainedFootprint` or `TableStorageTotals` page only the entry of that database is refused, so check every entry before you add up a page.
 
 Before the upgrade, choose one way for each client that meters databases:
 

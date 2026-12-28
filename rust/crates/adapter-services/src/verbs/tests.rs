@@ -19,7 +19,6 @@ use super::*;
 use crate::verbs;
 use crate::protocol::{
     change_feed::{self, CHANGE_FEED_BYTES}, interests::WatchedWitness,
-    decode::data::DecodedTotalsRequest,
 };
 
 const DATABASE: [u8; 16] = [17; 16];
@@ -2560,98 +2559,6 @@ fn confirm_scopes_names_up_to_1024_distinct_databases() {
     assert!(confirm(vec![Bytes::from_static(&[0; 15])]).is_err());
     assert_eq!(confirm(vec![ids[7].clone(), ids[2].clone()]).unwrap().0,
         [DatabaseId(7u128.to_be_bytes()), DatabaseId(2u128.to_be_bytes())]);
-}
-
-#[test]
-fn a_head_change_of_table_totals_carries_its_current_cut() {
-    use proto::table_storage_totals_entry::{HeadChanged, Outcome};
-    let database_id = head_query(1).database_id;
-    let request = proto::TableStorageTotalsQuery { database_id: database_id.clone(), expected_head_version: Some(2) };
-    let valid_cut = proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) };
-    assert!(directory::table_totals_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, current_cut: Some(valid_cut.clone()),
-    })).is_ok());
-    assert!(directory::table_totals_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, current_cut: None,
-    })).is_err());
-    assert!(directory::table_totals_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3,
-        current_cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(0), time_micros: Some(1) }),
-    })).is_err());
-}
-
-#[test]
-fn table_totals_carry_every_number_of_every_table_once() {
-    use proto::{TableStorageTotals, TableTotals, table_storage_totals::{Contents, Tables}, table_storage_totals_entry::Outcome};
-
-    let database_id = head_query(1).database_id;
-    let request = proto::TableStorageTotalsQuery { database_id: database_id.clone(), expected_head_version: Some(2) };
-    let totals = |schema: &str, name: &str| TableTotals {
-        table: Some(proto::Table { schema: schema.into(), name: name.into() }),
-        live_rows: Some(2), key_bytes: Some(12), value_bytes: Some(34), index_bytes: Some(56),
-    };
-    let stands = |tables| directory::table_totals_reply(&request, &Outcome::Totals(TableStorageTotals {
-        head_version: 2,
-        cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) }),
-        as_of_micros: 500,
-        contents: Some(Contents::Tables(Tables { tables })),
-    })).is_ok();
-    assert!(stands(vec![]), "a database without a live row has no table to name");
-    assert!(stands(vec![totals("app", "a"), totals("app", "b"), totals("rtdb", "a")]));
-    assert!(!stands(vec![totals("app", "a"), totals("app", "a")]), "each table once");
-    assert!(!stands(vec![totals("rtdb", "a"), totals("app", "b")]));
-
-    let whole = || totals("app", "rows");
-    for lost in [
-        TableTotals { live_rows: None, ..whole() }, TableTotals { key_bytes: None, ..whole() },
-        TableTotals { value_bytes: None, ..whole() }, TableTotals { index_bytes: None, ..whole() },
-        TableTotals { table: None, ..whole() }, totals("", "rows"), totals("app", ""),
-    ] {
-        assert!(!stands(vec![lost]), "a lost number is no zero");
-    }
-}
-
-#[test]
-fn table_totals_without_a_named_head_never_answer_a_changed_head() {
-    use proto::{TableStorageTotals, table_storage_totals::{Contents, Tables}, table_storage_totals_entry::{HeadChanged, Outcome}};
-
-    let database_id = head_query(1).database_id;
-    let cut = Some(proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) });
-    let request = proto::TableStorageTotalsQuery { database_id, expected_head_version: None };
-    let totals = Outcome::Totals(TableStorageTotals {
-        head_version: 7, cut: cut.clone(), as_of_micros: 500, contents: Some(Contents::Tables(Tables { tables: vec![] })),
-    });
-    assert!(directory::table_totals_reply(&request, &totals).is_ok());
-
-    let changed = Outcome::HeadChanged(HeadChanged { current_head_version: 7, current_cut: cut });
-    assert!(directory::table_totals_reply(&request, &changed).is_err());
-}
-
-#[test]
-fn table_totals_refuse_empty_oversized_or_duplicate_batches() {
-    use crate::protocol::decode::data::{TotalsBatch, DecodedTotalsRequest};
-
-    let decode = |request: &proto::TableStorageTotalsRequest| TotalsBatch::try_from(request).and_then(DecodedTotalsRequest::try_from);
-
-    assert!(decode(&proto::TableStorageTotalsRequest::default()).is_err());
-    let mut batch = proto::TableStorageTotalsRequest { databases: (1u128..=1024).map(|id| proto::TableStorageTotalsQuery {
-        database_id: id.to_be_bytes().to_vec().into(), expected_head_version: Some(1),
-    }).collect() };
-    let DecodedTotalsRequest(decoded) = decode(&batch).unwrap();
-    assert_eq!(decoded.len(), 1024);
-    assert_eq!(decoded[0].database, DatabaseId(1u128.to_be_bytes()));
-    assert_eq!(decoded[1023].database, DatabaseId(1024u128.to_be_bytes()));
-    assert_eq!(decoded[0].expected_head_version.map(std::num::NonZeroU64::get), Some(1));
-    batch.databases.push(proto::TableStorageTotalsQuery {
-        database_id: 1025u128.to_be_bytes().to_vec().into(), expected_head_version: Some(1),
-    });
-    assert!(decode(&batch).is_err());
-    batch.databases.pop();
-    let expected_head_version = std::mem::replace(&mut batch.databases[1].expected_head_version, Some(0));
-    assert!(decode(&batch).is_err());
-    batch.databases[1].expected_head_version = expected_head_version;
-    batch.databases[1] = batch.databases[0].clone();
-    assert!(decode(&batch).is_err());
 }
 
 #[test]

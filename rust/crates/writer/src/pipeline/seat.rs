@@ -323,9 +323,9 @@ impl SeatPhase {
 /// One read holds for the whole tenure, but only a read after the head names this writer. A census makes its fence durable and
 /// answers from a parked head only if it sees that head again afterwards. So the fence of every such answer precedes the write
 /// that moved the head, and this read finds it. Behind a head that names a writer a census writes no fence
-/// (`RTDB.Read.CensusFence.every_promise_is_read`).
-async fn census_fence(
-    reader: Option<Arc<dyn crate::CensusFenceReader>>, cell: rtdb_store::register::Cell, db: rtdb_store::register::Db,
+/// (`RTDB.Read.RestoreTimeFence.every_promise_is_read`).
+async fn restore_time_fence(
+    reader: Option<Arc<dyn crate::RestoreTimeFenceReader>>, cell: rtdb_store::register::Cell, db: rtdb_store::register::Db,
 ) -> Result<Timestamp> {
     let Some(reader) = reader else { return Ok(Timestamp::MIN) };
     Ok(reader.read(&cell, db).await?.map_or(Timestamp::MIN, Timestamp))
@@ -571,7 +571,7 @@ struct LoadedHead {
     state: Committed,
     claim: super::writer::HeadClaim,
     ledgers_preloaded: bool,
-    census_fence: Timestamp,
+    restore_time_fence: Timestamp,
     opening: Option<WriterOpening>,
 }
 
@@ -836,17 +836,17 @@ impl SeatLifecycle<'_> {
         // Changing the birth set afterwards would invalidate the merged masks.
         self.database.hold_birth_erases(lease.base.root())?;
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
-        let census_fence = census_fence(
-            self.database.options.census_fence_reader.clone(),
+        let restore_time_fence = restore_time_fence(
+            self.database.options.restore_time_fence_reader.clone(),
             rtdb_store::register::Cell::new(log.db.cell.as_str()), rtdb_store::register::Db(self.database.options.database),
         );
         let observed = self.database.db_log.observe();
         let loaded = if lease.clean_cold {
-            self.read_wake(&lease, &log, looked, census_fence).await?
+            self.read_wake(&lease, &log, looked, restore_time_fence).await?
         } else {
-            self.read_branch(&lease, &log, prewarmed_root.as_ref(), census_fence).await?
+            self.read_branch(&lease, &log, prewarmed_root.as_ref(), restore_time_fence).await?
         };
-        let LoadedHead { state, claim, ledgers_preloaded, census_fence, opening } = loaded;
+        let LoadedHead { state, claim, ledgers_preloaded, restore_time_fence, opening } = loaded;
         let through = Lsn(claim.head());
         let opening = self.install_opening(&lease, state, observed, through, ledgers_preloaded, opening).await?;
         let (first, birth_at) = self.first_record(&lease).await?;
@@ -858,7 +858,7 @@ impl SeatLifecycle<'_> {
         let serving = self.database.require_prefix()?.replayed()
             .and_then(|replayed| claim.opens(start)?.serving(replayed))
             .ok_or_else(rtdb_log::no_writer)?;
-        self.database.start_writer(writer_epoch, serving, census_fence, first, birth_at).await?;
+        self.database.start_writer(writer_epoch, serving, restore_time_fence, first, birth_at).await?;
         let state = self.database.require_prefix()?;
         let version = state.stream.version(state.head)?;
         self.database.open_automatic_expiry().await?;
@@ -931,21 +931,21 @@ impl SeatLifecycle<'_> {
 
     async fn read_wake(
         &mut self, lease: &WriterLease, log: &DatabaseLog, looked: Option<Committed>,
-        census_fence: impl std::future::Future<Output = Result<Timestamp>>,
+        restore_time_fence: impl std::future::Future<Output = Result<Timestamp>>,
     ) -> Result<LoadedHead> {
         let (cold, writer_epoch) = (lease.base.root(), lease.writer_epoch);
         let state_fut = self.open_prefix(&lease.base, looked);
         let claim_fut = claim_head(&self.database.db_log, writer_epoch.epoch);
-        let policy_fut = bijection_effects::join2(self.read_reservation_policy(log), census_fence);
+        let policy_fut = bijection_effects::join2(self.read_reservation_policy(log), restore_time_fence);
         let ledger_fut = self.preload_ledgers(cold);
         // Every load runs to its end; the first failure in this order is the one reported.
-        let ((state, claim, (limits, census_fence)), ledgers_preloaded) = bijection_effects::join2(
+        let ((state, claim, (limits, restore_time_fence)), ledgers_preloaded) = bijection_effects::join2(
             bijection_effects::join3(state_fut, claim_fut, policy_fut), ledger_fut,
         ).await;
-        let (state, claim, limits, census_fence) = (state?, claim?.ok_or_else(fenced_claim)?, limits?, census_fence?);
+        let (state, claim, limits, restore_time_fence) = (state?, claim?.ok_or_else(fenced_claim)?, limits?, restore_time_fence?);
         let ledgers_preloaded = ledgers_preloaded?;
         if let Some(policy) = limits { self.database.options.reservation_policy = policy; }
-        Ok(LoadedHead { state, claim, ledgers_preloaded, census_fence, opening: None })
+        Ok(LoadedHead { state, claim, ledgers_preloaded, restore_time_fence, opening: None })
     }
 
     async fn open_prefix(
@@ -985,22 +985,22 @@ impl SeatLifecycle<'_> {
 
     async fn read_branch(
         &mut self, lease: &WriterLease, log: &DatabaseLog, prewarmed_root: Option<&OpeningRoot>,
-        census_fence: impl std::future::Future<Output = Result<Timestamp>>,
+        restore_time_fence: impl std::future::Future<Output = Result<Timestamp>>,
     ) -> Result<LoadedHead> {
         let writer_epoch = lease.writer_epoch;
         if let Some(policy) = self.read_reservation_policy(log).await? {
             self.database.options.reservation_policy = policy;
         }
-        let (claim, census_fence) = bijection_effects::join2(
-            claim_head(&self.database.db_log, writer_epoch.epoch), census_fence,
+        let (claim, restore_time_fence) = bijection_effects::join2(
+            claim_head(&self.database.db_log, writer_epoch.epoch), restore_time_fence,
         ).await;
-        let (claim, census_fence) = (claim?.ok_or_else(fenced_claim)?, census_fence?);
+        let (claim, restore_time_fence) = (claim?.ok_or_else(fenced_claim)?, restore_time_fence?);
         let through = Lsn(claim.head());
         let own_look = prewarmed_root.is_some_and(|opening| opening.looked);
         let prewarmed = self.branch_prefix(lease, prewarmed_root, through).await?;
         let opening = prewarmed.as_ref().filter(|_| !own_look).map(|state| WriterOpening::Prewarmed(state.head));
         let state = self.open_prefix(&lease.base, prewarmed).await?;
-        Ok(LoadedHead { state, claim, ledgers_preloaded: false, census_fence, opening })
+        Ok(LoadedHead { state, claim, ledgers_preloaded: false, restore_time_fence, opening })
     }
 
     async fn branch_prefix(

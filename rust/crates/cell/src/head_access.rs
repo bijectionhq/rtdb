@@ -35,8 +35,24 @@ use rtdb_cell_registers::records::RouteGeneration;
 use rtdb_seal_history::{HistoryError, HistoryStart, SealHistory};
 use crate::seal_history::StoredSealHistory;
 
-mod audience;
-pub use audience::{AdmittedDatabase, FootprintAudience, ForkOpening};
+/// A database whose access policy admitted the caller. Only the access policy checks of [`HeadAccess`] make one, so a read that
+/// takes it cannot be asked for a database that nobody checked.
+///
+/// It says nothing of the caller's grant: whether that covers the database and holds the right is judged apart. It ages like
+/// any answer, so a call checks again before it releases what it read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AdmittedDatabase(Uuid);
+
+impl AdmittedDatabase {
+    fn admitted(database: Uuid) -> Self { Self(database) }
+
+    /// A database whose access policy was not asked, for tests of what comes after the check.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn unasked(database: Uuid) -> Self { Self(database) }
+
+    pub fn uuid(self) -> Uuid { self.0 }
+}
+
 pub mod ended;
 use ended::{OwnHead, ReadThrough};
 mod remote_idle_beacon;
@@ -48,16 +64,11 @@ mod head_access_w34_step;
 mod route_view;
 pub use route_view::RouteViewFollower;
 use route_view::RouteView;
-mod footprint;
-mod table_storage_totals;
 mod floors;
 mod owner_archive;
 pub use owner_archive::{ArchiveOwnerCertificate, ArchiveOwnerCut, ArchiveOwnerProof, LiveOwner, OwnerArchive};
 pub use floors::{Incarnation, IncarnationFloor, IncarnationFloors, MAX_INCARNATIONS, MAX_RESTORE_TARGETS, Retirement};
-pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
-pub use table_storage_totals::{ChangedHead, StorageTotals, TotalsAt, TotalsContents, TotalsCut};
 pub use rtdb_store::register::{Db, Pool};
-pub use rtdb_fold_persisted::census::{TableTotals, Totals};
 
 pub struct HeadAccess {
     registers: DueStore,
@@ -237,6 +248,40 @@ fn birth_root_line(root: &ColdRoot) -> Result<FrameCoordinates> {
 }
 
 impl HeadAccess {
+    async fn ended_or_moved(&self, here: &Pool, db: Db, head: &Versioned<Head>) -> Result<()> {
+        let log = self.logs.of(here).await?.database(db.0);
+        log.require_not_moving(head).await.map_err(rtdb_log::log_error)?;
+        if rtdb_cell_registers::pool_name::holder(head)? != *here {
+            return Err(self.registers.control_records().departure(&self.cell, here, db, head).await?.refusal());
+        }
+        match &head.value {
+            Head::Ended { .. } => Err(Anomaly::ended()),
+            Head::Sealed { .. } | Head::Open { .. } => Ok(()),
+        }
+    }
+
+    /// Reads the admission floor and durable collection bound from the same head.
+    pub async fn retained_floor(&self, pool: &str, database: AdmittedDatabase) -> Result<rtdb_log::restorable_floor::RetainedHistory> {
+        let database = database.uuid();
+        let here = Pool::new(pool);
+        let log = self.logs.of(&here).await?.database(database);
+        let observed = log.observe_head().await.map_err(keeper_refusal)?;
+        self.ended_or_moved(&here, Db(database), &observed.head).await?;
+        log.check_head(&observed.head.value).map_err(keeper_refusal)?;
+        rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head).map_err(keeper_refusal)
+    }
+
+    /// Resolve a route only after checking attachment access and the exact database key.
+    pub async fn metadata_binding(
+        &self, database: Uuid, admits: impl FnOnce(&AttachmentAccess) -> bool, covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
+    ) -> Result<std::result::Result<(Binding, RouteGeneration), BindingRefusal>> {
+        let told = head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), admits, |_| Ok(true), covers).await?;
+        Ok(self.judged(Db(database), told).await?.map(|binding| {
+            let generation = binding.route_generation;
+            (Binding::admitted(binding), generation)
+        }))
+    }
+
     pub fn new(
         registers: DueStore,
         logs: Arc<dyn PoolLogs>,

@@ -587,7 +587,7 @@ mod query_owner_tests {
                 _: &str,
                 _: &Principal,
                 _: &CancellationToken,
-            ) -> Result<crate::StatelessDatabaseGrant> {
+            ) -> Result<crate::AnalyticalReadPermit> {
                 Err(crate::catalog_not_admitted())
             }
             async fn open_read(

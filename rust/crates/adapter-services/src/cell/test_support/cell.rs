@@ -22,7 +22,7 @@ use rtdb_cell::databases::WriterDatabases;
 use rtdb_cell::decide::LossEvidence;
 use rtdb_cell_records::outcome::Outcome;
 use rtdb_cell::maintenance::due_runner::{CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, ShardOwnership};
-use rtdb_cell::node_dues::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal};
+use rtdb_cell::maintenance::executor::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal};
 
 /// The fixture node owns every due-queue shard of its pool.
 pub struct EveryShard;
@@ -561,7 +561,6 @@ impl Node {
         let created = Created {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             window,
-            custody: rtdb_history::disposal::Custody::Standalone,
             access: rtdb_history::attachment::tenant_access::TenantAccess::for_local(
                 rtdb_domain::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT,
             )?,

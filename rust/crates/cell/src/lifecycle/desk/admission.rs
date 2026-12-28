@@ -351,14 +351,13 @@ impl LifecycleDesk {
     // Check HistoryPolicy before writing a receipt or dispatching an act.
     fn publication_act(&self, request: &LifecycleRequest, receipt_key: &ReceiptKey, fingerprint: [u8; 32]) -> Result<LifecycleAct> {
         Ok(match request {
-            LifecycleRequest::Create { name, history_window, planned, custody, statement, audience, ceilings, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, statement, audience, ceilings, .. } => {
                 ceilings.require_within(audience)?;
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Create {
                     name: name.clone(),
                     db: *planned,
                     window,
-                    custody: *custody,
                     access: TenantAccess::restricted(audience.clone(), ceilings.clone()),
                     statement: *statement,
                     claim: IdClaim::First,
@@ -467,7 +466,7 @@ impl LifecycleDesk {
         &self, request_ref: &LifecycleRequest, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64,
         fingerprint: [u8; 32], pool_ref: &Pool,
     ) -> Result<(bool, bool)> {
-        let LifecycleRequest::Create { founder, planned, name, custody, statement, audience, ceilings, .. } = request_ref else {
+        let LifecycleRequest::Create { founder, planned, name, statement, audience, ceilings, .. } = request_ref else {
             return Ok((false, false));
         };
         let owner = rtdb_cell_registers::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
@@ -481,7 +480,6 @@ impl LifecycleDesk {
                     held_until_micros: id_chosen.then(|| rtdb_cell_registers::records::Provisioned::held_from(now_millis)),
                 };
                 let birth = rtdb_cell_registers::records::NamedRecord {
-                    custody: *custody,
                     birth_access: Some(TenantAccess::restricted(audience.clone(), ceilings.clone())),
                     provisioned: Some(provision.clone()),
                     ..rtdb_cell_registers::records::NamedRecord::new(name.as_str(), *statement)

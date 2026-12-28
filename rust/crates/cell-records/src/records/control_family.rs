@@ -93,8 +93,8 @@ pub enum ControlFamily {
     ReceiptWatermark,
     /// Control-owned durable tenure, cursor, and backlog state for bounded pool receipt reclamation.
     ReceiptSweep,
-    /// Cell-scoped monotone keeper-witnessed census read fence.
-    CensusFence,
+    /// Cell-scoped monotone keeper-witnessed restore time fence.
+    RestoreTimeFence,
     /// Cell-scoped evidence of a database's newest parked end.
     ParkedSeal,
     /// Cell-scoped create-only reverse index `(db -> pool/name)` used by register disposal.
@@ -161,7 +161,7 @@ impl ControlFamily {
             Self::TerminalPrincipalRevocation => GrantClass::CellTrustCreateOnly,
             Self::NameBinding | Self::DeclaredLoss | Self::TerminalSealEvidence | Self::QuarantineEvidence
             | Self::NameIndex | Self::EndedDatabase | Self::UnbornBirth => GrantClass::CellCreateOnly,
-            Self::CensusFence | Self::ParkedSeal | Self::Quarantine => GrantClass::CellMutable,
+            Self::RestoreTimeFence | Self::ParkedSeal | Self::Quarantine => GrantClass::CellMutable,
             Self::Member => GrantClass::SelfOwned,
             Self::PoolClass => GrantClass::PoolCreateOnly,
             Self::Name | Self::DropEvidence | Self::ControlMembers | Self::MembershipHistory(_)
@@ -188,7 +188,7 @@ impl ControlFamily {
             | Self::RegionImport | Self::StoreAdmission | Self::PoolKekOrder | Self::PoolClockStatement
             | Self::ServedExit => WriteDiscipline::Cas,
             Self::Route | Self::Name | Self::Member | Self::DueReport | Self::DueItemState | Self::Receipt
-            | Self::CensusFence | Self::ParkedSeal | Self::Quarantine | Self::LifecycleRetry
+            | Self::RestoreTimeFence | Self::ParkedSeal | Self::Quarantine | Self::LifecycleRetry
             | Self::PoolSegmentHold => WriteDiscipline::CasThenDelete,
         }
     }
@@ -199,7 +199,7 @@ impl ControlFamily {
             Self::RouteName | Self::PoolClass | Self::PoolClassBalance | Self::RoutePoolDrain
             | Self::DeclaredLoss | Self::DropEvidence | Self::ControlMembers | Self::MembershipHistory(_)
             | Self::DueReport | Self::DueTimeIndex | Self::DueBuckets | Self::DueItemState
-            | Self::ReceiptWatermark | Self::CensusFence | Self::NameIndex | Self::Quarantine
+            | Self::ReceiptWatermark | Self::RestoreTimeFence | Self::NameIndex | Self::Quarantine
             | Self::TerminalPrincipalRevocation | Self::AuthorityCut | Self::FounderTrust | Self::PoolSigner
             | Self::StoreAdmission | Self::PoolSegmentHold | Self::EndedDatabase | Self::UnbornBirth
             | Self::PoolKekOrder | Self::PoolClockStatement | Self::ServedLog | Self::ServedExit
@@ -271,8 +271,8 @@ pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
         Some(ControlFamily::ReceiptWatermark)
     } else if word == "receipt-sweep"@ {
         Some(ControlFamily::ReceiptSweep)
-    } else if word == "census-fence"@ {
-        Some(ControlFamily::CensusFence)
+    } else if word == "restore-time-fence"@ {
+        Some(ControlFamily::RestoreTimeFence)
     } else if word == "parked-seal"@ {
         Some(ControlFamily::ParkedSeal)
     } else if word == "name-index"@ {
@@ -399,7 +399,7 @@ impl ControlFamily {
             Self::ReceiptSweep => RegisterFamily::new(
                 GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "receipt-sweep", 3,
             ),
-            Self::CensusFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
+            Self::RestoreTimeFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "restore-time-fence", 1),
             Self::ParkedSeal => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
             Self::Quarantine => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),

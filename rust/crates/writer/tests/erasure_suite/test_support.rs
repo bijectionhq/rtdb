@@ -76,13 +76,13 @@ pub(crate) struct TestCollection {
     objects: ObjectRetirement,
     /// The domain's reclaim registers and fork staging.
     registers: rtdb_store::register::RegisterStore,
-    families: rtdb_keys::family_secrets::KeyHomeLineageSecrets,
+    families: rtdb_unit_store::birth_records::StorageKeys,
 }
 
 impl TestCollection {
     /// The passes that `reach` runs over the domain of `parts`.
     pub(crate) fn new(reach: rtdb_erasure::ByReachability, parts: rtdb_erasure::CollectionParts) -> Self {
-        let families = rtdb_unit_store::birth_records::family_secrets(
+        let families = rtdb_unit_store::birth_records::StorageKeys::new(
             Arc::new(parts.units.clone()), Arc::clone(parts.units.keys().lineages()),
         );
         let (objects, registers) = (parts.objects.clone(), parts.registers.clone());

@@ -4,26 +4,6 @@ use crate::reach_step::{cell_reach, pool_reach, same_owner, CellHeld, CellRead, 
 
 verus! {
 
-/// Distinct adjacent names cannot repeat a name across the intervening measurement.
-fn census_names_do_not_repeat(a: &[u8], b: &[u8], c: &[u8]) {
-    let first = crate::totals_step::names_advance(a, b);
-    let second = crate::totals_step::names_advance(b, c);
-    if first && second {
-        proof {
-            crate::lex::transitive(a@, b@, c@);
-            crate::lex::order(a@, c@);
-        }
-        assert(a@ != c@);
-    }
-}
-
-/// A batch slot cannot supply the answer of a different database.
-fn one_census_database(a: &[u8], b: &[u8], answered: &[u8]) {
-    let first = crate::totals_step::slot(a, answered, Some(1u8));
-    let second = crate::totals_step::slot(b, answered, Some(1u8));
-    assert(first is Some && second is Some ==> a@ == b@);
-}
-
 /// Without a capability of this cell and this pool nothing of the pool is served, whatever else holds.
 pub(crate) fn no_other_capability_reads_a_pool(asked: bool, held: Option<PoolHeld>)
     requires held is None || !held->0.cell || !held->0.pool,

@@ -14,7 +14,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_domain::names::CellName;
-use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
+use rtdb_unit_store::birth_records::StorageKeys;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_dr_recovery::family_head::recovery::{
@@ -68,7 +68,7 @@ impl PartnerOpeningPorts {
     /// Assemble over the node's own Cell, unit store, fork families' key home and replacement storage plane, with the
     /// node's own pool log as the keepers' clock every reader admission is judged on ([`PoolKeeperClock`]).
     pub fn assemble(
-        self, cell: CellName, units: Arc<UnitStore>, families: KeyHomeLineageSecrets, root: Arc<dyn ReplacementRoot>,
+        self, cell: CellName, units: Arc<UnitStore>, families: StorageKeys, root: Arc<dyn ReplacementRoot>,
         logs: PoolLog,
     ) -> PartnerRecovery {
         let Self { active, region, view, source } = self;

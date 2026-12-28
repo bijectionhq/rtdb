@@ -1,7 +1,6 @@
 {
   "summary": "Audience readers, restore chain pages, hosted engine settings and control readiness.",
   "caller_sources": [
-    "rust/crates/cell/src/head_access/audience.rs",
     "rust/crates/cell/src/head_access/floors.rs",
     "rust/crates/host/src/config/hosted.rs",
     "rust/crates/host/src/control.rs"
@@ -14,8 +13,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::audience_step::verdict": "rust/crates/cell/src/head_access/audience_step.rs",
-    "proof::audience_step::admits": "rust/crates/cell/src/head_access/audience_step.rs",
     "proof::floors_step::following": "rust/crates/cell/src/head_access/floors_step.rs",
     "proof::hosted_step::by_tag": "rust/crates/host/src/config/hosted_step.rs",
     "proof::hosted_step::as_scalar": "rust/crates/host/src/config/hosted_step.rs",
@@ -32,40 +29,6 @@
     "proof::laws::a_tag_needs_an_entry_with_tags": "verification/verus/w28_c20_steps/laws.rs"
   },
   "controls": {
-    "w28_c20_audience_verdict": {
-      "defect": "Drops the answer of the audience for a member.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/audience_step.rs",
-          "find": "Reader::Member(admitted) => Some(admitted),",
-          "replace": "Reader::Member(_) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/audience_step.rs",
-          "function": "verdict",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c20_audience_admits": {
-      "defect": "Admits a member that the audience refused.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/audience_step.rs",
-          "find": "Some(admitted) => admitted,",
-          "replace": "Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/audience_step.rs",
-          "function": "admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w28_c20_floors_following": {
       "defect": "Ends the walk at a full page of the restore chain.",
       "mutate": [

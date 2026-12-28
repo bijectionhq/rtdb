@@ -12,7 +12,7 @@ use rtdb_log::ended::LogEnded;
 use rtdb_store::register::Db;
 use rtdb_keys::KeyService;
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
+use rtdb_unit_store::birth_records::StorageKeys;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
@@ -56,7 +56,7 @@ pub struct DomainCollection {
     keys: Arc<dyn KeyService>,
     options: ErasureOptions,
     /// Each database's fork family, through the birth records the units hold, for its custody group keys.
-    families: KeyHomeLineageSecrets,
+    families: StorageKeys,
     registers: rtdb_store::register::RegisterStore,
     incidents: Arc<dyn IncidentSink>,
     terminals: Option<Arc<dyn TerminalRetentionReader>>,
@@ -69,7 +69,7 @@ impl DomainCollection {
     pub fn new(reach: ByReachability, parts: CollectionParts) -> Self {
         let CollectionParts { domain, units, keys, options, registers, incidents, terminals, objects } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
-        let families = rtdb_unit_store::birth_records::family_secrets(Arc::clone(&store), Arc::clone(units.keys().lineages()));
+        let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(units.keys().lineages()));
         let pending_retirements = Arc::new(crate::PendingRetirements::new(Arc::clone(&options.wall)));
         Self {
             reach, domain, units, store, keys, options, families, registers, incidents, terminals, objects, retirement_windows: None,

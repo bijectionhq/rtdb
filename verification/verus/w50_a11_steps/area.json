@@ -17,7 +17,6 @@
   "required_functions": {
     "proof::births_step::may_bind": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
     "proof::receipt_reclamation_step::raises_watermark": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::restore_w50_step::owner_evidence": "rust/crates/cell-registers/src/records/restore/restore_w50_step.rs",
     "proof::terminal_evidence_cutover_w50_step::expiry_floor": "rust/crates/cell-registers/src/records/terminal_evidence_cutover/terminal_evidence_cutover_w50_step.rs",
     "proof::standing_w50_step::blocks_end": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
     "proof::standing_w50_step::retire_replaced": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
@@ -61,23 +60,6 @@
         {
           "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "raises_watermark",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w50-a11-owner-evidence": {
-      "defect": "Attributes an operator suspension order to the owner.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/records/restore/restore_w50_step.rs",
-          "find": "    if suspension { Some(caller) } else { None }\n}",
-          "replace": "    if suspension { Some(true) } else { None }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/records/restore/restore_w50_step.rs",
-          "function": "owner_evidence",
           "category": "postcondition not satisfied"
         }
       ]

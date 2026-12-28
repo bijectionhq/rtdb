@@ -1069,7 +1069,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
 }
 
 #[tokio::test]
-async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
+async fn configured_read_alone_cannot_open_floors() {
     use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1105,7 +1105,6 @@ async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
 
     let pool = Pool::new("pool");
     let logs = Arc::new(CellLogs(cell.logs().clone()));
-    let current = logs.of(&pool).await.unwrap().database(db.0).head().await.unwrap().version.0;
     let runtime = rtdb_host::database_runtime::install();
     let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), runtime.frame_facts(), Default::default());
     let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read), ScopeGrant::default());
@@ -1113,42 +1112,17 @@ async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
         ("reader", grant), ("footprints", rtdb_auth::PolicyGrant::rights(RightSet::only(Right::ReadFootprint))),
     ]).await;
     let id = Bytes::copy_from_slice(db.0.as_bytes());
-    let absent = Bytes::copy_from_slice(Uuid::from_u128(999).as_bytes());
     let expected = proto::Refusal::new(Reason::Unauthorized(Default::default()), proto::RefusalEffect::NotApplied);
-    let reply = client.read_lookup(directory_request("reader", proto::TableStorageTotalsRequest {
-        databases: [id.clone(), absent].into_iter().map(|database_id| proto::TableStorageTotalsQuery {
-            database_id, expected_head_version: Some(current),
-        }).collect(),
-    })).await.unwrap().into_inner();
-    let Some(proto::table_storage_totals_reply::Outcome::Read(entries)) = reply.outcome else { panic!("{reply:?}") };
-    assert_eq!(entries.databases.len(), 2);
-    for entry in entries.databases {
-        assert_eq!(entry.outcome, Some(proto::table_storage_totals_entry::Outcome::Refusal(expected.clone())));
-    }
-    let reply = client.read_lookup(directory_request("reader", proto::RetainedFootprintRequest {
-        databases: vec![proto::HeadQuery { database_id: id.clone(), incarnation_name: None }],
-    })).await.unwrap().into_inner();
-    let Some(proto::retained_footprint_reply::Outcome::Read(footprints)) = reply.outcome else { panic!("{reply:?}") };
-    assert_eq!(footprints.databases[0].outcome, Some(proto::retained_footprint_entry::Outcome::Refusal(expected.clone())));
     let reply = client.read_lookup(directory_request("reader", proto::RetainedFloorRequest { database_id: id.clone() }))
         .await.unwrap().into_inner();
     assert_eq!(reply.outcome, Some(proto::retained_floor_reply::Outcome::Refusal(expected.clone())));
 
     // The right is judged before the id: only a caller that has it learns that an id is malformed.
     let malformed = Bytes::from_static(b"fifteen bytes..");
-    let totals = || proto::TableStorageTotalsRequest {
-        databases: vec![proto::TableStorageTotalsQuery { database_id: malformed.clone(), expected_head_version: Some(0) }],
-    };
     let retained = || proto::RetainedFloorRequest { database_id: malformed.clone() };
-    let reply = client.read_lookup(directory_request("reader", totals())).await.unwrap().into_inner();
-    let Some(proto::table_storage_totals_reply::Outcome::Read(entries)) = reply.outcome else { panic!("{reply:?}") };
-    assert_eq!(entries.databases, [proto::TableStorageTotalsEntry {
-        database_id: malformed.clone(), outcome: Some(proto::table_storage_totals_entry::Outcome::Refusal(expected.clone())),
-    }]);
     let reply = client.read_lookup(directory_request("reader", retained())).await.unwrap().into_inner();
     assert_eq!(reply.outcome, Some(proto::retained_floor_reply::Outcome::Refusal(expected.clone())));
     for refused in [
-        client.read_lookup(directory_request("footprints", totals())).await.unwrap_err(),
         client.read_lookup(directory_request("footprints", retained())).await.unwrap_err(),
     ] {
         assert_eq!(refused.code(), tonic::Code::InvalidArgument);

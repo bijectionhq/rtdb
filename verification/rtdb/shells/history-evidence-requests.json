@@ -1,38 +1,13 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-services/src/verbs/directory.rs"],
-      "require": {
-        "Each entry of table totals is checked against its own query in a complete batch": "if entries\\.len\\(\\) != request\\.databases\\.len\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*for \\(query, entry\\) in request\\.databases\\.iter\\(\\)\\.zip\\(entries\\) \\{\\s*let outcome = totals_step::slot\\(&query\\.database_id, &entry\\.database_id, entry\\.outcome\\.as_ref\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*table_totals_reply\\(query, outcome\\)\\?;",
-        "The table totals name each table once and in order": "(?s)fn tables_advance\\(.*?totals_step::names_advance\\(before\\.schema\\.as_bytes\\(\\), after\\.schema\\.as_bytes\\(\\)\\)\\s*\\|\\| before\\.schema == after\\.schema && totals_step::names_advance\\(before\\.name\\.as_bytes\\(\\), after\\.name\\.as_bytes\\(\\)\\)"
-      }
-    },
-    {
       "paths": [
         "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
         "history evidence directory calls pass decoded database identities": "let database_id = request\\.database_id\\.clone\\(\\);\\s*let reply = \\|outcome\\| proto::RetainedFloorReply \\{ database_id: database_id\\.clone\\(\\), outcome: Some\\(outcome\\) \\};\\s*let refused = [^\\n]+\\s*if let Err\\(reason\\) = backend\\.footprint_right\\(\\) \\{ return Ok\\(refused\\(reason\\)\\); \\}\\s*let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;\\s*Ok\\(match backend\\.retained_floor\\(database\\)\\.await \\{\\s*Ok\\(\\(retained, release\\)\\) => \\{\\s*directory::retained_floor_reply\\(&database_id, &retained\\)\\?;",
-        "retained footprint passes each decoded identity to the evidence route": "let DecodedFootprintRequest\\(queries\\) = DecodedFootprintRequest::try_from\\(\\&request\\)\\?;\\s*let answer = backend\\.retained_footprint\\(queries\\)\\.await;\\s*directory::footprint_reply\\(\\&request, answer\\.reply\\(\\)\\)\\?;",
         "a named feed pin dispatches only for the decoded database and records after its cursor": "(?s)PinFeedOrder::UnboundDatabase => \\(Err\\(WriteRefused::settled\\(rebound\\(bound\\)\\)\\), false\\),\\s*PinFeedOrder::Record\\(hold, settlement\\) => \\{\\s*let \\(cut, handed_off\\) = write_at_bound\\(bound, Some\\(hold\\.database\\), \\|\\| record\\(hold, settlement\\)\\)\\.await;\\s*\\(cut\\.map\\(\\|cut\\| \\(hold\\.after, cut\\)\\), handed_off\\).*?Ok\\(\\(after, cut\\)\\) => \\{\\s*fields::outcome_cut\\(Some\\(&cut\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if !cut\\.position\\.is_some_and\\(\\|at\\| pin_fits\\(after\\.0, at\\)\\)",
         "a named feed pin release dispatches only for the decoded database": "let \\(outcome, after_handoff\\) = write_at_bound\\(bound, request\\.database, \\|\\| release\\(request\\.pin_id\\)\\)\\.await;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/cell/heads/route/footprint.rs"
-      ],
-      "require": {
-        "a malformed footprint identity produces a refusal entry without a database lookup": "FootprintQuery::InvalidIdentity\\(database_id\\) => \\{\\s*let reason = grant\\.as_ref\\(\\)\\.err\\(\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Reason::InvalidRequest\\(Default::default\\(\\)\\)\\);\\s*\\(database_id, Err\\(reason\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/data/service/directory.rs"
-      ],
-      "require": {
-        "restorable floor directory calls pass decoded database identities": "self\\.released_directory\\(Verb::RestorableFloors, request, \\|heads, body\\| async move \\{\\s*use proto::restorable_floors_reply::Outcome;\\s*let database_id = body\\.database_id\\.clone\\(\\);\\s*let reply = \\|outcome\\| proto::RestorableFloorsReply \\{ database_id: database_id\\.clone\\(\\), outcome: Some\\(outcome\\) \\};\\s*let refused = [^\\n]+\\s*if let Err\\(reason\\) = heads\\.footprint_right\\(\\) \\{ return Ok\\(refused\\(reason\\)\\); \\}\\s*let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(body\\)\\?;\\s*Ok\\(match heads\\.restorable_floors\\(database\\)\\.await \\{\\s*Ok\\(\\(floors, release\\)\\) => \\{\\s*directory::restorable_floors_reply\\(&database_id, &floors\\)\\?;",
-        "the table totals dispatch decoded identities and versions and retain their batch evidence checks": "self\\.released_directory\\(Verb::TableStorageTotals, request, \\|heads, body\\| async move \\{\\s*use proto::table_storage_totals_reply::Outcome;\\s*let batch = TotalsBatch::try_from\\(&body\\)\\?;\\s*let answer = match heads\\.footprint_right\\(\\) \\{\\s*Ok\\(\\(\\)\\) => \\{\\s*let DecodedTotalsRequest\\(queries\\) = DecodedTotalsRequest::try_from\\(batch\\)\\?;\\s*heads\\.table_storage_totals\\(queries\\)\\.await\\s*\\}\\s*Err\\(reason\\) => UnaryAnswer::refused\\(batch\\.refused\\(&reason\\)\\),\\s*\\};\\s*directory::table_totals_batch_reply\\(\\&body, answer\\.reply\\(\\)\\)\\?;"
       }
     }
   ]

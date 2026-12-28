@@ -219,13 +219,9 @@ A `Drop` has no such rule: a legal hold is the means to stop a deletion, and a f
 RTDB checks that nothing was committed after that look.
 An order that arrives after a `Resume` is refused `WriterEpochStale`, one that meets another suspension is refused `Suspended`, and neither undoes anything.
 A refused restore leaves the suspension. The register write that shows the restored head ends it, and retires every epoch through the replaced head.
-Control fixes custody at creation in the immutable name binding. The adapter's `CreateRequest` defaults to managed. Only an explicit `standalone` creation opts out. Native operator creation and control genesis are standalone. This is separate from the signed database class, audience, name, pool and erasure dependency. The custodian decides at provisioning which data needs managed custody. RTDB does not infer a business relationship or authenticate the external register of holds.
-
-The reservation and retry fingerprint include custody. A fork inherits it from the parent, including prepared, filtered and kept copies. A loss successor inherits it from the lost birth. Regional export binds custody into the certified image and the replacement records that same value. An in-place restore keeps the birth. An absent binding, a pre-birth fence or an undecodable record never proves an exemption.
-
-For a standalone database the operator can state `standalone` or the digest of a signed release instead. Either covers a serving database only, and names the last commit that `restore_points` answered before the operator looked at the holds.
+An operator can restore a serving database by naming the last commit returned by `restore_points`.
 Any other last commit refuses the order with `rtdb/head-moved`. It is compared before the kept fork, and again on the parked head that the restore replaces, because a writer commits until its park.
-A database that is written all the time is suspended first and restored under `none_stands`.
+A database that is written all the time is suspended first and restored under that suspension.
 The digest that the log and the records know a restore by covers the retry key, so a second order for the same cut is never answered by the first.
 A caller whose reply was lost repeats the order. The answer comes from the record, also when another caller finished the restore.
 A stored receipt is written before the head shows the restore, so it counts only while the head lists that restore.
@@ -624,14 +620,13 @@ A client stamps its hint with the generation and replaces it only with a higher 
 A pool move's receipt (`LifecycleOutcome::PoolMoved`, answered to the operator as `Routed`) stamps the generation of the route that names the destination, as does a route repair.
 A route is forgotten only at the stamp (incarnation and generation) its disposer observed, so a stale disposal never removes a newer claim or placement.
 A request for a database at a pool it left is refused `Moved { pool, generation }`, a `RouteRefusal` leaf (`rtdb/moved`).
-Every refusing site (a wake's `Outcome::Elsewhere`, a directory read, census or footprint of an `End{Moved}` head, a restore chain, a serving scope) resolves it through `ControlRecords::departure` from the head that it read and one read of the route.
+Every refusing site (a wake's `Outcome::Elsewhere`, a directory read, a floor read of an `End{Moved}` head, a restore chain, a serving scope) resolves it through `ControlRecords::departure` from the head that it read and one read of the route.
 `Gone` is final for its reader, so only an ended head answers it.
 A live database that left this pool answers the route's pool and generation once the route names the pool that holds the head, and `rtdb.multi/move-in-flight` (Unavailable) until then.
 A pool that never held the database answers `rtdb.node/database-not-held` and does not name the pool that does.
 The Verus area `departure` states this decision.
 The source's head and name name only the next pool of a chain of moves, so no refusal reads them for the destination.
-A capability's footprint or census read of a covered database that another pool binds, whether it moved there or was born there, is refused `Moved` with that binding's route pool and generation (`head_evidence::Binding`), since a chain names no pool; an uncovered one, or one outside the caller's audience, is Unauthorized ([Footprint reads](trust.md#footprint-reads)).
-The router refreshes a binding through `rtdb.peer.v1.PeerPort/Route`, which any node of any pool of the cell answers from the route register as `DatabaseRoute { pool, route_generation }` (`HeadAccess::route`); it wakes nothing, reads no log, and confirms that the route's pool binds the database, so a move whose route has not been rebound answers Unavailable. That too is told only to a grant that covers the birth key: route, scope and footprint questions judge coverage before they read the name or the head, and answer any other grant `Unauthorized`.
+The router refreshes a binding through `rtdb.peer.v1.PeerPort/Route`, which any node of any pool of the cell answers from the route register as `DatabaseRoute { pool, route_generation }` (`HeadAccess::route`); it wakes nothing, reads no log, and confirms that the route's pool binds the database, so a move whose route has not been rebound answers Unavailable. That too is told only to a grant that covers the birth key: route, scope and floor questions judge coverage before they read the name or the head, and answer any other grant `Unauthorized`.
 A grant that covers the birth key and whose pool ceiling does not cover the serving pool is answered `Unauthorized { outside_pool_ceiling }`, which names no pool and says that a wider ceiling helps (`address_step::pool_told`).
 A capability of any pool of the cell reads it under Read on the database's birth key, a configured principal under Read on its name.
 The surfaces render it typed: `rtdb.v1` `Refusal.moved`, `rtdb.error.v1` `ERROR_KIND_ROUTE_MOVED` with `RouteRefusal.moved` (gRPC `NOT_FOUND`, also Flight SQL), and pgwire SQLSTATE `08004` with the pool and generation in ErrorResponse fields `j` and `k`.
@@ -775,9 +770,7 @@ A resume or another in-place restore breaks continuity, even when an awake resto
 A restore of a suspended database also retires its epoch, and the answer names the restore.
 ConfirmScopes retains request order while checking each database's authority and current scope.
 It then asks whether the region of the cell still answers (`PoolLog::require_region`), because its caller goes on sending rows that it already holds on this answer. ServingScope does not ask.
-The floor evidence routes receive typed databases, and the census route receives a typed database and positive expected head version for each query.
-RetainedFootprint decodes each database separately and carries malformed identities only to their corresponding refusal entries.
-It judges first whether the caller may read footprints at all, so a request without a database tells a caller whether it still has that right.
+The floor evidence routes receive typed databases.
 The adapter passes a typed pool and page limit to RouteChanges and RouteSnapshot.
 RouteChanges also receives the decoded position and bounded wait, and RouteSnapshot verifies its continuation after checking Read on the whole cell.
 Each pool has its own permanent CAS at `route-journal-bounds/<cell>/<pool>/bounds` and immutable pages at `route-journal/<cell>/<pool>/<last-position>`.
@@ -1096,9 +1089,8 @@ The two are never compared with each other, and a version is never searched for 
 | --- | --- |
 | `SuspensionReceipt.fence_cut`, `ResumptionReceipt.resumed_cut`, `ResumeRequest.expected_head`, `RestoreRequest.fence_cut`, `Suspended.fence_cut`, `fence_version` in `FrozenFenceMember` | version |
 | `RestoreRequest.to`, `RestoreDone`, `Undone`, every `cap`, `RestorableFloor`, `RaisedFloor`, `RetainedFloor`, the parent's cut of a fork, the source of a split, a subscription, row changes, reads, fences, erases, pins, `LogRegressed`, `CursorExpired`, `Rescope.surviving_prefix` | version |
-| `TableStorageTotals.cut`, `HeadChanged` | version, with `log_cut` beside it for a parked head |
 | `HeadMoved.head`, `SealTerminal.expected_head`, `TerminalSealed.final` | version |
-| `HeadEvidence.cut`, `PoolWatchHead.cut`, `PoolWatchChange.committed`, `PoolWatchDatabaseCursor.committed`, `LastRestoreEvidence.marker`, `SealsAfterRequest.through`, `RetainedFootprint.cut`, `CutRetired` of a retired head | log position |
+| `HeadEvidence.cut`, `PoolWatchHead.cut`, `PoolWatchChange.committed`, `PoolWatchDatabaseCursor.committed`, `LastRestoreEvidence.marker`, `SealsAfterRequest.through`, `CutRetired` of a retired head | log position |
 | `ParkedHead.through`, `GenesisStart.position`, `RestoredRecordOpening.marker_position`, `Incarnation.restored_at`, `Retirement.marker`, `WriterContinuation.restored_at`, `covered_position`, the position in a signed end of a database, `RestoreCutEvidence.source_through` | log position |
 | `marker_version`, `previous_marker`, `from_marker`, `next_marker`, `covered_version`, the cut of a fork list, `RaiseFloor.floor`, `collected_before` | version |
 

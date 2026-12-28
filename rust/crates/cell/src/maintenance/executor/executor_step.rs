@@ -1,5 +1,5 @@
 //! Pure due dispatch, head-state classification, suspension window, archive follow-up,
-//! import-window, pin-expiry, and row-expiry state machines carved from `cell::node_dues`.
+//! import-window, pin-expiry, and row-expiry state machines carved from `cell::maintenance::executor`.
 //!
 //! `verification/verus/w9_cilq_steps` mounts this file and `rust/crates/cell` verifies it in place.
 

@@ -1595,8 +1595,8 @@ invariant ALogkeeperQuotaBackstopsTheLimit {
         database.cell_quota >= database.unpublished
 }
 
--- The read of the census fence that a writer makes once, after the head names it. It holds for the whole tenure.
-entity CensusFencedTenure {
+-- The read of the restore time fence that a writer makes once, after the head names it. It holds for the whole tenure.
+entity RestoreTimeFencedTenure {
     fence_durable_at: Integer
     seen_parked_again_at: Integer
     head_moved_at: Integer
@@ -1606,10 +1606,10 @@ entity CensusFencedTenure {
     earliest_commit_time: Integer
     appended: Boolean
 
-    -- A census answers from a parked head only if it finds the same version again after its fence is durable.
+    -- A restore time is settled on a parked head only if it finds the same version again after its fence is durable.
     -- A wake, a takeover, a resume and a move each open a new writer, which moves the head first and then reads the fence.
-    -- A writer that read before it moved the head could miss the promise of a census in between.
-    -- Behind a head that names a writer a census writes no fence: the order of the log proves its moment.
+    -- A writer that read before it moved the head could miss the promise of a restore in between.
+    -- Behind a head that names a writer a restore writes no fence: the order of the log proves its moment.
     invariant TheFenceIsReadAfterTheHeadMoved {
         head_moved_at < fence_read_at
     }
@@ -1620,7 +1620,7 @@ entity CensusFencedTenure {
     }
 
     -- No writer opens over a fence that it cannot read.
-    invariant NoDecisionBelowTheCheckedCensusFence {
+    invariant NoDecisionBelowTheCheckedRestoreTimeFence {
         appended implies earliest_commit_time >= fence_time
     }
 }

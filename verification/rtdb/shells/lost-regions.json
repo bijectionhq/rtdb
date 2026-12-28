@@ -88,7 +88,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues.rs"
+        "rust/crates/cell/src/maintenance/executor.rs"
       ],
       "require": {
         "the issuer's follow-up stays armed while a lost region is outstanding": "if member != issuer \\{ return Ok\\(Standing::Settled\\); \\}\\s*collector\\.review_lost_regions\\(issuer\\.0, position\\)\\.await[\\s\\S]*?match regions \\{ Standing::Settled => None, Standing::Owed \\{ review, late, \\.\\. \\} => Some\\(\\(review, late\\)\\) \\},"

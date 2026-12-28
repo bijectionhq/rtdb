@@ -20,13 +20,12 @@ pub use replica::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver
 pub use session_service::{NativeCall, NativeService, Output};
 
 use rtdb_value::error::Anomaly;
-use rtdb_wire::session::v1::{Capabilities, EffectiveCapabilities, Feature, ServiceLimits};
+use rtdb_wire::session::v1::{Capabilities, Feature, ServiceLimits};
 
 use session_service::{MAX_CHANGE_GROUPS, MAX_WAIT};
 
-/// The typed `rtdb.session.v1.Capabilities` of `rtdb.v1`: the features it serves, the limits it enforces and what
-/// `caller` may do.
-pub fn native_capabilities(caller: EffectiveCapabilities) -> Capabilities {
+/// Session features and limits served by this node.
+pub fn native_capabilities() -> Capabilities {
     let changes = capabilities_step::change_features(
         Feature::ChangesProgressOnly as i32, Feature::ChangesAppliedPositions as i32,
     );
@@ -41,6 +40,5 @@ pub fn native_capabilities(caller: EffectiveCapabilities) -> Capabilities {
             max_wait_millis: capabilities_step::wait_millis(MAX_WAIT.as_millis()),
             min_key_bytes, max_key_bytes,
         }),
-        caller: Some(caller),
     }
 }

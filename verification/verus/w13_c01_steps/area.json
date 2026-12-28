@@ -4,7 +4,6 @@
     "rust/crates/flight-sql/src/execute.rs",
     "rust/crates/resolve/src/resolver/mutation_encoding.rs",
     "rust/crates/unit-store/src/birth_records.rs",
-    "rust/crates/keys/src/family_secrets.rs",
     "rust/crates/plan/src/optimize.rs",
     "rust/crates/reclaim-ledger/src/seal_archive.rs"
   ],
@@ -48,8 +47,6 @@
     "proof::birth_records_step::imported_root": "rust/crates/unit-store/src/birth_records_step.rs",
     "proof::birth_records_step::recovery_format": "rust/crates/unit-store/src/birth_records_step.rs",
     "proof::birth_records_step::release_lease": "rust/crates/unit-store/src/birth_records_step.rs",
-    "proof::family_secrets_step::retain_cached_founder": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
-    "proof::family_secrets_step::create_local_key": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
     "proof::birth_records_step::commission_matches": "rust/crates/unit-store/src/birth_records_step.rs",
     "proof::optimize_step::join_evidence": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::build_reason": "rust/crates/plan/src/optimize_step.rs",
@@ -635,40 +632,6 @@
         {
           "file": "rust/crates/unit-store/src/birth_records_step.rs",
           "function": "release_lease",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c01_lineage_secrets_retain_cached_founder": {
-      "defect": "Retains the destroyed family in the founder cache.",
-      "mutate": [
-        {
-          "file": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
-          "find": "    cached != destroyed",
-          "replace": "    cached == destroyed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
-          "function": "retain_cached_founder",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c01_lineage_secrets_create_local_key": {
-      "defect": "Creates a key for a family that must reopen its imported key.",
-      "mutate": [
-        {
-          "file": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
-          "find": "    !has_replacements",
-          "replace": "    has_replacements"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
-          "function": "create_local_key",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1429,7 +1429,7 @@ impl Forks<'_> {
         let erased = self.database.erasure_reader.require_reading()?.erasures().latest_inherited();
         let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
         let previous_marker = head.meta.last_restore_marker();
-        let fence = match self.database.options.census_fence_reader.as_ref() {
+        let fence = match self.database.options.restore_time_fence_reader.as_ref() {
             Some(reader) => Some(reader.read(&Cell::new(log.db.cell.as_str()), Db(log.database())).await?),
             None => None,
         };

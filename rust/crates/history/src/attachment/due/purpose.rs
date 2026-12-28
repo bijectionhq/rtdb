@@ -13,15 +13,6 @@ use super::{due_step::{self, Evidence}, first_step::fires_no_later};
 #[cfg(verus_keep_ghost)]
 use super::first_step::{first, no_later};
 
-/// Application-contributed due entry (at most one per database; Pass C §3.3, Pass A seam).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub struct AppDue {
-    pub at_micros: i64,
-    pub opaque: Vec<u8>,
-}
-
 /// Work owed by an erase after its patch or purge.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "AfterEraseWire", into = "AfterEraseWire"))]
@@ -171,8 +162,6 @@ pub enum DuePurpose {
     /// of its rows and stops the writes of a database that serves. The database's writer finishes the erase, removes the copies
     /// or names the rows, now.
     FinishErase,
-    /// Single application-contributed due entry.
-    App(AppDue),
     /// Pool-level lifecycle hygiene: end an unbound head.
     Unbound { at_micros: i64 },
     /// Pool-level lifecycle hygiene: end an abandoned fork.
@@ -201,7 +190,6 @@ impl DuePurpose {
         match self {
             Self::Erase { due_at_micros } | Self::Collect { due_at_micros } => due_at_micros,
             Self::FinishErase | Self::AfterErase(_) => None,
-            Self::App(app) => Some(app.at_micros),
             Self::PinExpiry { at_micros } | Self::RowExpiry { at_micros } | Self::ReceiptReclamation { at_micros }
             | Self::Unbound { at_micros } | Self::ForkEdge { at_micros, .. }
             | Self::LateBirth { at_micros, .. } | Self::Dispose { at_micros }
@@ -250,7 +238,6 @@ impl DuePurpose {
             Self::RowExpiry { .. } => out is RowExpiry,
             Self::ReceiptReclamation { .. } => out is ReceiptReclamation,
             Self::FinishErase => out is FinishErase,
-            Self::App(_) => out is App,
             Self::Unbound { .. } => out is Unbound,
             Self::ForkEdge { parent, attempt, .. } => out == (DueKey::ForkEdge { parent, attempt }),
             Self::LateBirth { attempt, .. } => out == (DueKey::LateBirth { attempt }),
@@ -276,7 +263,6 @@ impl DuePurpose {
             Self::RowExpiry { .. } => DueKey::RowExpiry,
             Self::ReceiptReclamation { .. } => DueKey::ReceiptReclamation,
             Self::FinishErase => DueKey::FinishErase,
-            Self::App(_) => DueKey::App,
             Self::Unbound { .. } => DueKey::Unbound,
             Self::ForkEdge { parent, attempt, .. } => DueKey::ForkEdge { parent: *parent, attempt: *attempt },
             Self::LateBirth { attempt, .. } => DueKey::LateBirth { attempt: *attempt },
@@ -306,7 +292,6 @@ impl DuePurpose {
             | Self::Unbound { at_micros } | Self::ForkEdge { at_micros, .. }
             | Self::LateBirth { at_micros, .. } | Self::Dispose { at_micros }
             | Self::Awake { at_micros } | Self::ScopeJob { at_micros, .. } => Deadline::Scheduled(*at_micros),
-            Self::App(app) => Deadline::Scheduled(app.at_micros),
             Self::AfterErase(_) | Self::FinishErase => Deadline::Immediate,
         })
     }
@@ -329,7 +314,6 @@ pub enum DueKey {
     Erase,
     Collect,
     PinExpiry,
-    App,
     Unbound,
     ForkEdge { parent: Uuid, attempt: Uuid },
     LateBirth { attempt: Uuid },

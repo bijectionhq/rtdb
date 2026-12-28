@@ -64,9 +64,6 @@ pub enum Request {
     /// is written all the time is suspended first. A suspended one takes `suspension` with exactly its suspension, which the
     /// restore ends.
     ///
-    /// Control checks custody from the immutable birth. An operator cannot restore managed
-    /// data, even under a suspension. Its owner must order the restore under a matching freeze.
-    ///
     /// The request has no retry key, so each one is a new order. After a lost answer the unchanged request can be sent again:
     /// a restore is a commit, so once it landed the old `last_commit` refuses the order. One with a newer `last_commit` undoes
     /// what was committed since.

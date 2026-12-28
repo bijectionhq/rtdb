@@ -18,7 +18,6 @@
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     }
   }},
-  "censusClientRoots": [true],
   "compactor": {"threads": true},
   "databaseAdminPrincipals": [{"kind": true, "realm": true, "issuer": true, "subject": true, "incarnation": true}],
   "databaseCreatePrincipals": [{"kind": true, "realm": true, "issuer": true, "subject": true, "incarnation": true}],

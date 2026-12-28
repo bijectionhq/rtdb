@@ -1,7 +1,7 @@
 //! The signer custody adapter over the pool's wrapped key generations.
 
 use rtdb_trust::capability::{PoolSigner, SignerCustody};
-use rtdb_keys::due_signing::DueSigningKeys;
+use rtdb_keys::pool_keys::PoolKeys;
 use rtdb_value::error::{Anomaly, Result};
 
 #[path = "due_signing_step.rs"]
@@ -12,11 +12,11 @@ use due_signing_step::{Told, told};
 
 /// The signer custody carried by a hosted pool's key-home providers.
 pub struct DueSigningCustody {
-    keys: DueSigningKeys,
+    keys: PoolKeys,
 }
 
 impl DueSigningCustody {
-    pub fn new(keys: DueSigningKeys) -> Self {
+    pub fn new(keys: PoolKeys) -> Self {
         Self { keys }
     }
 }

@@ -1,7 +1,5 @@
-//! A refusal names the right evidence, and a session right keeps its identity.
+//! A refusal names the right evidence.
 
-use crate::Right;
-use crate::caller_w42_step::wire_number;
 use crate::coord::Version;
 use crate::publish::Verdict;
 use crate::publish_w42_step::{FileFault, HistoryFault, Report, evidence, recorded};
@@ -23,14 +21,6 @@ proof fn a_false_witness_never_substitutes_the_erase(witness: Version, erase: Ve
     ensures evidence(Verdict::<u64>::FalseWitness, Some(witness), Some(erase), floor)
         != Report::History(HistoryFault::FalseWitness(erase)),
 {
-}
-
-proof fn wire_numbers_preserve_grant_order(first: Right, second: Right)
-    requires first.place() < second.place(),
-    ensures wire_number(first) < wire_number(second),
-{
-    assert(first.place() <= 6 || first.place() >= 9);
-    assert(second.place() <= 6 || second.place() >= 9);
 }
 
 }

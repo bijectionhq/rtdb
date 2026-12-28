@@ -1174,7 +1174,7 @@ mod pool_desk {
                     stale_work_bound_micros: request.stale_work_bound_micros, id_chosen: false,
                 },
                 name: request.name, pool: Pool::new("p"), history_window: request.history_window,
-                planned: request.database, custody: request.custody,
+                planned: request.database,
                 audience: request.audience, ceilings: Default::default(),
             }).await
         }
@@ -1403,7 +1403,7 @@ mod writer_scope {
         cell.create(DATABASE).await;
         let logs = cell.logs().with_storage(
             cell.storage().reattached(|ports| {
-                ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
+                ports.restore_time_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
             }),
         );
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
@@ -1852,7 +1852,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
+            ports.restore_time_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
         }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)));
@@ -1931,7 +1931,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         cell.create(DATABASE).await;
         let registers = crate::fixtures::cell::registers();
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
+            ports.restore_time_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
         }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)));

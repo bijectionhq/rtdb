@@ -6,10 +6,10 @@ use rtdb_store::register::{Cell, Db};
 use rtdb_typed_model::reservation::Limits;
 use rtdb_value::error::Result;
 
-/// Narrow port for reading a database's monotone keeper-witnessed census read fence
-/// (`ControlFamily::CensusFence`, owned by `rtdb-cell`). A writer reads it once, when it opens.
+/// Narrow port for reading a database's monotone keeper-witnessed restore time fence
+/// (`ControlFamily::RestoreTimeFence`, owned by `rtdb-cell`). A writer reads it once, when it opens.
 #[async_trait::async_trait]
-pub trait CensusFenceReader: Send + Sync {
+pub trait RestoreTimeFenceReader: Send + Sync {
     async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>>;
 }
 

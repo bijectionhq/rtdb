@@ -2,7 +2,6 @@
   "summary": "Lifecycle retries, retained bytes, ended logs, head replacement, import erases and writer handoffs.",
   "caller_sources": [
     "rust/crates/cell/src/control/act_sends.rs",
-    "rust/crates/cell/src/head_access/footprint.rs",
     "rust/crates/log/src/ended_node.rs",
     "rust/crates/log/src/scoped_head/replaced.rs",
     "rust/crates/writer/src/pipeline/fork/import.rs",
@@ -25,16 +24,6 @@
     "proof::act_sends_step::remember": "rust/crates/cell/src/control/act_sends_step.rs",
     "proof::act_sends_step::last": "rust/crates/cell/src/control/act_sends_step.rs",
     "proof::act_sends_step::exhausted": "rust/crates/cell/src/control/act_sends_step.rs",
-    "proof::footprint_step::root_position": "rust/crates/cell/src/head_access/footprint_step.rs",
-    "proof::footprint_step::is_exact": "rust/crates/cell/src/head_access/footprint_step.rs",
-    "proof::footprint_step::same_size": "rust/crates/cell/src/head_access/footprint_step.rs",
-    "proof::footprint_step::matched_size": "rust/crates/cell/src/head_access/footprint_step.rs",
-    "proof::footprint_step::add_size": "rust/crates/cell/src/head_access/footprint_step.rs",
-    "proof::footprint_step::counted": "rust/crates/cell/src/head_access/footprint_step.rs",
-    "proof::footprint_step::full": "rust/crates/cell/src/head_access/footprint_step.rs",
-    "proof::footprint_step::keep_walking": "rust/crates/cell/src/head_access/footprint_step.rs",
-    "proof::footprint_step::changed": "rust/crates/cell/src/head_access/footprint_step.rs",
-    "proof::footprint_step::available": "rust/crates/cell/src/head_access/footprint_step.rs",
     "proof::ended_node_step::can_take_over": "rust/crates/log/src/ended_node_step.rs",
     "proof::ended_node_step::settle_more": "rust/crates/log/src/ended_node_step.rs",
     "proof::ended_node_step::next_round": "rust/crates/log/src/ended_node_step.rs",
@@ -211,176 +200,6 @@
         {
           "file": "rust/crates/cell/src/control/act_sends_step.rs",
           "function": "exhausted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c19_footprint_root_position": {
-      "defect": "Looks for a publication at the birth position.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "find": "    if published { through } else { 0 }\n",
-          "replace": "    if published { 0 } else { through }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "function": "root_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c19_footprint_is_exact": {
-      "defect": "Claims an exact bound after the empty cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "find": "    empty && bare && through == 0\n",
-          "replace": "    empty && bare\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "function": "is_exact",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c19_footprint_same_size": {
-      "defect": "Reads mismatched root lengths.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "find": "    size == expected\n",
-          "replace": "    size != expected\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "function": "same_size",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c19_footprint_matched_size": {
-      "defect": "Counts a different root object.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "find": "    if equal { Some(size) } else { None }\n",
-          "replace": "    if equal { None } else { Some(size) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "function": "matched_size",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c19_footprint_add_size": {
-      "defect": "Loses the final increment when a sum saturates.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "find": "    if size > u64::MAX - bytes { u64::MAX } else { bytes + size }\n",
-          "replace": "    if size > u64::MAX - bytes { bytes } else { bytes + size }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "function": "add_size",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c19_footprint_counted": {
-      "defect": "Loses the first object when the root was missing.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "find": "    match bytes {\n        Some(n) => Some(add_size(n, size)),\n        None => Some(size),\n    }\n",
-          "replace": "    match bytes {\n        Some(n) => Some(add_size(n, size)),\n        None => None,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "function": "counted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c19_footprint_full": {
-      "defect": "Walks beyond the last allowed object.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "find": "    seen == limit\n",
-          "replace": "    seen > limit\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "function": "full",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c19_footprint_keep_walking": {
-      "defect": "Stops after a readable index page.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "find": "    found || !index\n",
-          "replace": "    found && !index\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "function": "keep_walking",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c19_footprint_changed": {
-      "defect": "Accepts a stale head version.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "find": "    observed != version\n",
-          "replace": "    observed == version\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "function": "changed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c19_footprint_available": {
-      "defect": "Hides a measured bound.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "find": "    match measured {\n        Some(bound) => bound,\n        None => unavailable,\n    }\n",
-          "replace": "    match measured {\n        Some(_) => unavailable,\n        None => unavailable,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
-          "function": "available",
           "category": "postcondition not satisfied"
         }
       ]

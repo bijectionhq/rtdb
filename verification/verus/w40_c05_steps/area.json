@@ -2,7 +2,6 @@
   "summary": "Pure decisions for change interests, the answers to an order, the rights of a caller, service groups, the terminal reply of a Submit, embedded reads, cyclic listings and the pages of a custodian.",
   "caller_sources": [
     "rust/crates/client/src/admin/messages.rs",
-    "rust/crates/client/src/caller.rs",
     "rust/crates/log/src/log_address.rs",
     "rust/crates/adapter-api/src/typed/submit_stream.rs",
     "rust/crates/typed-memory/src/memory/reads.rs",
@@ -24,10 +23,6 @@
     "proof::messages_w40_step::is_proof": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
     "proof::messages_w40_step::ends_each": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
     "proof::messages_w40_step::accounts_for": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
-    "proof::caller_w40_step::right_of": "rust/crates/client/src/caller/caller_w40_step.rs",
-    "proof::caller_w40_step::order_of": "rust/crates/client/src/caller/caller_w40_step.rs",
-    "proof::caller_w40_step::gives_everywhere": "rust/crates/client/src/caller/caller_w40_step.rs",
-    "proof::caller_w40_step::names_each_once": "rust/crates/client/src/caller/caller_w40_step.rs",
     "proof::log_address_w40_step::name_of": "rust/crates/log/src/log_address/log_address_w40_step.rs",
     "proof::submit_stream_w40_step::fields_fit": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
     "proof::submit_stream_w40_step::applied_fits": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
@@ -189,74 +184,6 @@
         {
           "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
           "function": "accounts_for",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c05_caller_right_of": {
-      "defect": "Reads a right to write as a right to read.",
-      "mutate": [
-        {
-          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
-          "find": "        2 => Some(ToldRight::Write),\n",
-          "replace": "        2 => Some(ToldRight::Read),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
-          "function": "right_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c05_caller_order_of": {
-      "defect": "Reads the order to split a database as the order to drop it.",
-      "mutate": [
-        {
-          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
-          "find": "        8 => Some(ToldOrder::Split),\n",
-          "replace": "        8 => Some(ToldOrder::Drop),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
-          "function": "order_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c05_caller_gives_everywhere": {
-      "defect": "Takes a grant over some places for one over all.",
-      "mutate": [
-        {
-          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
-          "find": "    all_places && covers\n",
-          "replace": "    covers\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
-          "function": "gives_everywhere",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c05_caller_names_each_once": {
-      "defect": "Loses one of two grants that name the same database.",
-      "mutate": [
-        {
-          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
-          "find": "    named == told\n",
-          "replace": "    named <= told\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
-          "function": "names_each_once",
           "category": "postcondition not satisfied"
         }
       ]
