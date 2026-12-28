@@ -290,10 +290,10 @@ impl<D: ClaimDomain> Revocations<D> {
     /// The database that this served log is.
     pub fn database(&self) -> Uuid { Uuid::from_u128(self.opener.log.log.0) }
 
-    /// The segment that the served log's head names, `None` where it names none.
-    pub async fn segment(&self) -> Result<Option<SegmentId>> {
+    /// Diagnostic label for a broken journal. It carries no authority to open or settle a claim.
+    pub async fn segment_label(&self) -> Result<Option<String>> {
         let head = self.opener.reads.head(&self.opener.log).await.map_err(|why| D::failure(Failure::Journal(ServedLogError::Read(why))))?;
-        Ok(head.and_then(|head| head.value.segment()).map(|segment| segment.id))
+        Ok(head.and_then(|head| head.value.segment()).map(|segment| segment.id.to_string()))
     }
 
     /// Leaves a break to the settler, which opens the log again without waiting for the next claim.
@@ -698,9 +698,9 @@ mod tests {
         assert!(futures::poll!(&mut second).is_pending());
         clock.resume.notify_one();
         assert!(opening.await.unwrap().is_empty());
-        let installed = claims.segment().await.unwrap().unwrap();
+        let installed = claims.segment_label().await.unwrap().unwrap();
         assert!(second.await.unwrap().is_empty());
-        assert_eq!(claims.segment().await.unwrap(), Some(installed));
+        assert_eq!(claims.segment_label().await.unwrap(), Some(installed));
         assert_eq!(claims.broken(), None);
         let required = logkeeper_proto::fence_retry_after_with_rate(900, 3_000);
         assert!(required > logkeeper_proto::fence_retry_after(900));
@@ -1012,7 +1012,7 @@ mod tests {
         assert_eq!(revocations.broken(), None);
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(1)).await.unwrap();
         assert_eq!(revocations.broken(), None);
-        assert!(revocations.segment().await.unwrap().is_some(), "the head of an open served log names its segment");
+        assert!(revocations.segment_label().await.unwrap().is_some(), "the head of an open served log names its segment");
 
         faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_proto::Cause::Busy.into());
         let refused = revocations.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap_err();

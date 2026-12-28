@@ -4196,8 +4196,6 @@ dependencies = [
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-net",
- "logkeeper-pki",
- "logkeeper-primitives",
  "logkeeper-proto",
  "logkeeper-segment-keys",
  "logkeeper-testkit",

@@ -182,7 +182,25 @@ pub struct LogKeyMedia {
     kms: Arc<dyn keyhome::Kms>,
 }
 
+struct PoolGenerations(Arc<logkeeper_segment_keys::SegmentKeys>);
+
+#[async_trait::async_trait]
+impl rtdb_cell_custody::pool_kek::key_home::PoolKeyGenerations for PoolGenerations {
+    async fn newest(&self, pool: &str) -> std::result::Result<u32, keyhome::Error> {
+        self.0.group_kek_generation(pool).await
+    }
+
+    async fn rotate(&self, pool: &str, from: u32) -> std::result::Result<keyhome::Rotation, keyhome::Error> {
+        self.0.rotate_group_kek(pool, from).await
+    }
+}
+
 impl LogKeyMedia {
+    /// Share the log client's generation cache so a rotation takes effect on its next seal.
+    pub fn pool_keks(keys: Arc<logkeeper_segment_keys::SegmentKeys>) -> Arc<dyn rtdb_cell_registers::pool_kek::PoolKeks> {
+        Arc::new(rtdb_cell_custody::pool_kek::key_home::KeyHomePoolKeks(PoolGenerations(keys)))
+    }
+
     /// The key home of `domain`'s log over its two key buckets, what `medium` says of them, and its KMS.
     pub fn new(
         domain: rtdb_domain::storage_domain::StorageDomain,

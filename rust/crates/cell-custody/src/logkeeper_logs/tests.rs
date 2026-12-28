@@ -54,13 +54,14 @@ async fn control_and_ingress_certificates_name_no_keeper_client() {
     for pool in [rtdb_identity_records::CONTROL_POOL, rtdb_identity_records::INGRESS_POOL] {
         let identity = certified(&authority, pool).await;
         assert!(super::placement(&identity, &domain).is_err());
-        assert!(logkeeper_pki::caller(identity.certificate().chain().first().unwrap()).is_err());
+        assert!(identity.member().is_none());
     }
     let member = certified(&authority, "orders").await;
     let (cell, pool) = super::placement(&member, &domain).unwrap();
-    let caller = logkeeper_pki::caller(member.certificate().chain().first().unwrap()).unwrap();
-    assert_eq!(caller.cluster, log_address::cluster(&cell));
-    assert_eq!(caller.role, logkeeper_contract::Role::Writer(log_address::group_id(&pool)));
+    assert_eq!(cell.as_str(), "cell");
+    assert_eq!(pool.domain.as_str(), domain.as_str());
+    assert_eq!(pool.name.as_str(), "orders");
+    assert_eq!(member.member().unwrap().key(), member.key_digest());
 }
 
 /// The cell's keeper directory over `hints`, and the one discovery it teaches.
@@ -103,7 +104,7 @@ impl bijection_object_store::Objects for LosingHints {
     fn get<'a>(
         &'a self,
         path: &'a str,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<(Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>> {
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Option<(Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>> {
         if self.lost.get().is_some_and(|lost| lost == path) {
             return Box::pin(async { Ok(None) });
         }
@@ -115,7 +116,7 @@ impl bijection_object_store::Objects for LosingHints {
         path: &'a str,
         bytes: Bytes,
         condition: bijection_object_store::Condition,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<bijection_object_store::Tag, bijection_object_store::RegisterError>> {
+    ) -> futures::future::BoxFuture<'a, std::result::Result<bijection_object_store::Tag, bijection_object_store::RegisterError>> {
         self.kept.put_if(path, bytes, condition)
     }
 }
@@ -222,7 +223,7 @@ pub(super) async fn two_nodes(
     keepers: &logkeeper_testkit::MemoryKeepers, home: &logkeeper_segment_keys::SegmentKeyHome, records: &rtdb_cell_registers::records::ControlRecords,
 ) -> [Arc<super::LogkeeperLogs>; 2] {
     let store = Arc::new(logkeeper_testkit::MemoryRegisters::new());
-    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([1; 32]), rtdb_effects::system::entropy()));
+    let kms = Arc::new(keyhome::MemoryKms::new(rtdb_keys::keyrings::Key32::new([1; 32]), rtdb_effects::system::entropy()));
     let keys: Arc<dyn SegmentKeys> = Arc::new(logkeeper_segment_keys::SegmentKeys::new(home.clone(), kms));
     let node = || async {
         logs_of_node(keepers, &store, "pool", Arc::clone(&keys), records.clone(), |key, node, cluster, group| {

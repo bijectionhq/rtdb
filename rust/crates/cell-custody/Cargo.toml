@@ -16,7 +16,6 @@ verus = ["bijection-object-store/verus",
     "rtdb-pool-feed/verus",
     "logkeeper-contract/verus",
     "bijection-effects/verus",
-    "logkeeper-segment-keys/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell-membership/verus",
@@ -46,7 +45,6 @@ logkeeper.workspace = true
 logkeeper-contract.workspace = true
 bijection-effects.workspace = true
 logkeeper-proto.workspace = true
-logkeeper-segment-keys.workspace = true
 parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
@@ -79,8 +77,7 @@ rtdb-cell-custody = { path = ".", features = ["keeper"] }
 rtdb-identity-records.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }
-logkeeper-primitives.workspace = true
-logkeeper-pki.workspace = true
+logkeeper-segment-keys.workspace = true
 logkeeper-net.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-blob = { workspace = true, features = ["test-support"] }

@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use logkeeper_contract::SegmentId;
 use bijection_effects::Monotonic;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::HeldSince;
@@ -34,7 +33,7 @@ struct Seen {
     number: u64,
     since: HeldSince,
     told: bool,
-    segment: Option<SegmentId>,
+    segment: Option<String>,
 }
 
 /// Active Object: the breaks of this node's served log, by its own clock.
@@ -89,18 +88,18 @@ impl ServedLogWatch {
         self.standing().filter(|(now, _)| served_watch_step::same_break(now.number, number))
     }
 
-    fn mark_told(&self, number: u64, segment: Option<SegmentId>) {
+    fn mark_told(&self, number: u64, segment: Option<String>) {
         if let Some(seen) = self.seen.lock().as_mut().filter(|seen| served_watch_step::same_break(seen.number, number)) {
             seen.told = true;
             seen.segment = segment;
         }
     }
 
-    fn report(&self, standing: Break, lasted: Duration, segment: Option<SegmentId>) {
+    fn report(&self, standing: Break, lasted: Duration, segment: Option<&str>) {
         tracing::error!(
             target: "rtdb::incident",
             node = %self.node, served_log = %self.revocations.database(),
-            segment = segment.map_or_else(|| "unknown".to_owned(), |segment| segment.to_string()),
+            segment = segment.unwrap_or("unknown"),
             seconds = lasted.as_secs(), code = standing.code.unwrap_or("no answer"),
             "The served log of this node does not open or takes no record, so reads of an open segment fail on every database that this node writes. If no other node reports it, the node ends itself within minutes, and if it does not, stop the ECS task whose ID is the node ID",
         );
@@ -109,12 +108,12 @@ impl ServedLogWatch {
     /// Tells of a break once, when it has lasted for [`TOLD_AFTER`]. Answers whether it told.
     pub(super) async fn look(&self) -> bool {
         let Some(standing) = self.untold() else { return false };
-        let segment = bijection_effects::within(self.clock(), HEAD_WITHIN, self.revocations.segment()).await
+        let segment = bijection_effects::within(self.clock(), HEAD_WITHIN, self.revocations.segment_label()).await
             .and_then(Result::ok).flatten();
         // The log can have come back while the head was read.
         let Some((standing, lasted)) = self.standing_still(standing.number) else { return false };
-        self.mark_told(standing.number, segment);
-        self.report(standing, lasted, segment);
+        self.mark_told(standing.number, segment.clone());
+        self.report(standing, lasted, segment.as_deref());
         true
     }
 
@@ -147,8 +146,8 @@ impl CatalogMetrics for Failing {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
         let reservation = self.memory.reserve(served_watch_step::gauge_bytes())?;
         let lasted = served_watch_step::shown(self.watch.standing().map(|(_, lasted)| lasted), Duration::ZERO);
-        let segment = self.watch.seen.lock().as_ref().and_then(|seen| seen.segment);
-        let tags = segment.map(|segment| ("segment".to_owned(), segment.to_string())).into_iter().collect::<BTreeMap<_, _>>();
+        let segment = self.watch.seen.lock().as_ref().and_then(|seen| seen.segment.clone());
+        let tags = segment.map(|segment| ("segment".to_owned(), segment)).into_iter().collect::<BTreeMap<_, _>>();
         Ok(CatalogRows::new(vec![CatalogMetric::Gauge {
             name: FAILING_SECONDS.into(), tags, unit: None, value: lasted.as_secs_f64(),
         }], reservation))

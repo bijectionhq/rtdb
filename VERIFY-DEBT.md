@@ -12604,6 +12604,13 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Build and typecheck rtdb-served and its rtdb-log consumer with locked dependencies, then run the targeted served journal tests, including replay across page boundaries, gaps and expiry.
   - [ ] Run the crate graph, lint and code generation checks, refresh the census, and recheck Verus replay, equality and incident laws, their mutation controls and the related Lean, TLA+ and shell checks.
 
+- [ ] refactor(cell-custody): narrow key generation and journal diagnostics (Wave 37 Lane 4, unverified)
+  - [ ] Build and typecheck custody with default and keeper features, served, host and deploy against locked dependencies.
+    Exercise pool rotation retries, shared generation caching, service certificate rejection, register conditions, served incident labels and node disposal, including the host integration fixtures.
+    Recheck certificate interoperability at the identity boundary, including the writer role and service pools.
+  - [ ] Run lint, code generation, graph, census and shell checks, Verus served_watch and head_objects controls and related Lean and TLA+ checks.
+    The host supplies generation operations on the shared key service until the Band 2 log provides that capability.
+
 - [ ] refactor(head-look): inspect a durable root through the reader port (Wave 37 Lane 4, unverified)
   - [ ] Build and typecheck rtdb-head-look, rtdb-deploy and adapter test callers with locked dependencies.
     Run head-look and the adapter end and birth tests, including malformed and foreign records, retirement, signed birth and mismatched positions.

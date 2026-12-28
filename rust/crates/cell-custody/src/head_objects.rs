@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use bijection_object_store::{Condition, Objects, RegisterError, Tag};
-use {logkeeper_proto::BoxFuture, bijection_object_store::ObjectOperation};
-use bijection_object_store::TaggedObject;
+use bijection_object_store::{ObjectOperation, TaggedObject};
+use futures::future::BoxFuture;
 use rtdb_blob::{CreateOutcome, ObjectKey, ReadContext, RegisterSpace, ReplaceOutcome, error::Error};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -111,7 +111,7 @@ mod tests {
 
     #[tokio::test]
     async fn disposal_deletes_from_the_cells_registers_the_evidence_that_a_node_kept() {
-        let heads = Arc::new(logkeeper_testkit::MemoryRegisters::new());
+        let heads = rtdb_keys::memory::register_bucket("heads");
         let store = RegisterStore::in_memory();
         let node = ScopedHeadRegisters::new(Arc::new(HeadObjects::new(heads.clone(), store.space().clone())));
         let body = Bytes::from_static(b"order");
@@ -128,9 +128,9 @@ mod tests {
 
     #[tokio::test]
     async fn heads_and_the_objects_beside_them_are_each_put_under_a_condition_in_their_own_registers() {
-        let heads = Arc::new(logkeeper_testkit::MemoryRegisters::new());
+        let heads = rtdb_keys::memory::register_bucket("heads");
         let objects = HeadObjects::new(heads.clone(), RegisterStore::in_memory().space().clone());
-        for (key, in_heads) in [(logkeeper_proto::locator::head_key(&rtdb_log::log_address::log_ref(&db())), true), (sidecar_key(&db(), "held-votes"), false)] {
+        for (key, in_heads) in [("primary/object".to_owned(), true), (sidecar_key(&db(), "held-votes"), false)] {
             let first = objects.put_if(&key, Bytes::from_static(b"one"), Condition::Absent).await.unwrap();
             assert_eq!(objects.put_if(&key, Bytes::from_static(b"two"), Condition::Absent).await, Err(RegisterError::Lost));
             assert!(matches!(objects.get_if_changed(&key, Some(&first)).await, Ok(TaggedObject::Unchanged)));

@@ -639,7 +639,7 @@ impl Cell {
         if let Some(records) = options.max_segment_records { config.max_segment_records = records; }
         let (home, kms) = self.key_home().await?;
         let kept_keys = Arc::new(logkeeper_segment_keys::SegmentKeys::new(home.segments().clone(), kms));
-        let pool_keks = Arc::new(rtdb_cell_custody::pool_kek::key_home::KeyHomePoolKeks::new(Arc::clone(&kept_keys)));
+        let pool_keks = rtdb_host::LogKeyMedia::pool_keks(Arc::clone(&kept_keys));
         let segment_keys = Arc::new(CreatedKeys {
             home: kept_keys,
             created: Arc::clone(&self.created_keys),
