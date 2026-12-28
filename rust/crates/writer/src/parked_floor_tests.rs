@@ -9,7 +9,6 @@ fn put(key: u8, id: i64, text: &str) -> GuardedWrite {
         adapter: None,
         request_digest: None,
         request_memory: None,
-        client_admission_tag: None,
         anchor: Default::default(),
         key: RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
         require: vec![],
