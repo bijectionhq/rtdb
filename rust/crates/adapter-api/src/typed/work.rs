@@ -90,19 +90,12 @@ pub fn validate_plan_for_query_work(
 }
 
 fn read_execution(work: &proto::QueryWork) -> Result<(AccessPath, Option<Executor>, Option<ExactFallback>), Status> {
-    let (access, executor) = work_step::read_tags(work.submit.is_some(), work.access, work.executor)
+    let (tag, executor) = work_step::read_tags(work.submit.is_some(), work.access, work.executor)
         .ok_or_else(|| invalid("completed read query work cannot carry submit work"))?;
-    let access = access_path_from_wire(access)?;
+    let access = access_path_from_wire(tag)?;
     let executor = executor_from_wire(executor)?;
-    if let Some(exec) = executor {
-        if !work_step::permits_access(
-            requirement(exec),
-            access == AccessPath::OrderedIndexSeek,
-            access == AccessPath::PrimaryKeySeek,
-            access == AccessPath::WholeTable,
-        ) {
-            return Err(invalid("query work executor contradicts access path"));
-        }
+    if !work_step::executor_access(tag, executor.map(requirement)) {
+        return Err(invalid("query work executor contradicts access path"));
     }
     let exact_fallback = exact_fallback_from_wire(work.exact_fallback)?;
     Ok((access, executor, exact_fallback))
@@ -429,6 +422,33 @@ mod tests {
         assert!(matches!(receipt(false, Some(41)), Receipt::Unexpected));
         assert!(matches!(receipt::<u8>(true, None), Receipt::Missing));
         assert!(matches!(receipt::<u8>(false, None), Receipt::Described));
+    }
+
+    #[test]
+    fn executor_access_uses_the_reported_tag_before_decoding_fallback() {
+        use proto::query_work::{AccessPath as Path, Executor as Method};
+        assert!(!work_step::executor_access(0, None));
+        assert!(!work_step::executor_access(13, None));
+        for (method, path) in [
+            (Method::IndexOnlyCount, Path::OrderedIndexSeek),
+            (Method::IndexOnlyRows, Path::OrderedIndexSeek),
+            (Method::LateMaterialize, Path::OrderedIndexSeek),
+            (Method::PrimaryColumnar, Path::PrimaryKeySeek),
+            (Method::PrimaryArrowFilter, Path::PrimaryKeySeek),
+            (Method::StrictScan, Path::WholeTable),
+        ] {
+            for access in 1..=12 {
+                let work = proto::QueryWork { access, executor: method as i32, exact_fallback: -1, ..Default::default() };
+                let expected = if access == path as i32 {
+                    "unknown query work exact fallback"
+                } else {
+                    "query work executor contradicts access path"
+                };
+                assert_eq!(read_execution(&work).unwrap_err().message(), expected);
+                assert!(work_step::executor_access(access, None));
+                assert!(work_step::executor_access(access, Some(requirement(Executor::TypedPages))));
+            }
+        }
     }
 
     #[test]

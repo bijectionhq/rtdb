@@ -17,6 +17,7 @@
   "required_functions": {
     "proof::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+    "proof::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -63,6 +64,23 @@
     "proof::join_key_step::gather_failures_step": "rust/crates/query-operators/src/join_key/join_key_step.rs"
   },
   "controls": {
+    "adapter_columns_become_ids": {
+      "defect": "Mark a column projection as IDs only while retaining the column list.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "ChangeFields::Columns(names) => (false, Some(names)),",
+          "replace": "ChangeFields::Columns(names) => (true, Some(names)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "change_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c09_query_outer": {
       "defect": "Send an outer predicate only on fused requests.",
       "mutate": [

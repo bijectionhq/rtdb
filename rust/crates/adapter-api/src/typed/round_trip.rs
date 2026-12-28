@@ -188,6 +188,8 @@ fn change_columns_have_canonical_names_and_distinguish_empty_from_ids() {
     ] {
         selection.projection = projection;
         let wire = protobuf(selection_to_wire(&selection));
+        assert_eq!(wire.ids_only, selection.projection == ChangeProjection::Ids);
+        assert_eq!(wire.columns.is_some(), matches!(selection.projection, ChangeProjection::Columns(_)));
         assert_eq!(super::selection(&wire).unwrap(), selection);
     }
     let mut wire = selection_to_wire(&selection);

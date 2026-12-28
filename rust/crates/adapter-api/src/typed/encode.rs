@@ -18,7 +18,7 @@ use super::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod encode_step;
 
-use encode_step::{Continuation, StagedForm};
+use encode_step::{ChangeFields, Continuation, StagedForm};
 
 fn column_to_wire(column: &Column) -> proto::Column {
     use proto::column::Column as Wire;
@@ -236,15 +236,17 @@ pub fn predicate_to_wire(predicate: &Predicate) -> proto::Predicate {
 }
 
 pub fn selection_to_wire(selection: &Selection) -> proto::Selection {
+    let (ids_only, columns) = encode_step::change_fields(match &selection.projection {
+        ChangeProjection::Full => ChangeFields::Full,
+        ChangeProjection::Ids => ChangeFields::Ids,
+        ChangeProjection::Columns(names) => ChangeFields::Columns(names),
+    });
     carried::selected_message(
         table_to_wire(&selection.table),
         SelectorRow { places: keys_to_wire(&selection.places), families: keys_to_wire(&selection.families) },
         selection.filter.as_ref().map(filter_to_wire),
-        selection.projection == ChangeProjection::Ids,
-        match &selection.projection {
-            ChangeProjection::Columns(names) => Some(proto::ChangeColumns { names: names.iter().cloned().collect() }),
-            ChangeProjection::Full | ChangeProjection::Ids => None,
-        },
+        ids_only,
+        columns.map(|names| proto::ChangeColumns { names: names.iter().cloned().collect() }),
     )
 }
 

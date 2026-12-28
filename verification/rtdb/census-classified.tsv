@@ -726,7 +726,7 @@ rust/crates/adapter-api/src/typed/encode.rs	rank_to_wire	shell	one wire form for
 rust/crates/adapter-api/src/typed/encode.rs	ranked_shape	shell	Copies ranking parameters and checks fusion before encoding its components.
 rust/crates/adapter-api/src/typed/encode.rs	registry_to_wire	shell	copies the fields of a registry
 rust/crates/adapter-api/src/typed/encode.rs	row_shape	shell	Maps each ordered, primary, unit or strict page to the wire with its projection and continuation.
-rust/crates/adapter-api/src/typed/encode.rs	selection_to_wire	shell	maps the parts of a selection
+rust/crates/adapter-api/src/typed/encode.rs	selection_to_wire	shell	Copies the selection and renders the ID flag and optional column list from change_fields.
 rust/crates/adapter-api/src/typed/encode.rs	selector_to_wire	shell	one wire form for each selector
 rust/crates/adapter-api/src/typed/encode.rs	side_to_wire	shell	one wire form for each side
 rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_code	shell	one wire enum code for each spatial relation
@@ -1006,7 +1006,7 @@ rust/crates/adapter-api/src/typed/work.rs	plan_domain_from_wire	shell	Maps proto
 rust/crates/adapter-api/src/typed/work.rs	plan_domain_to_wire	shell	maps each plan domain variant to its matching protobuf variant
 rust/crates/adapter-api/src/typed/work.rs	plan_receipt_from_wire	shell	Decodes the bounded alternatives after alternatives_fit and returns only a well-formed typed receipt.
 rust/crates/adapter-api/src/typed/work.rs	plan_receipt_to_wire	shell	Encodes the chosen strategy and the prefix returned by work_step::reported.
-rust/crates/adapter-api/src/typed/work.rs	read_execution	shell	Applies read_tags and permits_access before admitting fallback and executor tags.
+rust/crates/adapter-api/src/typed/work.rs	read_execution	shell	Decodes read_tags and checks executor_access against the same access tag before decoding the fallback.
 rust/crates/adapter-api/src/typed/work.rs	rejection_reason_from_wire	shell	Maps protobuf rejection reasons and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	rejection_reason_to_wire	shell	maps each rejection reason variant to its matching protobuf variant
 rust/crates/adapter-api/src/typed/work.rs	requirement	shell	exhaustively projects typed executor variants to the five Requirement families consumed by permits_access and permits_strategy

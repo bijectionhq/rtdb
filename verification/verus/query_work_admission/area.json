@@ -21,10 +21,28 @@
     "proof::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::executor_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs"
   },
   "controls": {
+    "query_work_swapped_executor_access": {
+      "defect": "Admit a primary lookup for an ordered index executor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "permits_access(rule, matches!(access, Access::Ordered), matches!(access, Access::Primary), matches!(access, Access::Whole))",
+          "replace": "permits_access(rule, matches!(access, Access::Primary), matches!(access, Access::Ordered), matches!(access, Access::Whole))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "executor_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "query_work_total_from_rows": {
       "defect": "Admit an ordered row seek for a total.",
       "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"Access::Total => matches!(choice, Choice::Grouped),","replace":"Access::Total => matches!(choice, Choice::Grouped | Choice::Seek),"}],

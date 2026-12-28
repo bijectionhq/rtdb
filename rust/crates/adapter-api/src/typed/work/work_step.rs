@@ -255,6 +255,21 @@ pub(super) fn access_class(tag: i32) -> Option<Access> {
     }
 }
 
+/// An omitted executor adds no constraint, but still needs a defined access path.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (1 <= tag && tag <= 12 && match executor {
+        None | Some(Requirement::Any) => true,
+        Some(Requirement::IndexCount) | Some(Requirement::IndexRows) => tag == 3,
+        Some(Requirement::Primary) => tag == 12,
+        Some(Requirement::Scan) => tag == 5,
+    }),
+))]
+pub(super) fn executor_access(tag: i32, executor: Option<Requirement>) -> bool {
+    let Some(access) = access_class(tag) else { return false };
+    let Some(rule) = executor else { return true };
+    permits_access(rule, matches!(access, Access::Ordered), matches!(access, Access::Primary), matches!(access, Access::Whole))
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> 1 <= tag && tag <= 33,
     out == Some(Choice::Empty) <==> (tag == 1),

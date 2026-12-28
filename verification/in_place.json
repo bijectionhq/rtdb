@@ -316,6 +316,7 @@
         "rtdb_adapter_api::typed::changes::changes_step::stream_end": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::take_image": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::transition_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+        "rtdb_adapter_api::typed::encode::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -430,6 +431,7 @@
         "rtdb_adapter_api::typed::work::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::completion": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::executor_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::plan_matches": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -531,6 +533,13 @@
           "find": "Some(public::OUT_OF_WINDOW) => QueryLeaf::Window,",
           "replace": "Some(public::OUT_OF_WINDOW) => QueryLeaf::Invalid,",
           "defect": "Drop the time bounds of an out-of-window request."
+        },
+        "adapter_columns_become_ids": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::change_fields",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "ChangeFields::Columns(names) => (false, Some(names)),",
+          "replace": "ChangeFields::Columns(names) => (true, Some(names)),",
+          "defect": "Mark a column projection as IDs only while retaining the column list."
         },
         "adapter_evidence_feature": {
           "function": "rtdb_adapter_api::status::refusal_step::evidence_feature",
@@ -922,6 +931,13 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "if submit { None } else { Some((access, executor)) }",
           "replace": "if submit { None } else { Some((executor, access)) }"
+        },
+        "query_work_swapped_executor_access": {
+          "function": "rtdb_adapter_api::typed::work::work_step::executor_access",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "permits_access(rule, matches!(access, Access::Ordered), matches!(access, Access::Primary), matches!(access, Access::Whole))",
+          "replace": "permits_access(rule, matches!(access, Access::Primary), matches!(access, Access::Ordered), matches!(access, Access::Whole))",
+          "defect": "Admit a primary lookup for an ordered index executor."
         },
         "query_work_fallback": {
           "function": "rtdb_adapter_api::typed::work::work_step::precision",

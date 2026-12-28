@@ -92,6 +92,27 @@ pub(super) fn staged_form(empty: bool, series: bool, rows: bool) -> StagedForm {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ChangeFields<T> {
+    Full,
+    Ids,
+    Columns(T),
+}
+
+/// A present column list carries the row envelope even when the list is empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> fields is Ids,
+    out.1 is Some <==> fields is Columns,
+    fields matches ChangeFields::Columns(names) ==> out.1 == Some(names),
+))]
+pub(super) fn change_fields<T>(fields: ChangeFields<T>) -> (bool, Option<T>) {
+    match fields {
+        ChangeFields::Full => (false, None),
+        ChangeFields::Ids => (true, None),
+        ChangeFields::Columns(names) => (false, Some(names)),
+    }
+}
+
 /// Fusion components own their predicates. Other data shapes use the request predicate.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if fused { None } else { Some(predicate) },
