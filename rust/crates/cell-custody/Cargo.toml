@@ -34,7 +34,6 @@ verus = [
     "rtdb-domain?/verus",
     "rtdb-effects?/verus",
     "rtdb-erase-ledger/verus",
-    "rtdb-erasure/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-keys/verus",
     "rtdb-log/verus",
@@ -63,7 +62,6 @@ rtdb-cell-registers.workspace = true
 rtdb-domain = { workspace = true, optional = true }
 rtdb-effects = { workspace = true, features = ["host"], optional = true }
 rtdb-erase-ledger.workspace = true
-rtdb-erasure.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-log.workspace = true

@@ -12,6 +12,9 @@ pub mod plan_step;
 #[path = "../../../rust/crates/erasure/src/passes/erasure/erasure_step.rs"]
 pub mod erasure_step;
 
+#[path = "../../../rust/crates/fold-persisted/src/catalog/successors/step.rs"]
+pub mod successors_step;
+
 #[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"]
 pub mod evidence_step;
 

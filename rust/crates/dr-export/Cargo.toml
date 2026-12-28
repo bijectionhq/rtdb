@@ -20,7 +20,6 @@ verus = [
     "rtdb-log/verus",
     "rtdb-observe/verus",
     "rtdb-recovery-proof/verus",
-    "rtdb-tx/verus",
     "rtdb-unit-store/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
@@ -36,7 +35,6 @@ rtdb-fold-persisted.workspace = true
 rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-recovery-proof.workspace = true
-rtdb-tx.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true

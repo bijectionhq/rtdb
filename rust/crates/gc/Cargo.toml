@@ -14,7 +14,6 @@ verus = [
     "rtdb-blob/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
-    "rtdb-fold-persisted/verus",
     "rtdb-log/verus",
     "rtdb-reclaim-ledger/verus",
     "rtdb-reclaim/verus",
@@ -29,7 +28,6 @@ rtdb-scalar.workspace = true
 rtdb-blob.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects.workspace = true
-rtdb-fold-persisted.workspace = true
 rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-reclaim.workspace = true

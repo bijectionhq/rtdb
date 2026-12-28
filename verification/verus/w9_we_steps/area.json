@@ -5,6 +5,7 @@
     "rust/crates/effects/src/deterministic.rs",
     "rust/crates/erasure/src/passes/erasure/plan.rs",
     "rust/crates/erasure/src/passes/erasure.rs",
+    "rust/crates/fold-persisted/src/catalog/successors.rs",
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
     "rust/crates/writer/src/pipeline/writer/submission.rs"
@@ -17,7 +18,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::erasure_step::overlay_after": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::successors_step::overlay_after": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
     "proof::laws::data_replacement_forgets_older_overlays": "verification/verus/w9_we_steps/laws.rs",
     "proof::erasure_step::record_sweep": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::erasure_step::staging_hit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -68,9 +69,9 @@
     "proof::plan_step::condemned_file_eligible": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
     "proof::plan_step::receipt_dependency_in_prefix": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
     "proof::plan_step::member_in_subtree": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
-    "proof::erasure_step::successor_chain_exceeded": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
-    "proof::erasure_step::successor_hop_exhausted": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
-    "proof::erasure_step::should_reread_fresh": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::successors_step::successor_chain_exceeded": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+    "proof::successors_step::successor_hop_exhausted": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
+    "proof::successors_step::should_reread_fresh": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
     "proof::erasure_step::removal_state_began": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::erasure_step::disposal_walk_accounts_for": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::erasure_step::disposal_walk_removed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -126,14 +127,14 @@
       "defect": "A data replacement uses page links over its predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
           "find": "if writes_data { return None; }",
           "replace": "if writes_data { return previous; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
           "function": "overlay_after",
           "category": "postcondition not satisfied"
         }
@@ -908,14 +909,14 @@
       "defect": "successor_chain_exceeded triggers at links == limit instead of > limit.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
           "find": "pub fn successor_chain_exceeded(links: usize, limit: usize) -> bool {\n    links > limit\n}",
           "replace": "pub fn successor_chain_exceeded(links: usize, limit: usize) -> bool {\n    links >= limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
           "function": "successor_chain_exceeded",
           "category": "postcondition not satisfied"
         }
@@ -925,14 +926,14 @@
       "defect": "successor_hop_exhausted uses strict > instead of >= limit.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
           "find": "pub fn successor_hop_exhausted(hop: usize, limit: usize) -> bool {\n    hop >= limit\n}",
           "replace": "pub fn successor_hop_exhausted(hop: usize, limit: usize) -> bool {\n    hop > limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
           "function": "successor_hop_exhausted",
           "category": "postcondition not satisfied"
         }
@@ -942,14 +943,14 @@
       "defect": "should_reread_fresh triggers even when not reading leased.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
           "find": "pub fn should_reread_fresh(followed_some: bool, is_leased: bool) -> bool {\n    followed_some && is_leased\n}",
           "replace": "pub fn should_reread_fresh(followed_some: bool, is_leased: bool) -> bool {\n    followed_some\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
           "function": "should_reread_fresh",
           "category": "postcondition not satisfied"
         }

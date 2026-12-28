@@ -605,7 +605,8 @@ impl Reader<'_, '_> {
     async fn covered(&self, database: Uuid, admission: &DisposalAdmission) -> Result<(StoredGenerations, Coverage)> {
         let storage = self.reclamation.storage;
         let store = storage.store().as_ref();
-        let generations = StoredGenerations::read(store, storage.domain_name(), database).await?;
+        let rooted = super::newest_rooted(store, database).await?;
+        let generations = StoredGenerations::read(store, storage.domain_name(), database, rooted).await?;
         let coverage = match (&admission, self.ending) {
             (DisposalAdmission::Pending(_), Ending::Loss { lost, .. }) => {
                 let loss = generations.through_loss(lost.durable(), lost.end());

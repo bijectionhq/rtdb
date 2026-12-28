@@ -18,7 +18,6 @@ writer = [
     "dep:rtdb-domain",
     "dep:rtdb-storage-encoding",
     "dep:rtdb-tx-contract",
-    "dep:rtdb-writer",
 ]
 verus = [
     "rtdb-cell-registers?/verus",
@@ -28,7 +27,6 @@ verus = [
     "rtdb-tx-contract?/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
-    "rtdb-writer?/verus",
 ]
 
 [dependencies]
@@ -40,7 +38,6 @@ rtdb-tx-contract = { workspace = true, optional = true }
 rtdb-unit-store.workspace = true
 rtdb-storage-encoding = { workspace = true, optional = true }
 rtdb-value.workspace = true
-rtdb-writer = { workspace = true, optional = true }
 
 [dev-dependencies]
 rtdb-cell-bridge = { path = ".", features = ["writer", "founder"] }

@@ -247,7 +247,7 @@ It opens no storage and takes no `async-trait`, lock or Arrow kernel.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values for pgwire; no crate of the query engine links it.
 Its `transit` module owns the passive Transit codec of the XTDB drivers, which only pgwire uses.
 Both read a period or a duration through `rtdb_storage_encoding::temporal_text::iso_interval`, and each gives its refusal a kind of its own wire.
-`rtdb-tx-contract` owns what a caller states of a transaction and what it is told: requests and submissions, valid time, adapter submit options, the premises of a fresh decision, retry keys, receipts, outcomes and refusals.
+`rtdb-tx-contract` owns what a caller states of a transaction and what it is told: requests and submissions, valid time, adapter submit options, the premises of a fresh decision, retry keys, receipts, outcomes, refusals, writer admission grants (`WriterAdmission`, `SeatGrant`, `Narrowing`), and the control-plane read ports a writer opens with (`RestoreTimeFenceReader`, `ReservationLimitsReader`, `PrincipalRevocationReader`).
 It reads no stored row and decides nothing. `rtdb-tx` decides over its values, and session and the protocol servers take them without the write path.
 `rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1.Basis`, `rtdb.admin.v1` and `rtdb.peer.v1`.
 It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
@@ -533,7 +533,7 @@ The writer takes a transaction that is already resolved.
 - `rtdb-writer -> rtdb-reclaim` for ledger recording and retirement decisions.
   `rtdb-adapter-services` installs it directly only in tests.
 - `rtdb-erasure -> rtdb-gc` to carry out what collection decides.
-  `rtdb-gc` may use Foundation, Storage and log, and Index.
+  `rtdb-gc` may use Foundation, Storage and log, and receives the newest readable root position from `rtdb-erasure` without linking `rtdb-fold-persisted`.
 - `rtdb-erasure -> rtdb-reclaim` for reclaim decisions and evidence.
   It names no maintenance: both rewrite files through `rtdb-file-rewrite`, and it answers the ports `ErasureCoverage`, `SuccessorSource` and `DomainReclaim` of the Index band.
 
@@ -824,6 +824,11 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-client-api` | `rtdb-query-operators` | The database owns planning, execution and operator memory. |
 | `rtdb-client-api` | `rtdb-query` | The database owns planning, execution and operator memory. |
 | `rtdb-plan` | `rtdb-submit` | The query planner owns relational plans, not write submissions. |
+| `rtdb-cell-bridge` | `rtdb-writer` | The bridge answers writer ports from tx-contract without linking the write pipeline. |
+| `rtdb-gc` | `rtdb-fold-persisted` | Collection coverage receives the newest readable root from erasure without linking the persisted fold. |
+| `rtdb-cell-custody` | `rtdb-erasure` | Custody reads successors through fold-persisted without linking the erasure executor. |
+| `rtdb-dr-export` | `rtdb-tx` | Exports read durable history through fold-persisted replay ports without linking the transaction or query engine. |
+| `rtdb-writer-retention` | `rtdb-tx` | Parked floor projection opens cold roots through fold-persisted without linking the transaction or query engine. |
 | `rtdb-cell-ingress` | `rtdb-cell` | The ingress takes routed members and authenticated channels without control authority. |
 | `rtdb-cell-custody` | `rtdb-cell` | Custody implements pool contracts without depending on the lifecycle executor. |
 | `rtdb-cell-custody` | `rtdb-cell-ingress` | Custody implements pool ports and has no client listener. |

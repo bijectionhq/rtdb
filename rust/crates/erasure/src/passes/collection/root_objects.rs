@@ -77,7 +77,8 @@ pub(super) async fn retire_root_objects(
         return Ok(0);
     }
     // Root objects are kept while any generation the database still stores is uncertified (Pass D law 5).
-    if StoredGenerations::read(store.as_ref(), domain, db).await?.stored() != Coverage::Known {
+    let rooted = super::newest_rooted(store.as_ref(), db).await?;
+    if StoredGenerations::read(store.as_ref(), domain, db, rooted).await?.stored() != Coverage::Known {
         return Ok(0);
     }
     let ranking = rank_inventory(store, domain, names, cache, db, witnessed, head, facts, codec, replication,

@@ -47,8 +47,7 @@ pub const REGION_UNCOVERED: Code = Code::new("rtdb/region-uncovered", Kind::Busy
 pub const RETIRED_UNBORN: Code = Code::new("RETIRED_UNBORN", Kind::NotFound(NotFoundKind::Database));
 pub const RESUMING: Code = Code::new("rtdb/resuming", Kind::Busy(BusyKind::Busy));
 /// A call or an order names a writer epoch that does not serve the database.
-pub const WRITER_EPOCH_STALE: Code =
-    public::WRITER_EPOCH_STALE.named(rtdb_value::error::WRITER_EPOCH_STALE);
+pub const WRITER_EPOCH_STALE: Code = rtdb_domain::errors::WRITER_EPOCH_STALE;
 /// A writer equivocation quarantined the database: only a resolution seals over its head.
 pub const WRITER_QUARANTINED: Code =
     public::QUARANTINED.named(rtdb_value::error::WRITER_QUARANTINED);

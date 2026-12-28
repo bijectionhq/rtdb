@@ -5,8 +5,8 @@ use rtdb_domain::placement::DbRef;
 use rtdb_store::register::ScopeRef;
 use rtdb_store::register::Db;
 use rtdb_storage_encoding::coord::{SuspensionFence, WriterEpoch};
+use rtdb_tx_contract::writer_admission::WriterAdmission;
 use rtdb_value::error::Result;
-use rtdb_writer::WriterAdmission;
 
 /// The judgements of a [`Standing`] that need the grant of a writer.
 pub trait StandingAdmission {

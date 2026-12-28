@@ -118,6 +118,92 @@ pub struct ForkPin {
     pub exact: Option<(Version, Timestamp)>,
 }
 
+/// The head, stream coordinates and covered log position opened from a cold root without replaying any log records.
+pub struct ColdHead {
+    pub head: HeadState,
+    pub stream: rtdb_frame_evidence::frame_header::FrameCoordinates,
+    pub end: Lsn,
+}
+
+fn cold_root_reader_pin(head: &HeadState, publish: &RootPublish) -> Option<Timestamp> {
+    head.meta.oldest_pin().into_iter().chain([publish.reader_lease_floor]).min()
+}
+
+fn apply_cold_published(head: HeadState, publish: &RootPublish) -> Result<HeadState> {
+    let catalog = head.catalog().with_published(
+        publish.t_through, head.meta.readable_window(), cold_root_reader_pin(&head, publish),
+    );
+    head.with_catalog(Arc::new(catalog)).counting_present_tables()
+}
+
+fn apply_birth_window(head: HeadState, window: std::time::Duration) -> Result<HeadState> {
+    let micros = u64::try_from(window.as_micros())
+        .map_err(|_| Anomaly::from_code(crate::errors::HISTORY_WINDOW, "A history window exceeds the microsecond range"))?;
+    let section = rtdb_storage_encoding::schema::Framed::encode(&crate::sections::HistoryWindow { micros })?;
+    let meta = head.meta.fold_control(&section, head.meta.head().basis.position())?;
+    Ok(head.with_meta(Arc::new(meta)))
+}
+
+fn require_cold_depth(head: &HeadState, cold: &crate::durable_roots::ColdRoot) -> Result<()> {
+    if head.meta.fork_depth() != cold.depth() {
+        return Err(Anomaly::from_code(crate::errors::FORK_DEPTH_MISMATCH, "A root's fork depth is not the one its fold carries"));
+    }
+    Ok(())
+}
+
+/// Opens a checked `ColdRoot` into its [`HeadState`], aligned stream coordinates, and covered log position
+/// without constructing transaction replay state.
+pub async fn open_cold_head(
+    database: Uuid,
+    catalogs: &Catalogs,
+    opened: &crate::durable_roots::Opened<crate::durable_roots::ColdRoot>,
+) -> Result<ColdHead> {
+    use crate::durable_roots::ColdRoot;
+    use rtdb_frame_evidence::frame_header::FrameCoordinates;
+
+    let cold = opened.root();
+    match cold {
+        ColdRoot::Empty { window, lost, .. } => {
+            let head = empty(database, catalogs);
+            let mut meta = DbHead::clone(&head.meta);
+            if let Some(lost) = lost { meta = meta.succeeding_loss(*lost.as_bytes()); }
+            let head = apply_birth_window(head.with_meta(Arc::new(meta)).counting_present_tables()?, *window)?;
+            Ok(ColdHead { head, stream: FrameCoordinates::default(), end: Lsn(0) })
+        }
+        ColdRoot::Root(published) => {
+            let publish = &published.root_publish;
+            let object = root(database, publish);
+            let head = apply_cold_published(open(object, publish, catalogs).await?, publish)?;
+            require_cold_depth(&head, cold)?;
+            let end = Lsn(publish.through.0);
+            let _ = end.next().ok_or_else(rtdb_log::errors::exhausted)?;
+            let stream = FrameCoordinates::aligned_at(end, publish.frontier)?;
+            Ok(ColdHead { head, stream, end })
+        }
+        ColdRoot::Imported(imported) => {
+            let publish = &imported.root_publish;
+            let head = apply_cold_published(open_imported_birth(database, imported, catalogs).await?, publish)?;
+            require_cold_depth(&head, cold)?;
+            let stream = FrameCoordinates::aligned_at(Lsn(publish.through.0), publish.frontier)?;
+            Ok(ColdHead { head, stream, end: Lsn(0) })
+        }
+        ColdRoot::Fork(fork) => {
+            let birth = RegisteredForkBirth::require(catalogs.store.as_ref(), database, fork).await?;
+            let (head, _cut) = open_fork_birth(&birth, catalogs).await?;
+            let head = apply_birth_window(head.counting_present_tables()?, fork.window)?;
+            require_cold_depth(&head, cold)?;
+            let floor = birth.image().through.next().ok_or_else(rtdb_log::errors::exhausted)?;
+            let end = birth.image().through;
+            let stream = if head.meta.is_forked() && end == Lsn(0) {
+                FrameCoordinates::aligned_at(floor, head.meta.fork_line_start(floor)?)?
+            } else {
+                FrameCoordinates::default()
+            };
+            Ok(ColdHead { head, stream, end })
+        }
+    }
+}
+
 /// The head of a database no flush has published yet.
 pub fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
     let head = HeadState::empty(database_id(database), DbHead::genesis_with_limits(*database.as_bytes(), catalogs.fold_meta_limits),

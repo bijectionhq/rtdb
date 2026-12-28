@@ -1,6 +1,7 @@
 {
   "summary": "Erase patch suffixes and the history and block cuts of a series checkpoint.",
   "caller_sources": [
+    "rust/crates/fold-persisted/src/catalog/successors.rs",
     "rust/crates/erasure/src/passes/erasure/patch.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs"
   ],
@@ -12,8 +13,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::patch_w47_step::extension": "rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs",
-    "proof::patch_w47_step::parse_extension": "rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs",
+    "proof::patch_w47_step::extension": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
+    "proof::patch_w47_step::parse_extension": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
     "proof::values_w47_step::block_fits": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
     "proof::values_w47_step::history_fits": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
     "proof::laws::patch_kind_round_trips": "verification/verus/w47_a14_steps/laws.rs",
@@ -26,14 +27,14 @@
       "defect": "Writes the page suffix for replacement metadata.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
           "find": "PatchKind::Metadata => \"meta\",",
           "replace": "PatchKind::Metadata => \"pages\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
           "function": "extension",
           "category": "postcondition not satisfied"
         }
@@ -43,14 +44,14 @@
       "defect": "Reads a page patch as replacement metadata.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
           "find": "return Some(PatchKind::Pages);",
           "replace": "return Some(PatchKind::Metadata);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
           "function": "parse_extension",
           "category": "postcondition not satisfied"
         }

@@ -11,14 +11,16 @@ publish = false
 verify = true
 
 [features]
-verus = ["rtdb-index-witness/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-frame-evidence/verus", "rtdb-ipc/verus", "rtdb-schema-vocab/verus", "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-submit/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["rtdb-index-witness/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-frame-evidence/verus", "rtdb-ipc/verus", "rtdb-register-schema/verus", "rtdb-schema-vocab/verus", "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-submit/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [build-dependencies]
 prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dependencies]
+async-trait.workspace = true
 rtdb-bounds.workspace = true
+rtdb-register-schema.workspace = true
 rtdb-submit.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-scalar.workspace = true
@@ -39,6 +41,7 @@ arrow-schema.workspace = true
 bincode.workspace = true
 serde.workspace = true
 sha2.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

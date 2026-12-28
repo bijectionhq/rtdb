@@ -1344,7 +1344,7 @@ impl<'a> EraseSwap<'a> {
 }
 
 async fn verify_repair_target(reader: &super::PrimarySuccessors, target: &PatchPage) -> Result<()> {
-    let header = reader.0.units.header_of(&target.patch).await?;
+    let header = reader.units().header_of(&target.patch).await?;
     let has_successor = target.page < header.page_count()
         && reader.successor(&target.patch, header.seal, target.page).await?.is_some();
     if !swap_step::repair_target_terminal(target.page, header.page_count(), has_successor) {
@@ -1365,7 +1365,7 @@ async fn repair_link(
     for _ in 0..super::SUCCESSOR_CHAIN {
         let Some((key, seal, _)) = metadata else { break };
         let Some(link) = reader.successor(&key, seal, 0).await? else { break };
-        let patch = super::read_metadata_patch(reader.0.store.as_ref(), &link).await?;
+        let patch = super::read_metadata_patch(reader.store().as_ref(), &link).await?;
         let next = patch.overlay.map(|overlay| overlay.get(&page).cloned());
         follow_link((&mut prior, &mut edge), patch.file.data.is_some(), next, (seal.ring(), link), existing, target);
         metadata = sealed_object(patch.file.metadata.as_ref())?;

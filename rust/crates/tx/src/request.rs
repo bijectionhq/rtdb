@@ -15,14 +15,7 @@ use sha2::{Digest, Sha256};
 use rtdb_tx_contract::identity::TxKey;
 use crate::model::GuardedWrite;
 
-/// The admission kind of a request, for writer admission checks: each [`Request`] family's own kind, and
-/// [`RequestKind::Erasure`] for a typed submit whose every operation is an erase (the writer's `transact_kind`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RequestKind {
-    Write,
-    Erasure,
-    Publication,
-}
+pub use rtdb_tx_contract::writer_admission::RequestKind;
 
 /// The closed set of requests admitted by the database writer.
 /// Dispatched by one exhaustive `match` in [`crate::decide`].

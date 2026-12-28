@@ -4,6 +4,7 @@
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/erasure/src/passes/collection/late_erase.rs",
     "rust/crates/erasure/src/passes/erasure.rs",
+    "rust/crates/fold-persisted/src/catalog/successors.rs",
     "rust/crates/erasure/src/passes/collector.rs",
     "rust/crates/erasure/src/passes/erasure/swap.rs",
     "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
@@ -24,7 +25,7 @@
     "proof::collection_w50_step::release_ring": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::probe_upload": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::log_complete": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
-    "proof::erasure_step::attach_overlay": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::successors_step::attach_overlay": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
     "proof::erasure_step::patch_lost": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::erasure_step::skip_damaged_patch": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::erasure_step::pass_contended": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -251,14 +252,14 @@
       "defect": "Drops a single patched page.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
           "find": "    pages != 0\n",
           "replace": "    pages > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
           "function": "attach_overlay",
           "category": "postcondition not satisfied"
         }

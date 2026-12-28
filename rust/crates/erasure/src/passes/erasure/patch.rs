@@ -25,7 +25,6 @@ use {
     rtdb_storage_encoding::{id::TableRef, value::Value},
     rtdb_keys::names::UnitSeal,
 };
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{ErasureIncident, corrupt, retractions::Beside, sealed_object, swap::successors_over, unsealed};
@@ -34,58 +33,7 @@ use rtdb_erase_ledger::erase_ledger;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod patch_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod patch_w47_step;
-pub(super) use patch_w47_step::PatchKind;
-
-const METADATA_PATCH: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/erase-metadata-patch/v1\0");
-
-/// A metadata patch as stored: the descriptor body of a file holding only the metadata object and run index that
-/// replace the metadata a successor names it on, together with the exact Arrow page overlay whose page digests that
-/// replacement's `PageDirectory` commits to.
-#[derive(Serialize, Deserialize)]
-struct MetadataPatch {
-    file: Vec<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    overlay: Option<BTreeMap<u32, (String, u32)>>,
-}
-
-/// A metadata patch as read.
-pub(super) struct Replacement {
-    /// The file holding only the replacing metadata object and run index.
-    pub(super) file: publication::File,
-    /// When present, the exact base-page overlay whose patched pages match `file.metadata`'s `PageDirectory`.
-    pub(super) overlay: Option<BTreeMap<u32, PatchPage>>,
-}
-
-impl Replacement {
-    fn decode(key: &ObjectKey, bytes: &[u8]) -> Result<Self> {
-        let bytes = rtdb_storage_encoding::format_tag::body(METADATA_PATCH, bytes)
-            .ok_or_else(|| corrupt(format!("The metadata patch {key} has another format version")))?;
-        let MetadataPatch { file, overlay } = rtdb_storage_encoding::cbor_record::decode(bytes).map_err(corrupt)?;
-        let file = publication::File::decode_descriptor_body(&file)?;
-        if file.metadata.is_none() { return Err(corrupt(format!("{key} names no metadata object"))) }
-        let overlay = overlay.map(|pages| {
-            pages.into_iter().map(|(base_page, (patch, page))| {
-                Ok((base_page, PatchPage { patch: ObjectKey::new(patch)?, page }))
-            }).collect::<Result<BTreeMap<_, _>>>()
-        }).transpose()?;
-        Ok(Self { file, overlay })
-    }
-
-    fn encode(&self) -> Result<Vec<u8>> {
-        let mut record = METADATA_PATCH.to_vec();
-        let overlay = self.overlay.as_ref().map(|pages| {
-            pages.iter().map(|(&base_page, page)| (base_page, (page.patch.to_string(), page.page))).collect()
-        });
-        ciborium::into_writer(&MetadataPatch { file: self.file.descriptor_body(), overlay }, &mut record).map_err(corrupt)?;
-        Ok(record)
-    }
-
-    pub(super) fn overlay_keys(&self) -> impl Iterator<Item = &ObjectKey> {
-        self.overlay.iter().flat_map(|pages| pages.values().map(|page| &page.patch))
-    }
-}
+pub(super) use rtdb_fold_persisted::catalog::successors::{PatchKind, Replacement, patch_extension, read_metadata_patch};
 
 /// A replacement carries forward unchanged sections. Only the difference is cleanup debt.
 pub(super) struct SectionKeys(BTreeSet<ObjectKey>);
@@ -103,29 +51,13 @@ impl SectionKeys {
     }
 }
 
-impl PatchKind {
-    pub(super) fn of(patch: &str) -> Result<Self> {
-        patch.rsplit_once('.').and_then(|(_, suffix)| patch_w47_step::parse_extension(suffix))
-            .ok_or_else(|| corrupt(format!("{patch} is no patch an erase writes")))
-    }
-}
-
 /// A patch of `issuer`'s erase at ledger position `position`, which names the erase that condemned what it replaces.
 fn fresh(entropy: &dyn bijection_effects::Entropy) -> Result<Uuid> {
     rtdb_effects::entropy::uuid_from(entropy).map(Uuid::from_bytes).map_err(|_| rtdb_value::errors::entropy_failed())
 }
 
 fn patch_key(entropy: &dyn bijection_effects::Entropy, domain: &str, issuer: Uuid, position: u64, kind: PatchKind) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}.{}", issuer.simple(), fresh(entropy)?.simple(), patch_w47_step::extension(kind)))?)
-}
-
-pub(super) async fn read_metadata_patch(store: &UnitStore, successor: &Successor) -> Result<Replacement> {
-    let key = ObjectKey::new(successor.patch.clone())?;
-    if PatchKind::of(key.as_str())? != PatchKind::Metadata {
-        return Err(corrupt(format!("{key} is no metadata patch")));
-    }
-    let bytes = store.read_object(&key, ObjectRead::Whole).await?;
-    Replacement::decode(&key, bytes.as_ref())
+    Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}.{}", issuer.simple(), fresh(entropy)?.simple(), patch_extension(kind)))?)
 }
 
 /// Physical objects retained by one published metadata replacement: whole-object

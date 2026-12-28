@@ -570,6 +570,24 @@ impl rtdb_fold_persisted::catalog::roots::SuccessorSource for ByReachability {
     }
 }
 
+/// Generation certified by `database`'s newest readable stored cold root (`Some(0)` for a birth root or unreadable stored
+/// root object, which is still stored and certifies no generation).
+pub(super) async fn newest_rooted(store: &UnitStore, database: Uuid) -> Result<Option<u64>> {
+    use durable_roots::ColdRoot;
+    Ok(match durable_roots::newest_readable(store, database).await? {
+        Some(Ok(ColdRoot::Root(root))) => Some(root.through.0),
+        // Every birth root lies at position zero of its own log. A root object that does not open is still stored, and it
+        // certifies no generation.
+        Some(Ok(ColdRoot::Fork(_) | ColdRoot::Empty { .. } | ColdRoot::Imported(_)) | Err(_)) => Some(0),
+        None => None,
+    })
+}
+
+async fn disposing_coverage(store: &UnitStore, domain: &str, database: Uuid) -> Result<Coverage> {
+    let rooted = newest_rooted(store, database).await?;
+    coverage::disposing(store, domain, database, rooted).await
+}
+
 fn report(domain: &str, db: uuid::Uuid, audit: &Audit) {
     tracing::info!(domain, database = %db, members = audit.members.len(),
         retained_candidate_bytes = ?audit.retained_candidate_bytes,
@@ -925,7 +943,7 @@ impl<'a> Reachability<'a> {
         let disposed = CollectionRecords::new(store).is_disposed(db).await?;
         let family = Dated::read(async {
             let roots = current_roots_unbounded(store, db, disposed).await?;
-            let coverage = coverage::disposing(store, storage.domain_name(), db).await?;
+            let coverage = disposing_coverage(store, storage.domain_name(), db).await?;
             Ok::<_, Anomaly>(Family { roots, coverage })
         }).await?;
         Ok((disposed, family))
@@ -3881,7 +3899,7 @@ impl Reclamation<'_> {
         let incoming = lineage::incoming_birth_catalog(store, db_id).await?;
         let Some((owner, _)) = incoming else { return Ok(false) };
         let certified_disposal = collection.is_disposed(db_id).await?
-            && coverage::disposing(store, self.storage.domain_name(), db_id).await? == Coverage::Known;
+            && disposing_coverage(store, self.storage.domain_name(), db_id).await? == Coverage::Known;
         let check = rtdb_reclaim::BirthReleaseCheck {
             certified_disposal,
             has_lineage_holds: self.has_lineage_holds(db_id).await?,
@@ -3979,7 +3997,7 @@ impl Reclamation<'_> {
             && lineage::incoming_birth_catalog(store, db_id).await? == incoming
             && !self.has_lineage_holds(db_id).await?
             && self.disposal_pending(db_id).await?.is_none()
-            && coverage::disposing(store, self.storage.domain_name(), db_id).await? == Coverage::Known)
+            && disposing_coverage(store, self.storage.domain_name(), db_id).await? == Coverage::Known)
     }
 
     /// Writes `db_id`'s create-only [`FinalRetirement`] before its tombstone: everything its own current roots reach

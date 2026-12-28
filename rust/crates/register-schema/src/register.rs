@@ -1,6 +1,61 @@
 //! Declarations and addresses of typed register families.
 use std::fmt;
 use rtdb_value::error::{Anomaly, Result};
+use serde::{Deserialize, Serialize};
+
+macro_rules! scope_component {
+    ($(#[$meta:meta])* $name:ident) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(transparent)]
+        pub struct $name(pub String);
+
+        impl $name {
+            pub fn new(value: impl Into<String>) -> Self { Self(value.into()) }
+            pub fn as_str(&self) -> &str { &self.0 }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
+        }
+    };
+}
+
+scope_component!(
+    /// A pool: the unit of compute isolation and the scope of every [`ScopeKind::Pool`] register key.
+    Pool
+);
+scope_component!(
+    /// A cell: the scope of every [`ScopeKind::Cell`] register key.
+    Cell
+);
+scope_component!(
+    /// A storage domain: the unit of object and key isolation, and the scope of every [`ScopeKind::Domain`] key.
+    Domain
+);
+scope_component!(
+    /// A node id, as named by the node's certificate. Members are keyed by it, never by a key digest.
+    NodeId
+);
+
+/// A database id: one history, never reused, written as simple hex in register keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+#[serde(transparent)]
+pub struct Db(pub uuid::Uuid);
+
+/// One database served under one writer epoch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+#[serde(deny_unknown_fields)]
+pub struct ScopeRef {
+    pub database_id: Db,
+    pub writer_epoch: u64,
+}
+
+impl fmt::Display for Db {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", self.0.simple()) }
+}
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family;

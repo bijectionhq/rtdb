@@ -25,7 +25,6 @@ storage = [
     "dep:rtdb-log",
     "dep:rtdb-observe",
     "dep:rtdb-reclaim",
-    "dep:rtdb-tx",
     "dep:rtdb-unit-store",
     "dep:rtdb-storage-encoding",
     "dep:uuid",
@@ -40,7 +39,6 @@ verus = [
     "rtdb-frame-evidence?/verus",
     "rtdb-log?/verus",
     "rtdb-reclaim?/verus",
-    "rtdb-tx?/verus",
     "rtdb-storage-encoding?/verus",
     "rtdb-value/verus",
     "rtdb-catalog?/verus",
@@ -63,7 +61,6 @@ rtdb-keys = { workspace = true, optional = true }
 rtdb-log = { workspace = true, optional = true }
 rtdb-observe = { workspace = true, optional = true }
 rtdb-reclaim = { workspace = true, optional = true }
-rtdb-tx = { workspace = true, optional = true }
 rtdb-unit-store = { workspace = true, optional = true }
 rtdb-storage-encoding = { workspace = true, optional = true }
 rtdb-value.workspace = true

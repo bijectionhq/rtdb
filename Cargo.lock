@@ -4152,7 +4152,6 @@ dependencies = [
  "rtdb-tx-contract",
  "rtdb-unit-store",
  "rtdb-value",
- "rtdb-writer",
  "uuid",
 ]
 
@@ -4176,7 +4175,6 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
- "rtdb-erasure",
  "rtdb-fold-persisted",
  "rtdb-identity-records",
  "rtdb-keys",
@@ -4628,7 +4626,6 @@ dependencies = [
  "rtdb-observe",
  "rtdb-recovery-proof",
  "rtdb-storage-encoding",
- "rtdb-tx",
  "rtdb-unit-store",
  "rtdb-value",
  "tracing",
@@ -5226,7 +5223,6 @@ dependencies = [
  "rtdb-blob",
  "rtdb-domain",
  "rtdb-effects",
- "rtdb-fold-persisted",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-reclaim",
@@ -6301,6 +6297,8 @@ version = "0.1.0"
 dependencies = [
  "rtdb-storage-encoding",
  "rtdb-value",
+ "serde",
+ "uuid",
 ]
 
 [[package]]
@@ -6916,6 +6914,7 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
+ "async-trait",
  "bincode",
  "bytes",
  "prost",
@@ -6928,6 +6927,7 @@ dependencies = [
  "rtdb-frame-evidence",
  "rtdb-index-witness",
  "rtdb-ipc",
+ "rtdb-register-schema",
  "rtdb-scalar",
  "rtdb-schema-vocab",
  "rtdb-storage-encoding",
@@ -6937,6 +6937,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "uuid",
 ]
 
 [[package]]
@@ -7178,7 +7179,6 @@ dependencies = [
  "rtdb-observe",
  "rtdb-reclaim",
  "rtdb-storage-encoding",
- "rtdb-tx",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-writer-retention",

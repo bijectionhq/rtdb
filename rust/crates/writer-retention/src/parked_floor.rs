@@ -15,7 +15,7 @@ use rtdb_budget::memory::MemoryBudget;
 use bijection_effects::{Monotonic, WallClock};
 use rtdb_erase_ledger::erase_ledger::{ErasureReader, MaskingMarks};
 use rtdb_fold_persisted::{
-    catalog::{PageCache, roots::Catalogs},
+    catalog::{PageCache, roots::{Catalogs, ColdHead, SuccessorSource, open_cold_head}},
     domain_reclaim::DomainFloor,
     durable_roots::{ColdImage, StoredRoots},
     meta::HeadLimits,
@@ -25,10 +25,8 @@ use rtdb_keys::{KeyService, lineage::LineageSecrets, names::LineageId};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_unit_store::birth_records;
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor};
-use rtdb_fold_persisted::catalog::roots::SuccessorSource;
 use rtdb_observe::IncidentSink;
 use rtdb_unit_store::cache_budget::CacheBudget;
-use rtdb_tx::replay::Committed;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use crate::retention::RetentionSnapshot;
 use rtdb_value::{
@@ -38,7 +36,6 @@ use rtdb_value::{
 
 /// Inputs required to construct a standalone [`ParkedFloor`] reader without a writer or opener.
 pub struct ParkedFloorParts {
-    pub reports: Arc<rtdb_tx::unexplained::Reports>,
     pub domain: StorageDomain,
     pub units: UnitStore,
     pub store: Arc<UnitStore>,
@@ -53,7 +50,6 @@ pub struct ParkedFloorParts {
     pub page_cache: Arc<PageCache>,
     pub lineage_secrets: Arc<dyn LineageSecrets>,
     pub fold_meta_limits: HeadLimits,
-    pub adapter_receipt_retention: Duration,
     pub successors: Arc<dyn SuccessorSource>,
     pub masking_marks: Option<MaskingMarks>,
     pub due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
@@ -65,7 +61,6 @@ pub struct ParkedFloorParts {
 /// constructible independently of the database opener and the writer pipeline.
 #[derive(Clone)]
 pub struct ParkedFloor {
-    reports: Arc<rtdb_tx::unexplained::Reports>,
     domain: StorageDomain,
     units: UnitStore,
     store: Arc<UnitStore>,
@@ -80,7 +75,6 @@ pub struct ParkedFloor {
     page_cache: Arc<PageCache>,
     lineage_secrets: Arc<dyn LineageSecrets>,
     fold_meta_limits: HeadLimits,
-    adapter_receipt_retention: Duration,
     successors: Arc<dyn SuccessorSource>,
     masking_marks: Option<MaskingMarks>,
     due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
@@ -96,7 +90,6 @@ impl ParkedFloor {
             store,
             keys,
             incidents,
-            reports,
             monotonic,
             wall,
             memory,
@@ -106,7 +99,6 @@ impl ParkedFloor {
             page_cache,
             lineage_secrets,
             fold_meta_limits,
-            adapter_receipt_retention,
             successors,
             masking_marks,
             due_reporter,
@@ -119,7 +111,6 @@ impl ParkedFloor {
             store,
             keys,
             incidents,
-            reports,
             monotonic,
             wall,
             memory,
@@ -129,7 +120,6 @@ impl ParkedFloor {
             page_cache,
             lineage_secrets,
             fold_meta_limits,
-            adapter_receipt_retention,
             successors,
             masking_marks,
             due_reporter,
@@ -202,9 +192,8 @@ impl ParkedFloor {
             step::Floor::Project(lower) => step::projection_witness(lower),
         };
         let fence = log.suspension_fence(head).await.map_err(log_error)?;
-        let committed_head = state.transactions.head();
-        let snapshot = RetentionSnapshot { head: committed_head.clone(), buffers, stream: state.stream, end: state.head, fence };
-        let (through, window) = (committed_head.cut().system_time, committed_head.meta.readable_window());
+        let (through, window) = (state.head.cut().system_time, state.head.meta.readable_window());
+        let snapshot = RetentionSnapshot { head: state.head, buffers, stream: state.stream, end: state.end, fence };
         let lane = snapshot.lane(snapshot.held_lane(through, window).await?).await?;
         snapshot.project(through, window, witnessed, lane).await
     }
@@ -212,11 +201,11 @@ impl ParkedFloor {
     /// The history window that the root of the checked parked `head` declares.
     pub async fn readable_window(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Duration> {
         let (state, _) = self.committed(log, head).await?;
-        Ok(state.transactions.head().meta.readable_window())
+        Ok(state.head.meta.readable_window())
     }
 
     /// The state that the root of the checked parked `head` holds, and the pool that reads its files.
-    async fn committed(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<(Committed, Arc<BufferPool>)> {
+    async fn committed(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<(ColdHead, Arc<BufferPool>)> {
         rtdb_log::checked_head(log, &head.value)?;
         let image = parked_image(&StoredRoots(self.store.as_ref()), log, head).await?;
         let root = image.opened()?;
@@ -232,22 +221,19 @@ impl ParkedFloor {
             self.masking_marks.clone(),
         ).charged_to(Arc::clone(&self.memory)));
         let lineage_keys = rtdb_keys::lineage::LineageKeys::of(&*self.lineage_secrets.of(*db_id.as_bytes())).await?;
-        let catalogs = rtdb_tx::replay::ReplayCatalogs {
-            reports: Arc::clone(&self.reports),
-            roots: Catalogs {
-                head_extension: self.head_codec,
-                monotonic: Arc::clone(&self.monotonic),
-                store: Arc::clone(&store),
-                cache: Arc::clone(&self.page_cache),
-                memory: Arc::clone(&self.memory),
-                head_memory: Arc::clone(&self.memory),
-                erase_reader: Arc::clone(&erasure_reader),
-                fold_meta_limits: self.fold_meta_limits,
-                lineage_keys,
-                successors: self.successors.followed_successors(Arc::clone(&store), confined.units().clone(), db_id),
-            },
+        let catalogs = Catalogs {
+            head_extension: self.head_codec,
+            monotonic: Arc::clone(&self.monotonic),
+            store: Arc::clone(&store),
+            cache: Arc::clone(&self.page_cache),
+            memory: Arc::clone(&self.memory),
+            head_memory: Arc::clone(&self.memory),
+            erase_reader: Arc::clone(&erasure_reader),
+            fold_meta_limits: self.fold_meta_limits,
+            lineage_keys,
+            successors: self.successors.followed_successors(Arc::clone(&store), confined.units().clone(), db_id),
         };
-        let state = Committed::from_cold(db_id, &catalogs, self.adapter_receipt_retention, &root).await?;
+        let state = open_cold_head(db_id, &catalogs, &root).await?;
         Ok((state, buffers))
     }
 }

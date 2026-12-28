@@ -17,9 +17,9 @@ pub struct SuspensionFence { pub at: Lsn, pub version: Version, pub time_micros:
 pub struct ScopeRef { pub database_id: Db, pub writer_epoch: u64 }
 }
 
-#[path = "../../../rust/crates/writer/src/pipeline/grant/scope_step.rs"]
+#[path = "../../../rust/crates/tx-contract/src/writer_admission/scope_step.rs"]
 mod scope_step;
-#[path = "../../../rust/crates/writer/src/pipeline/grant/seat_grant.rs"]
+#[path = "../../../rust/crates/tx-contract/src/writer_admission/seat_grant.rs"]
 mod seat_grant;
 
 use self::seat_grant::WriterAdmission;

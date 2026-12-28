@@ -15,14 +15,14 @@
   },
   {
     "name": "a_replacement_inherits_earlier_page_links",
-    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
     "find": "if writes_data { None } else {",
     "replace": "if writes_data { previous } else {",
     "theorem": "link_overlay_after_spec"
   },
   {
     "name": "a_leased_patch_skips_refresh",
-    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
     "find": "ensures out == (followed_some && is_leased)",
     "replace": "ensures out == (followed_some && !is_leased)",
     "theorem": "link_should_reread_fresh"
@@ -484,7 +484,7 @@
   },
   {
     "name": "drops_single_page_overlay",
-    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
     "find": "ensures out == (pages > 0)",
     "replace": "ensures out == (pages > 1)",
     "theorem": "link_attach_overlay"

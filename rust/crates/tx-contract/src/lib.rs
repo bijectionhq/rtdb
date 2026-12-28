@@ -29,6 +29,8 @@ pub mod transaction_result;
 pub mod valid_time;
 pub mod values;
 pub mod write_intent;
+pub mod writer_admission;
+pub mod writer_ports;
 
 /// Transaction outcomes, canonical requests and retry receipts.
 pub mod proto {

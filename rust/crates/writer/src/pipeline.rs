@@ -24,13 +24,7 @@ use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_tx::replay::Committed;
 
 mod admission;
-/// The authenticated, complete Cell Control view used by the ordering task.
-#[async_trait::async_trait]
-pub trait PrincipalRevocationReader: Send + Sync {
-    async fn read_principal_revocations(
-        &self, cell: &rtdb_store::register::Cell,
-    ) -> rtdb_value::error::Result<Arc<rtdb_domain::principal_revocation::PrincipalRevocations>>;
-}
+pub use rtdb_tx_contract::writer_ports::PrincipalRevocationReader;
 
 mod flow;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

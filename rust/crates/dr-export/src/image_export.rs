@@ -29,7 +29,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use rtdb_tx::replay::source::{ReplaySource, ReplayStorage};
+use rtdb_fold_persisted::replay_source::{ReplaySource, ReplayStorage};
 use cut_step::{Verdict, certify, contribution};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -147,7 +147,7 @@ impl<'a, S: ReplaySource> Exporter<'a, S> {
             if !part.suffix {
                 continue;
             }
-            collect_publications(db_log, lsn, &bytes, &mut published, &mut roots)?;
+            collect_publications(self.source, db_log, lsn, &bytes, &mut published, &mut roots)?;
             // An untimed frame (a beacon) keeps the time the cut already reached.
             time = export_step::time_after(time, header.system_time()?);
             version = coordinates.version(lsn)?;
@@ -307,17 +307,16 @@ struct Published {
 }
 
 /// The files, cold manifests and catalog roots that replay may open from the record at `lsn`.
-fn collect_publications(
-    log: &SegmentLog, lsn: Lsn, bytes: &[u8], published: &mut Published, roots: &mut BTreeSet<(RootLsn, [u8; 32])>,
+fn collect_publications<S: ReplaySource>(
+    source: &S, log: &SegmentLog, lsn: Lsn, bytes: &[u8], published: &mut Published, roots: &mut BTreeSet<(RootLsn, [u8; 32])>,
 ) -> Result<()> {
     use rtdb_fold_persisted::sections::{CatalogPublish, RootPublish};
-    use rtdb_tx::log_entry::RecordLog as _;
 
-    let entry = log.decode(lsn, bytes)?;
-    if let Some(RootPublish(root)) = entry.sections.decode_section()? {
+    let sections = source.decode_entry_sections(log, lsn, bytes)?;
+    if let Some(RootPublish(root)) = sections.decode_section()? {
         roots.insert((root.through, root.root));
     }
-    for section in entry.sections.sections() {
+    for section in sections.sections() {
         if section.family() != <CatalogPublish as Schema>::NAME {
             continue;
         }

@@ -622,7 +622,6 @@ impl DatabaseOpener {
             store: Arc::clone(&self.store),
             keys: Arc::clone(&self.keys),
             incidents: Arc::clone(&self.incidents),
-            reports: Arc::clone(&self.reports),
             monotonic: Arc::clone(&self.settings.monotonic),
             wall: Arc::clone(&self.settings.wall),
             memory: Arc::clone(&self.settings.memory),
@@ -632,7 +631,6 @@ impl DatabaseOpener {
             page_cache: Arc::clone(&self.page_cache),
             lineage_secrets: Arc::clone(&self.settings.lineage_secrets),
             fold_meta_limits: self.settings.fold_meta_limits,
-            adapter_receipt_retention: self.settings.adapter_receipt_retention,
             successors: Arc::clone(&self.reclaim) as Arc<dyn SuccessorSource>,
             masking_marks: self.ports.masking_marks.clone(),
             due_reporter: self.ports.due_reporter.clone(),
@@ -914,5 +912,12 @@ impl rtdb_tx::replay::source::ReplaySource for DatabaseOpener {
 
     async fn object_names(&self, database: Uuid) -> Result<rtdb_keys::lineage::ObjectNameKey> {
         DatabaseOpener::object_names(self, database).await
+    }
+
+    fn decode_entry_sections(
+        &self, log: &rtdb_log::segment_log::SegmentLog, at: rtdb_storage_encoding::coord::Lsn, bytes: &[u8],
+    ) -> Result<rtdb_history::Entry> {
+        use rtdb_tx::log_entry::RecordLog as _;
+        log.decode(at, bytes).map(|entry| entry.sections)
     }
 }

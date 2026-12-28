@@ -6,6 +6,7 @@ mod placed;
 pub mod retirement;
 pub(crate) mod root_ref;
 pub mod roots;
+pub mod successors;
 pub use decision::{BoundedCatalogDecision, CatalogRefusal};
 pub use placed::{placed, selects_placed};
 pub(crate) use placed::RETIRED_RESTORE_CAUSE;

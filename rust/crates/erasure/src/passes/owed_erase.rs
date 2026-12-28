@@ -327,7 +327,8 @@ impl Collector {
         erased_through: Option<u64>, lost_mark: bool,
     ) -> Result<MarkCloseAdmission> {
         let (store, database) = (self.storage.store().as_ref(), ended.db());
-        let rooted = StoredGenerations::read(store, self.storage.domain_name(), database).await?.newest_root();
+        let rooted = super::collection::newest_rooted(store, database).await?;
+        let rooted = StoredGenerations::read(store, self.storage.domain_name(), database, rooted).await?.newest_root();
         let rooted = owed_erase_step::ledger_floor(rooted);
         let mut facts = OwedFacts {
             readers: FamilyReaders::Unknown,

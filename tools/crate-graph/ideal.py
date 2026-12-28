@@ -94,8 +94,8 @@ LOWER_LAYERS = {
 USES = {
     'pool-feed': '',
     'flush-cut': '',
-    'dr-export': 'tx',
-    'writer-retention': 'tx',
+    'dr-export': '',
+    'writer-retention': '',
     'writer-index': 'tx',
     'cell-custody': 'pool-feed cell-membership cell-registers',
     'changes': 'typed-model',  # Change pages and interest selections filter typed predicates and rows.
@@ -195,6 +195,11 @@ FORBIDDEN = {
     ('rtdb-client-api', 'rtdb-query-operators'): 'The database owns planning, execution and operator memory.',
     ('rtdb-client-api', 'rtdb-query'): 'The database owns planning, execution and operator memory.',
     ('rtdb-plan', 'rtdb-submit'): 'The query planner owns relational plans, not write submissions.',
+    ('rtdb-cell-bridge', 'rtdb-writer'): 'The bridge answers writer ports from tx-contract without linking the write pipeline.',
+    ('rtdb-gc', 'rtdb-fold-persisted'): 'Collection coverage receives the newest readable root from erasure without linking the persisted fold.',
+    ('rtdb-cell-custody', 'rtdb-erasure'): 'Custody reads successors through fold-persisted without linking the erasure executor.',
+    ('rtdb-dr-export', 'rtdb-tx'): 'Exports read durable history through fold-persisted replay ports without linking the transaction or query engine.',
+    ('rtdb-writer-retention', 'rtdb-tx'): 'Parked floor projection opens cold roots through fold-persisted without linking the transaction or query engine.',
     ('rtdb-cell-custody', 'rtdb-cell'): 'Custody implements pool contracts without depending on the lifecycle executor.',
     ('rtdb-pool-feed', 'rtdb-cell'): 'A subscription follows keeper evidence without access to control or lifecycle state.',
     ('rtdb-flush-cut', 'rtdb-writer'): 'A frozen table cut writes files without reaching a live writer.',
