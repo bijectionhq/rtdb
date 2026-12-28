@@ -33540,7 +33540,7 @@ rust/crates/tx/src/transact/adapter_resolve/rows.rs	visible_points	shell	collect
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	witnesses_change	shell	decodes the index key and checks its coordinates and row evidence with rows_step
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	changes_clear	shell	Applies review_changes before all_clear and checks spatial nonmatches only inside the image_in_window interval.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	check_staged_guards	shell	Records the original ordinal of each certified absence or unchanged guard and attaches the mask at the same predecessor.
-rust/crates/tx/src/transact/adapter_resolve/staged.rs	require_staging_units_open	shell	Requests all marker reads and projects closed_reference into the first typed binding or unit refusal. The staged-publication shell pins binding priority and both error paths.
+rust/crates/tx/src/transact/adapter_resolve/staged.rs	require_staging_units_open	shell	Requests all marker reads before applying closed_reference in unit order and returning the first lookup error or erased unit.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	stage_absence	shell	Checks absence_range and definition visibility before validating the predicate and asking all_clear about the complete row read.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	stage_unchanged	shell	Checks the guard basis and predicate before reading place changes at the view clock and passing the images to changes_clear.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staged_definition	shell	Looks up the predicate table and retains the definition only when prefix_eligible permits reuse.

@@ -3435,6 +3435,10 @@ class TransactionShellTests(ShellCase):
             ("a staged prefix certifies only guards that passed through the staged predecessor",
              "staged_step::all_clear(&changes.images,", "staged_step::all_clear(&changes.images[..0],"),
             ("a staged prefix certifies only guards that passed through the staged predecessor",
+             "adapter::Guard::Witnessed { .. } | adapter::Guard::Query(_) | adapter::Guard::Global { .. } => {}",
+             "adapter::Guard::Query(_) => { guards.insert(u32::try_from(index).map_err(|_| invalid_record())?); } "
+             "adapter::Guard::Witnessed { .. } | adapter::Guard::Global { .. } => {}"),
+            ("a staged prefix certifies only guards that passed through the staged predecessor",
              "through, mask: view.head.snapshot().lineage_erasures().read_fingerprint(), guards, absent_guards,",
              "through, mask: [0; 32], guards, absent_guards,"),
             ("a usable staged prefix keeps the original basis and restricts only the candidate-key scan",
