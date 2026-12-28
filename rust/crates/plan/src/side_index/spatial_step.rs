@@ -111,3 +111,99 @@ fn spatial_match_inversion_is_involutive_and_checks_the_tail() {
     assert_eq!(inverse_step("within_distance", 1, false), None);
     assert_eq!(inverse_step("disjoint", 0, true), None);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match kind {
+        crate::JoinKind::Inner => Some(crate::ApplyKind::Inner),
+        crate::JoinKind::Left => Some(crate::ApplyKind::Left),
+        _ => None,
+    },
+))]
+pub(super) fn join_step(kind: crate::JoinKind) -> Option<crate::ApplyKind> {
+    match kind {
+        crate::JoinKind::Inner => Some(crate::ApplyKind::Inner),
+        crate::JoinKind::Left => Some(crate::ApplyKind::Left),
+        _ => None,
+    }
+}
+
+/// A dependent lookup cannot replace an existing point or nullness restriction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (stored && !points && !nullness),
+))]
+pub(super) fn scan_step(stored: bool, points: bool, nullness: bool) -> bool {
+    stored && !points && !nullness
+}
+
+/// Both the scan and the join predicate can already refer to SQL parameters.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= predicate && out >= source && (out == predicate || out == source),
+))]
+pub(super) fn first_slot_step(predicate: usize, source: usize) -> usize {
+    if predicate >= source { predicate } else { source }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (first + used <= usize::MAX),
+    out matches Some(index) ==> index == first + used,
+))]
+pub(super) fn slot_step(first: usize, used: usize) -> Option<usize> {
+    first.checked_add(used)
+}
+
+/// A hash equality must turn into a stored key compared to a slot of this Apply.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if index >= first { Some(column) } else { None },
+))]
+pub(super) fn key_step<T>(column: T, index: usize, first: usize) -> Option<T> {
+    if index < first { None } else { Some(column) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires same_name && generation == proposed ==> call_requires(covers_keys, ()),
+    ensures
+        !same_name || generation != proposed ==> !out,
+        same_name && generation == proposed ==> call_ensures(covers_keys, (), out),
+))]
+pub(super) fn partition_step<F: FnOnce() -> bool>(same_name: bool, generation: u64, proposed: u64, covers_keys: F) -> bool {
+    same_name && generation == proposed && covers_keys()
+}
+
+/// At equal cost the probe is admitted. A cheaper independent claim stays in place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match existing { Some(cost) => candidate <= cost, None => true },
+))]
+pub(super) fn cost_step(existing: Option<u64>, candidate: u64) -> bool {
+    match existing {
+        Some(cost) => candidate <= cost,
+        None => true,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn dependent_slots_follow_both_parameter_spaces_without_wrapping() {
+    assert_eq!(first_slot_step(3, 5), 5);
+    assert_eq!(first_slot_step(7, 5), 7);
+    assert_eq!(slot_step(7, 2), Some(9));
+    assert_eq!(slot_step(usize::MAX, 1), None);
+    assert_eq!(key_step(42, 6, 7), None);
+    assert_eq!(key_step(42, 7, 7), Some(42));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn dependent_claims_preserve_join_kind_restrictions_and_cost_ties() {
+    assert_eq!(join_step(crate::JoinKind::Left), Some(crate::ApplyKind::Left));
+    assert_eq!(join_step(crate::JoinKind::Right), None);
+    assert!(scan_step(true, false, false));
+    assert!(!scan_step(true, false, true));
+    assert!(!scan_step(true, true, false));
+    assert!(!scan_step(false, false, false));
+    assert!(partition_step(true, 3, 3, || true));
+    assert!(!partition_step(true, 3, 4, || panic!()));
+    assert!(!partition_step(true, 3, 3, || false));
+    assert!(cost_step(None, u64::MAX));
+    assert!(cost_step(Some(5), 5));
+    assert!(!cost_step(Some(4), 5));
+}

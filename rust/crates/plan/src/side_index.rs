@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::bound_reach::{OrderStep, child_order, literal_rows, scan_rows};
 use crate::column_need::order_source;
 use crate::{
-    ApplyKind, ColumnId, Expr, Field, JoinKind, MaterializedBinding, NamedExpr, Relation, RelationNode,
+    ColumnId, Expr, Field, JoinKind, MaterializedBinding, NamedExpr, Relation, RelationNode,
     SortExpr, TableBinding,
 };
 
@@ -265,47 +265,75 @@ fn attach_claims_inner(
     })
 }
 
-/// A dependent scan must be nominated by the joining conjunct itself.
-/// An independent claim on the right would repeat the same lookup for every left row.
-fn spatial_join(
-    left: &Arc<Relation>, right: &Arc<Relation>, kind: JoinKind, condition: &Expr,
-    providers: &[&dyn ClaimProvider], declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
-    eligible: &impl Fn(&crate::Scan) -> bool,
-) -> Result<Option<Arc<Relation>>> {
-    let kind = match kind {
-        JoinKind::Inner => ApplyKind::Inner,
-        JoinKind::Left => ApplyKind::Left,
-        _ => return Ok(None),
-    };
-    let Some(provider) = providers.iter().copied().find(|p| p.kind() == KindId::literal("spatial")) else { return Ok(None); };
-    let mut source = right;
+type Projection<'a> = (&'a Arc<Relation>, &'a [NamedExpr]);
+
+struct ProbeSource<'a> {
+    base: &'a Relation,
+    scan: &'a crate::Scan,
+    projections: Vec<Projection<'a>>,
+    declared: &'a [IndexDeclaration],
+}
+
+fn positional_base(mut base: &Arc<Relation>) -> Option<(&Relation, Vec<Projection<'_>>)> {
     let mut projections = Vec::new();
-    while let RelationNode::Rename { input, expressions, .. } | RelationNode::Project { input, expressions } = source.node() {
-        if !expressions.iter().all(NamedExpr::is_positional) { return Ok(None); }
-        projections.push((source, expressions));
-        source = input;
+    while let RelationNode::Rename { input, expressions, .. } | RelationNode::Project { input, expressions } = base.node() {
+        if !expressions.iter().all(NamedExpr::is_positional) { return None; }
+        projections.push((base, expressions.as_slice()));
+        base = input;
     }
-    let RelationNode::Scan(scan) = source.node() else { return Ok(None); };
-    let Some(declared) = declarations.get(&scan.table.name) else { return Ok(None); };
-    if !scan.table.source().is_stored() || scan.access.points().is_some() || !scan.nullness.is_empty()
-        || !declared.iter().any(|d| d.kind == provider.kind()) || !eligible(scan) || condition.is_volatile()
-    {
-        return Ok(None);
+    Some((base, projections))
+}
+
+fn probe_source<'a>(
+    right: &'a Arc<Relation>, declarations: &'a BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
+    provider: &dyn ClaimProvider, eligible: &impl Fn(&crate::Scan) -> bool,
+) -> Option<ProbeSource<'a>> {
+    let (base, projections) = positional_base(right)?;
+    let RelationNode::Scan(scan) = base.node() else { return None; };
+    let declared = declarations.get(&scan.table.name)?;
+    if !spatial_step::scan_step(scan.table.source().is_stored(), scan.access.points().is_some(), !scan.nullness.is_empty()) {
+        return None;
     }
-    // A new outer row changes the meaning of an existing depth reference.
-    // RowCopy retains field ids instead of column expressions.
+    if !declared.iter().any(|d| d.kind == provider.kind()) || !eligible(scan) { return None; }
+    Some(ProbeSource { base, scan, projections, declared })
+}
+
+// A new outer row changes the meaning of an existing depth reference.
+// RowCopy retains field ids instead of column expressions.
+fn can_bind_probe(source: &Relation, condition: &Expr) -> bool {
+    if condition.is_volatile() { return false; }
     let mut unsupported = false;
     for expr in source.expressions().into_iter().chain([condition]) {
         expr.visit(&mut |part| unsupported |= matches!(part, Expr::Correlated { .. } | Expr::RowCopy(_)));
     }
-    if unsupported { return Ok(None); }
+    !unsupported
+}
 
-    let first = condition.parameter_count().max(source.parameter_count());
+struct BoundProbe {
+    first: usize,
+    arguments: Vec<(usize, Expr)>,
+    exact: Expr,
+}
+
+fn probe_column(mut id: ColumnId, projections: &[Projection<'_>]) -> ColumnId {
+    for (_, layer) in projections {
+        if let Some(named) = layer.iter().find(|named| named.field.id == id)
+            && let Expr::Column { id: input, .. } = &named.expr
+        {
+            id = *input;
+        }
+    }
+    id
+}
+
+fn bind_probe(left: &Relation, source: &ProbeSource<'_>, condition: &Expr) -> Option<BoundProbe> {
+    if !can_bind_probe(source.base, condition) { return None; }
+    let first = spatial_step::first_slot_step(condition.parameter_count(), source.base.parameter_count());
     let mut arguments = Vec::new();
     let mut slots = BTreeMap::new();
     for id in condition.referenced_columns() {
         if let Some(field) = left.schema().get(id) {
-            let Some(index) = first.checked_add(arguments.len()) else { return Ok(None); };
+            let index = spatial_step::slot_step(first, arguments.len())?;
             slots.insert(id, index);
             arguments.push((index, field.expression()));
         }
@@ -316,55 +344,78 @@ fn spatial_join(
         if let Some(&index) = slots.get(id) {
             *expr = Expr::Parameter { index, data_type: data_type.clone() };
         } else {
-            for (_, layer) in &projections {
-                if let Some(named) = layer.iter().find(|named| named.field.id == *id)
-                    && let Expr::Column { id: input, .. } = &named.expr
-                {
-                    *id = *input;
-                }
-            }
+            *id = probe_column(*id, &source.projections);
         }
     });
-    let terms = crate::conjuncts(exact.clone());
-    let probes = terms.iter().cloned().filter_map(|term| spatial_probe(term, first)).collect::<Vec<_>>();
-    if probes.is_empty() { return Ok(None); }
-    // Retain hash joins unless every equality key can filter this declaration's postings.
+    Some(BoundProbe { first, arguments, exact })
+}
+
+// Retain hash joins unless every equality key can filter this declaration's postings.
+fn partition_keys<'a>(
+    left: &Relation, right: &Relation, base: &'a Relation, condition: &Expr, terms: &[Expr], first: usize,
+) -> Option<Vec<&'a String>> {
     let mut keys = Vec::new();
-    for (original, term) in crate::conjuncts(condition.clone()).iter().zip(&terms) {
+    for (original, term) in crate::conjuncts(condition.clone()).iter().zip(terms) {
         if crate::key_side_of(original, left.schema(), right.schema()).is_none() { continue; }
-        let Expr::Binary { left, right, .. } = term else { return Ok(None); };
+        let Expr::Binary { left, right, .. } = term else { return None; };
         let id = match (left.as_ref(), right.as_ref()) {
             (Expr::Column { id, .. }, Expr::Parameter { index, .. })
-            | (Expr::Parameter { index, .. }, Expr::Column { id, .. }) if *index >= first => *id,
-            _ => return Ok(None),
+            | (Expr::Parameter { index, .. }, Expr::Column { id, .. }) => spatial_step::key_step(*id, *index, first)?,
+            _ => return None,
         };
-        let Some(field) = source.schema().get(id) else { return Ok(None); };
-        keys.push(&field.name);
+        keys.push(&base.schema().get(id)?.name);
     }
+    Some(keys)
+}
+
+fn spatial_claim(
+    provider: &dyn ClaimProvider, source: &ProbeSource<'_>, probe: &BoundProbe,
+    left: &Relation, right: &Relation, condition: &Expr,
+) -> Option<AccessClaim> {
+    let terms = crate::conjuncts(probe.exact.clone());
+    let probes = terms.iter().cloned().filter_map(|term| spatial_probe(term, probe.first)).collect::<Vec<_>>();
+    if probes.is_empty() { return None; }
+    let keys = partition_keys(left, right, source.base, condition, &terms, probe.first)?;
+    let scan = source.scan;
     let mut predicates = scan.predicates.clone();
     predicates.extend(terms);
     let context = ClaimContext {
         table: &scan.table, columns: &scan.columns, predicates: &predicates, order_by: None,
-        bounded_sort: false, top_k: None, points: false, declarations: declared,
+        bounded_sort: false, top_k: None, points: false, declarations: source.declared,
     };
     let claim = select_proposals(&[provider], &context, |provider| {
         provider.propose_join(&context, &probes).into_iter().filter(|claim| {
-            declared.iter().any(|d| d.name == claim.declaration_name && d.generation == claim.declaration_generation
-                && keys.iter().all(|key| d.partition_columns.contains(key)))
+            source.declared.iter().any(|d| spatial_step::partition_step(
+                d.name == claim.declaration_name, d.generation, claim.declaration_generation,
+                || keys.iter().all(|key| d.partition_columns.contains(key)),
+            ))
         }).collect()
-    });
-    let Some(claim) = claim else { return Ok(None); };
-    if scan.access.claim().is_some_and(|existing| existing.cost < claim.cost) { return Ok(None); }
-    let mut scan = scan.clone();
+    })?;
+    spatial_step::cost_step(scan.access.claim().map(|existing| existing.cost), claim.cost).then_some(claim)
+}
+
+/// A dependent scan must be nominated by the joining conjunct itself.
+/// An independent claim on the right would repeat the same lookup for every left row.
+fn spatial_join(
+    left: &Arc<Relation>, right: &Arc<Relation>, kind: JoinKind, condition: &Expr,
+    providers: &[&dyn ClaimProvider], declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
+    eligible: &impl Fn(&crate::Scan) -> bool,
+) -> Result<Option<Arc<Relation>>> {
+    let Some(kind) = spatial_step::join_step(kind) else { return Ok(None); };
+    let Some(provider) = providers.iter().copied().find(|p| p.kind() == KindId::literal("spatial")) else { return Ok(None); };
+    let Some(source) = probe_source(right, declarations, provider, eligible) else { return Ok(None); };
+    let Some(probe) = bind_probe(left, &source, condition) else { return Ok(None); };
+    let Some(claim) = spatial_claim(provider, &source, &probe, left, right, condition) else { return Ok(None); };
+    let mut scan = source.scan.clone();
     scan.access.set_claim(Some(claim));
-    scan.predicates.push(exact);
+    scan.predicates.push(probe.exact);
     let mut dependent = Arc::new(Relation::scan(scan)?);
-    for (parent, _) in projections.into_iter().rev() {
+    for (parent, _) in source.projections.into_iter().rev() {
         dependent = crate::with_children(parent, |_| Ok(Arc::clone(&dependent)))?;
     }
     let schema = kind.result_schema(left.schema(), right.schema(), None)?;
     Ok(Some(Arc::new(Relation::new(schema, RelationNode::Apply {
-        input: Arc::clone(left), dependent, arguments, kind, output: None,
+        input: Arc::clone(left), dependent, arguments: probe.arguments, kind, output: None,
     })?)))
 }
 
@@ -501,7 +552,7 @@ mod tests {
         ordered::StructFields,
         value::Value,
     };
-    use crate::{BinaryOp, QualifiedTable, ScalarId, Scan, ScanAccess, TemporalFilter};
+    use crate::{ApplyKind, BinaryOp, QualifiedTable, ScalarId, Scan, ScanAccess, TemporalFilter};
 
     #[test]
     fn order_translation_uses_the_first_identity_once_and_preserves_both_flags() {

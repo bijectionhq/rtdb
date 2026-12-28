@@ -75659,6 +75659,13 @@
         "rtdb_plan::rules_step::selection_movable": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::split_selection_eligible": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::selection_step::moves_below": "rust/crates/plan/src/selection_step.rs",
+        "rtdb_plan::side_index::spatial_step::cost_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::partition_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::key_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::slot_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::first_slot_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::scan_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::join_step": "rust/crates/plan/src/side_index/spatial_step.rs",
         "rtdb_plan::side_index::spatial_step::inverse_step": "rust/crates/plan/src/side_index/spatial_step.rs",
         "rtdb_plan::side_index::spatial_step::region_step": "rust/crates/plan/src/side_index/spatial_step.rs",
         "rtdb_plan::side_index::spatial_step::probe_step": "rust/crates/plan/src/side_index/spatial_step.rs",
@@ -76413,6 +76420,55 @@
           "file": "rust/crates/plan/src/relation/aggregate_op.rs",
           "find": "matches!(self, Self::Count |",
           "replace": "matches!(self, Self::CountStar | Self::Count |"
+        },
+        "spatial_reject_tie": {
+          "function": "rtdb_plan::side_index::spatial_step::cost_step",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "        Some(cost) => candidate <= cost,",
+          "replace": "        Some(cost) => candidate < cost,",
+          "defect": "A cost tie incorrectly rejects the dependent lookup."
+        },
+        "spatial_miss_key": {
+          "function": "rtdb_plan::side_index::spatial_step::partition_step",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "same_name && generation == proposed && covers_keys()",
+          "replace": "same_name && generation == proposed",
+          "defect": "A matching declaration can omit a required equality key."
+        },
+        "spatial_reject_first_slot": {
+          "function": "rtdb_plan::side_index::spatial_step::key_step",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "if index < first { None } else { Some(column) }",
+          "replace": "if index <= first { None } else { Some(column) }",
+          "defect": "The first captured equality key is dropped."
+        },
+        "spatial_alias_overflow": {
+          "function": "rtdb_plan::side_index::spatial_step::slot_step",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "first.checked_add(used)",
+          "replace": "Some(first.saturating_add(used))",
+          "defect": "Slot overflow aliases the final parameter."
+        },
+        "spatial_overlap_source_slots": {
+          "function": "rtdb_plan::side_index::spatial_step::first_slot_step",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "if predicate >= source { predicate } else { source }",
+          "replace": "if predicate >= source { predicate } else { predicate }",
+          "defect": "An Apply slot aliases a parameter used by the source."
+        },
+        "spatial_ignores_nullness": {
+          "function": "rtdb_plan::side_index::spatial_step::scan_step",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "    stored && !points && !nullness\n",
+          "replace": "    stored && !points\n",
+          "defect": "A scan restricted by nullness is treated as unrestricted."
+        },
+        "spatial_drops_outer_rows": {
+          "function": "rtdb_plan::side_index::spatial_step::join_step",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "        crate::JoinKind::Left => Some(crate::ApplyKind::Left),\n        _ => None,\n    }\n}",
+          "replace": "        crate::JoinKind::Left => Some(crate::ApplyKind::Inner),\n        _ => None,\n    }\n}",
+          "defect": "A left join loses unmatched outer rows."
         },
         "spatial_reverse_contains": {
           "function": "rtdb_plan::side_index::spatial_step::inverse_step",
