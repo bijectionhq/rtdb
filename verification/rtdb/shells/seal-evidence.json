@@ -515,15 +515,15 @@
     },
     {
       "paths": [
-        "rust/proto/data/submit.proto"
+        "rust/proto/v1/submit.proto"
       ],
       "require": {
-        "erase records carry the writer seal type": "^message Applied \\{[^}]*?^  SealEvidence sealed = 4;[^}]*?^  repeated bytes erasures = 7;[^}]*?^  DecisionEvidence decision = 16;[^}]*?^  bool replayed = 17;[^}]*?^  CommitEvidence commit = 18;\\s*^\\}"
+        "erase records carry the writer seal type": "^message Applied \\{[^}]*?^  SealEvidence sealed = 4;[^}]*?^  repeated bytes erasures = 7;[^}]*?^  DecisionEvidence decision = 16;[^}]*?^  bool replayed = 17;[^}]*?^  CommitProof commit = 18;\\s*^\\}"
       }
     },
     {
       "paths": [
-        "rust/proto/data/evidence.proto"
+        "rust/proto/v1/evidence.proto"
       ],
       "require": {
         "read cut evidence carries the writer seal type": "^message ReadCutEvidence \\{[\\s\\S]*?^  SealEvidence sealed = 3;\\s*(?:^  //[^\\n]*\\s*)*^  CutCertificate certificate = 4;[\\s\\S]*?^  FrameEvidence frame = 5;\\s*^  reserved 6;\\s*^  reserved \"frame_sealed\";\\s*^\\}"
