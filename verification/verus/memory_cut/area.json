@@ -18,7 +18,6 @@
     "proof::cut_step::keep_versions": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
     "proof::cut_step::keep_carries": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
     "proof::cut_step::sample_before": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
-    "proof::cut_step::recount_stats": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
     "proof::cut_step::omit_table": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
     "proof::cut_step::same_event": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
     "proof::cut_step::event_slot": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
@@ -147,30 +146,13 @@
         }
       ]
     },
-    "memory_cut_recount_stats": {
-      "defect": "Carries statistics across a visibility change.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
-          "find": "    redefined || visibility_changed\n",
-          "replace": "    redefined && visibility_changed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
-          "function": "recount_stats",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "memory_cut_omit_table": {
-      "defect": "Omits a table requiring fresh statistics.",
+      "defect": "Omits a visibility change when the table has no row edits.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
-          "find": "    same && !recount && rows_empty && stats_kept\n",
-          "replace": "    same && recount && rows_empty && stats_kept\n"
+          "find": "    same && !redefined && !visibility_changed && rows_empty\n",
+          "replace": "    same && !redefined && rows_empty\n"
         }
       ],
       "expect": [

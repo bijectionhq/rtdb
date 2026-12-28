@@ -36739,7 +36739,7 @@ rust/crates/typed-memory/src/memory.rs	admits_place	shell	compares the visibilit
 rust/crates/typed-memory/src/memory.rs	admits_signed	shell	asks the valid time, the expiry and the label of the row behind an index entry
 rust/crates/typed-memory/src/memory.rs	admits_stamp	shell	compares the observed stamp with the retained one
 rust/crates/typed-memory/src/memory.rs	aligned_page	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-memory/src/memory.rs	append	shell	records one version in the statistics, indexes, places and rows; engine_step::count_action decides for the statistics
+rust/crates/typed-memory/src/memory.rs	append	shell	Records the prior images and index changes, adds occupancy and unit postings and appends the event to its row history.
 rust/crates/typed-memory/src/memory.rs	append_delivery	shell	Charges the delivery and companion images together and resumes at the last accepted group or event
 rust/crates/typed-memory/src/memory.rs	at	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	backfilled_row	shell	thin guard or option-projection shell delegating decisions to verified rules
@@ -36760,8 +36760,6 @@ rust/crates/typed-memory/src/memory.rs	clock_slices	shell	adds the signed entrie
 rust/crates/typed-memory/src/memory.rs	clock_verdict	shell	advances the clock to now; memory_w33_step::clock_ended and next_recheck decide
 rust/crates/typed-memory/src/memory.rs	clocked_keys	shell	ranges over the expiries, or over the rows of the places
 rust/crates/typed-memory/src/memory.rs	collect_feed	shell	Collects admitted deliveries until a cursor boundary or an erasure ends the page
-rust/crates/typed-memory/src/memory.rs	count_action	shell	gathers the inputs and acts on the result; engine_step::count_action decides
-rust/crates/typed-memory/src/memory.rs	count_versions	shell	takes the previous rows out of the statistics and adds the new one
 rust/crates/typed-memory/src/memory.rs	cover	shell	gathers the inputs and acts on the result; engine_step::cover and engine_step::put_under decide
 rust/crates/typed-memory/src/memory.rs	coverage	shell	delegates held/missing coverage counts to memory_step::table_coverage_counts
 rust/crates/typed-memory/src/memory.rs	covered_before	shell	gathers the inputs and acts on the result; engine_step::cover decides
@@ -36776,7 +36774,6 @@ rust/crates/typed-memory/src/memory.rs	ended	shell	Forwards the cursor, scope an
 rust/crates/typed-memory/src/memory.rs	ends_feed	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	eq	shell	memory_w40_step::likeness decides; compares the versions where it cannot
 rust/crates/typed-memory/src/memory.rs	erase	shell	thin guard or option-projection shell delegating decisions to verified rules
-rust/crates/typed-memory/src/memory.rs	erase_reached	shell	gathers the inputs and acts on the result; engine_step::asks_versions decides
 rust/crates/typed-memory/src/memory.rs	erased	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	erased_series	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	erasure_fingerprint	shell	thin projection, arithmetic or adapter shell within ceiling 8
@@ -37389,8 +37386,6 @@ rust/crates/typed-memory/src/memory/reads.rs	evaluation_basis	shell	Checks the t
 rust/crates/typed-memory/src/memory/reads.rs	guard_binding	shell	may_open decides over the length; opens the guard and hashes the parts under the key
 rust/crates/typed-memory/src/memory/reads.rs	invalid	shell	names the one refusal of a derived read token for the cut token
 rust/crates/typed-memory/src/memory/reads.rs	open_section_cursor	shell	refuses another database, then opens the token at the cut
-rust/crates/typed-memory/src/memory/reads.rs	plan_at	shell	Opens the retained basis selected by plan_basis and passes visible definitions and snapshot statistics to the join planner and validator.
-rust/crates/typed-memory/src/memory/reads.rs	plan_join_order	shell	Wraps the plan_at choice and maps errors through the read report.
 rust/crates/typed-memory/src/memory/reads.rs	publish_answers	shell	Rechecks every staged erasure under the family lock before encoding the journal batch or inserting absent memory handles.
 rust/crates/typed-memory/src/memory/reads.rs	read	shell	forwards to read_bounded without an output page bound
 rust/crates/typed-memory/src/memory/reads.rs	read_at	shell	delegates to evaluate_at and adapts errors through end_of_read
@@ -37403,63 +37398,6 @@ rust/crates/typed-memory/src/memory/reads.rs	seal_section_cursor	shell	is_of_cut
 rust/crates/typed-memory/src/memory/reads.rs	seal_witnesses	shell	Encodes and seals available derived footprints in query order when witnesses were requested.
 rust/crates/typed-memory/src/memory/reads.rs	stage_journal_read	shell	Provides one journal batch slot to read_at and pairs its contents with the resulting page.
 rust/crates/typed-memory/src/memory/reads.rs	stage_read_answer	shell	seals the handle and recipe from record_parts and stages the body and erasure only after both seals succeed
-rust/crates/typed-memory/src/memory/relations.rs	accept	shell	Asks folds_in_place, or joins the tuple, charges it, and keeps or releases it by the residual
-rust/crates/typed-memory/src/memory/relations.rs	admits	shell	Evaluates the residual on one tuple, or admits it where there is none
-rust/crates/typed-memory/src/memory/relations.rs	aggregate	shell	Opens a fold over the shared traversal and returns its fragment with the budget that holds it
-rust/crates/typed-memory/src/memory/relations.rs	carries	shell	Looks a column up in the set that a scan or a view keeps
-rust/crates/typed-memory/src/memory/relations.rs	column	shell	Collects one value for each row; has_room and is_whole refuse any other count
-rust/crates/typed-memory/src/memory/relations.rs	current	shell	Reads the erase epoch under its lock and asks is_current
-rust/crates/typed-memory/src/memory/relations.rs	detail	shell	Collects the pages of one read under one hold, with the family, the epoch and the cut that they were read at
-rust/crates/typed-memory/src/memory/relations.rs	drive	shell	Materializes the right sides and runs one traversal for each window of the first input; row_bound limits it
-rust/crates/typed-memory/src/memory/relations.rs	execute	shell	Asks prefix_stands and collects the tuples of the shared traversal
-rust/crates/typed-memory/src/memory/relations.rs	fund	shell	Grows one hold by the bytes of each row of a page
-rust/crates/typed-memory/src/memory/relations.rs	input	shell	Dispatches a scan to the table read or to the detail view
-rust/crates/typed-memory/src/memory/relations.rs	invalid	shell	Words the refusal of a relational read
-rust/crates/typed-memory/src/memory/relations.rs	joined	shell	Extends the left row by the qualified columns of its partner
-rust/crates/typed-memory/src/memory/relations.rs	new	shell	Orders the joins of a plan through join_chain, or numbers the rows of a result under one hold
-rust/crates/typed-memory/src/memory/relations.rs	page	shell	Reads one page at the frozen cut within scan_budget, or lends one window of an ordering
-rust/crates/typed-memory/src/memory/relations.rs	partner	shell	Materializes the right side of one join, or pairs a tuple by the answer of pairing
-rust/crates/typed-memory/src/memory/relations.rs	place_relation	shell	Looks the relation up at the position of the current cut
-rust/crates/typed-memory/src/memory/relations.rs	place_relation_at	shell	Finds an installed table at a retained cut and refuses one that no place governs
-rust/crates/typed-memory/src/memory/relations.rs	projected	shell	Copies the named columns of one row
-rust/crates/typed-memory/src/memory/relations.rs	read	shell	Loops over pages; rows_left and continuation say when the read ends or stalls
-rust/crates/typed-memory/src/memory/relations.rs	refine	shell	Sorts the permutation by one ordering column under a scratch hold
-rust/crates/typed-memory/src/memory/relations.rs	require_inputs	shell	Asks drives about the scans and keys_carried about each join
-rust/crates/typed-memory/src/memory/relations.rs	require_own_view	shell	Hands four comparisons to view_stands
-rust/crates/typed-memory/src/memory/relations.rs	require_viewed	shell	Checks the residual of a view against its definition and its kept columns
-rust/crates/typed-memory/src/memory/relations.rs	row_bytes	shell	Adds the header of a row to the checked bytes of its fields
-rust/crates/typed-memory/src/memory/relations.rs	steps	shell	Pairs each ordered join with its key and its materialized partner
-rust/crates/typed-memory/src/memory/relations.rs	take	shell	Keeps the tuple as a row, or folds it and releases its bytes
-rust/crates/typed-memory/src/memory/relations.rs	traverse	shell	Drives a traversal to its end and refuses every action that would read
-rust/crates/typed-memory/src/memory/relations.rs	tuple_bytes	shell	Sums the checked bytes of a tuple and of the qualified names of its partner
-rust/crates/typed-memory/src/memory/relations.rs	view	shell	Runs the checks of a detail view before its rows are read
-rust/crates/typed-memory/src/memory/relations.rs	windows	shell	Hands the selected rows on; window_full says when one window ends
-rust/crates/typed-memory/src/memory/relations.rs	with_residual	shell	Asks takes_residual and stores the predicate
-rust/crates/typed-memory/src/memory/relations/finish.rs	accepts	shell	evaluates one row as a predicate under a scratch hold
-rust/crates/typed-memory/src/memory/relations/finish.rs	alike_end	shell	counts the rows of one value; finish_step::run_end places the end of their run
-rust/crates/typed-memory/src/memory/relations/finish.rs	applied_kind	shell	hands the kind of the operands to finish_step::typed and names its answer
-rust/crates/typed-memory/src/memory/relations/finish.rs	argument	shell	admits an Int64 or a null as an argument
-rust/crates/typed-memory/src/memory/relations/finish.rs	bind	shell	checks and types an expression through infer, and keeps the columns that it reads
-rust/crates/typed-memory/src/memory/relations/finish.rs	collect	shell	grows one hold by the bytes of each value before it keeps it
-rust/crates/typed-memory/src/memory/relations/finish.rs	column	shell	collects one slot of each group, where finish_step::slot_of places it, or one column of each row
-rust/crates/typed-memory/src/memory/relations/finish.rs	column_kind	shell	names the kind of each admitted column type, and refuses the others
-rust/crates/typed-memory/src/memory/relations/finish.rs	demand	shell	names what each admitted operator asks of its operands
-rust/crates/typed-memory/src/memory/relations/finish.rs	evaluate	shell	evaluates one row under a scratch hold, or collects one value for each row
-rust/crates/typed-memory/src/memory/relations/finish.rs	field	shell	reads one column of a row, null where it has none
-rust/crates/typed-memory/src/memory/relations/finish.rs	fold_peers	shell	adds each peer to the measure, and gives all of them its value
-rust/crates/typed-memory/src/memory/relations/finish.rs	infer	shell	walks the expression; column_kind, literal_kind and applied_kind type its nodes
-rust/crates/typed-memory/src/memory/relations/finish.rs	key	shell	names the ordering value of each admitted scalar
-rust/crates/typed-memory/src/memory/relations/finish.rs	literal_kind	shell	admits the four scalar literals and names their kind
-rust/crates/typed-memory/src/memory/relations/finish.rs	narrow	shell	finish_step::int64_sum decides whether a sum fits
-rust/crates/typed-memory/src/memory/relations/finish.rs	number	shell	finish_step::int64_number decides whether a row number fits
-rust/crates/typed-memory/src/memory/relations/finish.rs	partition	shell	walks the peers of one partition; finish_step::run_end and next_rank decide
-rust/crates/typed-memory/src/memory/relations/finish.rs	placed	shell	asks row_number, lag or lead of rtdb_scalar::window_target for one row
-rust/crates/typed-memory/src/memory/relations/finish.rs	reduction	shell	names the column and the running measure of an aggregate window
-rust/crates/typed-memory/src/memory/relations/finish.rs	refine	shell	hands the keys of one column to the order
-rust/crates/typed-memory/src/memory/relations/finish.rs	refine_column	shell	hands the keys of a retained column to the order
-rust/crates/typed-memory/src/memory/relations/finish.rs	scratch	shell	adds the bytes of the inputs; byte_factor says how often the expression can hold them
-rust/crates/typed-memory/src/memory/relations/finish.rs	target	shell	reads the row that lag or lead named, null where it named none
-rust/crates/typed-memory/src/memory/relations/finish.rs	window	shell	sorts under holds and walks the partitions; finish_step::run_end says where each one ends
 rust/crates/typed-memory/src/memory/retention.rs	advance_cursor_pin	shell	Checks cursor coverage, uses refresh_ordinal for already covered progress and applies fold_cursor_pin to a forward move.
 rust/crates/typed-memory/src/memory/retention.rs	apply_collection	shell	Applies the selected RaisedFloor under the ledger lock, drops erased keys even on a stationary floor and returns the selected cut with its original clamp.
 rust/crates/typed-memory/src/memory/retention.rs	arm_fence	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
@@ -37575,7 +37513,7 @@ rust/crates/typed-memory/src/memory/snapshot.rs	validate_keys	shell	Projects ter
 rust/crates/typed-memory/src/memory/snapshot.rs	write	shell	charges the bytes and keeps none
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	ascending	shell	Projects strict key order on each stream and maps ordered_edit rejection to invalid.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	ascends	shell	Compares neighbouring keys.
-rust/crates/typed-memory/src/memory/snapshot/cut.rs	between	shell	cut_w40_step::advance and cut_step::{recount_stats,omit_table} decide; compares the keys and collects both sides
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	between	shell	Uses advance for the ordered key walk and omit_table for unchanged metadata and empty row edits.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_added	shell	snapshot_step::event_placed decides; puts one version after the others.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_carries	shell	Reads summaries, delegates epoch admission to erases_reflected and reuse to keep_carries, then applies the three edits.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_catalog	shell	Reads the catalog bytes, delegates validation to Catalog::decode and returns the definitions.
@@ -37588,14 +37526,14 @@ rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_event	shell	snapshot_
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_operation	shell	Dispatches event_form and maps image_fits rejection to invalid after reading a put.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_registers	shell	Reads the clock, catalog, globals, expiries and dropped tables in encode_registers order and returns the catalog definitions.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_row	shell	cut_w40_step::{slots_stand,first_turned} and cut_step::rewrite_prefix decide; edits the versions of a row.
-rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_rows	shell	Projects each decoded row into row_new and collects the old and new rows for statistics.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_rows	shell	Removes existing keys, decodes each row and checks its event count and key order with row_new.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_sections	shell	cut_step::ordered_edit and snapshot_w29_step::section_whole decide; edits the postings of each section.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_series	shell	samples_stand decides; reads each timeline and keeps those with a sample.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_table	shell	cut_w40_step::table_source, cut_step::table_header and snapshot_step::{table_unnamed,known_at} decide; builds the table that they name.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_tables	shell	Removes the tables that go, hands each other one to decode_table, and requires that no definition is left.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_versions	shell	Reads the epochs and edits, applies stored_version and keep_versions, then installs the edited map.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	dropped	shell	Projects dropped table names with visibility and placement.
-rust/crates/typed-memory/src/memory/snapshot/cut.rs	encode	shell	Writes the table metadata and row edits, then delegates statistics encoding.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	encode	shell	Writes table metadata, removed keys and the row edits produced by encode_row.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	encode_carries	shell	Writes the reflected epoch, map diffs and little-endian summary bytes.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	encode_changes	shell	Serializes the change metadata and feed in iteration order.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	encode_cut	shell	Writes the parts of a cut in their order; TableEdit::between says which tables are left out.
@@ -37609,7 +37547,6 @@ rust/crates/typed-memory/src/memory/snapshot/cut.rs	of	shell	Collects the diff o
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	of_map	shell	Hands two maps to between unless they are one and the same.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	posting_order	shell	Projects the place of a posting.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	read	shell	Deserializes the two streams and hands them to ascending.
-rust/crates/typed-memory/src/memory/snapshot/cut.rs	renewed	shell	cut_step::recount_stats decides over the definition and the visibility.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	samples_stand	shell	cut_step::sample_before and snapshot_step::sample_stands decide for each sample.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	turn	shell	Removes the keys that go, refuses one that is missing, and puts the rest.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	turn_dropped	shell	Removes and puts the names of dropped tables.
@@ -37660,7 +37597,7 @@ rust/crates/typed-memory/src/memory/state.rs	admit_placement	shell	Looks up the 
 rust/crates/typed-memory/src/memory/state.rs	admit_visibility	shell	Checks the selected declaration and consults stored rows only on RequireEmpty
 rust/crates/typed-memory/src/memory/state.rs	apply	shell	Runs the commit folds in write ordinal order and materializes their section deltas
 rust/crates/typed-memory/src/memory/state.rs	apply_catalog_write	shell	Dispatches catalog, global and expiry writes to their state operations
-rust/crates/typed-memory/src/memory/state.rs	apply_definition	shell	Installs the lineage, backfills new projections and applies stats_action
+rust/crates/typed-memory/src/memory/state.rs	apply_definition	shell	Installs the lineage and backfills newly maintained projections.
 rust/crates/typed-memory/src/memory/state.rs	apply_drop	shell	Retires table data and expiries while retaining the dropped placement and visibility
 rust/crates/typed-memory/src/memory/state.rs	apply_erased_row	shell	Records the removed addresses and feeds surviving images before settling the selected carry
 rust/crates/typed-memory/src/memory/state.rs	apply_row	shell	Constructs the version and feed entry from the operation and before image and appends the event
@@ -37679,55 +37616,6 @@ rust/crates/typed-memory/src/memory/state.rs	keep_surviving	shell	Copies survivi
 rust/crates/typed-memory/src/memory/state.rs	prepare_settlement	shell	Projects put and delete writes into ledger changes and rejects other operations
 rust/crates/typed-memory/src/memory/state.rs	record_visible_erase	shell	Records affected images and asks carry_source to take the first live removed image
 rust/crates/typed-memory/src/memory/state.rs	shown_tables	shell	Snapshots the definition, visibility and generation of changed tables
-rust/crates/typed-memory/src/memory/stats.rs	between	shell	stats_w40_step::start and stays decide; lists the trackers of both kinds
-rust/crates/typed-memory/src/memory/stats.rs	clear_untracked	shell	empties the statistics
-rust/crates/typed-memory/src/memory/stats.rs	count_lists	shell	counts each visible row into the statistics
-rust/crates/typed-memory/src/memory/stats.rs	count_of	shell	reads a count, or zero where there is none
-rust/crates/typed-memory/src/memory/stats.rs	counts_rows_of	shell	reads the two facts for stats_w40_step::counts_rows
-rust/crates/typed-memory/src/memory/stats.rs	decode_step	shell	stats_w40_step::tells_trackers, tagged_start and counts_rows decide; reads the trackers
-rust/crates/typed-memory/src/memory/stats.rs	decrement_hist	shell	certified: left_after decides whether the count stays
-rust/crates/typed-memory/src/memory/stats.rs	default	shell	builds a tracker that counts no key
-rust/crates/typed-memory/src/memory/stats.rs	discloses	shell	Passes unrestricted table and snapshot access to disclosed.
-rust/crates/typed-memory/src/memory/stats.rs	distinct_keys	shell	certified: estimated decides what a sketch answers; reads the estimate
-rust/crates/typed-memory/src/memory/stats.rs	encode	shell	stats_w40_step::tells_trackers decides; writes the tag and the trackers
-rust/crates/typed-memory/src/memory/stats.rs	erases	shell	reads whether an event is erased by itself or by its units
-rust/crates/typed-memory/src/memory/stats.rs	erasure_hides	shell	reads whether an erased unit still has an event here
-rust/crates/typed-memory/src/memory/stats.rs	feed_fixed_value	shell	certified: canonical_float and reduced give the one form; gives each kind its tag
-rust/crates/typed-memory/src/memory/stats.rs	feed_scalar_value	shell	gives each kind of value its tag
-rust/crates/typed-memory/src/memory/stats.rs	feed_sized	shell	hashes a tag, a length and the bytes
-rust/crates/typed-memory/src/memory/stats.rs	feed_tagged	shell	hashes a tag and the bytes
-rust/crates/typed-memory/src/memory/stats.rs	finish_u128	shell	takes the first half of a digest
-rust/crates/typed-memory/src/memory/stats.rs	forget	shell	removes a key from its tracker where there are both
-rust/crates/typed-memory/src/memory/stats.rs	hash_composite_key	shell	feed_scalar_value decides each part; finishes the hash
-rust/crates/typed-memory/src/memory/stats.rs	hash_scalar_value	shell	feed_scalar_value decides whether the value is a key; finishes the hash
-rust/crates/typed-memory/src/memory/stats.rs	hash_tagged_bytes	shell	hashes a tag with its bytes
-rust/crates/typed-memory/src/memory/stats.rs	held_sketch	shell	hands on a held sketch of the same size
-rust/crates/typed-memory/src/memory/stats.rs	hll_hash	shell	certified: sketch_word gives the word
-rust/crates/typed-memory/src/memory/stats.rs	holds_erase	shell	looks for an erased version
-rust/crates/typed-memory/src/memory/stats.rs	increment_hist	shell	certified: added gives the count to keep
-rust/crates/typed-memory/src/memory/stats.rs	insert	shell	certified: spills and added decide; keeps the count and its frequency
-rust/crates/typed-memory/src/memory/stats.rs	insert_row	shell	certified: added counts the row; gives each key to its tracker
-rust/crates/typed-memory/src/memory/stats.rs	is_eligible	shell	Passes the table's valid time and expiry flags to tracked.
-rust/crates/typed-memory/src/memory/stats.rs	is_sketch	shell	reads the form of a tracker
-rust/crates/typed-memory/src/memory/stats.rs	key_counts	shell	certified: id_fanout answers for ids; known_keys reads the tracker of other columns
-rust/crates/typed-memory/src/memory/stats.rs	known_keys	shell	reads a tracker; a table without rows has no key
-rust/crates/typed-memory/src/memory/stats.rs	leads_to	shell	asks stats_w40_step::leads_on for each tracker
-rust/crates/typed-memory/src/memory/stats.rs	mark_erased	shell	empties the statistics and records that they were dropped
-rust/crates/typed-memory/src/memory/stats.rs	max_key_fanout	shell	reads the highest frequency kept
-rust/crates/typed-memory/src/memory/stats.rs	rebuild	shell	is_eligible and erases decide; inserts each visible row
-rust/crates/typed-memory/src/memory/stats.rs	relation_stats	shell	certified: disclosed and tracked decide; passes the table on
-rust/crates/typed-memory/src/memory/stats.rs	remove	shell	certified: left_after decides; keeps the count and its frequency
-rust/crates/typed-memory/src/memory/stats.rs	remove_row	shell	certified: taken counts the row; takes each key from its tracker
-rust/crates/typed-memory/src/memory/stats.rs	restore	shell	puts back the listed trackers; from_bytes decides each sketch
-rust/crates/typed-memory/src/memory/stats.rs	sketch_bytes	shell	takes the told or the held bytes and puts the changed ones in
-rust/crates/typed-memory/src/memory/stats.rs	sketch_step	shell	stats_w40_step::tells_sketch decides; lists the bytes that changed
-rust/crates/typed-memory/src/memory/stats.rs	sketched	shell	registers each key in a new sketch
-rust/crates/typed-memory/src/memory/stats.rs	snapshot_of	shell	certified: selected and mean_bytes decide; assembles the statistics
-rust/crates/typed-memory/src/memory/stats.rs	table_column_distinct	shell	certified: disclosed and tracked decide; reads the tracker of the column
-rust/crates/typed-memory/src/memory/stats.rs	take_lists	shell	takes each visible row out of the statistics
-rust/crates/typed-memory/src/memory/stats.rs	tracker_step	shell	stats_w40_step::is_uncounted decides; passes each sketch to sketch_step
-rust/crates/typed-memory/src/memory/stats.rs	turned	shell	stats_w40_step::counts_rows decides; takes the prior rows and then counts the next ones
-rust/crates/typed-memory/src/memory/stats.rs	unique_composite_prefixes	shell	certified: composite decides each index; lists its prefixes once
 rust/crates/typed-memory/src/memory/submissions.rs	admit_fresh_order	shell	Applies the prepared envelope and resolution_scope verdict, resolves inherited erasures, then checks requested versions under the family lock.
 rust/crates/typed-memory/src/memory/submissions.rs	admitted_advance	shell	admits the lanes and the definitions of a decision in order
 rust/crates/typed-memory/src/memory/submissions.rs	classify_pin_settlement	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step

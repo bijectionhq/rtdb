@@ -1,6 +1,6 @@
-//! Composition across read tokens, label scopes, ids, submissions, argument memory and table statistics.
+//! Composition across read tokens, label scopes, ids, submissions and argument memory.
 
-use crate::{id_step, tag_step, stats_step, submit_step, tokens_step, values_step};
+use crate::{id_step, tag_step, submit_step, tokens_step, values_step};
 use vstd::prelude::*;
 
 verus! {
@@ -68,18 +68,6 @@ proof fn budget_counts_agree(first: Option<usize>, second: Option<usize>, total:
 {
 }
 
-proof fn row_that_goes_leaves_the_total_of_before(total: u64, by: u64)
-    requires total + by <= u64::MAX,
-    ensures stats_step::lowered(stats_step::raised(total, by) as u64, by) == total,
-{
-}
-
-proof fn estimate_of_a_filled_table_is_a_key_count(estimate: u64, live_rows: u64)
-    requires live_rows > 0,
-    ensures 1 <= stats_step::bounded(estimate, live_rows) <= live_rows,
-{
-}
-
 fn restricted_reader_asks_for_labels_or_sees_nothing(everything: bool, scoped: bool, governed: bool)
     requires !(everything && scoped),
 {
@@ -108,17 +96,6 @@ fn list_with_room_keeps_its_capacity(capacity: usize, held: usize, needed: usize
     let more = values_step::shortfall(capacity, held, needed);
     let after = values_step::capacity_after(needed, capacity);
     assert(more is None ==> after == capacity);
-}
-
-fn first_row_of_a_key_is_its_last() {
-    let count = stats_step::added(0, 1);
-    let left = stats_step::left_after(count);
-    assert(left is None);
-}
-
-fn disclosed_tables_are_unrestricted(table_unrestricted: bool, scope_unrestricted: bool) {
-    let disclosed = stats_step::disclosed(table_unrestricted, scope_unrestricted);
-    assert(disclosed == (table_unrestricted && scope_unrestricted));
 }
 
 } // verus!

@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for relational reads, purge reports, overlay repairs and covered counts.",
+  "summary": "Pure decisions for purge reports, overlay repairs and covered counts.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/memory/relations.rs",
     "rust/crates/typed-model/src/purge.rs",
     "rust/crates/erasure/src/passes/erasure/swap.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"

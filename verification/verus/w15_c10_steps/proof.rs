@@ -14,8 +14,6 @@ mod submit_step;
 mod submit_stream_step;
 #[path = "../../../rust/crates/tx-contract/src/values/values_step.rs"]
 mod values_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/stats/stats_step.rs"]
-mod stats_step;
 
 mod laws;
 

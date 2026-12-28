@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the evidence that a client judges, stored series values, the entries of a family journal, failover certificates, table statistics and the deadlines and interests of rows.",
+  "summary": "Pure decisions for the evidence that a client judges, stored series values, the entries of a family journal, failover certificates and the deadlines and interests of rows.",
   "caller_sources": [
     "rust/crates/client/src/evidence/verifier.rs",
     "rust/crates/client/src/evidence.rs",
@@ -7,7 +7,6 @@
     "rust/crates/adapter-api/src/evidence/failover.rs",
     "rust/crates/typed-memory/src/durable/local/family/journal.rs",
     "rust/crates/recovery-proof/src/failover.rs",
-    "rust/crates/typed-memory/src/memory/stats.rs",
     "rust/crates/typed-memory/src/memory.rs"
   ],
   "flags": [
@@ -50,15 +49,6 @@
     "proof::takeover_w40_step::fields": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
     "proof::takeover_w40_step::end_read": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
     "proof::takeover_w40_step::observed_point": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
-    "proof::stats_w40_step::start": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-    "proof::stats_w40_step::start_tag": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-    "proof::stats_w40_step::tagged_start": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-    "proof::stats_w40_step::tells_trackers": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-    "proof::stats_w40_step::leads_on": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-    "proof::stats_w40_step::stays": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-    "proof::stats_w40_step::is_uncounted": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-    "proof::stats_w40_step::tells_sketch": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-    "proof::stats_w40_step::counts_rows": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
     "proof::memory_w40_step::likeness": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
     "proof::memory_w40_step::starts_over": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
     "proof::memory_w40_step::stays_fresh": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
@@ -71,8 +61,6 @@
     "proof::laws::an_entry_needs_its_place": "verification/verus/w40_c06_steps/laws.rs",
     "proof::laws::a_shorter_suffix_stays_within": "verification/verus/w40_c06_steps/laws.rs",
     "proof::laws::a_width_names_one_part": "verification/verus/w40_c06_steps/laws.rs",
-    "proof::laws::unchanged_statistics_follow": "verification/verus/w40_c06_steps/laws.rs",
-    "proof::laws::trackers_lead_on_and_on": "verification/verus/w40_c06_steps/laws.rs",
     "proof::laws::likeness_goes_both_ways": "verification/verus/w40_c06_steps/laws.rs"
   },
   "controls": {
@@ -633,159 +621,6 @@
         {
           "file": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
           "function": "observed_point",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_stats_start": {
-      "defect": "Has a reader count the rows of statistics that follow.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    } else if follows {\n        Start::Turned\n",
-          "replace": "    } else if follows {\n        Start::Counted\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "function": "start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_stats_start_tag": {
-      "defect": "Writes statistics that follow as counted ones.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "        Start::Turned => 2,\n    }\n}\n\n/// The start",
-          "replace": "        Start::Turned => 1,\n    }\n}\n\n/// The start"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "function": "start_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_stats_tagged_start": {
-      "defect": "Starts from statistics that the reader does not have.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    } else if tag == 2 && prior {\n",
-          "replace": "    } else if tag == 2 {\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "function": "tagged_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_stats_tells_trackers": {
-      "defect": "Reads trackers of statistics that an erase took.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    tag != 0\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "function": "tells_trackers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_stats_leads_on": {
-      "defect": "Turns a sketch back into counts by changed rows.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "        Some(next) => next || !sketched,\n",
-          "replace": "        Some(_) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "function": "leads_on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_stats_stays": {
-      "defect": "Leaves the changed sketch of a composite key untold.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    follows && uncounted.0 == 0 && uncounted.1 == 0 && sketches.0 == 0 && sketches.1 == 0\n",
-          "replace": "    follows && uncounted.0 == 0 && uncounted.1 == 0 && sketches.0 == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "function": "stays",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_stats_is_uncounted": {
-      "defect": "Tells a reader of a tracker that it has.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    !known && keys == 0\n}\n\n/// Whether a sketch",
-          "replace": "    keys == 0\n}\n\n/// Whether a sketch"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "function": "is_uncounted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_stats_tells_sketch": {
-      "defect": "Does not tell that a deletion made a sketch stale.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    edits > 0 || was_stale != stale\n",
-          "replace": "    edits > 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "function": "tells_sketch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_stats_counts_rows": {
-      "defect": "Counts rows into statistics that an erase took.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    eligible && !dropped\n",
-          "replace": "    eligible\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "function": "counts_rows",
           "category": "postcondition not satisfied"
         }
       ]

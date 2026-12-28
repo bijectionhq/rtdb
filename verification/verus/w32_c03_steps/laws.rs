@@ -1,42 +1,9 @@
-//! Composition laws for the decisions of relational reads, decision logs and family directories.
+//! Composition laws for the decisions of decision logs and family directories.
 
-use crate::{decision_log_step, family_w32_step, relations_step};
+use crate::{decision_log_step, family_w32_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// A page that keeps to its limit brings the end of the read nearer once it has a row, so the read ends.
-proof fn a_page_within_its_limit_shortens_the_read(left: int, most: int, taken: int)
-    requires 0 < taken <= relations_step::least(left, most),
-    ensures 0 <= left - taken < left,
-{
-}
-
-/// A read goes on only to a place where the page did not begin, so it never asks for one page twice.
-proof fn a_read_goes_on_only_where_it_advanced(resumes: bool, repeats: bool)
-    ensures relations_step::follows(resumes, repeats) is Next <==> resumes && !repeats,
-{
-}
-
-/// A prefix cuts the rows of one input, whose tuples have no partner to wait for.
-proof fn a_prefix_cuts_one_input(scans: int, keys: int)
-    requires relations_step::driven(scans, keys, true),
-    ensures scans == 1, relations_step::paired(keys > 0, false) is Alone,
-{
-}
-
-/// The inputs that a plan takes are the first one and one for each key, so one count never fits two plans.
-proof fn one_count_of_inputs_fits_one_plan(scans: int, one: int, other: int, prefix: bool)
-    requires relations_step::driven(scans, one, prefix), relations_step::driven(scans, other, prefix),
-    ensures one == other,
-{
-}
-
-/// A tuple that has a partner is never counted as one that joins nothing.
-proof fn a_partner_is_never_left_out(joins: bool)
-    ensures !(relations_step::paired(joins, true) is Alone), !(relations_step::paired(true, joins) is Alone),
-{
-}
 
 /// Every decision takes the next place in the log, whatever it does to the version.
 proof fn a_decision_takes_the_next_place(sequence: u64, held: u64, ordinal: u32, next: u64)

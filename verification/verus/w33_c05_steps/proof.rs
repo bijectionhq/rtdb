@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs"]
-mod finish_step;
 #[path = "../../../rust/crates/writer/src/recovery/recovery_w33_step.rs"]
 mod recovery_w33_step;
 #[path = "../../../rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs"]

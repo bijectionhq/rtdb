@@ -35,8 +35,6 @@
     "proof::engine_step::reads_whole_history": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::next_incarnation": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::asks_versions": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::count_action": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::can_end_answer": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::masks_removal": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::cover": "rust/crates/typed-memory/src/memory/engine_step.rs",
@@ -343,40 +341,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
           "function": "next_incarnation",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_asks_versions": {
-      "defect": "Skips the versions while a unit is closed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "closures && units\n}",
-          "replace": "false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "asks_versions",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_count_action": {
-      "defect": "Replaces the counts of a row that an erase reached.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "CountAction::DropAll\n",
-          "replace": "CountAction::Replace\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "count_action",
           "category": "postcondition not satisfied"
         }
       ]

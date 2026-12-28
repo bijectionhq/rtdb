@@ -17,7 +17,6 @@
     "proof::memory_w50_step::schema_first": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
     "proof::memory_w50_step::new_group": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
     "proof::reads_w31_step::expiry_clock": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
-    "proof::state_w50_step::stats_action": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
     "proof::state_w50_step::carry_source": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
     "proof::state_w50_step::same_rows": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
     "proof::submissions_step::resolution_scope": "rust/crates/typed-memory/src/memory/submissions_step.rs",
@@ -56,23 +55,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
           "function": "new_group",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w50-a14-state-stats-action": {
-      "defect": "Retains sketches for an ineligible table.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
-          "find": "if !eligible { return StatsAction::Clear; }",
-          "replace": "if !eligible { return StatsAction::Keep; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
-          "function": "stats_action",
           "category": "postcondition not satisfied"
         }
       ]

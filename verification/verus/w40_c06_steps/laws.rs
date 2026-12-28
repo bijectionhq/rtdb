@@ -1,8 +1,8 @@
-//! Composition laws for the evidence of a cell, stored series values, family journals, table statistics.
+//! Composition laws for the evidence of a cell, stored series values and family journals.
 
 use crate::{
     evidence_w40_step, journal_w40_step, memory_w40_step, numeric_w40_step,
-    stats_w40_step, takeover_w40_step, verifier_w40_step,
+    takeover_w40_step, verifier_w40_step,
 };
 use vstd::prelude::*;
 
@@ -70,20 +70,6 @@ proof fn a_shorter_suffix_stays_within(earlier: u64, later: u64, limit: u64)
 /// A list of one part of a certificate is never read as another part.
 proof fn a_width_names_one_part(one: takeover_w40_step::Layout, other: takeover_w40_step::Layout)
     ensures takeover_w40_step::width(one) == takeover_w40_step::width(other) ==> one == other,
-{
-}
-
-/// Statistics that stay as they are are told as ones that follow, never as ones to count again.
-proof fn unchanged_statistics_follow(follows: bool, uncounted: int, sketches: int)
-    requires stats_w40_step::unchanged(follows, uncounted, sketches),
-    ensures stats_w40_step::tag_of(stats_w40_step::starts(false, follows)) == stats_w40_step::tag_of(stats_w40_step::Start::Turned),
-{
-}
-
-/// Rows that lead from one tracker to a second, and from that to a third, lead from the first to the third.
-proof fn trackers_lead_on_and_on(one: bool, two: bool, three: Option<bool>)
-    requires stats_w40_step::leads(one, Some(two)), stats_w40_step::leads(two, three),
-    ensures stats_w40_step::leads(one, three),
 {
 }
 

@@ -12,8 +12,6 @@ mod failover_w40_step;
 mod journal_w40_step;
 #[path = "../../../rust/crates/recovery-proof/src/failover/failover_w40_step.rs"]
 mod takeover_w40_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs"]
-mod stats_w40_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/memory_w40_step.rs"]
 mod memory_w40_step;
 

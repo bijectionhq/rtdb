@@ -112095,9 +112095,7 @@
         "rtdb_typed_memory::memory::decided::decided_w29_step::is_not_later": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
         "rtdb_typed_memory::memory::decided_step::decided_coherent": "rust/crates/typed-memory/src/memory/decided_step.rs",
         "rtdb_typed_memory::memory::decided_step::pin_fence_verdict": "rust/crates/typed-memory/src/memory/decided_step.rs",
-        "rtdb_typed_memory::memory::engine_step::asks_versions": "rust/crates/typed-memory/src/memory/engine_step.rs",
         "rtdb_typed_memory::memory::engine_step::can_end_answer": "rust/crates/typed-memory/src/memory/engine_step.rs",
-        "rtdb_typed_memory::memory::engine_step::count_action": "rust/crates/typed-memory/src/memory/engine_step.rs",
         "rtdb_typed_memory::memory::engine_step::cover": "rust/crates/typed-memory/src/memory/engine_step.rs",
         "rtdb_typed_memory::memory::engine_step::masks_removal": "rust/crates/typed-memory/src/memory/engine_step.rs",
         "rtdb_typed_memory::memory::engine_step::next_incarnation": "rust/crates/typed-memory/src/memory/engine_step.rs",
@@ -112331,29 +112329,6 @@
         "rtdb_typed_memory::memory::reads::reads_w40_step::is_of_cut": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
         "rtdb_typed_memory::memory::reads::reads_w40_step::is_primary_page": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
         "rtdb_typed_memory::memory::reads::reads_w40_step::may_open": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
-        "rtdb_typed_memory::memory::relations::finish::finish_step::byte_factor": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-        "rtdb_typed_memory::memory::relations::finish::finish_step::int64_number": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-        "rtdb_typed_memory::memory::relations::finish::finish_step::int64_sum": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-        "rtdb_typed_memory::memory::relations::finish::finish_step::next_rank": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-        "rtdb_typed_memory::memory::relations::finish::finish_step::run_end": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-        "rtdb_typed_memory::memory::relations::finish::finish_step::slot_of": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-        "rtdb_typed_memory::memory::relations::finish::finish_step::typed": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::continuation": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::drives": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::folds_in_place": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::has_room": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::is_current": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::is_whole": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::keys_carried": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::page_limit": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::pairing": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::prefix_stands": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::row_bound": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::rows_left": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::scan_budget": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::takes_residual": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::view_stands": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-        "rtdb_typed_memory::memory::relations::relations_step::window_full": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
         "rtdb_typed_memory::memory::retention::retention_w29_step::above_floor": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
         "rtdb_typed_memory::memory::retention::retention_w29_step::first_frame": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
         "rtdb_typed_memory::memory::retention::retention_w29_step::pin_restores": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
@@ -112396,7 +112371,6 @@
         "rtdb_typed_memory::memory::snapshot::cut::cut_step::keep_versions": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
         "rtdb_typed_memory::memory::snapshot::cut::cut_step::omit_table": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
         "rtdb_typed_memory::memory::snapshot::cut::cut_step::ordered_edit": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
-        "rtdb_typed_memory::memory::snapshot::cut::cut_step::recount_stats": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
         "rtdb_typed_memory::memory::snapshot::cut::cut_step::rewrite_prefix": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
         "rtdb_typed_memory::memory::snapshot::cut::cut_step::same_event": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
         "rtdb_typed_memory::memory::snapshot::cut::cut_step::sample_before": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
@@ -112465,29 +112439,6 @@
         "rtdb_typed_memory::memory::state::state_step::placement": "rust/crates/typed-memory/src/memory/state_step.rs",
         "rtdb_typed_memory::memory::state::state_w50_step::carry_source": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
         "rtdb_typed_memory::memory::state::state_w50_step::same_rows": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
-        "rtdb_typed_memory::memory::state::state_w50_step::stats_action": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::added": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::canonical_float": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::composite": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::disclosed": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::estimated": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::id_fanout": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::left_after": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::mean_bytes": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::selected": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::sketch_word": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::spills": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::taken": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_step::tracked": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_w40_step::counts_rows": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_w40_step::is_uncounted": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_w40_step::leads_on": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_w40_step::start": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_w40_step::start_tag": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_w40_step::stays": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_w40_step::tagged_start": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_w40_step::tells_sketch": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-        "rtdb_typed_memory::memory::stats::stats_w40_step::tells_trackers": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
         "rtdb_typed_memory::memory::submissions::submissions_w29_step::names_footprint": "rust/crates/typed-memory/src/memory/submissions_w29_step.rs",
         "rtdb_typed_memory::memory::submissions_step::guard_count_within_envelope": "rust/crates/typed-memory/src/memory/submissions_step.rs",
         "rtdb_typed_memory::memory::submissions_step::next_cut_position": "rust/crates/typed-memory/src/memory/submissions_step.rs",
@@ -113095,20 +113046,14 @@
         "memory_cut_omit_table": {
           "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::omit_table",
           "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
-          "find": "    same && !recount && rows_empty && stats_kept\n",
-          "replace": "    same && recount && rows_empty && stats_kept\n"
+          "find": "    same && !redefined && !visibility_changed && rows_empty\n",
+          "replace": "    same && !redefined && rows_empty\n"
         },
         "memory_cut_ordered_edit": {
           "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::ordered_edit",
           "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
           "find": "    removals && writes\n",
           "replace": "    removals || writes\n"
-        },
-        "memory_cut_recount_stats": {
-          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::recount_stats",
-          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
-          "find": "    redefined || visibility_changed\n",
-          "replace": "    redefined && visibility_changed\n"
         },
         "memory_cut_rewrite_prefix": {
           "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::rewrite_prefix",
@@ -113567,23 +113512,11 @@
           "find": "    if time < i64::MAX {\n        time + 1\n    } else {\n        i64::MAX\n    }",
           "replace": "    time"
         },
-        "w15_c07_engine_asks_versions": {
-          "function": "rtdb_typed_memory::memory::engine_step::asks_versions",
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "closures && units\n}",
-          "replace": "false\n}"
-        },
         "w15_c07_engine_can_end_answer": {
           "function": "rtdb_typed_memory::memory::engine_step::can_end_answer",
           "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
           "find": "&& in_time && admitted\n}",
           "replace": "&& in_time\n}"
-        },
-        "w15_c07_engine_count_action": {
-          "function": "rtdb_typed_memory::memory::engine_step::count_action",
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "CountAction::DropAll\n",
-          "replace": "CountAction::Replace\n"
         },
         "w15_c07_engine_cover": {
           "function": "rtdb_typed_memory::memory::engine_step::cover",
@@ -113752,84 +113685,6 @@
           "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
           "find": "turn != 0 && turn <= sequence && !taken",
           "replace": "turn != 0 && turn <= sequence"
-        },
-        "w15_c10_stats_step_added": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::added",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "{ u64::MAX } else { total + by }",
-          "replace": "{ total } else { total + by }"
-        },
-        "w15_c10_stats_step_canonical_float": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::canonical_float",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "    } else if zero {\n        0\n",
-          "replace": "    } else if zero {\n        bits\n"
-        },
-        "w15_c10_stats_step_composite": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::composite",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "    columns >= 2\n",
-          "replace": "    columns >= 1\n"
-        },
-        "w15_c10_stats_step_disclosed": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::disclosed",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "    admitted && in_scope\n",
-          "replace": "    admitted\n"
-        },
-        "w15_c10_stats_step_estimated": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::estimated",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "{ Some(live_rows) } else { Some(some) }",
-          "replace": "{ Some(some) } else { Some(some) }"
-        },
-        "w15_c10_stats_step_id_fanout": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::id_fanout",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "{ Some(1) }",
-          "replace": "{ Some(0) }"
-        },
-        "w15_c10_stats_step_left_after": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::left_after",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "Some(count - 1)",
-          "replace": "Some(count)"
-        },
-        "w15_c10_stats_step_mean_bytes": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::mean_bytes",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "Some(bytes / rows)",
-          "replace": "Some(bytes)"
-        },
-        "w15_c10_stats_step_selected": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::selected",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "    if even < 1 {\n        Some(1)\n",
-          "replace": "    if even < 1 {\n        Some(0)\n"
-        },
-        "w15_c10_stats_step_sketch_word": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::sketch_word",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "    (key / 0x1_0000_0000_0000_0000_0000_0000) as u32\n",
-          "replace": "    0\n"
-        },
-        "w15_c10_stats_step_spills": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::spills",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "    count == 0 && keys >= most\n}",
-          "replace": "    keys >= most\n}"
-        },
-        "w15_c10_stats_step_taken": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::taken",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "-> u64 {\n    if total < by { 0 }",
-          "replace": "-> u64 {\n    if total < by { total }"
-        },
-        "w15_c10_stats_step_tracked": {
-          "function": "rtdb_typed_memory::memory::stats::stats_step::tracked",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
-          "find": "    !valid_time && !expires\n",
-          "replace": "    !valid_time\n"
         },
         "w22_c02_writer_advance_stationary_control": {
           "function": "rtdb_typed_memory::durable::writer::writer_step::register_advance",
@@ -115009,118 +114864,6 @@
           "replace": "    discards\n",
           "defect": "Leaves erased contents in the base while no key was discarded."
         },
-        "w32_c03_relations_continuation": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::continuation",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "        Continuation::Stalled\n",
-          "replace": "        Continuation::Next\n",
-          "defect": "Asks for the same page again."
-        },
-        "w32_c03_relations_drives": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::drives",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "scans > 0 && scans - 1 == keys && (!prefix || keys == 0)",
-          "replace": "scans > 0 && scans - 1 == keys",
-          "defect": "Cuts the first input of a join."
-        },
-        "w32_c03_relations_folds_in_place": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::folds_in_place",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "    groups && !joins && !partner\n",
-          "replace": "    groups && !joins\n",
-          "defect": "Counts a joined row without its partner."
-        },
-        "w32_c03_relations_has_room": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::has_room",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "    keys < rows\n",
-          "replace": "    keys <= rows\n",
-          "defect": "Takes one value more than there are rows."
-        },
-        "w32_c03_relations_is_current": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::is_current",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "    observed == epoch\n",
-          "replace": "    observed >= epoch\n",
-          "defect": "Goes on after an erasure was admitted."
-        },
-        "w32_c03_relations_is_whole": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::is_whole",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "    keys == rows\n",
-          "replace": "    keys <= rows\n",
-          "defect": "Orders rows that have no value."
-        },
-        "w32_c03_relations_keys_carried": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::keys_carried",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "    left && right\n",
-          "replace": "    left\n",
-          "defect": "Joins an input that does not carry the key."
-        },
-        "w32_c03_relations_page_limit": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::page_limit",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "let limit = if left <= most { left } else { most };",
-          "replace": "let limit = most;",
-          "defect": "Asks for a whole page where fewer rows are left."
-        },
-        "w32_c03_relations_pairing": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::pairing",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "        _ => Pairing::Missing,\n",
-          "replace": "        _ => Pairing::Alone,\n",
-          "defect": "Gives a tuple without the partner that it needs."
-        },
-        "w32_c03_relations_prefix_stands": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::prefix_stands",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "    !prefix || !residual\n",
-          "replace": "    true\n",
-          "defect": "Cuts the input before a predicate drops rows of it."
-        },
-        "w32_c03_relations_row_bound": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::row_bound",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "        None => usize::MAX,\n",
-          "replace": "        None => 0,\n",
-          "defect": "Reads nothing where no prefix is asked for."
-        },
-        "w32_c03_relations_rows_left": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::rows_left",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "if taken <= left { Some(left - taken) }",
-          "replace": "if taken < left { Some(left - taken) }",
-          "defect": "Refuses the page that ends the read."
-        },
-        "w32_c03_relations_scan_budget": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::scan_budget",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "{ available as usize } else { usize::MAX }",
-          "replace": "{ 0 } else { usize::MAX }",
-          "defect": "Lets a page scan nothing."
-        },
-        "w32_c03_relations_takes_residual": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::takes_residual",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "    !held && truth\n",
-          "replace": "    truth\n",
-          "defect": "Replaces the predicate that a statement has."
-        },
-        "w32_c03_relations_view_stands": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::view_stands",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "    same_cut && same_epoch && same_places && same_family\n",
-          "replace": "    same_cut && same_places && same_family\n",
-          "defect": "Reads a view from before an erasure."
-        },
-        "w32_c03_relations_window_full": {
-          "function": "rtdb_typed_memory::memory::relations::relations_step::window_full",
-          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
-          "find": "    rows >= most\n",
-          "replace": "    rows > most\n",
-          "defect": "Lets a window grow one row past its limit."
-        },
         "w33_c02_witness_recorded_boundary": {
           "function": "rtdb_typed_memory::memory::memory_w33_step::recorded_boundary",
           "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
@@ -115262,48 +115005,6 @@
           "find": "return if birth == 0 { Some(0) } else { None };",
           "replace": "return Some(0);",
           "defect": "A database born above zero claims a genesis witness."
-        },
-        "w33_c05_finish_byte_factor": {
-          "function": "rtdb_typed_memory::memory::relations::finish::finish_step::byte_factor",
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "if lowercase { 13 }",
-          "replace": "if lowercase { 12 }"
-        },
-        "w33_c05_finish_int64_number": {
-          "function": "rtdb_typed_memory::memory::relations::finish::finish_step::int64_number",
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "number <= i64::MAX as u64",
-          "replace": "number < i64::MAX as u64"
-        },
-        "w33_c05_finish_int64_sum": {
-          "function": "rtdb_typed_memory::memory::relations::finish::finish_step::int64_sum",
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "sum >= i64::MIN as i128 && sum <= i64::MAX as i128",
-          "replace": "sum <= i64::MAX as i128"
-        },
-        "w33_c05_finish_next_rank": {
-          "function": "rtdb_typed_memory::memory::relations::finish::finish_step::next_rank",
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "if before < u64::MAX { before + 1 }",
-          "replace": "if before < u64::MAX { before }"
-        },
-        "w33_c05_finish_run_end": {
-          "function": "rtdb_typed_memory::memory::relations::finish::finish_step::run_end",
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "{ start + 1 + alike } else { rows },\n        None => rows,\n    }\n}\n\n/// The dense",
-          "replace": "{ start + alike } else { rows },\n        None => rows,\n    }\n}\n\n/// The dense"
-        },
-        "w33_c05_finish_slot_of": {
-          "function": "rtdb_typed_memory::memory::relations::finish::finish_step::slot_of",
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "if slot < keys { Slot::Key }",
-          "replace": "if slot <= keys { Slot::Key }"
-        },
-        "w33_c05_finish_typed": {
-          "function": "rtdb_typed_memory::memory::relations::finish::finish_step::typed",
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "Demand::Counted => if text { Typed::Exact }",
-          "replace": "Demand::Counted => if text { Typed::Text }"
         },
         "w33_c10_transitions_edit": {
           "function": "rtdb_typed_memory::memory::transitions::transitions_step::edit",
@@ -115514,69 +115215,6 @@
           "find": "    fresh && !replaced\n",
           "replace": "    !replaced\n",
           "defect": "Forgets that an earlier version was recorded before."
-        },
-        "w40-c06-stats-counts-rows": {
-          "function": "rtdb_typed_memory::memory::stats::stats_w40_step::counts_rows",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    eligible && !dropped\n",
-          "replace": "    eligible\n",
-          "defect": "Counts rows into statistics that an erase took."
-        },
-        "w40-c06-stats-is-uncounted": {
-          "function": "rtdb_typed_memory::memory::stats::stats_w40_step::is_uncounted",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    !known && keys == 0\n}\n\n/// Whether a sketch",
-          "replace": "    keys == 0\n}\n\n/// Whether a sketch",
-          "defect": "Tells a reader of a tracker that it has."
-        },
-        "w40-c06-stats-leads-on": {
-          "function": "rtdb_typed_memory::memory::stats::stats_w40_step::leads_on",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "        Some(next) => next || !sketched,\n",
-          "replace": "        Some(_) => true,\n",
-          "defect": "Turns a sketch back into counts by changed rows."
-        },
-        "w40-c06-stats-start": {
-          "function": "rtdb_typed_memory::memory::stats::stats_w40_step::start",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    } else if follows {\n        Start::Turned\n",
-          "replace": "    } else if follows {\n        Start::Counted\n",
-          "defect": "Has a reader count the rows of statistics that follow."
-        },
-        "w40-c06-stats-start-tag": {
-          "function": "rtdb_typed_memory::memory::stats::stats_w40_step::start_tag",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "        Start::Turned => 2,\n    }\n}\n\n/// The start",
-          "replace": "        Start::Turned => 1,\n    }\n}\n\n/// The start",
-          "defect": "Writes statistics that follow as counted ones."
-        },
-        "w40-c06-stats-stays": {
-          "function": "rtdb_typed_memory::memory::stats::stats_w40_step::stays",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    follows && uncounted.0 == 0 && uncounted.1 == 0 && sketches.0 == 0 && sketches.1 == 0\n",
-          "replace": "    follows && uncounted.0 == 0 && uncounted.1 == 0 && sketches.0 == 0\n",
-          "defect": "Leaves the changed sketch of a composite key untold."
-        },
-        "w40-c06-stats-tagged-start": {
-          "function": "rtdb_typed_memory::memory::stats::stats_w40_step::tagged_start",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    } else if tag == 2 && prior {\n",
-          "replace": "    } else if tag == 2 {\n",
-          "defect": "Starts from statistics that the reader does not have."
-        },
-        "w40-c06-stats-tells-sketch": {
-          "function": "rtdb_typed_memory::memory::stats::stats_w40_step::tells_sketch",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    edits > 0 || was_stale != stale\n",
-          "replace": "    edits > 0\n",
-          "defect": "Does not tell that a deletion made a sketch stale."
-        },
-        "w40-c06-stats-tells-trackers": {
-          "function": "rtdb_typed_memory::memory::stats::stats_w40_step::tells_trackers",
-          "file": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-          "find": "    tag != 0\n",
-          "replace": "    true\n",
-          "defect": "Reads trackers of statistics that an erase took."
         },
         "w41-c09-materialized-is-delete-kept": {
           "function": "rtdb_typed_memory::memory::snapshot::materialized::materialized_w41_step::is_delete_kept",
@@ -115822,12 +115460,6 @@
           "file": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
           "find": "    generation && visibility && shape",
           "replace": "    visibility && shape"
-        },
-        "w50-a14-state-stats-action": {
-          "function": "rtdb_typed_memory::memory::state::state_w50_step::stats_action",
-          "file": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
-          "find": "if !eligible { return StatsAction::Clear; }",
-          "replace": "if !eligible { return StatsAction::Keep; }"
         },
         "w7_assigned_stamp_overrides_witness": {
           "function": "rtdb_typed_memory::memory::submissions_step::submission_lower",

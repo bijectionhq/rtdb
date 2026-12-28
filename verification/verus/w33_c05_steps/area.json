@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for relational windows, fork ends, recovery reads, feed erases, box relations and witness changes.",
+  "summary": "Pure decisions for fork ends, recovery reads, feed erases, box relations and witness changes.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/memory/relations/finish.rs",
     "rust/crates/domain/src/lapse.rs",
     "rust/crates/writer/src/recovery.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
@@ -16,13 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::finish_step::typed": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-    "proof::finish_step::byte_factor": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-    "proof::finish_step::int64_sum": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-    "proof::finish_step::int64_number": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-    "proof::finish_step::slot_of": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-    "proof::finish_step::run_end": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-    "proof::finish_step::next_rank": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
     "proof::recovery_w33_step::unheld": "rust/crates/writer/src/recovery/recovery_w33_step.rs",
     "proof::adapter_changes_w33_step::floor_is_known": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
     "proof::adapter_changes_w33_step::reads_erased_row": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
@@ -36,9 +28,6 @@
     "proof::witness_w33_step::redefined": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
     "proof::witness_w33_step::changed_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
     "proof::witness_w33_step::clock_rows": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
-    "proof::laws::a_walk_over_runs_ends": "verification/verus/w33_c05_steps/laws.rs",
-    "proof::laws::a_run_ends_early_only_at_another_value": "verification/verus/w33_c05_steps/laws.rs",
-    "proof::laws::an_unknown_type_meets_only_an_open_demand": "verification/verus/w33_c05_steps/laws.rs",
     "proof::laws::an_owner_of_all_holds_each_row": "verification/verus/w33_c05_steps/laws.rs",
     "proof::adapter_changes_w33_step::surviving_floor": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
     "proof::adapter_changes_w33_step::hidden_write": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
@@ -110,125 +99,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
           "function": "redefined",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c05_finish_typed": {
-      "defect": "Text length counts as text.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "Demand::Counted => if text { Typed::Exact }",
-          "replace": "Demand::Counted => if text { Typed::Text }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "function": "typed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c05_finish_byte_factor": {
-      "defect": "A lowercased scalar holds no room for its input.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "if lowercase { 13 }",
-          "replace": "if lowercase { 12 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "function": "byte_factor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c05_finish_int64_sum": {
-      "defect": "A sum below the Int64 range wraps.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "sum >= i64::MIN as i128 && sum <= i64::MAX as i128",
-          "replace": "sum <= i64::MAX as i128"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "function": "int64_sum",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c05_finish_int64_number": {
-      "defect": "The greatest Int64 is refused as a row number.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "number <= i64::MAX as u64",
-          "replace": "number < i64::MAX as u64"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "function": "int64_number",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c05_finish_slot_of": {
-      "defect": "The first measure counts as a key.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "if slot < keys { Slot::Key }",
-          "replace": "if slot <= keys { Slot::Key }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "function": "slot_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c05_finish_run_end": {
-      "defect": "A run leaves out its first row.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "{ start + 1 + alike } else { rows },\n        None => rows,\n    }\n}\n\n/// The dense",
-          "replace": "{ start + alike } else { rows },\n        None => rows,\n    }\n}\n\n/// The dense"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "function": "run_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c05_finish_next_rank": {
-      "defect": "Peers take the rank of the peers before them.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "find": "if before < u64::MAX { before + 1 }",
-          "replace": "if before < u64::MAX { before }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-          "function": "next_rank",
           "category": "postcondition not satisfied"
         }
       ]
