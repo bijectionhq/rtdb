@@ -183,39 +183,6 @@ impl UndoneSpan {
         }
         Some(keep)
     }
-
-    /// Search oldest-first storage backwards. No ordering or nesting
-    /// premise is needed to choose the last covering entry.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires projects(records@, project, history@),
-        ensures
-            out is None <==> clear(history@, position, 0),
-            out is Some <==> (exists|i: int| #[trigger] wins(history@, position, i)),
-            forall|i: int| #[trigger] wins(history@, position, i) ==> out == Some(&records@[i]),
-    ))]
-    pub fn newest<'a, E: 'a, Project: Fn(&'a E) -> Self>(
-        records: &'a [E], position: u64, project: Project,
-        #[cfg(verus_keep_ghost)] history: Ghost<Seq<UndoneSpan>>,
-    ) -> Option<&'a E> {
-        let mut i = records.len();
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                i <= records@.len(),
-                projects(records@, project, history@),
-                clear(history@, position, i as int),
-            decreases i,
-        ))]
-        while i > 0 {
-            i -= 1;
-            let record = &records[i];
-            if project(record).contains(position) {
-                #[cfg(verus_keep_ghost)]
-                proof! { assert(wins(history@, position, i as int)); }
-                return Some(record);
-            }
-        }
-        None
-    }
 }
 
 impl RestoreMark {
@@ -364,21 +331,6 @@ mod tests {
         assert_eq!(keep(7), Some(2));
         assert_eq!(keep(9), Some(2));
         assert_eq!(keep(10), Some(3));
-    }
-
-    #[test]
-    fn nested_and_adjacent_markers_preserve_both_endpoints() {
-        let spans = [
-            UndoneSpan { cap: 2, marker: 4 },
-            UndoneSpan { cap: 1, marker: 5 },
-            UndoneSpan { cap: 5, marker: 6 },
-        ];
-        let newest = |position| UndoneSpan::newest(&spans, position, |span| *span);
-        assert_eq!(newest(1), None);
-        assert_eq!(newest(3), Some(&spans[1]));
-        assert_eq!(newest(4), Some(&spans[1]));
-        assert_eq!(newest(5), None);
-        assert_eq!(newest(6), None);
     }
 
     #[test]

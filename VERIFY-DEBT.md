@@ -13396,3 +13396,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The tests reported in `489ef7fef9b` ran without `eval`, which leaves out most of the crate.
 - `rtdb-geometry` (2026-12-28): 313 of 315 library tests pass.
   Two tests added by `8d6c5e65ade` go over `geometry_work_steps`: `extent::tests::a_held_band_counts_by_its_arcs_once_it_is_not_alone` and `extent::tests::extent_covers_rings_along_a_parallel_that_bow_outward`.
+- refactor(history): drop the restore search that only a proof called (2026-12-28, by reading).
+  `UndoneSpan::newest` had no caller that ships, so nothing gave its ghost argument and the census kept it open. It is deleted with its unit test and the control `drop_latest`.
+  `restore_spans::install` now asks the shipped `lookup::newest` whether a restore covers the cap, with the whole history as its compact part. The contracts and the controls of that search are unchanged.
+  Nothing was compiled, tested or proved.
+  - [ ] Run the Verus area `restore_spans` with its controls, and the dependency area `receipt_lifetime`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/history --verify`. The edit outdated the record of the crate, so until then the census counts its functions that no area covers as open.
+  - [ ] Run `cargo test --locked -p rtdb-history --lib basis`.

@@ -56,7 +56,6 @@
     "proof::interval::UndoneSpan::reaches": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::advance": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::retained_prefix": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::UndoneSpan::newest": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreMark::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreMark::cap_time_micros": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreMark::link": "rust/crates/history/src/basis/interval.rs",
@@ -578,23 +577,6 @@
         {
           "file": "rust/crates/history/src/basis/interval.rs",
           "function": "advance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "drop_latest": {
-      "defect": "The newest covering restore reports a vacancy.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/basis/interval.rs",
-          "find": "return Some(record);",
-          "replace": "return None;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/basis/interval.rs",
-          "function": "newest",
           "category": "postcondition not satisfied"
         }
       ]

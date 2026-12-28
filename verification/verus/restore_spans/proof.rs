@@ -230,12 +230,19 @@ fn install(
 {
     let ghost rows = chain::links(before@);
     let ghost positions = spans(before@);
-    let project = |e: &chain::Named| -> (span: UndoneSpan)
-        ensures span == (UndoneSpan { cap: e.1.cap.0, marker: e.1.marker.0 }),
+    let id = |e: &chain::Named| -> (out: chain::Named)
+        ensures out == *e,
     {
-        e.1.span()
+        *e
     };
-    let covering = UndoneSpan::newest(before, pair.1.cap.0, project, Ghost(positions));
+    let whole: Vec<chain::Named> = Vec::new();
+    let covering = newest(before, whole.as_slice(), id, id, Asked::Undone(pair.1.cap.0));
+    proof {
+        assert(chain::projects(before@, id, before@));
+        assert(chain::projects(whole@, id, whole@));
+        assert(before@ + whole@ =~= before@);
+        assert(covering is None <==> clear(positions, pair.1.cap.0, 0));
+    }
     let prior = match before.last() {
         Some(e) => Some(e.1),
         None => None,
@@ -254,11 +261,6 @@ fn install(
         }
     }
     assert(online == chain::accepts(rows, pair.0, pair.1));
-    let id = |e: &chain::Named| -> (out: chain::Named)
-        ensures out == *e,
-    {
-        *e
-    };
     let reopened = chain::valid(compact, full, id, id);
     proof {
         assert(chain::projects(compact@, id, compact@));

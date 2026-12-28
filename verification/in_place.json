@@ -68774,7 +68774,6 @@
         "rtdb_history::basis::interval::RestoreMark::span": "rust/crates/history/src/basis/interval.rs",
         "rtdb_history::basis::interval::UndoneSpan::advance": "rust/crates/history/src/basis/interval.rs",
         "rtdb_history::basis::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
-        "rtdb_history::basis::interval::UndoneSpan::newest": "rust/crates/history/src/basis/interval.rs",
         "rtdb_history::basis::interval::UndoneSpan::reaches": "rust/crates/history/src/basis/interval.rs",
         "rtdb_history::basis::interval::UndoneSpan::retained_prefix": "rust/crates/history/src/basis/interval.rs",
         "rtdb_history::basis::interval::UndoneSpan::valid": "rust/crates/history/src/basis/interval.rs",
