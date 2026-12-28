@@ -1436,7 +1436,7 @@ The table says what is registered. A run record says what passed.
 | [`page_routes`](../verus/page_routes/area.json) | 4 | 6 | `rust/crates/fold-persisted/src/persisted/page_routes.rs` |
 | [`page_skip`](../verus/page_skip/area.json) | 12 | 12 | `rust/crates/query-scan/src/page_skip.rs` |
 | [`page_slots`](../verus/page_slots/area.json) | 8 | 11 | `rust/crates/file-rewrite/src/page_values/slot_step.rs` |
-| [`page_step`](../verus/page_step/area.json) | 4 | 4 | `rust/crates/tx/src/transact/adapter_resolve/page_step.rs` |
+| [`page_step`](../verus/page_step/area.json) | 5 | 5 | `rust/crates/tx/src/transact/adapter_resolve/page_step.rs` |
 | [`page_steps`](../verus/page_steps/area.json) | 7 | 12 | `rust/crates/typed-model/src/ordered_merge/step_parts.rs` |
 | [`page_summary`](../verus/page_summary/area.json) | 3 | 7 | `rust/crates/format/src/trie/summary_step.rs` |
 | [`page_times`](../verus/page_times/area.json) | 6 | 8 | `rust/crates/format/src/page_times.rs` |

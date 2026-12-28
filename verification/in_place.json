@@ -102647,6 +102647,13 @@
           "replace": "if !self.bind(at, &d) { return Backfill::Done; }",
           "defect": "Reports completion at a conflicting resident digest."
         },
+        "page_admits_unmatched_write": {
+          "function": "rtdb_tx::transact::adapter_resolve::page_step::names_in_order",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n",
+          "defect": "Accepts a write after the last eligible page row has been exhausted."
+        },
         "replay_chain_fold_accepts_unaligned_bytes": {
           "function": "rtdb_tx::replay::chain::fold",
           "file": "rust/crates/tx/src/replay/chain.rs",

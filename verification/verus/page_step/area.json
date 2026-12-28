@@ -10,7 +10,8 @@
     "proof::page_step::names_in_order": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
     "proof::page_step::sweeps": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
     "proof::laws::a_deleted_row_ends_every_posting": "verification/verus/page_step/laws.rs",
-    "proof::laws::a_bare_delete_is_refused": "verification/verus/page_step/laws.rs"
+    "proof::laws::a_bare_delete_is_refused": "verification/verus/page_step/laws.rs",
+    "proof::laws::single_delete": "verification/verus/page_step/laws.rs"
   },
   "controls": {
     "a_row_is_named_twice": {
@@ -77,6 +78,23 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
           "function": "sweeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "single_delete_without_nomination": {
+      "defect": "Allow a delete without a matching page row.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_step/laws.rs",
+          "find": "let admitted = names_in_order(1, 1, names);",
+          "replace": "let admitted = names_in_order(1, 1, names) || !nominated;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_step/laws.rs",
+          "function": "single_delete",
           "category": "postcondition not satisfied"
         }
       ]

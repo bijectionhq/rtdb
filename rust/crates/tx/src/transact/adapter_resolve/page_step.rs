@@ -14,6 +14,12 @@ verus! {
 
 pub type Names = spec_fn(int, int) -> bool;
 
+/// Only pairs in the supplied page and write list can be inspected.
+pub open spec fn answers<F: Fn(usize, usize) -> bool>(names: F, rows: usize, writes: usize, says: Names) -> bool {
+    forall|row: usize, write: usize, said: bool| row < rows && write < writes
+        && #[trigger] names.ensures((row, write), said) ==> said == says(row as int, write as int)
+}
+
 /// `at` gives each write the row that it names, in the order of the page and never the same row twice.
 pub open spec fn placed(at: Seq<int>, rows: int, writes: int, says: spec_fn(int, int) -> bool) -> bool {
     &&& at.len() == writes
@@ -84,11 +90,11 @@ pub(super) fn sweeps(deleted: bool, ended: Option<usize>, nominated: bool, held:
 /// whether the write at the second index names the row at the first. The walk takes the first row that fits, so it refuses
 /// only where no placing exists.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(says): Ghost<Names>
     requires
         forall|row: usize, write: usize| row < rows && write < writes ==> #[trigger] names.requires((row, write)),
-        forall|row: usize, write: usize, said: bool| #[trigger] names.ensures((row, write), said) ==> said == says(row as int, write as int),
-    ensures out == (exists|at: Seq<int>| #[trigger] placed(at, rows as int, writes as int, says)),
+        exists|says: Names| #[trigger] answers(names, rows, writes, says),
+    ensures forall|says: Names| #[trigger] answers(names, rows, writes, says) ==>
+        out == (exists|at: Seq<int>| #[trigger] placed(at, rows as int, writes as int, says)),
 ))]
 pub(super) fn names_in_order<F: Fn(usize, usize) -> bool>(rows: usize, writes: usize, names: F) -> bool {
     let mut next: usize = 0;
@@ -100,10 +106,10 @@ pub(super) fn names_in_order<F: Fn(usize, usize) -> bool>(rows: usize, writes: u
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             forall|row: usize, write: usize| row < rows && write < writes ==> #[trigger] names.requires((row, write)),
-            forall|row: usize, write: usize, said: bool| #[trigger] names.ensures((row, write), said) ==> said == says(row as int, write as int),
             next <= rows, write <= writes, next == past(at),
-            placed(at, rows as int, write as int, says),
-            forall|other: Seq<int>| #[trigger] placed(other, rows as int, write as int, says) ==> next <= past(other),
+            forall|says: Names| #[trigger] answers(names, rows, writes, says) ==>
+                placed(at, rows as int, write as int, says)
+                && (forall|other: Seq<int>| #[trigger] placed(other, rows as int, write as int, says) ==> next <= past(other)),
         decreases writes - write,
     ))]
     while write < writes {
@@ -115,22 +121,33 @@ pub(super) fn names_in_order<F: Fn(usize, usize) -> bool>(rows: usize, writes: u
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 forall|row: usize, write: usize| row < rows && write < writes ==> #[trigger] names.requires((row, write)),
-                forall|row: usize, write: usize, said: bool| #[trigger] names.ensures((row, write), said) ==> said == says(row as int, write as int),
                 from <= next <= rows, write < writes,
-                found ==> next < rows && says(next as int, write as int),
-                forall|row: int| from <= row < next ==> !#[trigger] says(row, write as int),
+                found ==> next < rows,
+                forall|says: Names| #[trigger] answers(names, rows, writes, says) ==>
+                    (found ==> says(next as int, write as int))
+                    && (forall|row: int| from <= row < next ==> !#[trigger] says(row, write as int)),
             decreases rows - next, if found { 0int } else { 1int },
         ))]
         while next < rows && !found {
-            if names(next, write) { found = true; } else { next += 1; }
+            let said = names(next, write);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(names.ensures((next, write), said));
+                assert forall|says: Names| #[trigger] answers(names, rows, writes, says) implies
+                    said == says(next as int, write as int) by {}
+            }
+            if said { found = true; } else { next += 1; }
         }
         if !found {
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert forall|other: Seq<int>| !#[trigger] placed(other, rows as int, writes as int, says) by {
-                    if placed(other, rows as int, writes as int, says) {
-                        shorter(other, rows as int, writes as int, says, write + 1);
-                        no_earlier(other.take(write + 1), rows as int, write as int, says, from, next as int);
+                assert forall|says: Names| #[trigger] answers(names, rows, writes, says) implies
+                    !(exists|other: Seq<int>| #[trigger] placed(other, rows as int, writes as int, says)) by {
+                    assert forall|other: Seq<int>| !#[trigger] placed(other, rows as int, writes as int, says) by {
+                        if placed(other, rows as int, writes as int, says) {
+                            shorter(other, rows as int, writes as int, says, write + 1);
+                            no_earlier(other.take(write + 1), rows as int, write as int, says, from, next as int);
+                        }
                     }
                 }
             }
@@ -139,21 +156,26 @@ pub(super) fn names_in_order<F: Fn(usize, usize) -> bool>(rows: usize, writes: u
         #[cfg(verus_keep_ghost)]
         proof! {
             let longer = at.push(next as int);
-            assert forall|i: int| 0 <= i < longer.len() implies 0 <= #[trigger] longer[i] < rows && says(longer[i], i) by {
-                if i < at.len() { assert(longer[i] == at[i]); }
-            }
-            assert forall|i: int, j: int| 0 <= i < j < longer.len() implies #[trigger] longer[i] < #[trigger] longer[j] by {
-                assert(longer[i] == at[i]);
-                if j < at.len() {
-                    assert(longer[j] == at[j]);
-                } else if i < at.len() - 1 {
-                    assert(at[i] < at[at.len() - 1]);
+            assert forall|says: Names| #[trigger] answers(names, rows, writes, says) implies
+                placed(longer, rows as int, write + 1, says)
+                && (forall|other: Seq<int>| #[trigger] placed(other, rows as int, write + 1, says)
+                    ==> next + 1 <= past(other)) by {
+                assert forall|i: int| 0 <= i < longer.len() implies 0 <= #[trigger] longer[i] < rows && says(longer[i], i) by {
+                    if i < at.len() { assert(longer[i] == at[i]); }
                 }
-            }
-            assert forall|other: Seq<int>| #[trigger] placed(other, rows as int, write + 1, says)
-                implies next + 1 <= past(other) by {
-                no_earlier(other, rows as int, write as int, says, from, next as int);
-                assert(other.last() == other[write as int]);
+                assert forall|i: int, j: int| 0 <= i < j < longer.len() implies #[trigger] longer[i] < #[trigger] longer[j] by {
+                    assert(longer[i] == at[i]);
+                    if j < at.len() {
+                        assert(longer[j] == at[j]);
+                    } else if i < at.len() - 1 {
+                        assert(at[i] < at[at.len() - 1]);
+                    }
+                }
+                assert forall|other: Seq<int>| #[trigger] placed(other, rows as int, write + 1, says)
+                    implies next + 1 <= past(other) by {
+                    no_earlier(other, rows as int, write as int, says, from, next as int);
+                    assert(other.last() == other[write as int]);
+                }
             }
             at = longer;
         }
@@ -161,7 +183,12 @@ pub(super) fn names_in_order<F: Fn(usize, usize) -> bool>(rows: usize, writes: u
         write += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(placed(at, rows as int, writes as int, says)); }
+    proof! {
+        assert forall|says: Names| #[trigger] answers(names, rows, writes, says) implies
+            (exists|all: Seq<int>| #[trigger] placed(all, rows as int, writes as int, says)) by {
+            assert(placed(at, rows as int, writes as int, says));
+        }
+    }
     true
 }
 
@@ -171,6 +198,8 @@ mod tests {
 
     #[test]
     fn a_page_admits_its_rows_in_order_and_once() {
+        assert!(names_in_order(0, 0, |_, _| panic!("empty page")));
+        assert!(!names_in_order(0, 1, |_, _| panic!("empty page")));
         let page = [3, 5, 5, 8];
         let admits = |writes: &[i32]| names_in_order(page.len(), writes.len(), |row, write| page[row] == writes[write]);
         for writes in [&[][..], &[3], &[5, 8], &[5, 5], &[3, 5, 5, 8]] { assert!(admits(writes), "{writes:?}"); }
