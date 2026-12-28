@@ -1,0 +1,365 @@
+{
+  "summary": "What the authority of a statement lets its caller learn and write. A query leaves out a table that its caller may not read, a decision over it is refused before any row is read, and a decision without the read right clears only support that its own writes replace.",
+  "caller_sources": [
+    "rust/crates/domain/src/scope.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "authority",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::authority::RowAccess::is_allowed": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::ScopeFilter::for_decision": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::ScopeFilter::access": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::StatementScope::scope": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::StatementScope::row_access": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::StatementScope::filters_table": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::StatementScope::restricts_table": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::StatementScope::admit_table": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::StatementScope::admits_winner": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::DecisionScope::unrestricted": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::DecisionScope::read_scope": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::DecisionScope::row_writes": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::DecisionScope::with_row_writes": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::DecisionScope::row_answers": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::DecisionScope::with_row_answers": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::DecisionScope::may_write": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::DecisionScope::require_read": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::DecisionScope::clear": "rust/crates/domain/src/scope/authority.rs",
+    "proof::authority::DecisionScope::is_unrestricted": "rust/crates/domain/src/scope/authority.rs",
+    "proof::laws::a_decision_sees_what_its_query_sees": "verification/verus/read_authority/laws.rs",
+    "proof::laws::a_refused_right_is_not_regained": "verification/verus/read_authority/laws.rs"
+  },
+  "controls": {
+    "a_hidden_table_is_allowed": {
+      "defect": "Allows the rows of a hidden table.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "Self::Hidden => false,",
+          "replace": "Self::Hidden => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "is_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_starts_without_its_writes": {
+      "defect": "Refuses a decision the writes that nothing took from it.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "row_writes: RowWrites::Given }",
+          "replace": "row_writes: RowWrites::Refused }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "for_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_denied_caller_reads_every_row": {
+      "defect": "Shows every row to a caller without the read right.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "Self::Denied => RowAccess::Hidden,",
+          "replace": "Self::Denied => RowAccess::All,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_forgets_its_reader": {
+      "defect": "Sees the rows of a decision under the whole database, whoever asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "Self::Decision(decision) => decision.read_scope(),",
+          "replace": "Self::Decision(_) => &ScopeFilter::Database,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_statement_reads_every_row": {
+      "defect": "Shows every row to every statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "{ self.scope().access() }",
+          "replace": "{ RowAccess::All }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "row_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_filters_a_hidden_row": {
+      "defect": "Leaves hidden rows out of a decision, which then decides over fewer rows than there are.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "Self::Decision(_) => false,",
+          "replace": "Self::Decision(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "filters_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restricted_table_reads_as_open": {
+      "defect": "Takes the hidden table for the open one.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "{ !self.row_access().is_allowed() }",
+          "replace": "{ self.row_access().is_allowed() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "restricts_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_reads_a_hidden_table": {
+      "defect": "Lets a decision rest on a table that its caller may not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "Self::Decision(decision) => decision.require_read(),",
+          "replace": "Self::Decision(_) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "admit_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_query_shows_a_hidden_winner": {
+      "defect": "Shows a query the winning version of a hidden row.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "Ok(()) => Ok(self.row_access().is_allowed()),",
+          "replace": "Ok(()) => Ok(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "admits_winner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unrestricted_decision_reads_nothing": {
+      "defect": "Builds an unrestricted decision that may not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "{ ScopeFilter::Database.for_decision() }",
+          "replace": "{ ScopeFilter::Denied.for_decision() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "unrestricted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_names_another_reader": {
+      "defect": "Says that every decision reads the whole database.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "{ &self.rows }",
+          "replace": "{ &ScopeFilter::Database }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "read_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_write_reads_as_given": {
+      "defect": "Says that every decision may write.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "-> RowWrites { self.row_writes }",
+          "replace": "-> RowWrites { RowWrites::Given }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "row_writes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_right_is_not_taken_over": {
+      "defect": "Keeps the write right that the decision had, whatever was admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "row_writes: admitted }",
+          "replace": "row_writes: self.row_writes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "with_row_writes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_denied_decision_answers_its_caller": {
+      "defect": "Tells a caller about rows that it may not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "ScopeFilter::Denied => RowAnswers::Refused,",
+          "replace": "ScopeFilter::Denied => RowAnswers::Given,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "row_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_answer_keeps_the_reader": {
+      "defect": "Leaves the whole database readable after the answers were refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "RowAnswers::Refused => ScopeFilter::Denied,",
+          "replace": "RowAnswers::Refused => ScopeFilter::Database,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "with_row_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_without_the_write_right_writes": {
+      "defect": "Lets a decision write that may only erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "RowWrites::Refused => false,",
+          "replace": "RowWrites::Refused => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "may_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_reads_without_the_right": {
+      "defect": "Admits a read to a decision whose caller has no read right.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "if self.rows.access().is_allowed() { Ok(()) } else { Err(ProtectedRowUnreadable) }",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "require_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "written_support_clears_without_the_write_right": {
+      "defect": "Clears support that the decision may not write itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "if self.may_write() { Ok(()) } else { self.require_read() }",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "clear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_that_may_not_write_is_unrestricted": {
+      "defect": "Calls a decision unrestricted that may only erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "{ self.rows.access().is_allowed() && self.may_write() }",
+          "replace": "{ self.rows.access().is_allowed() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "function": "is_unrestricted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

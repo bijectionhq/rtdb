@@ -9,36 +9,9 @@ use rtdb_storage_encoding::value::Value;
 /// The opaque scope that a row carries. The caller chose its bytes, and RTDB compares them and nothing else.
 pub type ScopeTag = Vec<u8>;
 
-/// Database read authority after admission. Table grants are checked before binding a request.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ScopeFilter {
-    #[default]
-    Denied,
-    Database,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DecisionScope {
-    rows: ScopeFilter,
-    row_writes: RowWrites,
-}
-
-/// Whether the answer of a decision may tell its caller about stored rows, which the Read right grants on every table.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RowAnswers {
-    Refused,
-    Given,
-}
-
-/// Whether the decision may do more than erase, which the Write right grants.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RowWrites {
-    Refused,
-    Given,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ProtectedRowUnreadable;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod authority;
+pub use authority::{DecisionScope, DecisionSupport, ProtectedRowUnreadable, RowAccess, RowAnswers, RowWrites, ScopeFilter, StatementScope};
 
 impl From<ProtectedRowUnreadable> for Anomaly {
     fn from(_: ProtectedRowUnreadable) -> Self {
@@ -49,45 +22,11 @@ impl From<ProtectedRowUnreadable> for Anomaly {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DecisionSupport {
-    Written,
-    Open,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowAccess {
-    All,
-    Hidden,
-}
-
-impl RowAccess {
-    pub fn is_allowed(self) -> bool { self == Self::All }
-}
-
 impl ScopeFilter {
-    pub fn for_decision(self) -> DecisionScope {
-        DecisionScope { rows: self, row_writes: RowWrites::Given }
-    }
-
     pub fn read_fingerprint(&self) -> [u8; 32] {
         use sha2::{Digest, Sha256};
         Sha256::new_with_prefix(b"rtdb.read/authority/v2").chain_update([u8::from(self.access().is_allowed())]).finalize().into()
     }
-
-    pub fn access(&self) -> RowAccess {
-        match self {
-            Self::Database => RowAccess::All,
-            Self::Denied => RowAccess::Hidden,
-        }
-    }
-}
-
-/// The scope of a statement that may use either kind of read.
-#[derive(Clone, Debug)]
-pub enum StatementScope {
-    Query(ScopeFilter),
-    Decision(DecisionScope),
 }
 
 impl From<ScopeFilter> for StatementScope {
@@ -96,75 +35,6 @@ impl From<ScopeFilter> for StatementScope {
 
 impl From<DecisionScope> for StatementScope {
     fn from(scope: DecisionScope) -> Self { Self::Decision(scope) }
-}
-
-impl StatementScope {
-    /// The scope that a row of this statement is seen under.
-    fn scope(&self) -> &ScopeFilter {
-        match self {
-            Self::Query(scope) => scope,
-            Self::Decision(decision) => &decision.rows,
-        }
-    }
-
-    pub fn row_access(&self) -> RowAccess { self.scope().access() }
-
-    pub fn filters_table(&self) -> bool { matches!(self, Self::Query(ScopeFilter::Denied)) }
-
-    pub fn restricts_table(&self) -> bool { self.row_access() == RowAccess::Hidden }
-
-    pub fn admit_table(&self) -> Result<(), ProtectedRowUnreadable> {
-        match self {
-            Self::Query(_) => Ok(()),
-            Self::Decision(decision) => decision.require_read(),
-        }
-    }
-
-    pub fn admits_winner(&self) -> Result<bool, ProtectedRowUnreadable> {
-        self.admit_table()?;
-        Ok(self.row_access().is_allowed())
-    }
-}
-
-impl DecisionScope {
-    pub fn unrestricted() -> Self { ScopeFilter::Database.for_decision() }
-
-    pub fn read_scope(&self) -> &ScopeFilter { &self.rows }
-
-    pub fn row_writes(&self) -> RowWrites { self.row_writes }
-
-    pub fn with_row_writes(mut self, admitted: RowWrites) -> Self {
-        self.row_writes = admitted;
-        self
-    }
-
-    pub fn row_answers(&self) -> RowAnswers {
-        match self.rows {
-            ScopeFilter::Database => RowAnswers::Given,
-            ScopeFilter::Denied => RowAnswers::Refused,
-        }
-    }
-
-    pub fn with_row_answers(mut self, admitted: RowAnswers) -> Self {
-        self.rows = match admitted {
-            RowAnswers::Given => ScopeFilter::Database,
-            RowAnswers::Refused => ScopeFilter::Denied,
-        };
-        self
-    }
-
-    pub fn may_write(&self) -> bool { self.row_writes == RowWrites::Given }
-
-    pub fn require_read(&self) -> Result<(), ProtectedRowUnreadable> {
-        self.rows.access().is_allowed().then_some(()).ok_or(ProtectedRowUnreadable)
-    }
-
-    pub fn clear(&self, support: DecisionSupport) -> Result<(), ProtectedRowUnreadable> {
-        if support == DecisionSupport::Written && self.may_write() { return Ok(()); }
-        self.require_read()
-    }
-
-    pub fn is_unrestricted(&self) -> bool { self.rows == ScopeFilter::Database && self.may_write() }
 }
 
 #[cfg(test)]

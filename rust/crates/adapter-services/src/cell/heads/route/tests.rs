@@ -72,6 +72,8 @@ async fn confirm_scopes_refuses_every_scope_of_a_cell_whose_region_no_longer_ans
         }
 
         fn region(&self) -> Option<RegionAnswer> { Some(*self.0.lock().unwrap()) }
+
+        fn coverage(&self, _: uuid::Uuid) -> Option<rtdb_domain::write_fence::RegionCoverage> { None }
     }
 
     let fixture = Fixture::new();

@@ -10309,33 +10309,11 @@ rust/crates/domain/src/retry_key.rs	validate_key	shell	hands the bytes to decode
 rust/crates/domain/src/revision.rs	contains	shell	operator-names checks exact BTreeSet membership with the caller's full input
 rust/crates/domain/src/revision.rs	new	shell	operator-names checks deduplication and the bounded prefix of is_full_commit results passed to revision_set_admits
 rust/crates/domain/src/revision.rs	try_from	shell	operator-names checks conversion only translates failed set admission to the decoding error
-rust/crates/domain/src/scope.rs	admit_table	shell	clear decides for a decision; a query needs no clearance
-rust/crates/domain/src/scope.rs	admits	shell	reach::admits and named decide; looks the label up
-rust/crates/domain/src/scope.rs	admits_cell	shell	admits decides; reads the label of the cell
-rust/crates/domain/src/scope.rs	admits_winner	shell	admits decides for a query and require for a decision
-rust/crates/domain/src/scope.rs	admits_write_label	shell	certified: admits_write decides; looks the label up
-rust/crates/domain/src/scope.rs	binary_label	shell	reads the bytes of a binary value
-rust/crates/domain/src/scope.rs	clear	shell	certified: supported decides; asks admits about each label
-rust/crates/domain/src/scope.rs	digest_as	shell	hashes a tag and the labels
-rust/crates/domain/src/scope.rs	filters_table	shell	certified: hides decides; a decision filters nothing
-rust/crates/domain/src/scope.rs	for_decision	shell	maps each reader to the labels that it writes
-rust/crates/domain/src/scope.rs	for_table	shell	reach decides; borrows the labels
-rust/crates/domain/src/scope.rs	from	shell	builds the refusal of a protected row
-rust/crates/domain/src/scope.rs	is_unrestricted	shell	reads whether the scope is everything
-rust/crates/domain/src/scope.rs	label	shell	reads the label of its own column
-rust/crates/domain/src/scope.rs	label_in	shell	certified: named decides; reads the cell
-rust/crates/domain/src/scope.rs	main_read_database_id	shell	certified: first_half gives the identity; hashes the labels
-rust/crates/domain/src/scope.rs	narrow_to_read_labels	shell	named and narrowed decide; words each refusal
-rust/crates/domain/src/scope.rs	needs_label	shell	certified: wants_label decides
-rust/crates/domain/src/scope.rs	read_fingerprint	shell	certified: reader_tag and kept_slot decide; keeps the digest
-rust/crates/domain/src/scope.rs	read_labels	shell	reads the labels of a scope that has them
-rust/crates/domain/src/scope.rs	reader	shell	maps each scope to its kind of reader
-rust/crates/domain/src/scope.rs	require	shell	admits decides; words the refusal
-rust/crates/domain/src/scope.rs	restricts_table	shell	certified: restricts decides
-rust/crates/domain/src/scope.rs	row_access	shell	asks for_table of its scope
-rust/crates/domain/src/scope.rs	scope	shell	reads the scope of either kind of read
-rust/crates/domain/src/scope.rs	unrestricted	shell	builds the visibility of an unrestricted decision
-rust/crates/domain/src/scope.rs	writes_every_label	shell	reads whether every label may be written
+rust/crates/domain/src/scope.rs	binary_label	shell	reads the bytes of a binary cell; a cell of another kind has no label
+rust/crates/domain/src/scope.rs	from	shell	words the refusal of a protected row; the other two wrap the scope that they are given
+rust/crates/domain/src/scope.rs	label	shell	reads the label of its own column; label_in reads the cell
+rust/crates/domain/src/scope.rs	label_in	shell	binary_label reads the cell; an empty label is none
+rust/crates/domain/src/scope.rs	read_fingerprint	shell	ScopeFilter::access decides; hashes its answer under a fixed tag
 rust/crates/domain/src/storage_domain.rs	new	shell	passes the name to name_step::names_domain and words the refusal
 rust/crates/domain/src/table_versions.rs	advance	shell	next_version advances each version that the mask names
 rust/crates/domain/src/table_versions.rs	advanced	shell	advances a copy; advance decides
@@ -19958,6 +19936,10 @@ rust/crates/history/src/entry.rs	try_decode	shell	Schema/UTF-8/Anomaly wrapper d
 rust/crates/domain/src/erasure_time.rs	legal_erase_by	shell	thin duration wrapper delegating deadline arming to rtdb_domain::lapse::arm
 rust/crates/domain/src/erasure_time.rs	legal_erase_by_bound	shell	lapse::arm decides
 rust/crates/domain/src/erasure_time.rs	purge_target	shell	thin duration wrapper delegating deadline arming to rtdb_domain::lapse::arm
+rust/crates/domain/src/time.rs	trusted_time	shell	TimeWindow::lower decides; awaits the window of its own implementation
+rust/crates/domain/src/witness_key.rs	barrier	shell	key::spell writes the text; names a fixed kind and the bytes of each component
+rust/crates/domain/src/witness_key.rs	publication	shell	key::spell writes the text; names a fixed kind and the bytes of each component
+rust/crates/domain/src/witness_key.rs	tenure	shell	key::spell writes the text; names a fixed kind and the bytes of each component
 rust/crates/history/src/feed_coverage.rs	advance	shell	decision::accepted and rereads decide; applies the commits and movements of one page
 rust/crates/history/src/feed_coverage.rs	complete	shell	moves the deadline and the sweep place and observes the reply
 rust/crates/history/src/feed_coverage.rs	deadline	shell	folds the held rereads into the earliest time

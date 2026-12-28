@@ -1430,6 +1430,7 @@ The table says what is registered. A run record says what passed.
 | [`range_change`](../verus/range_change/area.json) | 17 | 11 | `rust/crates/adapter-feeds/src/feeds/range_change.rs`, `rust/crates/domain/src/birth.rs`, `rust/crates/domain/src/feed_key/selection.rs` |
 | [`range_cut`](../verus/range_cut/area.json) | 3 | 2 | `rust/crates/storage-encoding/src/index_key/cut.rs` |
 | [`read_ahead`](../verus/read_ahead/area.json) | 7 | 7 | `rust/crates/fold-persisted/src/persisted/read_ahead.rs` |
+| [`read_authority`](../verus/read_authority/area.json) | 21 | 19 | `rust/crates/domain/src/scope/authority.rs` |
 | [`read_basis`](../verus/read_basis/area.json) | 19 | 10 | `rust/crates/adapter-services/src/protocol/read_step.rs` |
 | [`read_caps`](../verus/read_caps/area.json) | 8 | 7 | `rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs`, `rust/crates/fold-persisted/src/read/floor_step.rs`, `rust/crates/fold-persisted/src/snapshot/read_caps.rs` |
 | [`read_conflict`](../verus/read_conflict/area.json) | 12 | 12 | `rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs` |

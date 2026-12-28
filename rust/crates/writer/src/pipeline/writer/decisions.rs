@@ -1811,6 +1811,8 @@ pub(super) mod tests {
             Box::pin(async { Ok(()) })
         }
 
+        fn region(&self) -> Option<rtdb_domain::region_answer::RegionAnswer> { None }
+
         fn coverage(&self, _: Uuid) -> Option<rtdb_domain::write_fence::RegionCoverage> {
             Some(rtdb_domain::write_fence::RegionCoverage {
                 covered: *self.covered.lock().unwrap(), open_erase: None, census_us: None, limit: std::num::NonZeroU64::new(self.limit),

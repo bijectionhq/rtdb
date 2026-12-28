@@ -37248,6 +37248,25 @@
         "rtdb_domain::lapse::clock_step::notice_suffices": "rust/crates/domain/src/lapse/clock_step.rs",
         "rtdb_domain::relay::relay_step::deliverable_us": "rust/crates/domain/src/relay_step.rs",
         "rtdb_domain::region_answer::recoverable": "rust/crates/domain/src/region_answer.rs",
+        "rtdb_domain::scope::authority::RowAccess::is_allowed": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::ScopeFilter::for_decision": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::ScopeFilter::access": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::StatementScope::scope": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::StatementScope::row_access": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::StatementScope::filters_table": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::StatementScope::restricts_table": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::StatementScope::admit_table": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::StatementScope::admits_winner": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::DecisionScope::unrestricted": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::DecisionScope::read_scope": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::DecisionScope::row_writes": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::DecisionScope::with_row_writes": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::DecisionScope::row_answers": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::DecisionScope::with_row_answers": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::DecisionScope::may_write": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::DecisionScope::require_read": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::DecisionScope::clear": "rust/crates/domain/src/scope/authority.rs",
+        "rtdb_domain::scope::authority::DecisionScope::is_unrestricted": "rust/crates/domain/src/scope/authority.rs",
         "rtdb_domain::lapse::clock_bounds::a_wire_spells_one_policy": "rust/crates/domain/src/lapse/clock_bounds.rs"
       },
       "controls": {
@@ -39428,6 +39447,139 @@
           "find": "let factor = 1_000_000 - slowest_ppm;",
           "replace": "let factor = 1_000_000u32;",
           "defect": "Counts the remaining true time on a slow clock as if it ran exactly."
+        },
+        "a_hidden_table_is_allowed": {
+          "function": "rtdb_domain::scope::authority::RowAccess::is_allowed",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "Self::Hidden => false,",
+          "replace": "Self::Hidden => true,",
+          "defect": "Allows the rows of a hidden table."
+        },
+        "a_decision_starts_without_its_writes": {
+          "function": "rtdb_domain::scope::authority::ScopeFilter::for_decision",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "row_writes: RowWrites::Given }",
+          "replace": "row_writes: RowWrites::Refused }",
+          "defect": "Refuses a decision the writes that nothing took from it."
+        },
+        "a_denied_caller_reads_every_row": {
+          "function": "rtdb_domain::scope::authority::ScopeFilter::access",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "Self::Denied => RowAccess::Hidden,",
+          "replace": "Self::Denied => RowAccess::All,",
+          "defect": "Shows every row to a caller without the read right."
+        },
+        "a_decision_forgets_its_reader": {
+          "function": "rtdb_domain::scope::authority::StatementScope::scope",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "Self::Decision(decision) => decision.read_scope(),",
+          "replace": "Self::Decision(_) => &ScopeFilter::Database,",
+          "defect": "Sees the rows of a decision under the whole database, whoever asked."
+        },
+        "a_statement_reads_every_row": {
+          "function": "rtdb_domain::scope::authority::StatementScope::row_access",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "{ self.scope().access() }",
+          "replace": "{ RowAccess::All }",
+          "defect": "Shows every row to every statement."
+        },
+        "a_decision_filters_a_hidden_row": {
+          "function": "rtdb_domain::scope::authority::StatementScope::filters_table",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "Self::Decision(_) => false,",
+          "replace": "Self::Decision(_) => true,",
+          "defect": "Leaves hidden rows out of a decision, which then decides over fewer rows than there are."
+        },
+        "a_restricted_table_reads_as_open": {
+          "function": "rtdb_domain::scope::authority::StatementScope::restricts_table",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "{ !self.row_access().is_allowed() }",
+          "replace": "{ self.row_access().is_allowed() }",
+          "defect": "Takes the hidden table for the open one."
+        },
+        "a_decision_reads_a_hidden_table": {
+          "function": "rtdb_domain::scope::authority::StatementScope::admit_table",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "Self::Decision(decision) => decision.require_read(),",
+          "replace": "Self::Decision(_) => Ok(()),",
+          "defect": "Lets a decision rest on a table that its caller may not read."
+        },
+        "a_query_shows_a_hidden_winner": {
+          "function": "rtdb_domain::scope::authority::StatementScope::admits_winner",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "Ok(()) => Ok(self.row_access().is_allowed()),",
+          "replace": "Ok(()) => Ok(true),",
+          "defect": "Shows a query the winning version of a hidden row."
+        },
+        "an_unrestricted_decision_reads_nothing": {
+          "function": "rtdb_domain::scope::authority::DecisionScope::unrestricted",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "{ ScopeFilter::Database.for_decision() }",
+          "replace": "{ ScopeFilter::Denied.for_decision() }",
+          "defect": "Builds an unrestricted decision that may not read."
+        },
+        "a_decision_names_another_reader": {
+          "function": "rtdb_domain::scope::authority::DecisionScope::read_scope",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "{ &self.rows }",
+          "replace": "{ &ScopeFilter::Database }",
+          "defect": "Says that every decision reads the whole database."
+        },
+        "a_refused_write_reads_as_given": {
+          "function": "rtdb_domain::scope::authority::DecisionScope::row_writes",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "-> RowWrites { self.row_writes }",
+          "replace": "-> RowWrites { RowWrites::Given }",
+          "defect": "Says that every decision may write."
+        },
+        "a_write_right_is_not_taken_over": {
+          "function": "rtdb_domain::scope::authority::DecisionScope::with_row_writes",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "row_writes: admitted }",
+          "replace": "row_writes: self.row_writes }",
+          "defect": "Keeps the write right that the decision had, whatever was admitted."
+        },
+        "a_denied_decision_answers_its_caller": {
+          "function": "rtdb_domain::scope::authority::DecisionScope::row_answers",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "ScopeFilter::Denied => RowAnswers::Refused,",
+          "replace": "ScopeFilter::Denied => RowAnswers::Given,",
+          "defect": "Tells a caller about rows that it may not read."
+        },
+        "a_refused_answer_keeps_the_reader": {
+          "function": "rtdb_domain::scope::authority::DecisionScope::with_row_answers",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "RowAnswers::Refused => ScopeFilter::Denied,",
+          "replace": "RowAnswers::Refused => ScopeFilter::Database,",
+          "defect": "Leaves the whole database readable after the answers were refused."
+        },
+        "a_decision_without_the_write_right_writes": {
+          "function": "rtdb_domain::scope::authority::DecisionScope::may_write",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "RowWrites::Refused => false,",
+          "replace": "RowWrites::Refused => true,",
+          "defect": "Lets a decision write that may only erase."
+        },
+        "a_decision_reads_without_the_right": {
+          "function": "rtdb_domain::scope::authority::DecisionScope::require_read",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "if self.rows.access().is_allowed() { Ok(()) } else { Err(ProtectedRowUnreadable) }",
+          "replace": "Ok(())",
+          "defect": "Admits a read to a decision whose caller has no read right."
+        },
+        "written_support_clears_without_the_write_right": {
+          "function": "rtdb_domain::scope::authority::DecisionScope::clear",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "if self.may_write() { Ok(()) } else { self.require_read() }",
+          "replace": "Ok(())",
+          "defect": "Clears support that the decision may not write itself."
+        },
+        "a_decision_that_may_not_write_is_unrestricted": {
+          "function": "rtdb_domain::scope::authority::DecisionScope::is_unrestricted",
+          "file": "rust/crates/domain/src/scope/authority.rs",
+          "find": "{ self.rows.access().is_allowed() && self.may_write() }",
+          "replace": "{ self.rows.access().is_allowed() }",
+          "defect": "Calls a decision unrestricted that may only erase."
         },
         "an_open_erase_is_recoverable": {
           "function": "rtdb_domain::region_answer::recoverable",

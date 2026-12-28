@@ -27,6 +27,6 @@ impl RegionCoverage {
 /// A passive check repeated before every send. Only enrolled cells expose a regional answer.
 pub trait CellWriteFence: Send + Sync {
     fn check(&self, cell: &CellName) -> Pin<Box<dyn Future<Output = Result<(), WriteRefusal>> + Send + '_>>;
-    fn region(&self) -> Option<RegionAnswer> { None }
-    fn coverage(&self, _database: Uuid) -> Option<RegionCoverage> { None }
+    fn region(&self) -> Option<RegionAnswer>;
+    fn coverage(&self, database: Uuid) -> Option<RegionCoverage>;
 }

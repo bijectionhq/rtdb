@@ -469,6 +469,10 @@ mod attempt {
                 let admits = self.0.load(std::sync::atomic::Ordering::SeqCst);
                 Box::pin(std::future::ready(if admits { Ok(()) } else { Err(rtdb_domain::write_fence::WriteRefusal::Fenced) }))
             }
+
+            fn region(&self) -> Option<rtdb_domain::region_answer::RegionAnswer> { None }
+
+            fn coverage(&self, _: uuid::Uuid) -> Option<rtdb_domain::write_fence::RegionCoverage> { None }
         }
 
         /// The admission of the cell ends before the record is sent, or while its append is on the way.

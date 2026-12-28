@@ -18,27 +18,10 @@
     },
     {
       "paths": [
-        "rust/crates/domain/src/scope.rs"
-      ],
-      "require": {
-        "a decision refuses a hidden winning version": "pub\\s+fn\\s+admit_table\\(&self\\)\\s+->\\s+Result<\\(\\),\\s+ProtectedRowUnreadable>\\s+\\{\\s+match\\s+self\\s+\\{\\s+Self::Query\\(_\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s+Self::Decision\\(decision\\)\\s+=>\\s+decision\\.require_read\\(\\),\\s+\\}\\s+\\}\\s+pub\\s+fn\\s+admits_winner\\(&self\\)\\s+->\\s+Result<bool,\\s+ProtectedRowUnreadable>\\s+\\{\\s+self\\.admit_table\\(\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/resolve/src/resolver.rs"
       ],
       "require": {
         "SQL mutation resolution opens decision reads": "ReadSettings::at\\(time, timezone, asker, visibility\\.clone\\(\\), rtdb_query::DeliveryGuard::Unguarded\\(rtdb_query::Unguarded::Internal\\)\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/domain/src/scope.rs"
-      ],
-      "require": {
-        "a decision without the read right clears only support that it may write itself": "pub\\s+fn\\s+require_read\\(&self\\)\\s+->\\s+Result<\\(\\),\\s+ProtectedRowUnreadable>\\s+\\{\\s+self\\.rows\\.access\\(\\)\\.is_allowed\\(\\)\\.then_some\\(\\(\\)\\)\\.ok_or\\(ProtectedRowUnreadable\\)\\s+\\}\\s+pub\\s+fn\\s+clear\\(&self,\\s+support:\\s+DecisionSupport\\)\\s+->\\s+Result<\\(\\),\\s+ProtectedRowUnreadable>\\s+\\{\\s+if\\s+support\\s+==\\s+DecisionSupport::Written\\s+&&\\s+self\\.may_write\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+self\\.require_read\\(\\)\\s+\\}",
-        "a SQL decision read clears its whole table": "Self::Decision\\(decision\\) => decision\\.require_read\\(\\),"
       }
     },
     {
