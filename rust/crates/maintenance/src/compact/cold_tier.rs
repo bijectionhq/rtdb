@@ -12,6 +12,9 @@ mod cold_tier_step;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::{
     CatalogTrie, ColdOffloadOutcome, ColdRunEntry, MAX_COLD_MANIFEST_RUNS, TrieCatalog, put_cold_manifest,
@@ -87,13 +90,19 @@ impl Default for ColdTierPolicy {
 
 /// Resolved physical output target for a compaction job.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ColdTarget {
     pub format: DataFormat,
     pub row_group_rows: usize,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ColdTarget {
     /// Arrow IPC warm/hot target using `page_size` rows per page.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.format == DataFormat::ArrowIpc,
+        out.row_group_rows == page_size,
+    ))]
     pub const fn arrow(page_size: usize) -> Self {
         Self {
             format: DataFormat::ArrowIpc,
@@ -101,6 +110,19 @@ impl ColdTarget {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.format == DataFormat::Parquet,
+        out.row_group_rows == if small { 64usize } else { profile_rows },
+    ))]
+    fn parquet(profile_rows: usize, small: bool) -> Self {
+        Self {
+            format: DataFormat::Parquet,
+            row_group_rows: cold_tier_step::cold_rows(profile_rows, small),
+        }
+    }
+}
+
+impl ColdTarget {
     /// Cold Parquet write options matching this target's Row Group size (`16,384` indexed vs `65,536` archive).
     pub const fn parquet_write_options(&self) -> ParquetWriteOptions {
         if self.row_group_rows == ARCHIVE_COLD_ROW_GROUP_ROWS {
@@ -194,8 +216,7 @@ impl ColdTierPolicy {
         let aged = max_recency.is_some_and(|recency| cold_eligible(recency.0, now.0, warm_micros));
         if cold_tier_step::cold_output(class == FileClass::Historical, level, aged) {
             let small = rtdb_buggify::buggify!("maintenance.cold.small_row_group", 200_000);
-            let row_group_rows = cold_tier_step::cold_rows(self.row_group_rows(profile), small);
-            Ok(ColdTarget { format: DataFormat::Parquet, row_group_rows })
+            Ok(ColdTarget::parquet(self.row_group_rows(profile), small))
         } else {
             let small = rtdb_buggify::buggify!("maintenance.cold.small_warm_page", 150_000);
             Ok(ColdTarget::arrow(cold_tier_step::warm_rows(warm_page_size, small)))
@@ -306,6 +327,13 @@ mod tests {
     use super::*;
 
     const DAY_MICROS: i64 = 86_400 * 1_000_000;
+
+    #[test]
+    fn only_a_small_cold_group_overrides_the_configured_row_count() {
+        assert_eq!(ColdTarget::arrow(713), ColdTarget { format: DataFormat::ArrowIpc, row_group_rows: 713 });
+        assert_eq!(ColdTarget::parquet(713, false), ColdTarget { format: DataFormat::Parquet, row_group_rows: 713 });
+        assert_eq!(ColdTarget::parquet(713, true), ColdTarget { format: DataFormat::Parquet, row_group_rows: 64 });
+    }
 
     #[test]
     fn cold_tier_policy_selects_16k_for_indexed_and_64k_for_archive_on_aged_historical_runs() {

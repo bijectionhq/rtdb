@@ -70619,6 +70619,9 @@
       "areas_only": [
         "rust/crates/maintenance/src/jobs/refusal_step.rs"
       ],
+      "in_part": [
+        "rust/crates/maintenance/src/compact/cold_tier.rs"
+      ],
       "required": {
         "rtdb_maintenance::carry_step::carries": "rust/crates/maintenance/src/carry_step.rs",
         "rtdb_maintenance::carry_step::keeps_entry": "rust/crates/maintenance/src/carry_step.rs",
@@ -70626,6 +70629,8 @@
         "rtdb_maintenance::carry_step::run_to_store": "rust/crates/maintenance/src/carry_step.rs",
         "rtdb_maintenance::compact::archive_step::archived": "rust/crates/maintenance/src/compact/archive_step.rs",
         "rtdb_maintenance::compact::archive_step::cold_eligible": "rust/crates/maintenance/src/compact/archive_step.rs",
+        "rtdb_maintenance::compact::cold_tier::ColdTarget::arrow": "rust/crates/maintenance/src/compact/cold_tier.rs",
+        "rtdb_maintenance::compact::cold_tier::ColdTarget::parquet": "rust/crates/maintenance/src/compact/cold_tier.rs",
         "rtdb_maintenance::compact::cold_tier::cold_tier_step::archive_profile": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
         "rtdb_maintenance::compact::cold_tier::cold_tier_step::ceiling_micros": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
         "rtdb_maintenance::compact::cold_tier::cold_tier_step::cold_output": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
@@ -70977,6 +70982,18 @@
         "rtdb_maintenance::walk::walk_step::tag_answer": "rust/crates/maintenance/src/walk_step.rs"
       },
       "controls": {
+        "a_warm_target_uses_parquet": {
+          "function": "rtdb_maintenance::compact::cold_tier::ColdTarget::arrow",
+          "file": "rust/crates/maintenance/src/compact/cold_tier.rs",
+          "find": "format: DataFormat::ArrowIpc,\n            row_group_rows: page_size,",
+          "replace": "format: DataFormat::Parquet,\n            row_group_rows: page_size,"
+        },
+        "a_cold_target_ignores_the_small_group": {
+          "function": "rtdb_maintenance::compact::cold_tier::ColdTarget::parquet",
+          "file": "rust/crates/maintenance/src/compact/cold_tier.rs",
+          "find": "row_group_rows: cold_tier_step::cold_rows(profile_rows, small),",
+          "replace": "row_group_rows: profile_rows,"
+        },
         "a_closed_unit_leaves": {
           "function": "rtdb_maintenance::compact::offload_step::may_leave",
           "file": "rust/crates/maintenance/src/compact/offload_step.rs",
