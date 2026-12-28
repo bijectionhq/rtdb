@@ -55,6 +55,43 @@ pub fn plaintext_connection_admitted(is_plaintext: bool, allow_plaintext: bool) 
     !is_plaintext || allow_plaintext
 }
 
+/// Rustls takes an unsigned duration from the Unix epoch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> micros >= 0,
+        out matches Some(value) ==> value == micros,
+))]
+pub fn grpc_tls_micros(micros: i64) -> Option<u64> {
+    if micros < 0 { None } else { Some(micros as u64) }
+}
+
+/// A direct dial can target memory (no TCP socket) or a loopback socket.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (tcp_loopback != Some(false)),
+))]
+pub fn grpc_address_admitted(tcp_loopback: Option<bool>) -> bool {
+    match tcp_loopback {
+        None => true,
+        Some(loopback) => loopback,
+    }
+}
+
+/// A secure gRPC origin requires both an HTTPS URL and verified transport.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (is_https && verified_tls),
+))]
+pub fn grpc_tls_admitted(is_https: bool, verified_tls: bool) -> bool {
+    is_https && verified_tls
+}
+
+/// RPCs supply their own path and query.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (root_path && !has_query),
+))]
+pub fn grpc_origin_admitted(root_path: bool, has_query: bool) -> bool {
+    root_path && !has_query
+}
+
 /// Whether a resolved TCP socket address preserved the admitted destination port.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (resolved_port == expected_port),

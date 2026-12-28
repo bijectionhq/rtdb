@@ -10,7 +10,7 @@ use tonic::transport::{Channel, Uri};
 
 use crate::{
     Destination, DestinationScheme, TransportSecurity, egress::egress_denied, http_client::pool,
-    infrastructure::configured, outbound_step::plaintext_connection_admitted,
+    infrastructure::configured, outbound_step,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -25,7 +25,7 @@ impl fmt::Debug for WallTimeProvider {
 
 impl rustls::time_provider::TimeProvider for WallTimeProvider {
     fn current_time(&self) -> Option<UnixTime> {
-        let micros = u64::try_from(self.0.now().as_micros()).ok()?;
+        let micros = outbound_step::grpc_tls_micros(self.0.now().as_micros())?;
         Some(UnixTime::since_unix_epoch(Duration::from_micros(micros)))
     }
 }
@@ -46,7 +46,8 @@ impl GrpcOrigin {
     pub fn tls(network: Arc<dyn Network>, url: &str, security: TransportSecurity) -> Result<Self> {
         if url.contains('#') { return Err(egress_denied("A gRPC origin cannot include a fragment")); }
         let destination = Destination::parse_http(url)?;
-        if destination.scheme() != DestinationScheme::Https || !security.is_verified_tls() {
+        let is_https = destination.scheme() == DestinationScheme::Https;
+        if !outbound_step::grpc_tls_admitted(is_https, security.is_verified_tls()) {
             return Err(egress_denied("A secure gRPC origin requires HTTPS and verified TLS"));
         }
         Self::of(network, destination, security)
@@ -60,9 +61,8 @@ impl GrpcOrigin {
         security: TransportSecurity,
         wall: Arc<dyn WallClock>,
     ) -> Result<Self> {
-        if let Some(socket) = address.as_tcp()
-            && !plaintext_connection_admitted(true, socket.ip().is_loopback())
-        {
+        let tcp_loopback = address.as_tcp().map(|socket| socket.ip().is_loopback());
+        if !outbound_step::grpc_address_admitted(tcp_loopback) {
             return Err(egress_denied("Only a loopback or memory address is reached by network address"));
         }
         let (base_config, name) = security.build_rustls_config(server_name)?;
@@ -93,7 +93,7 @@ impl GrpcOrigin {
     }
 
     pub fn loopback(network: Arc<dyn Network>, address: SocketAddr) -> Result<Self> {
-        if !plaintext_connection_admitted(true, address.ip().is_loopback()) {
+        if !outbound_step::plaintext_connection_admitted(true, address.ip().is_loopback()) {
             return Err(egress_denied("Only a loopback address is reached without TLS"));
         }
         Self::of(network, Destination::parse_http(&format!("http://{address}"))?, TransportSecurity::Plaintext)
@@ -101,7 +101,7 @@ impl GrpcOrigin {
 
     fn of(network: Arc<dyn Network>, destination: Destination, security: TransportSecurity) -> Result<Self> {
         let origin = destination.uri()?;
-        if origin.path() != "/" || origin.query().is_some() {
+        if !outbound_step::grpc_origin_admitted(origin.path() == "/", origin.query().is_some()) {
             return Err(egress_denied("A gRPC origin cannot include a path or query"));
         }
         let client = pool(network, &destination, &security, configured(destination.host()))?;
@@ -125,6 +125,49 @@ mod tests {
     use crate::TrustAnchors;
 
     fn network() -> Arc<MemoryNetwork> { Arc::new(MemoryNetwork::new(system::monotonic())) }
+
+    #[test]
+    fn tls_time_starts_at_the_epoch() {
+        use outbound_step::grpc_tls_micros;
+
+        assert_eq!(grpc_tls_micros(i64::MIN), None);
+        assert_eq!(grpc_tls_micros(-1), None);
+        assert_eq!(grpc_tls_micros(0), Some(0));
+        assert_eq!(grpc_tls_micros(i64::MAX), Some(i64::MAX as u64));
+    }
+
+    #[test]
+    fn only_memory_and_loopback_reach_direct_dial_tls_setup() {
+        use crate::errors::{OUTBOUND_EGRESS, OUTBOUND_TLS};
+
+        for (address, expected) in [
+            (NetAddress::memory("cell"), OUTBOUND_TLS),
+            (NetAddress::Tcp("[::1]:7000".parse().unwrap()), OUTBOUND_TLS),
+            (NetAddress::Tcp("10.0.0.1:7000".parse().unwrap()), OUTBOUND_EGRESS),
+        ] {
+            let result = GrpcOrigin::tls_at(network(), address, "cell", TransportSecurity::Plaintext, system::wall());
+            assert_eq!(result.unwrap_err().code, expected);
+        }
+    }
+
+    #[test]
+    fn secure_origins_require_https_and_verified_tls() {
+        use outbound_step::grpc_tls_admitted;
+
+        assert!(grpc_tls_admitted(true, true));
+        assert!(!grpc_tls_admitted(true, false));
+        assert!(!grpc_tls_admitted(false, true));
+        assert!(!grpc_tls_admitted(false, false));
+    }
+
+    #[test]
+    fn rpc_origin_cannot_supply_a_path_or_query() {
+        for url in ["http://127.0.0.1:7000/method", "http://127.0.0.1:7000/?query"] {
+            let destination = Destination::parse_http(url).unwrap();
+            let result = GrpcOrigin::of(network(), destination, TransportSecurity::Plaintext);
+            assert_eq!(result.unwrap_err().code, crate::errors::OUTBOUND_EGRESS);
+        }
+    }
 
     #[test]
     fn an_origin_without_tls_is_on_this_machine() {

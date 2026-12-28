@@ -25375,11 +25375,12 @@ rust/crates/outbound/src/egress.rs	same_origin	shell	thin network/TLS/HTTP shell
 rust/crates/outbound/src/egress.rs	uri	shell	spells the parts of an admitted destination as a URI; the http crate refuses a bad one
 rust/crates/outbound/src/errors.rs	failure_kind	shell	Projects the transport error variant without its diagnostic payload.
 rust/crates/outbound/src/errors.rs	outbound	shell	Binds the report from classify to a typed anomaly and preserves the original message.
-rust/crates/outbound/src/grpc.rs	channel	shell	hands the dial of the target to a lazy channel
-rust/crates/outbound/src/grpc.rs	connect	shell	dials the destination, and secures the stream where the origin has TLS
-rust/crates/outbound/src/grpc.rs	loopback	shell	plaintext_connection_admitted decides over the address
-rust/crates/outbound/src/grpc.rs	of	shell	builds the endpoint with the bounds of every channel
-rust/crates/outbound/src/grpc.rs	tls	shell	scheme_matches_security decides over the scheme; checks the host and builds the TLS configuration
+rust/crates/outbound/src/grpc.rs	channel	shell	Hands the admitted origin and connect timeout to the shared client for lazy channel creation.
+rust/crates/outbound/src/grpc.rs	current_time	shell	Samples the injected wall clock and wraps the unsigned microseconds accepted by grpc_tls_micros for rustls.
+rust/crates/outbound/src/grpc.rs	loopback	shell	Supplies the socket loopback flag to plaintext_connection_admitted and builds the local origin.
+rust/crates/outbound/src/grpc.rs	of	shell	Passes path and query facts to grpc_origin_admitted before constructing the origin pool.
+rust/crates/outbound/src/grpc.rs	tls	shell	Rejects URL fragments before parsing and delegates HTTPS and verified transport admission to grpc_tls_admitted.
+rust/crates/outbound/src/grpc.rs	tls_at	shell	Delegates direct dial admission to grpc_address_admitted and wires the injected network, TLS name, HTTP/2 and wall clock.
 rust/crates/outbound/src/http_client.rs	admit_origin	shell	admit_url decides; open callees: admit_url (outbound/src/infrastructure.rs)
 rust/crates/outbound/src/http_client.rs	apply_http_auth	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
 rust/crates/outbound/src/http_client.rs	box_body	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step

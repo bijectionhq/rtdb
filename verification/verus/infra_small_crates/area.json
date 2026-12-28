@@ -21,6 +21,7 @@
     "rust/crates/outbound/src/binding.rs",
     "rust/crates/outbound/src/connector.rs",
     "rust/crates/outbound/src/egress.rs",
+    "rust/crates/outbound/src/grpc.rs",
     "rust/crates/outbound/src/http_client.rs",
     "rust/crates/outbound/src/http_stream.rs",
     "rust/crates/outbound/src/infrastructure.rs",
@@ -101,6 +102,10 @@
     "proof::outbound_step::scheme_matches_security": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::secret_requires_tls": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::plaintext_connection_admitted": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::grpc_address_admitted": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::grpc_origin_admitted": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::grpc_tls_admitted": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::grpc_tls_micros": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::resolved_port_matches": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::metadata_path_valid": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::infrastructure_security_admitted": "rust/crates/outbound/src/outbound_step.rs",
@@ -1250,6 +1255,74 @@
         {
           "file": "rust/crates/outbound/src/outbound_step.rs",
           "function": "plaintext_connection_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_grpc_address_admitted_remote_tcp": {
+      "defect": "A direct dial accepts a non-loopback TCP socket.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "Some(loopback) => loopback,",
+          "replace": "Some(loopback) => !loopback,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "grpc_address_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_grpc_origin_admitted_query": {
+      "defect": "The RPC origin supplies its own query.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    root_path && !has_query\n}",
+          "replace": "    root_path\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "grpc_origin_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_grpc_tls_admitted_plaintext": {
+      "defect": "An HTTPS URL is accepted without verified TLS.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    is_https && verified_tls\n}",
+          "replace": "    is_https\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "grpc_tls_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_grpc_tls_micros_rejects_epoch": {
+      "defect": "The Unix epoch is rejected as a pre-epoch time.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "if micros < 0 { None } else { Some(micros as u64) }",
+          "replace": "if micros <= 0 { None } else { Some(micros as u64) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "grpc_tls_micros",
           "category": "postcondition not satisfied"
         }
       ]
