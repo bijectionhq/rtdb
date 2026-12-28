@@ -20765,7 +20765,7 @@ rust/crates/index/src/router.rs	split_distance	shell	thin learned vector router 
 rust/crates/index/src/router.rs	takes_over	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	train	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	undirected	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
-rust/crates/index/src/section.rs	active_sections	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	active_sections	shell	Enumerates sections in read order and retains the ones section_matches admits at their original positions.
 rust/crates/index/src/section.rs	add	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	add_at	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	add_expiry	shell	Uses section_step::add_expiry_rows to check measure width and row bounds before pairing sums for coefficient::add.
@@ -20834,7 +20834,7 @@ rust/crates/index/src/section.rs	next	shell	thin section orchestration delegatin
 rust/crates/index/src/section.rs	opening	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	partial_cmp	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	payload	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index/src/section.rs	place_prefix	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	place_prefix	shell	Strips the suffix returned by skip_ordered_component to retain the encoded place.
 rust/crates/index/src/section.rs	planned	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	read	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	read_bytes	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
@@ -20850,7 +20850,7 @@ rust/crates/index/src/section.rs	scan	shell	thin section orchestration delegatin
 rust/crates/index/src/section.rs	scan_valid	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	scan_valid_slices	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	section	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index/src/section.rs	section_matches	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	section_matches	shell	Keeps sections with no filter or no map and passes the scope mask and valid window to may_match for mapped sections.
 rust/crates/index/src/section.rs	seek	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	selecting	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	shared_prefix	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
@@ -20879,8 +20879,8 @@ rust/crates/index/src/section.rs	write	shell	thin section orchestration delegati
 rust/crates/index/src/section.rs	write_delta_payload	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	write_literal_payload	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	zero	shell	Constructs an empty WideSummary with zero rows and length and repeats Coefficient::default once per requested measure.
-rust/crates/index/src/section.rs	zone_map	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index/src/section.rs	zone_map_counts	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	zone_map	shell	Caches the whole run's map under the first salt and calls SectionZoneMap::from_entries again for any other salt.
+rust/crates/index/src/section.rs	zone_map_counts	shell	Reports the section count and subtracts the number of active sections to count pruned sections.
 rust/crates/index/src/section/front.rs	begin_row	shell	applies the page transition and saves the continuation key
 rust/crates/index/src/section/front.rs	copied	shell	clones borrowed entries into a sorted section
 rust/crates/index/src/section/front.rs	finish	shell	restores key order and releases the continuation if needed
@@ -20932,7 +20932,7 @@ rust/crates/index/src/spatial.rs	shape_payload	shell	writes the mark and each ce
 rust/crates/index/src/spatial.rs	stored_shape	shell	reads a stored geometry, and none where it is not admitted
 rust/crates/index/src/spatial.rs	union	shell	sorts the ranges for the verified joined
 rust/crates/index/src/total.rs	add_kept	shell	maps count overflow to the typed numeric anomaly
-rust/crates/index/src/total.rs	admits_carry	shell	queries label visibility only for scoped labelled places
+rust/crates/index/src/total.rs	admits_carry	shell	Combines needs_label with RowAccess::is_allowed and passes both admission inputs to carry_allowed, which admits only RowAccess::All here.
 rust/crates/index/src/total.rs	answer	shell	finishes the single owner partial once
 rust/crates/index/src/total.rs	combine	shell	adds owner summaries in wide form
 rust/crates/index/src/total.rs	finish	shell	maps count and coefficient refusals to the public anomalies
