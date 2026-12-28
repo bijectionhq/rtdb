@@ -16,7 +16,7 @@
     "rust/crates/history/src/basis.rs",
     "rust/crates/frame-evidence/src/frame_header.rs",
     "rust/crates/frame-evidence/src/retained.rs",
-    "rust/crates/value/src/coord.rs"
+    "rust/crates/storage-encoding/src/coord.rs"
   ],
   "required_functions": {
     "proof::retained_step::above_floor": "rust/crates/frame-evidence/src/retained_step.rs",

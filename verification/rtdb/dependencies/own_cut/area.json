@@ -21,7 +21,7 @@
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
-    "rust/crates/value/src/schema.rs",
+    "rust/crates/storage-encoding/src/schema.rs",
     "rust/crates/history/src/entry.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
     "rust/crates/fold-persisted/src/history.rs",
