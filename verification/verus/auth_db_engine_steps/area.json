@@ -91,6 +91,8 @@
     "proof::keyrings_step::keyring_read_mode": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::withdraw_unnamed_action": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::closed_floor_or_zero": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::nonempty_pages": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::split_successors": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::leaf_puncture_merge_is_whole": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::publication_publish_active": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::adapter_read_step::definitions_cache_admitted": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
@@ -868,6 +870,40 @@
         {
           "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
           "function": "closed_floor_or_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyrings_step_nonempty_pages": {
+      "defect": "An empty page set becomes a puncture.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "if pages.is_empty() { return None; }",
+          "replace": "if pages.is_empty() { return Some(pages); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "nonempty_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyrings_step_split_successors": {
+      "defect": "The last successor is promoted ahead of the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "let first = rest.remove(0);",
+          "replace": "let last = rest.len() - 1;\n    let first = rest.remove(last);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "split_successors",
           "category": "postcondition not satisfied"
         }
       ]

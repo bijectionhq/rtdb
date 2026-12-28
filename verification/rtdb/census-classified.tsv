@@ -21552,7 +21552,6 @@ rust/crates/keys/src/keyrings.rs	fold	shell	Supplies the first fold and first fo
 rust/crates/keys/src/keyrings.rs	for_compartment	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	fresh	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	fresh_assignment	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	from_vec	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	has_live_lease	shell	passes the clock and the end of the lease to runs, which decides
 rust/crates/keys/src/keyrings.rs	held	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	home	shell	Passes the optional keyrings reference to publication_home and reports a missing home as unsupported.
@@ -21562,7 +21561,7 @@ rust/crates/keys/src/keyrings.rs	home_error_tag	shell	Projects key home errors i
 rust/crates/keys/src/keyrings.rs	home_integrity_error	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	home_protocol_error	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	home_refusal	shell	Translates every result of home_refusal_class into its matching HomeRefusal variant.
-rust/crates/keys/src/keyrings.rs	iter	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	iter	shell	Borrows the page set iterator or chains the first successor and the remaining successors in order.
 rust/crates/keys/src/keyrings.rs	key_error	shell	passes the object's name and the error to home_error; open callees: home_error (this file)
 rust/crates/keys/src/keyrings.rs	key_lease_time	shell	Wraps the runtime monotonic clock in the suspend-aware lease clock.
 rust/crates/keys/src/keyrings.rs	keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
@@ -21574,17 +21573,16 @@ rust/crates/keys/src/keyrings.rs	leased	shell	thin keyring orchestration shell d
 rust/crates/keys/src/keyrings.rs	lineages	shell	Borrows the lineage handle from home and propagates its refusal.
 rust/crates/keys/src/keyrings.rs	live	shell	Builds a directory from the supplied effects or checks that a lease owner is still present and its deadline still runs.
 rust/crates/keys/src/keyrings.rs	lost_pages	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	merge	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	merge	shell	Uses leaf_puncture_merge_is_whole before uniting page sets and combines object edits by appending successors and retaining either puncture.
 rust/crates/keys/src/keyrings.rs	monotonic	shell	Borrows the monotonic clock of the live directory or the key home runtime.
 rust/crates/keys/src/keyrings.rs	named_objects	shell	copies the object names of the keyring that held returns; open callees: held (this file)
-rust/crates/keys/src/keyrings.rs	new	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	new	shell	Pairs the founder with its key, wires the home clock or private publication, or wraps the set admitted by nonempty_pages.
 rust/crates/keys/src/keyrings.rs	now	shell	reads the clock
 rust/crates/keys/src/keyrings.rs	number	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	object_successors	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	on_expiry	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	page_key	shell	Requests the covered leaf and passes its seed and the same leaf to PageKey::derive.
 rust/crates/keys/src/keyrings.rs	page_successors	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	pages	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	primary_keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	publish	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	puncture	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step

@@ -1063,7 +1063,7 @@ impl NonEmptyPages {
     }
 
     pub fn new(pages: BTreeSet<u32>) -> Option<Self> {
-        (!pages.is_empty()).then_some(Self(pages))
+        keyrings_step::nonempty_pages(pages).map(Self)
     }
 
     pub fn iter(&self) -> std::collections::btree_set::Iter<'_, u32> {
@@ -1087,12 +1087,8 @@ impl NonEmptySuccessors {
         Self { first: successor, rest: Vec::new() }
     }
 
-    pub fn from_vec(mut successors: Vec<PageSuccessor>) -> Option<Self> {
-        if successors.is_empty() {
-            return None;
-        }
-        let first = successors.remove(0);
-        Some(Self { first, rest: successors })
+    pub fn from_vec(successors: Vec<PageSuccessor>) -> Option<Self> {
+        keyrings_step::split_successors(successors).map(|(first, rest)| Self { first, rest })
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &PageSuccessor> {

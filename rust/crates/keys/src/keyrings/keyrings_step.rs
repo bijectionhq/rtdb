@@ -244,6 +244,37 @@ pub fn closed_floor_or_zero(floor: Option<u64>) -> u64 {
     }
 }
 
+/// A page puncture must name at least one page and retain the whole supplied set.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> exists|page: u32| #[trigger] pages@.contains(page),
+        out matches Some(kept) ==> kept == pages,
+))]
+pub(super) fn nonempty_pages(pages: std::collections::BTreeSet<u32>) -> Option<std::collections::BTreeSet<u32>> {
+    if pages.is_empty() { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if !(exists|page: u32| pages@.contains(page)) {
+            assert(pages@ =~= Set::<u32>::empty());
+        }
+    }
+    Some(pages)
+}
+
+/// Keep the first successor and the remaining successors in their original order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> successors@.len() > 0,
+        out matches Some((first, rest)) ==> successors@.len() > 0
+            && first == successors@[0] && rest@ == successors@.remove(0),
+))]
+pub(super) fn split_successors<T>(successors: Vec<T>) -> Option<(T, Vec<T>)> {
+    if successors.is_empty() { return None; }
+    let mut rest = successors;
+    let first = rest.remove(0);
+    Some((first, rest))
+}
+
 /// Merging two leaf punctures yields `Whole` iff either side is `Whole`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -260,6 +291,19 @@ pub fn leaf_puncture_merge_is_whole(left_whole: bool, right_whole: bool) -> bool
 ))]
 pub fn publication_publish_active(is_created: bool, has_entries_or_created: bool) -> bool {
     is_created && has_entries_or_created
+}
+
+#[cfg(test)]
+#[test]
+fn erasure_keeps_every_page_and_the_exact_successor_order() {
+    use std::collections::BTreeSet;
+
+    assert_eq!(nonempty_pages(BTreeSet::new()), None);
+    let pages = BTreeSet::from([0, u32::MAX]);
+    assert_eq!(nonempty_pages(pages.clone()), Some(pages));
+    assert_eq!(split_successors::<u8>(vec![]), None);
+    assert_eq!(split_successors(vec![4]), Some((4, vec![])));
+    assert_eq!(split_successors(vec![7, 3, 7]), Some((7, vec![3, 7])));
 }
 
 #[cfg(test)]
